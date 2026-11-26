@@ -4,6 +4,10 @@ import {
 	clearAuthFailure,
 	connectAccount,
 	loyaltyLine,
+	onlineMenuDatabaseOf,
+	onlineMenuDriftSafely,
+	onlineMenuLine,
+	onlineMenuWorthLogging,
 	readOnlyTokenStore,
 	repositoryTokenStore,
 } from "@fnb/runner";
@@ -167,6 +171,16 @@ export async function syncAccountWindow(
 		);
 		if (loyalty.status !== "skipped" || loyalty.reason !== "not_wired") {
 			output.line(`${label}: ${loyaltyLine(loyalty)}`);
+		}
+		const onlineMenu = await onlineMenuDriftSafely(
+			onlineMenuDatabaseOf(context.services.db().runner),
+			account.tenant_id,
+			summary.window,
+			context.now(),
+			context.redact,
+		);
+		if (onlineMenuWorthLogging(onlineMenu)) {
+			output.line(`${label}: ${onlineMenuLine(onlineMenu)}`);
 		}
 	}
 	await reportRunFailure(context, configured, account, summary);

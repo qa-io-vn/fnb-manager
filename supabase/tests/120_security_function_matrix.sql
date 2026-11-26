@@ -178,6 +178,8 @@ select 'store_a1', store_a1::text from fx union all
 select 'store_a2', store_a2::text from fx union all
 select 'store_b1', store_b1::text from fx union all
 select 'app_a', app_a::text from fx union all
+select 'brand_a', brand_a::text from fx union all
+select 'brand_b', brand_b::text from fx union all
 select 'hold_code', (select code from public.redemptions where id = (select id from ids where name = 'redemption'))
 union all
 select name, id::text from ids;
@@ -497,7 +499,33 @@ insert into matrix (fn, label, statement, expect) values
   '{"*": "DENY", "service": "GATE"}'),
 ('zalo_relay_current', 'zalo_relay_current',
   $$select coalesce(public.zalo_relay_current(), 'none')$$,
-  '{"*": "DENY", "service": "GATE"}');
+  '{"*": "DENY", "service": "GATE"}'),
+-- ADR-058 phase 1: the online menu. A customer session of the store's brand reads it; another brand's store is 22023.
+('customer_menu', 'customer_menu at A1',
+  $$select (public.customer_menu('sa-1') ? 'sections')::text$$,
+  '{"*": "DENY", "customer": "^ok:true$", "visitor": "^ok:true$", "customer_b": "BAD"}'),
+('seed_online_menu', 'seed_online_menu of brand A: owners with every store only',
+  $$select public.seed_online_menu('{brand_a}') ->> 'items_created'$$,
+  '{"*": "DENY", "owner": "^ok:[0-9]+$"}'),
+('seed_online_menu', 'seed_online_menu of brand B',
+  $$select public.seed_online_menu('{brand_b}') ->> 'items_created'$$,
+  '{"*": "DENY", "owner_b": "^ok:[0-9]+$"}'),
+-- ADR-058 phase 2: the staff availability functions; owners, managers and staff of the store.
+('staff_menu_availability', 'staff_menu_availability at A1',
+  $$select jsonb_array_length(public.staff_menu_availability('{store_a1}') -> 'items')$$,
+  '{"*": "DENY", "owner": "^ok:0$", "owner_a1": "^ok:0$", "manager": "^ok:0$", "manager_a1": "^ok:0$", "staff": "^ok:0$"}'),
+('staff_menu_availability', 'staff_menu_availability at A2',
+  $$select jsonb_array_length(public.staff_menu_availability('{store_a2}') -> 'items')$$,
+  '{"*": "DENY", "owner": "^ok:0$", "manager": "^ok:0$", "staff_a2": "^ok:0$"}'),
+('staff_set_sold_out', 'staff_set_sold_out of an item that is not on the menu at A1',
+  $$select public.staff_set_sold_out('{store_a1}', 'SM-120-NOPE', true)::text$$,
+  '{"*": "DENY", "owner": "BAD", "owner_a1": "BAD", "manager": "BAD", "manager_a1": "BAD", "staff": "BAD"}'),
+('staff_set_ordering_pause', 'staff_set_ordering_pause at A1 without settings',
+  $$select public.staff_set_ordering_pause('{store_a1}', 15, null)::text$$,
+  '{"*": "DENY", "owner": "BAD", "owner_a1": "BAD", "manager": "BAD", "manager_a1": "BAD", "staff": "BAD"}'),
+('staff_set_ordering_pause', 'staff_set_ordering_pause for 90 minutes at A1',
+  $$select public.staff_set_ordering_pause('{store_a1}', 90, null)::text$$,
+  '{"*": "DENY", "owner": "BAD", "owner_a1": "BAD", "manager": "BAD", "manager_a1": "BAD"}');
 
 insert into ph select 'customer_2_u', customer_2_u::text from fx;
 
@@ -518,7 +546,7 @@ where n.nspname = 'public'
   and d.objid is null
   and p.prorettype <> 'trigger'::regtype
   and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute'))
-  and p.proname ~ '(customer|loyalty|coupon|redemption|redeem|dsr|member|notification|bot|muted|oa_|_oa|zalo|phone|voucher|claim|checkin|^staff_|consent|^bill_)';
+  and p.proname ~ '(customer|loyalty|coupon|redemption|redeem|dsr|member|notification|bot|muted|oa_|_oa|zalo|phone|voucher|claim|checkin|^staff_|consent|^bill_|order|table_qr|checkout|online_menu|catalogue_refresh|sold_out|ordering)';
 
 select plan((select count(*)::integer from cells) + 4);
 

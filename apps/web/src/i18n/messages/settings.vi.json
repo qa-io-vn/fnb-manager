@@ -49,6 +49,8 @@
 	"settings.page.manualData": "Dữ liệu nhập tay",
 	"settings.page.store": "Cửa hàng",
 	"settings.page.thresholds": "Ngưỡng báo cáo",
+	"settings.page.onlineMenu": "Thực đơn trực tuyến",
+	"settings.page.tables": "Bàn & mã QR",
 	"settings.placeholder.body": "Trang {page} có ở giai đoạn {phase} của lộ trình.",
 	"settings.placeholder.title": "Trang này đang được xây dựng",
 	"settings.readOnly.notMember": "Tài khoản này không thuộc doanh nghiệp đang xem nên chỉ xem được.",

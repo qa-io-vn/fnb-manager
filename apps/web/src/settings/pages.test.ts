@@ -48,7 +48,12 @@ describe("SETTINGS_PAGES", () => {
 			SETTINGS_PAGES.filter((page) => page.managersOnly).map(
 				(page) => page.slug,
 			),
-		).toEqual(["nhan-vien", "checklist"]);
+		).toEqual([
+			"nhan-vien",
+			"checklist",
+			"thuc-don-truc-tuyen",
+			"ban-va-ma-qr",
+		]);
 		expect(inSharedSettingsFile("settings.staff.title")).toBe(false);
 	});
 
@@ -113,10 +118,31 @@ describe("SETTINGS_PAGES", () => {
 		},
 	);
 
-	it("lists the phase 12 pages last and leaves the pages of later phases unlisted until they are built", () => {
-		expect(SETTINGS_PAGES.slice(-2).map((page) => page.slug)).toEqual([
+	it.each([
+		["thuc-don-truc-tuyen", "onlineMenu", "settings.page.onlineMenu"],
+		["ban-va-ma-qr", "tables", "settings.page.tables"],
+	] as const)(
+		"builds %s (ADR-058) as a lazy page for owners and managers, titled from %s in the shared settings file",
+		(slug, id, titleKey) => {
+			const page = settingsPageOf(slug);
+			expect(page).toMatchObject({
+				id,
+				status: "built",
+				phase: "ADR-058",
+				titleKey,
+				managersOnly: true,
+			});
+			expect(page?.load).toBeTypeOf("function");
+			expect(inSharedSettingsFile(titleKey)).toBe(true);
+		},
+	);
+
+	it("lists the phase 12 pages, then the online ordering pages, last and leaves the pages of later phases unlisted until they are built", () => {
+		expect(SETTINGS_PAGES.slice(-4).map((page) => page.slug)).toEqual([
 			"canh-bao",
 			"ban-tin",
+			"thuc-don-truc-tuyen",
+			"ban-va-ma-qr",
 		]);
 		for (const slug of ["ket-noi", "khach-hang"]) {
 			expect(settingsPageOf(slug)).toBeNull();

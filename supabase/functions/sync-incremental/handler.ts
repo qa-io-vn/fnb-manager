@@ -10,11 +10,15 @@ import {
 	iposApiMode,
 	iposModeLine,
 	isTicket,
+	masterDataOutcomeLine,
+	masterDataOutcomeReport,
 	type Notifier,
 	outcomeLine,
 	outcomeReport,
 	parseAccountEntries,
+	type RunnerDatabase,
 	runIncrementalStore,
+	runMasterDataForStore,
 	type SecretSources,
 	usesIpos,
 } from "@fnb/runner";
@@ -24,6 +28,7 @@ import {
 	type JsonObject,
 	type Redactor,
 	type RunBudget,
+	type SyncRepository,
 	safeErrorMessage,
 } from "@fnb/sync";
 import {
@@ -172,7 +177,7 @@ function claimClient(settings: DatabaseSettings): PostgresClient {
 	return created;
 }
 
-interface RunContext {
+export interface RunContext {
 	environment: FunctionEnvironment;
 	entries: AccountEntry[];
 	redact: Redactor;
@@ -181,20 +186,42 @@ interface RunContext {
 	budget: RunBudget;
 }
 
-async function runClaimed(
+/** Where a claimed ticket's run reads and writes: the database in production, in-memory doubles in tests. */
+export interface TicketStores {
+	repository: SyncRepository;
+	database: RunnerDatabase;
+	notifier: Notifier;
+}
+
+/**
+ * Runs one claimed ticket: a master-data ticket (ADR-058 phase 3, request_catalogue_refresh) refreshes the
+ * catalogue of the store's POS account once; every other ticket is the store's incremental run, as before.
+ * Never throws: an unexpected error becomes a failed report.
+ */
+export async function runTicket(
 	context: RunContext,
-	settings: DatabaseSettings,
+	stores: TicketStores,
 	ticket: IncrementalTicket,
 ): Promise<JsonObject> {
-	const sql = connect(settings, "fnb-sync-incremental", 2);
 	try {
+		if (ticket.kind === "master_data") {
+			const outcome = await runMasterDataForStore({
+				...stores,
+				entries: context.entries,
+				environment: context.environment,
+				storeId: ticket.storeId,
+				redact: context.redact,
+				triggeredBy: ticket.source,
+				log: context.log,
+			});
+			context.log(masterDataOutcomeLine(outcome));
+			return masterDataOutcomeReport(outcome);
+		}
 		const outcome = await runIncrementalStore({
-			repository: new PostgresSyncRepository(sql),
-			database: new PostgresRunnerDatabase(sql),
+			...stores,
 			entries: context.entries,
 			environment: context.environment,
 			storeId: ticket.storeId,
-			notifier: runNotifier(() => sql, context.redact),
 			redact: context.redact,
 			triggeredBy: ticket.source,
 			incremental: {
@@ -210,6 +237,25 @@ async function runClaimed(
 		const message = safeErrorMessage(error, context.redact);
 		context.log(`run aborted: ${message}`);
 		return { outcome: "failed", stage: "runner", error: message };
+	}
+}
+
+async function runClaimed(
+	context: RunContext,
+	settings: DatabaseSettings,
+	ticket: IncrementalTicket,
+): Promise<JsonObject> {
+	const sql = connect(settings, "fnb-sync-incremental", 2);
+	try {
+		return await runTicket(
+			context,
+			{
+				repository: new PostgresSyncRepository(sql),
+				database: new PostgresRunnerDatabase(sql),
+				notifier: runNotifier(() => sql, context.redact),
+			},
+			ticket,
+		);
 	} finally {
 		await sql.end({ timeout: 5 });
 	}

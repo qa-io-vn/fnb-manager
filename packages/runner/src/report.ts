@@ -66,7 +66,23 @@ export function outcomeReport(outcome: IncrementalStoreOutcome): JsonObject {
 								? { status: "skipped", reason: outcome.loyalty.reason }
 								: { status: "failed" },
 				};
-	return { ...base, ...summaryReport(outcome.summary), ...loyalty };
+	const onlineMenu: JsonObject =
+		outcome.onlineMenu === undefined
+			? {}
+			: {
+					online_menu:
+						outcome.onlineMenu.status === "checked"
+							? { status: "checked", ...outcome.onlineMenu.counts }
+							: outcome.onlineMenu.status === "skipped"
+								? { status: "skipped", reason: outcome.onlineMenu.reason }
+								: { status: "failed" },
+				};
+	return {
+		...base,
+		...summaryReport(outcome.summary),
+		...loyalty,
+		...onlineMenu,
+	};
 }
 
 function seconds(milliseconds: number): string {

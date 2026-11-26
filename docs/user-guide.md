@@ -875,6 +875,31 @@ While a store is in staff mode its POS invoices no longer earn (they only feed a
 - **Customer Mini App**: the card **Xác nhận hóa đơn** lists the bills to confirm; **Quét mã tại quầy** (`/quet-ma-quay`) sends a claim with the counter QR.
 - **Khách hàng → Bất thường** shows per staff member and day: bills, share confirmed by customers, disagreements, disputes, reversals, failed audits and flags (far above peers, one member taking most bills, a burst within one hour, amount outliers). Alerts **Bất thường xác nhận tại quầy** reach owners and managers.
 
+## Đặt món trực tuyến (Online ordering)
+
+Customers will see your menu with prices and order in the customer Mini App: at a table (each table has its own QR code) or to take away, paying at the counter. The web pages below prepare it: the menu shown online, each store's ordering settings, and the tables with their QR cards. Ordering itself (the staff order screen and the customer's basket) comes in later steps and is tried with testers first; nothing on these pages takes an order. Only owners and managers see the two pages; the demo shows a note instead. This section has no screenshots yet.
+
+### Cài đặt → Thực đơn trực tuyến
+
+Choose the **Thương hiệu** (brand) at the top when you have more than one.
+
+- **Thực đơn từ POS.** **Tạo thực đơn từ POS** makes one group (**Nhóm món**) per item type of your POS and adds every item on sale, shown online at once, except alcohol and beer, which are marked as restricted and never shown (Zalo does not allow them). Running it again later adds only the items new on the POS; what you edited stays. Only an owner who sees every store may run it.
+- **Nhóm món.** Rename a group, change its order (**Thứ tự**, smaller first), hide it, or add one. A group that still holds items shown online cannot be deleted: move or hide those items first.
+- **Món.** Each item shows its POS name and its POS prices at the table and to take away. **Prices always come from the POS**: to change a price, change it on the POS and refresh the menu (below). Per item: **Hiện** (shown online or not), and under **Sửa** the **Tên hiển thị** (empty uses the POS name; at most 60 characters), a **Mô tả ngắn** (at most 60 characters on one line, without a link or a phone number), the group, the order, a **Nhóm cỡ** (items of one size group show as one card with a size choice), the order types (at the table, to take away) and **Hàng hạn chế**. An owner or a manager who sees every store edits the menu; a manager of some stores reads it.
+- **Ảnh món.** Choose a JPEG, PNG or WebP photo: your browser makes it smaller (at most 640 pixels wide) before it is uploaded, so phones load the menu quickly. **Gỡ ảnh** removes it from the item.
+- **Cài đặt theo cửa hàng.** Choose the store. **Nhận đơn trực tuyến ở cửa hàng này** turns ordering on; then the order types, the time staff have to accept an order (3 to 30 minutes, 10 by default), the preparation time, how long before closing the last online orders are taken, the largest order (2.000.000 ₫ by default), the most waiting orders, and whether orders are taken only while a staff member has the order screen open. A manager edits the stores they manage.
+- **Tạm ngưng nhận đơn.** Pause online orders for a while (15 minutes to a day, with an optional reason); **Mở lại** resumes at once.
+- **Ngày nghỉ.** Days the store takes no online order, with the reason customers will read (at most 62 days at a time).
+- **Món bán ở cửa hàng này.** Untick **Bán trực tuyến** to stop selling an item online at one store only. A badge shows an item staff marked sold out, and "Giá POS đã đổi" when sales show the POS price changed: the item is hidden at that store until the menu is refreshed.
+- **Cập nhật từ POS.** **Cập nhật thực đơn từ POS** fetches the latest menu and prices from the POS, at most 3 times a day per POS account. It is open to an owner or a manager who sees every store of that POS account.
+
+### Cài đặt → Bàn & mã QR
+
+Choose the store, then add its tables with the names you use (for example "Sofa 1" or "Cửa sổ 2") and, if you like, an area. Two tables in use cannot share a name. Untick **Đang dùng** for a table you no longer use: its QR card stops working.
+
+- **Xem thẻ để in**, then **In thẻ**: one card per table in use, with its QR code, its name and "Quét bằng Zalo để gọi món". The cards need the brand's customer Mini App and the store's link code; without them the page says what is missing.
+- **Đổi mã QR**: makes a new code for one table, after you confirm. The printed card of that table stops working at once, so print and place the new card. Use it when a card was photographed or copied.
+
 ## Xuất dữ liệu (Exports)
 
 This page has two tabs. **Gói dữ liệu cho AI** (AI data pack) builds one file of your stores' summary figures for your own AI assistant to write a business plan from; the next section explains it. **Xuất dữ liệu** (Export data) takes your sales data out of the app as files: the invoices, their lines, the payments, the shifts and the daily summary, month by month, in one ZIP file. Every exported file is checked against the database before you download it, so what you open in Excel or a script is exactly what the app holds. Both tabs were built on 2026-11-18; the exports were also checked on real data that day, and the owner's check in Excel is still to come. [exports.md](exports.md) describes the files and the check in full, [strategy.md](strategy.md) the data pack.

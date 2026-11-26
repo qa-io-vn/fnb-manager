@@ -40,6 +40,7 @@ import settingsManualVi from "./messages/settings-manual.vi.json";
 import settingsMappingEn from "./messages/settings-mapping.en.json";
 import settingsMappingVi from "./messages/settings-mapping.vi.json";
 import type settingsNotifyVi from "./messages/settings-notify.vi.json";
+import type settingsOrderingVi from "./messages/settings-ordering.vi.json";
 import settingsRewardsEn from "./messages/settings-rewards.en.json";
 import settingsRewardsVi from "./messages/settings-rewards.vi.json";
 import settingsStaffEn from "./messages/settings-staff.en.json";
@@ -92,6 +93,7 @@ export type MessageKey =
 	| keyof typeof settingsRewardsVi
 	| keyof typeof settingsNotifyVi
 	| keyof typeof settingsDigestVi
+	| keyof typeof settingsOrderingVi
 	| keyof typeof loyaltyVi
 	| keyof typeof operationsVi
 	| keyof typeof operationsAnnouncementsVi
@@ -135,6 +137,7 @@ const settingsFilePrefixes = [
 	"settings.rewards.",
 	"settings.notify.",
 	"settings.digest.",
+	"settings.ordering.",
 ] as const;
 
 const reportFilePrefixes = [

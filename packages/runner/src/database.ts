@@ -1,13 +1,26 @@
 import type { IposDataSource } from "./ipos-source.js";
 import type { LoyaltyDatabase } from "./loyalty.js";
+import type { OnlineMenuDatabase } from "./online-menu.js";
 
 export type TicketSource = "schedule" | "manual";
+
+/**
+ * What a ticket asks for: an incremental run of its store, or (ADR-058 phase 3, request_catalogue_refresh) one
+ * master-data run of its store's POS account.
+ */
+export type TicketKind = "incremental" | "master_data";
+
+export function ticketKindOf(value: unknown): TicketKind {
+	return value === "master_data" ? "master_data" : "incremental";
+}
 
 export interface IncrementalTicket {
 	tenantId: string;
 	storeId: string;
 	dueAt: string;
 	source: TicketSource;
+	/** Absent on a ticket of a database before the master-data kind: an incremental run. */
+	kind?: TicketKind;
 }
 
 export interface RunnerDatabase {
@@ -26,6 +39,7 @@ export interface RunnerDatabase {
 		source: IposDataSource,
 	): Promise<IposDataSource | null>;
 	reconcileLoyalty?: LoyaltyDatabase["reconcileLoyalty"];
+	onlineMenuDrift?: OnlineMenuDatabase["onlineMenuDrift"];
 }
 
 export const TICKET_PATTERN =

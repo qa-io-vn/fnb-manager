@@ -44,6 +44,13 @@ import {
 	runFailedNotification,
 	staleSyncNotification,
 } from "./notifier.js";
+import {
+	type OnlineMenuStepOutcome,
+	onlineMenuDatabaseOf,
+	onlineMenuDriftSafely,
+	onlineMenuLine,
+	onlineMenuWorthLogging,
+} from "./online-menu.js";
 
 export type SkipReason =
 	| "store_unknown"
@@ -73,6 +80,7 @@ export type IncrementalStoreOutcome =
 			httpRequests: number;
 			ipos: IposApiMode | null;
 			loyalty?: LoyaltyStepOutcome;
+			onlineMenu?: OnlineMenuStepOutcome;
 	  };
 
 export interface IncrementalStoreRunInput {
@@ -157,8 +165,8 @@ async function recordFailedRun(
 	return runId;
 }
 
-async function sourceRefusal(
-	input: IncrementalStoreRunInput,
+export async function sourceRefusal(
+	input: Pick<IncrementalStoreRunInput, "database" | "environment" | "redact">,
 	tenantId: string,
 ): Promise<string | null> {
 	try {
@@ -340,6 +348,16 @@ export async function runIncrementalStore(
 		if (loyalty.status !== "skipped" || loyalty.reason !== "not_wired") {
 			log(`${label} ${loyaltyLine(loyalty)}`);
 		}
+		const onlineMenu = await onlineMenuDriftSafely(
+			onlineMenuDatabaseOf(input.database),
+			account.tenant_id,
+			summary.window,
+			now(),
+			input.redact,
+		);
+		if (onlineMenuWorthLogging(onlineMenu)) {
+			log(`${label} ${onlineMenuLine(onlineMenu)}`);
+		}
 		return {
 			kind: "ran",
 			label,
@@ -348,6 +366,7 @@ export async function runIncrementalStore(
 			httpRequests: session.httpRequests(),
 			ipos: session.ipos,
 			loyalty,
+			onlineMenu,
 		};
 	} catch (error) {
 		if (error instanceof IncrementalRunError) {

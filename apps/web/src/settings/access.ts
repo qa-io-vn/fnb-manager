@@ -18,7 +18,11 @@ export type SettingsArea =
 	| "loyalty"
 	| "rewards"
 	| "rewardApproval"
-	| "loyaltyConfirmation";
+	| "loyaltyConfirmation"
+	| "onlineMenu"
+	| "onlineMenuSeed"
+	| "orderingStore"
+	| "storeTables";
 
 export type ReadOnlyReason =
 	| "notMember"
@@ -123,6 +127,14 @@ const AREA_ACCESS: Readonly<
 	rewards: rolesAccess,
 	rewardApproval: unlimitedOwnerAccess,
 	loyaltyConfirmation: storeOwnerAccess,
+	/** online_menu_sections and online_menu_items: brand-wide rows, owners and managers with every store */
+	onlineMenu: rolesAccess,
+	/** seed_online_menu: an owner with every store */
+	onlineMenuSeed: unlimitedOwnerAccess,
+	/** ordering_store_settings, ordering_closures, online_menu_store_items: owners and managers of the store */
+	orderingStore: storeProfileAccess,
+	/** store_tables, table_qr_links, rotate_table_qr: owners and managers of the store */
+	storeTables: storeProfileAccess,
 };
 
 export function settingsAccess(
@@ -153,6 +165,24 @@ export function staffRowAccess(
 	if (storeIds.length === 0) return denied("scope");
 	for (const storeId of storeIds) {
 		const store = settingsAccess("staff", membership, storeId);
+		if (!store.canWrite) return store;
+	}
+	return ALLOWED;
+}
+
+/**
+ * request_catalogue_refresh: an owner or manager whose scope holds every store of the POS account (a store-limited
+ * manager of an account with two stores may not run a master-data pull that changes both).
+ */
+export function catalogueRefreshAccess(
+	membership: Membership | null | undefined,
+	accountStoreIds: readonly string[],
+): SettingsAccess {
+	const page = staffPageAccess(membership);
+	if (!page.canWrite) return page;
+	if (accountStoreIds.length === 0) return denied("scope");
+	for (const storeId of accountStoreIds) {
+		const store = settingsAccess("orderingStore", membership, storeId);
 		if (!store.canWrite) return store;
 	}
 	return ALLOWED;

@@ -49,6 +49,8 @@
 	"settings.page.manualData": "Manual data",
 	"settings.page.store": "Stores",
 	"settings.page.thresholds": "Report thresholds",
+	"settings.page.onlineMenu": "Online menu",
+	"settings.page.tables": "Tables & QR codes",
 	"settings.placeholder.body": "The {page} page comes in phase {phase} of the roadmap.",
 	"settings.placeholder.title": "This page is being built",
 	"settings.readOnly.notMember": "This login is not a member of the business on screen, so you can only read.",

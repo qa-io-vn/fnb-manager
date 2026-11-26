@@ -1,10 +1,19 @@
 import { CompositeNotifier } from "@fnb/notify/outbox";
-import type { Notification } from "@fnb/runner";
+import {
+	type IncrementalTicket,
+	type IposDataSource,
+	MemoryNotifier,
+	type Notification,
+	type RunnerDatabase,
+} from "@fnb/runner";
+import { createRedactor, InMemorySyncRepository } from "@fnb/sync";
 import {
 	functionRedactor,
 	handleRequest,
 	notifySecretVariables,
+	type RunContext,
 	runNotifier,
+	runTicket,
 	secretSources,
 } from "./handler.ts";
 
@@ -129,6 +138,152 @@ Deno.test("a failing outbox write rejects the composite so notifySafely logs it"
 	}
 	assert(rejected, "the composite reports the failed member");
 	assertEquals(lines.length, 1, "the console line is still written");
+});
+
+// ADR-058 phase 3: the claimed ticket's kind decides the run. These run on in-memory doubles and the mock
+// connector, so no database and no POS is reached. Decision table: kind master_data, kind incremental, kind
+// absent (a ticket of a database before the kind); account active or paused.
+class FakeRunnerDatabase implements RunnerDatabase {
+	readonly drifts: string[] = [];
+	async claimIncrementalTicket(): Promise<IncrementalTicket | null> {
+		return null;
+	}
+	async storeWatched(): Promise<boolean> {
+		return true;
+	}
+	async syncGapMinutes(): Promise<number | null> {
+		return null;
+	}
+	async longestSyncGapMinutes(): Promise<number | null> {
+		return null;
+	}
+	async incrementalScheduleEnabled(): Promise<boolean> {
+		return true;
+	}
+	async iposSource(): Promise<IposDataSource | null> {
+		return null;
+	}
+	async claimIposSource(): Promise<IposDataSource | null> {
+		return null;
+	}
+	async onlineMenuDrift(tenantId: string) {
+		this.drifts.push(tenantId);
+		return { items_flagged: 0 };
+	}
+}
+
+async function ticketBed(status: "active" | "paused" = "active") {
+	const repository = new InMemorySyncRepository({
+		now: () => new Date("2026-11-05T03:00:00.000Z"),
+	});
+	const tenant = repository.addTenant("tenant-ticket");
+	const account = await repository.upsertAccount({
+		tenant_id: tenant.id,
+		connector: "mock",
+		account_key: "account-ticket",
+		display_name: "Ticket account",
+	});
+	if (status === "paused") {
+		await repository.updateAccountStatus(account.id, "paused", ["active"]);
+	}
+	const store = repository.addStore(account, {
+		external_id: "MOCK-S1",
+		name: "Synthetic store",
+		address: null,
+		timezone: "Asia/Ho_Chi_Minh",
+		business_day_start_minutes: 0,
+		opened_on: "2024-01-01",
+		raw: null,
+	});
+	const lines: string[] = [];
+	const context: RunContext = {
+		environment: {},
+		entries: [{ key: "account-ticket", connector: "mock", seed: 7 }],
+		redact: createRedactor(),
+		log: (line) => lines.push(line),
+		startedAt: performance.now(),
+		budget: { wallClockMs: 120_000, cpuMs: 120_000 },
+	};
+	const database = new FakeRunnerDatabase();
+	const stores = { repository, database, notifier: new MemoryNotifier() };
+	const ticket = (kind?: "incremental" | "master_data"): IncrementalTicket => ({
+		tenantId: tenant.id,
+		storeId: store.id,
+		dueAt: "2026-11-05T03:00:00.000Z",
+		source: "manual",
+		...(kind === undefined ? {} : { kind }),
+	});
+	return { repository, database, context, stores, ticket, lines };
+}
+
+Deno.test("a master-data ticket refreshes the account's catalogue once and runs no incremental sync", async () => {
+	const bed = await ticketBed();
+
+	const report = await runTicket(
+		bed.context,
+		bed.stores,
+		bed.ticket("master_data"),
+	);
+
+	assertEquals(
+		[report.outcome, report.kind, report.status],
+		["ran", "master_data", "succeeded"],
+		"report",
+	);
+	const tables = report.tables as Record<string, number>;
+	assertEquals(tables.item_option_groups, 3, "option groups written");
+	assert((tables.items ?? 0) > 0, "items written");
+	assertEquals(
+		bed.repository.tables.runs.map((run) => [run.kind, run.triggered_by]),
+		[["master_data", "manual"]],
+		"one master-data run, no incremental run",
+	);
+	assertEquals(
+		bed.database.drifts.length,
+		0,
+		"no drift check after a catalogue run",
+	);
+	assert(
+		bed.lines.some((line) => line.includes("master data: succeeded")),
+		"the outcome is logged",
+	);
+});
+
+Deno.test("an incremental ticket, with or without a kind, runs the store's incremental sync", async () => {
+	for (const kind of ["incremental", undefined] as const) {
+		const bed = await ticketBed();
+
+		const report = await runTicket(bed.context, bed.stores, bed.ticket(kind));
+
+		assertEquals(report.outcome, "ran", `outcome (${kind ?? "no kind"})`);
+		assertEquals(
+			bed.repository.tables.runs.map((run) => run.kind),
+			["incremental"],
+			`run kinds (${kind ?? "no kind"})`,
+		);
+		assertEquals(
+			bed.database.drifts.length,
+			1,
+			"the drift check follows the sync",
+		);
+	}
+});
+
+Deno.test("a master-data ticket of a paused account is skipped without a POS call", async () => {
+	const bed = await ticketBed("paused");
+
+	const report = await runTicket(
+		bed.context,
+		bed.stores,
+		bed.ticket("master_data"),
+	);
+
+	assertEquals(
+		[report.outcome, report.reason],
+		["skipped", "account_paused"],
+		"report",
+	);
+	assertEquals(bed.repository.tables.runs.length, 0, "no run opened");
 });
 
 Deno.test("a request without a ticket is refused before any connection", async () => {

@@ -1,9 +1,10 @@
 import type { BusinessDateWindow } from "@fnb/connector-core";
 import type { ISql } from "postgres";
-import type {
-	IncrementalTicket,
-	RunnerDatabase,
-	TicketSource,
+import {
+	type IncrementalTicket,
+	type RunnerDatabase,
+	type TicketSource,
+	ticketKindOf,
 } from "../database.js";
 import type { IposDataSource } from "../ipos-source.js";
 import type {
@@ -11,6 +12,7 @@ import type {
 	LoyaltyCounts,
 	LoyaltyDatabase,
 } from "../loyalty.js";
+import type { OnlineMenuCounts, OnlineMenuDatabase } from "../online-menu.js";
 
 const MISSING_OBJECT_CODES = new Set(["42P01", "42883"]);
 
@@ -28,6 +30,7 @@ interface TicketRow {
 	store_id: string;
 	due_at: Date;
 	source: TicketSource;
+	kind?: string | null;
 }
 
 function countsOnly(value: unknown): LoyaltyCounts {
@@ -42,7 +45,9 @@ function countsOnly(value: unknown): LoyaltyCounts {
 	return counts;
 }
 
-export class PostgresRunnerDatabase implements RunnerDatabase, LoyaltyDatabase {
+export class PostgresRunnerDatabase
+	implements RunnerDatabase, LoyaltyDatabase, OnlineMenuDatabase
+{
 	private readonly sql: ISql;
 
 	constructor(sql: ISql) {
@@ -52,15 +57,17 @@ export class PostgresRunnerDatabase implements RunnerDatabase, LoyaltyDatabase {
 	async claimIncrementalTicket(
 		ticket: string,
 	): Promise<IncrementalTicket | null> {
+		// select * keeps one statement valid before and after the master-data kind (ADR-058 phase 3): a database
+		// whose claim function has no kind column answers incremental tickets only.
 		const rows = await this.sql<TicketRow[]>`
-			select tenant_id, store_id, due_at, source
-			from app.claim_incremental_sync_ticket(${ticket}::uuid)
+			select * from app.claim_incremental_sync_ticket(${ticket}::uuid)
 		`;
 		const [row] = rows;
 		return row
 			? {
 					tenantId: row.tenant_id,
 					storeId: row.store_id,
+					kind: ticketKindOf(row.kind),
 					dueAt: row.due_at.toISOString(),
 					source: row.source,
 				}
@@ -147,6 +154,26 @@ export class PostgresRunnerDatabase implements RunnerDatabase, LoyaltyDatabase {
 				return null;
 			}
 			return countsOnly(row.counts);
+		} catch (error) {
+			if (isMissingObject(error)) {
+				return null;
+			}
+			throw error;
+		}
+	}
+
+	async onlineMenuDrift(
+		tenantId: string,
+		window: BusinessDateWindow,
+		at: Date,
+	): Promise<OnlineMenuCounts | null> {
+		try {
+			const [row] = await this.sql<{ counts: unknown }[]>`
+				select app.online_menu_drift(
+					${tenantId}::uuid, ${window.fromDate}::date, ${window.toDate}::date, ${at.toISOString()}::timestamptz
+				) as counts
+			`;
+			return countsOnly(row?.counts);
 		} catch (error) {
 			if (isMissingObject(error)) {
 				return null;

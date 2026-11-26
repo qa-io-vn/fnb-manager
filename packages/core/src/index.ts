@@ -104,6 +104,25 @@ export {
 	sumMoney,
 } from "./rules/money.js";
 export {
+	ACCEPTING_REASONS,
+	type AcceptingDecision,
+	type AcceptingInput,
+	type AcceptingReason,
+	acceptingDecision,
+	formatOrderNumber,
+	isChargeablePrice,
+	lastOrderAt,
+	MAX_ONLINE_PRICE,
+	ORDER_LINE_LIMITS,
+	ORDER_TYPES,
+	type OrderType,
+	onlineItemPrice,
+	orderLineTotal,
+	type PosPrices,
+	STAFF_PRESENCE_SECONDS,
+	staffPresent,
+} from "./rules/ordering.js";
+export {
 	classifyPaymentKind,
 	DEFAULT_PAYMENT_KIND_RULES,
 	type PaymentKindOptions,
@@ -153,6 +172,7 @@ export {
 	type CanonicalItemClass,
 	type CanonicalItemType,
 	type CanonicalModifier,
+	type CanonicalOptionGroup,
 	type CanonicalPackage,
 	type CanonicalPaymentMethod,
 	type CanonicalPromotion,
@@ -162,10 +182,12 @@ export {
 	canonicalItemSchema,
 	canonicalItemTypeSchema,
 	canonicalModifierSchema,
+	canonicalOptionGroupSchema,
 	canonicalPackageSchema,
 	canonicalPaymentMethodSchema,
 	canonicalPromotionSchema,
 	canonicalSourceSchema,
+	OPTION_GROUP_MAX_SELECT,
 } from "./schemas/catalog.js";
 export { type IsoDate, isoDate } from "./schemas/common.js";
 export {

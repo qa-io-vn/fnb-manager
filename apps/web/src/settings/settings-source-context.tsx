@@ -15,6 +15,7 @@ import type { CustomerSource, LoyaltySource } from "../loyalty/source";
 import type { OperationsSource } from "../operations/source";
 import type { ManualSettingsSource } from "./manual/source";
 import type { NotifySource } from "./notify/source";
+import type { OrderingSource } from "./ordering/source";
 import type { RewardsSource } from "./rewards/source";
 import type { SettingsSource } from "./source";
 import type { StaffSettingsSource } from "./staff/source";
@@ -28,6 +29,7 @@ export interface SettingsSources {
 	readonly customers?: CustomerSource | null;
 	readonly rewards?: RewardsSource | null;
 	readonly notify?: NotifySource | null;
+	readonly ordering?: OrderingSource | null;
 }
 
 export type SettingsSourceState =
@@ -71,13 +73,14 @@ export async function loadDemoSettingsSource(): Promise<SettingsSources> {
 		notify: notify.createDemoNotifySource({
 			storeIds: engine.demoStoreIds(),
 		}),
+		ordering: null,
 	};
 }
 
 export async function loadSupabaseSettingsSource(
 	client: SupabaseClient,
 ): Promise<SettingsSources> {
-	const [live, manual, staff, operations, loyalty, rewards, notify] =
+	const [live, manual, staff, operations, loyalty, rewards, notify, ordering] =
 		await Promise.all([
 			import("./supabase-settings-source"),
 			import("./manual/supabase-manual-source"),
@@ -86,6 +89,7 @@ export async function loadSupabaseSettingsSource(
 			import("../loyalty/supabase-loyalty-source"),
 			import("./rewards/supabase-rewards-source"),
 			import("./notify/supabase-notify-source"),
+			import("./ordering/supabase-ordering-source"),
 		]);
 	return {
 		source: live.createSupabaseSettingsSource(client),
@@ -96,6 +100,7 @@ export async function loadSupabaseSettingsSource(
 		customers: loyalty.createSupabaseCustomerSource(client),
 		rewards: rewards.createSupabaseRewardsSource(client),
 		notify: notify.createSupabaseNotifySource(client),
+		ordering: ordering.createSupabaseOrderingSource(client),
 	};
 }
 

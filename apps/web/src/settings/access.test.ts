@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	catalogueRefreshAccess,
 	type SettingsArea,
 	settingsAccess,
 	staffPageAccess,
@@ -317,6 +318,42 @@ describe("settingsAccess", () => {
 			viewer: "ownerOnly ownerOnly ownerOnly",
 			publisher: "ownerOnly ownerOnly ownerOnly",
 		},
+		onlineMenu: {
+			owner: "write write write",
+			"store-limited owner": "scope scope scope",
+			manager: "write write write",
+			"store-limited manager": "scope scope scope",
+			staff: "role role role",
+			viewer: "role role role",
+			publisher: "role role role",
+		},
+		onlineMenuSeed: {
+			owner: "write write write",
+			"store-limited owner": "ownerOnly ownerOnly ownerOnly",
+			manager: "ownerOnly ownerOnly ownerOnly",
+			"store-limited manager": "ownerOnly ownerOnly ownerOnly",
+			staff: "ownerOnly ownerOnly ownerOnly",
+			viewer: "ownerOnly ownerOnly ownerOnly",
+			publisher: "ownerOnly ownerOnly ownerOnly",
+		},
+		orderingStore: {
+			owner: "write write write",
+			"store-limited owner": "scope write scope",
+			manager: "write write write",
+			"store-limited manager": "scope write scope",
+			staff: "role role role",
+			viewer: "role role role",
+			publisher: "role role role",
+		},
+		storeTables: {
+			owner: "write write write",
+			"store-limited owner": "scope write scope",
+			manager: "write write write",
+			"store-limited manager": "scope write scope",
+			staff: "role role role",
+			viewer: "role role role",
+			publisher: "role role role",
+		},
 	};
 
 	it.each(
@@ -390,6 +427,25 @@ describe("settingsAccess", () => {
 		"lets the %s change a roster row of the stores %j: %s",
 		(login, storeIds, outcome) => {
 			const access = staffRowAccess(logins[login], storeIds);
+			expect(access.canWrite ? "write" : access.reason).toBe(outcome);
+		},
+	);
+
+	it.each([
+		["owner", [store, other], "write"],
+		["store-limited owner", [store], "write"],
+		["store-limited owner", [store, other], "scope"],
+		["manager", [store, other], "write"],
+		["store-limited manager", [store], "write"],
+		["store-limited manager", [store, other], "scope"],
+		["store-limited manager", [], "scope"],
+		["staff", [store], "role"],
+		["viewer", [store], "role"],
+		["publisher", [store], "role"],
+	] as const)(
+		"lets the %s refresh the catalogue of a POS account with the stores %j: %s",
+		(login, storeIds, outcome) => {
+			const access = catalogueRefreshAccess(logins[login], storeIds);
 			expect(access.canWrite ? "write" : access.reason).toBe(outcome);
 		},
 	);

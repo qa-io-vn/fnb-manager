@@ -144,7 +144,7 @@ A date the guard refuses, and every date after it, is handed off: the run closes
 
 ### Edge Function `sync-incremental`
 
-`supabase/functions/sync-incremental` (`index.ts`, `handler.ts`, `postgres-socket.ts` and the generated `deno.json`) is thin: it accepts `POST` with `{"ticket": "<uuid>"}`, claims the ticket in the database (`app.claim_incremental_sync_ticket`), answers 401 for an unknown, used or expired ticket, and runs `runIncrementalStore` for the ticket's store. A scheduled call is answered `202 {"accepted": true}` immediately and the run continues under `EdgeRuntime.waitUntil`; `{"ticket": "…", "wait": true}` runs first and answers with the run's report instead. The report and every log line carry counts only: the account by its position in `POS_ACCOUNTS_JSON` ("account 2"), the store by its position in the account ("store 1"), no store name, account key, external id or amount.
+`supabase/functions/sync-incremental` (`index.ts`, `handler.ts`, `postgres-socket.ts` and the generated `deno.json`) is thin: it accepts `POST` with `{"ticket": "<uuid>"}`, claims the ticket in the database (`app.claim_incremental_sync_ticket`), answers 401 for an unknown, used or expired ticket, and runs `runIncrementalStore` for the ticket's store (or, for a `master_data` ticket, one master-data run of its account; see "Schedule"). A scheduled call is answered `202 {"accepted": true}` immediately and the run continues under `EdgeRuntime.waitUntil`; `{"ticket": "…", "wait": true}` runs first and answers with the run's report instead. The report and every log line carry counts only: the account by its position in `POS_ACCOUNTS_JSON` ("account 2"), the store by its position in the account ("store 1"), no store name, account key, external id or amount.
 
 | Environment | Source |
 |---|---|
@@ -181,6 +181,8 @@ Retention keeps the Free-plan database from growing with the schedule (`app.prun
 
 `select app.issue_incremental_sync_ticket('<store id>');` issues a manual ticket for one store whether or not the schedule is enabled; post it to the function (with `"wait": true` to see the report) to run that store now. The run is recorded with `triggered_by = manual`, scheduled runs with `schedule`.
 
+A ticket has a kind (ADR-058 phase 3): `incremental`, or `master_data`, which `request_catalogue_refresh` issues for one store of a POS account. The claim answers the kind, and the function then runs `runMasterDataForStore` (`@fnb/runner`): one master-data run of the store's account, the engine call of `fnb sync master`, skipped for a paused or `auth_failed` account; its report carries `kind: master_data`, the status, the stores discovered and the rows per table. A claim function without the kind (a database before the migration) answers incremental tickets only, because the runner reads the claim with `select *`.
+
 ### Notifier and dead-man's switch
 
 `Notifier` (`@fnb/runner`) is one method, `notify(notification)`. A notification has a kind (`run_failed`, `auth_failed`, `sync_stale`), a severity, a subject (tenant, account, store and run ids, for a channel to route by; never printed by the console channel), an identifier-free label and message, and count-only facts. `ConsoleNotifier` writes one redacted line per notification (stderr in the CLI, the function log in the Edge Function); `notifySafely` keeps a failing channel from failing the run. Phase 12 adds the real channels, the rules and their cool-down; until then every evaluation that finds a stale store logs it again.
@@ -201,6 +203,12 @@ A successful sync for this purpose is a `succeeded` run of the store's account t
 ### Loyalty step after a run
 
 Every run that wrote sales ends with `app.reconcile_loyalty` over its business days (the runner's `reconcileLoyaltySafely`; `fnb loyalty reconcile` and `fnb loyalty nightly` run the same step), which does nothing for a tenant without an active programme. Its rail part (phase 16b, [schema.md](schema.md#till-side-rails-phase-16b)) first recognises what each synced invoice carries of the store's rail (`app.recognise_rail_events`: member phone, pool or redemption code, callback sale, discount entry, 0-price line, CRM promotion line; count `rail_evidence`), so a rail switch needs no code change, then confirms answered callback sales (`callback_confirmed`, `callback_earned`) and marks the pool codes found on invoices as used (`pool_codes_used`). The run report and the log line carry these counts only.
+
+### Online-menu drift step after a run
+
+Next to the loyalty step, every incremental run and every window run that wrote sales calls `app.online_menu_drift(tenant, from, to, at)` over the same business days (the runner's `onlineMenuDriftSafely`, ADR-058 phase 3): a synced sale line whose menu price differs from the item's online price hides that item at that store until the catalogue is refreshed, and raises the owner's alert. The step never fails the sync (NFR-AVL-04): a database without the function is `skipped (not_installed)`, an error is `failed` with a redacted message. The incremental report carries `online_menu` with the counts; a log line is written only when the step failed or found drift.
+
+The master-data run writes the POS option groups next to the rest of the catalogue: `item_option_groups` upserted like the other catalogue tables (a group the POS no longer lists turns inactive), and the account's `item_option_group_options` and `item_option_group_targets` deleted and written again in the same transaction. A catalogue without `optionGroups` leaves the three tables as they are, and so does a database without them, so the rest of the catalogue still syncs before the migration.
 
 ## Real or fake iPOS
 
@@ -241,6 +249,7 @@ Configuration comes from the environment and, when present, the repository's `.e
 | `fnb sync master` | `--account <key> [--tenant <slug>]` |
 | `fnb bootstrap` | `[--tenant <slug>] [--name <name>] [--email <address>] [--max-months <n>] [--stop-after-empty <n>]`; `pnpm db:load-real` runs it with `CI=1` |
 | `fnb ipos-snapshot from-db` | `--tenant <slug> [--account <key>]` |
+| `fnb online-menu check` | `--tenant <slug> [--days <1-366>]`; reads the database only, in a read-only transaction, and prints counts: option groups, options, targets, and the completed sale lines per channel that disagree with the online price precedence (ADR-058 phase 3) |
 | `fnb status` | `[--tenant <slug>]` |
 | `fnb doctor` | none |
 | `fnb mask-credentials` | none; prints the masks on GitHub Actions |

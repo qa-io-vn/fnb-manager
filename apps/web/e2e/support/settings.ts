@@ -12,6 +12,8 @@ export const settingsSlugs = [
 	"khach-hang-than-thiet",
 	"canh-bao",
 	"ban-tin",
+	"thuc-don-truc-tuyen",
+	"ban-va-ma-qr",
 ] as const;
 
 export type SettingsSlug = (typeof settingsSlugs)[number];

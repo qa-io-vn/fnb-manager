@@ -11,7 +11,9 @@ export type SettingsPageId =
 	| "checklists"
 	| "loyalty"
 	| "alerts"
-	| "digests";
+	| "digests"
+	| "onlineMenu"
+	| "tables";
 
 export interface SettingsPageEntry {
 	readonly id: SettingsPageId;
@@ -114,6 +116,24 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
 		phase: "12",
 		status: "built",
 		load: () => import("../pages/settings/ban-tin-page"),
+	},
+	{
+		id: "onlineMenu",
+		slug: "thuc-don-truc-tuyen",
+		titleKey: "settings.page.onlineMenu",
+		phase: "ADR-058",
+		status: "built",
+		load: () => import("../pages/settings/thuc-don-truc-tuyen-page"),
+		managersOnly: true,
+	},
+	{
+		id: "tables",
+		slug: "ban-va-ma-qr",
+		titleKey: "settings.page.tables",
+		phase: "ADR-058",
+		status: "built",
+		load: () => import("../pages/settings/ban-va-ma-qr-page"),
+		managersOnly: true,
 	},
 ];
 

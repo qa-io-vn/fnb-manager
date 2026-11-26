@@ -39,7 +39,9 @@ export {
 	isTicket,
 	type RunnerDatabase,
 	TICKET_PATTERN,
+	type TicketKind,
 	type TicketSource,
+	ticketKindOf,
 } from "./database.js";
 export {
 	type BusinessDayBounds,
@@ -95,6 +97,14 @@ export {
 	windowDays,
 } from "./loyalty.js";
 export {
+	type MasterDataRunInput,
+	type MasterDataSkipReason,
+	type MasterDataStoreOutcome,
+	masterDataOutcomeLine,
+	masterDataOutcomeReport,
+	runMasterDataForStore,
+} from "./master-data-run.js";
+export {
 	authFailedNotification,
 	ConsoleNotifier,
 	formatNotification,
@@ -111,6 +121,15 @@ export {
 	runFailedNotification,
 	staleSyncNotification,
 } from "./notifier.js";
+export {
+	type OnlineMenuCounts,
+	type OnlineMenuDatabase,
+	type OnlineMenuStepOutcome,
+	onlineMenuDatabaseOf,
+	onlineMenuDriftSafely,
+	onlineMenuLine,
+	onlineMenuWorthLogging,
+} from "./online-menu.js";
 export { outcomeLine, outcomeReport } from "./report.js";
 export {
 	accountSecretValues,

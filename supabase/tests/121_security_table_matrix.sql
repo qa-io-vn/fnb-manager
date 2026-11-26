@@ -273,6 +273,28 @@ insert into public.oa_users (tenant_id, oa_id, oa_user_id, following, followed_a
 select tenant_a, oa_a, 'syn-oa-user-121', true, now() - interval '2 days', (select id from ids where name = 'c_a1'), now() - interval '1 day' from fx;
 insert into public.zalo_identities (tenant_id, zalo_app_id, zalo_user_id, user_id, display_name)
 select tenant_a, app_a, 'syn-zalo-121-staff', staff_u, 'Nhân viên' from fx;
+-- ADR-058: online menu rows in both tenants and at both A stores.
+insert into public.items (tenant_id, pos_account_id, external_id, name, list_price)
+select tenant_a, account_a, 'SM121-ITEM', 'Synthetic item A', 30000 from fx union all
+select tenant_b, account_b, 'SM121-ITEM', 'Synthetic item B', 30000 from fx;
+insert into public.online_menu_sections (tenant_id, brand_id, name)
+select tenant_a, brand_a, 'Đồ uống' from fx union all
+select tenant_b, brand_b, 'Đồ uống' from fx;
+insert into public.online_menu_items (tenant_id, brand_id, pos_account_id, item_external_id, section_id, visible)
+select s.tenant_id, s.brand_id, case when s.tenant_id = fx.tenant_a then fx.account_a else fx.account_b end, 'SM121-ITEM', s.id, true
+from public.online_menu_sections s cross join fx where s.tenant_id in (fx.tenant_a, fx.tenant_b);
+insert into public.online_menu_store_items (tenant_id, store_id, pos_account_id, item_external_id, offered)
+select tenant_a, store_a1, account_a, 'SM121-ITEM', true from fx union all
+select tenant_a, store_a2, account_a, 'SM121-ITEM', false from fx union all
+select tenant_b, store_b1, account_b, 'SM121-ITEM', true from fx;
+insert into public.ordering_store_settings (store_id, tenant_id, enabled)
+select store_a1, tenant_a, true from fx union all
+select store_a2, tenant_a, false from fx union all
+select store_b1, tenant_b, true from fx;
+insert into public.ordering_closures (tenant_id, store_id, starts_on, ends_on, reason)
+select tenant_a, store_a1, date '2027-01-01', date '2027-01-02', 'Nghỉ' from fx union all
+select tenant_a, store_a2, date '2027-01-01', date '2027-01-02', 'Nghỉ' from fx union all
+select tenant_b, store_b1, date '2027-01-01', date '2027-01-02', 'Nghỉ' from fx;
 
 -- Who reads what (docs/security.md 5.3, docs/api.md section 4). Reader groups:
 --   data: owner, owner_a1, manager, manager_a1, viewer, staff, staff_a2 (and owner_b in tenant B)
@@ -324,7 +346,13 @@ insert into tables_in_scope (tbl, readers, scoped, own, writers) values
   ('loyalty_counter_codes', 'nobody', false, null, '{}'),
   ('bill_captures', 'omv', true, null, '{}'),
   ('bill_confirmations', 'om', false, null, '{}'),
-  ('bill_audits', 'om', true, null, '{}');
+  ('bill_audits', 'om', true, null, '{}'),
+  -- ADR-058: the online menu and ordering settings (docs/security.md 5.3, deep dive 10.1).
+  ('online_menu_sections', 'omv', false, null, '{owner,manager}'),
+  ('online_menu_items', 'omv', false, null, '{owner,manager}'),
+  ('online_menu_store_items', 'omv', true, null, '{owner,owner_a1,manager,manager_a1}'),
+  ('ordering_store_settings', 'omv', true, null, '{owner,owner_a1,manager,manager_a1}'),
+  ('ordering_closures', 'omv', true, null, '{owner,owner_a1,manager,manager_a1}');
 
 create function pg_temp.signature_sql(p_table text, p_filter text default 'true')
 returns text
@@ -438,7 +466,7 @@ create temp table tables_found as
 select c.relname::text as tbl
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relkind in ('r', 'p', 'v')
-  and c.relname ~ '(loyalty|coupon|membership|stamps|checkin|claim|redemption|customer|consent|data_subject|outbound|notification|^oa|zalo|mini_app|brand|zbs|^bill_)';
+  and c.relname ~ '(loyalty|coupon|membership|stamps|checkin|claim|redemption|customer|consent|data_subject|outbound|notification|^oa|zalo|mini_app|brand|zbs|^bill_|online_menu|ordering|order|store_tables|item_option)';
 
 select plan((select count(*)::integer from read_cells) + (select count(*)::integer from write_cells) + 4);
 

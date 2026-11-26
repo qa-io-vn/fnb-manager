@@ -13,6 +13,7 @@ import { notifyJobFailedCommand } from "./notify-job.js";
 import { notifyLinkCommand, notifyUnlinkCommand } from "./notify-link.js";
 import { notifyOpsCommands } from "./notify-ops.js";
 import { onboardCommand } from "./onboard.js";
+import { onlineMenuCheckCommand } from "./online-menu-check.js";
 import { photosPruneCommand } from "./photos.js";
 import { publishPlanCommand } from "./publish-plan.js";
 import type { CommandSpec } from "./spec.js";
@@ -27,6 +28,7 @@ export const COMMANDS: readonly CommandSpec[] = [
 	...syncCommands,
 	bootstrapCommand,
 	...iposSnapshotCommands,
+	onlineMenuCheckCommand,
 	statusCommand,
 	doctorCommand,
 	maskCommand,
