@@ -655,7 +655,11 @@ export function createOrderingWorld(
 			};
 		}
 		if (typeof request.voucher === "string") {
-			const terms = offers.price(request.voucher, priced.lines, priced.subtotal);
+			const terms = offers.price(
+				request.voucher,
+				priced.lines,
+				priced.subtotal,
+			);
 			if (!terms.ok) return terms;
 			return {
 				ok: true,
@@ -1299,7 +1303,8 @@ export function createOrderingWorld(
 								from: "unpaid",
 								to: "paid",
 								at,
-								reason_code: discounted.voucherId === null ? "reward" : "voucher",
+								reason_code:
+									discounted.voucherId === null ? "reward" : "voucher",
 								amount: 0,
 							},
 						]
@@ -1308,9 +1313,12 @@ export function createOrderingWorld(
 			stampsCounted: false,
 		};
 		orders.push(order);
-		if (discounted.voucherId !== null) offers.hold(discounted.voucherId, order.id);
+		if (discounted.voucherId !== null)
+			offers.hold(discounted.voucherId, order.id);
 		if (discounted.rewardId !== null) {
-			const index = rewards.findIndex((reward) => reward.id === discounted.rewardId);
+			const index = rewards.findIndex(
+				(reward) => reward.id === discounted.rewardId,
+			);
 			const [reward] = rewards.splice(index, 1);
 			if (reward !== undefined)
 				usedRewards.push({ ...reward, used_at: at, order_id: order.id });
@@ -1348,12 +1356,12 @@ export function createOrderingWorld(
 			reward: askedReward
 				? discounted?.ok === true
 					? "applied"
-					: (discounted as { refusal?: string } | null)?.refusal ?? null
+					: ((discounted as { refusal?: string } | null)?.refusal ?? null)
 				: null,
 			voucher: askedVoucher
 				? discounted?.ok === true
 					? "applied"
-					: (discounted as { refusal?: string } | null)?.refusal ?? null
+					: ((discounted as { refusal?: string } | null)?.refusal ?? null)
 				: null,
 			voucher_detail:
 				askedVoucher && discounted?.ok === false ? discounted.detail : null,
@@ -1516,7 +1524,9 @@ export function createOrderingWorld(
 		// C13: a cancelled order gives its voucher and its stamp reward back; a completed one uses its voucher
 		if (to === "cancelled") {
 			offers.release(order.id);
-			const index = usedRewards.findIndex((reward) => reward.order_id === order.id);
+			const index = usedRewards.findIndex(
+				(reward) => reward.order_id === order.id,
+			);
 			if (index >= 0) {
 				const [reward] = usedRewards.splice(index, 1);
 				if (reward !== undefined)

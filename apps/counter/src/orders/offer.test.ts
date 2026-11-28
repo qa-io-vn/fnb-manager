@@ -86,20 +86,32 @@ describe("the words of an order's discount", () => {
 	it("name a voucher's offer, or say Ưu đãi without its name", () => {
 		expect(offerWords(order(), vt)).toBe("Ưu đãi Giảm cuối tuần");
 		expect(
-			offerWords(order({ offer: { kind: "voucher", name: null, amount: 12000 } }), vt),
+			offerWords(
+				order({ offer: { kind: "voucher", name: null, amount: 12000 } }),
+				vt,
+			),
 		).toBe("Ưu đãi");
 		expect(offerWords(order(), et)).toBe("Offer Giảm cuối tuần");
 	});
 
 	it("name the stamp card's gift, with or without its name", () => {
 		expect(
-			offerWords(order({ offer: { kind: "reward", name: "Ly miễn phí", amount: 29000 } }), vt),
+			offerWords(
+				order({
+					offer: { kind: "reward", name: "Ly miễn phí", amount: 29000 },
+				}),
+				vt,
+			),
 		).toBe("Quà thẻ tích dấu: Ly miễn phí");
-		expect(offerWords(order({ offer: null, discount_amount: 29000 }), vt)).toBe("Quà thẻ tích dấu");
+		expect(offerWords(order({ offer: null, discount_amount: 29000 }), vt)).toBe(
+			"Quà thẻ tích dấu",
+		);
 	});
 
 	it("say nothing without a discount", () => {
-		expect(offerWords(order({ discount_amount: 0, offer: null, total: 60000 }), vt)).toBeNull();
+		expect(
+			offerWords(order({ discount_amount: 0, offer: null, total: 60000 }), vt),
+		).toBeNull();
 	});
 });
 
@@ -109,13 +121,19 @@ describe("the ticket of an order with a voucher", () => {
 		const subtotal = texts.indexOf("Tạm tính: 60.000đ");
 		const offer = texts.indexOf("Ưu đãi Giảm cuối tuần: −12.000đ");
 		const total = texts.indexOf("Tổng cộng: 48.000đ");
-		expect([subtotal >= 0, offer > subtotal, total > offer]).toEqual([true, true, true]);
+		expect([subtotal >= 0, offer > subtotal, total > offer]).toEqual([
+			true,
+			true,
+			true,
+		]);
 	});
 
 	it("prints an order without a discount as before", () => {
-		const texts = ticketOf(order({ discount_amount: 0, offer: null, subtotal: 60000, total: 60000 }), context, vt).lines.map(
-			(line) => line.text,
-		);
+		const texts = ticketOf(
+			order({ discount_amount: 0, offer: null, subtotal: 60000, total: 60000 }),
+			context,
+			vt,
+		).lines.map((line) => line.text);
 		expect(texts.some((text) => text.startsWith("Tạm tính"))).toBe(false);
 		expect(texts.some((text) => text.startsWith("Ưu đãi"))).toBe(false);
 		expect(texts).toContain("Tổng cộng: 60.000đ");

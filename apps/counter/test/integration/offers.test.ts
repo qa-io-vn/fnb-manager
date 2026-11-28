@@ -1,7 +1,7 @@
+import { createTranslator } from "@fnb/zalo-mini/i18n/translate";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Sql } from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTranslator } from "@fnb/zalo-mini/i18n/translate";
 import vi from "../../src/i18n/vi.json";
 import { rpc } from "../../src/lib/rpc";
 import { offerWords } from "../../src/orders/order-bits";
@@ -39,17 +39,26 @@ describe.skipIf(stack === null)("a voucher's discount at the counter", () => {
 	async function as(person: SeededPerson): Promise<SupabaseClient> {
 		const held = clients.get(person.id);
 		if (held !== undefined) return held;
-		const client = createClient(stack?.supabaseUrl ?? "", stack?.publishableKey ?? "", {
-			auth: { persistSession: false, autoRefreshToken: false },
+		const client = createClient(
+			stack?.supabaseUrl ?? "",
+			stack?.publishableKey ?? "",
+			{
+				auth: { persistSession: false, autoRefreshToken: false },
+			},
+		);
+		const { error } = await client.auth.signInWithPassword({
+			email: person.email,
+			password: person.password,
 		});
-		const { error } = await client.auth.signInWithPassword({ email: person.email, password: person.password });
 		if (error !== null) throw error;
 		clients.set(person.id, client);
 		return client;
 	}
 
 	async function voucherState(id: string): Promise<string> {
-		const [row] = await sql<{ status: string }[]>`select status from public.offer_vouchers where id = ${id}`;
+		const [row] = await sql<
+			{ status: string }[]
+		>`select status from public.offer_vouchers where id = ${id}`;
 		return row?.status ?? "none";
 	}
 
@@ -69,7 +78,11 @@ describe.skipIf(stack === null)("a voucher's discount at the counter", () => {
 
 	it("the board and the detail carry the offer and the discounted total; the ticket and the detail word it alike", async () => {
 		const customer = await seedCustomer(sql, seeded);
-		const voucher = await issueVoucher(sql, seeded, customer, { name: "Ưu đãi mẫu", amount: 5000, minBill: 20000 });
+		const voucher = await issueVoucher(sql, seeded, customer, {
+			name: "Ưu đãi mẫu",
+			amount: 5000,
+			minBill: 20000,
+		});
 		const placed = await placeCustomerOrder(sql, seeded, customer, {
 			table: seeded.tables.t2,
 			lines: [{ size: seeded.sizes.tea, qty: 1 }],
@@ -79,7 +92,10 @@ describe.skipIf(stack === null)("a voucher's discount at the counter", () => {
 		expect(placed.state).toBe("placed");
 		const id = placed.order?.id ?? "";
 		const staff = await as(seeded.people.staff);
-		const board = await rpc<BoardAnswer>(staff, "counter_board", { p_store: seeded.storeA, p_cursor: 0 });
+		const board = await rpc<BoardAnswer>(staff, "counter_board", {
+			p_store: seeded.storeA,
+			p_cursor: 0,
+		});
 		const onBoard = board.orders.find((order) => order.id === id);
 		expect(onBoard).toMatchObject({
 			subtotal: TEA,
@@ -89,7 +105,11 @@ describe.skipIf(stack === null)("a voucher's discount at the counter", () => {
 		});
 		const detail = await rpc<Order>(staff, "counter_order", { p_order: id });
 		expect(offerWords(detail, t)).toBe("Ưu đãi Ưu đãi mẫu");
-		const ticket = ticketOf(detail, { brand: "Synthetic", store: "A", printedAt: new Date() }, t).lines.map((line) => line.text);
+		const ticket = ticketOf(
+			detail,
+			{ brand: "Synthetic", store: "A", printedAt: new Date() },
+			t,
+		).lines.map((line) => line.text);
 		expect(ticket).toContain("Ưu đãi Ưu đãi mẫu: −5.000đ");
 		expect(ticket).toContain("Tổng cộng: 34.000đ");
 		expect(await voucherState(voucher)).toBe("held");
@@ -103,14 +123,23 @@ describe.skipIf(stack === null)("a voucher's discount at the counter", () => {
 		expect(paid.state).toBe("paid");
 		for (const action of ["start", "done", "complete"]) {
 			const now = await rpc<Order>(staff, "counter_order", { p_order: id });
-			await rpc(staff, "counter_order_act", { p_order: id, p_action: action, p_expected_version: now.version, p_reason: null });
+			await rpc(staff, "counter_order_act", {
+				p_order: id,
+				p_action: action,
+				p_expected_version: now.version,
+				p_reason: null,
+			});
 		}
 		expect(await voucherState(voucher)).toBe("used");
 	});
 
 	it("staff cancelling an order give its voucher back to the customer", async () => {
 		const customer = await seedCustomer(sql, seeded);
-		const voucher = await issueVoucher(sql, seeded, customer, { name: "Ưu đãi hai", amount: 5000, minBill: 20000 });
+		const voucher = await issueVoucher(sql, seeded, customer, {
+			name: "Ưu đãi hai",
+			amount: 5000,
+			minBill: 20000,
+		});
 		const placed = await placeCustomerOrder(sql, seeded, customer, {
 			table: seeded.tables.t2,
 			lines: [{ size: seeded.sizes.tea, qty: 1 }],
@@ -120,13 +149,22 @@ describe.skipIf(stack === null)("a voucher's discount at the counter", () => {
 		const id = placed.order?.id ?? "";
 		const staff = await as(seeded.people.staff);
 		const detail = await rpc<Order>(staff, "counter_order", { p_order: id });
-		await rpc(staff, "counter_order_act", { p_order: id, p_action: "cancel", p_expected_version: detail.version, p_reason: "store_busy" });
+		await rpc(staff, "counter_order_act", {
+			p_order: id,
+			p_action: "cancel",
+			p_expected_version: detail.version,
+			p_reason: "store_busy",
+		});
 		expect(await voucherState(voucher)).toBe("available");
 	});
 
 	it("staff of another store read none of it", async () => {
 		const customer = await seedCustomer(sql, seeded);
-		const voucher = await issueVoucher(sql, seeded, customer, { name: "Ưu đãi ba", amount: 5000, minBill: 20000 });
+		const voucher = await issueVoucher(sql, seeded, customer, {
+			name: "Ưu đãi ba",
+			amount: 5000,
+			minBill: 20000,
+		});
 		const placed = await placeCustomerOrder(sql, seeded, customer, {
 			table: seeded.tables.t2,
 			lines: [{ size: seeded.sizes.tea, qty: 1 }],
@@ -134,6 +172,8 @@ describe.skipIf(stack === null)("a voucher's discount at the counter", () => {
 			voucher,
 		});
 		const other = await as(seeded.people.staffB);
-		await expect(rpc(other, "counter_order", { p_order: placed.order?.id ?? "" })).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			rpc(other, "counter_order", { p_order: placed.order?.id ?? "" }),
+		).rejects.toMatchObject({ code: "42501" });
 	});
 });

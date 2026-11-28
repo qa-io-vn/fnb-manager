@@ -120,9 +120,9 @@ describe("the demo voucher's discount (the decision table of pgTAP 311)", () => 
 	};
 
 	it("gives the reward item alone, nothing without it, one unit of several, the cheapest", () => {
-		expect(demoVoucherDiscount(gift, [line(1, "cake", 20000)], smallest)).toEqual(
-			{ discount: 20000, lineNo: 1 },
-		);
+		expect(
+			demoVoucherDiscount(gift, [line(1, "cake", 20000)], smallest),
+		).toEqual({ discount: 20000, lineNo: 1 });
 		expect(
 			demoVoucherDiscount(gift, [line(1, "coffee", 25000)], smallest),
 		).toBeNull();
@@ -143,7 +143,11 @@ describe("the demo voucher's discount (the decision table of pgTAP 311)", () => 
 	});
 
 	it("upgrades the largest size above the smallest, never the smallest", () => {
-		const upgrade = { ...gift, kind: "free_upgrade" as const, items: ["coffee"] };
+		const upgrade = {
+			...gift,
+			kind: "free_upgrade" as const,
+			items: ["coffee"],
+		};
 		expect(
 			demoVoucherDiscount(upgrade, [line(1, "coffee", 40000)], smallest),
 		).toEqual({ discount: 15000, lineNo: 1 });
@@ -168,12 +172,12 @@ describe("the demo voucher's discount (the decision table of pgTAP 311)", () => 
 			items: null,
 			excluded: [],
 		};
-		expect(demoVoucherDiscount(percent, [line(1, "cake", 20000)], smallest)).toEqual(
-			{ discount: 4000, lineNo: null },
-		);
-		expect(demoVoucherDiscount(percent, [line(1, "tea", 35000)], smallest)).toEqual(
-			{ discount: 7000, lineNo: null },
-		);
+		expect(
+			demoVoucherDiscount(percent, [line(1, "cake", 20000)], smallest),
+		).toEqual({ discount: 4000, lineNo: null });
+		expect(
+			demoVoucherDiscount(percent, [line(1, "tea", 35000)], smallest),
+		).toEqual({ discount: 7000, lineNo: null });
 		expect(
 			demoVoucherDiscount(
 				{ ...percent, percent: 3.33, maxAmount: null },
@@ -288,7 +292,9 @@ describe("a voucher on the demo's orders", () => {
 				lines,
 				voucher: morning?.id ?? "",
 			});
-		const open = await check([{ size: DEMO_SIZES.milkCoffeeM, qty: 1, options: DRINK }]);
+		const open = await check([
+			{ size: DEMO_SIZES.milkCoffeeM, qty: 1, options: DRINK },
+		]);
 		expect(open).toMatchObject({ voucher: "applied", discountAmount: 7000 });
 		expect(open.offer?.name).toBe("Cà phê sáng sớm");
 		const claimed = await client.claimCode(DEMO_PROMO_CODES.bigOrder);
@@ -344,8 +350,11 @@ describe("a voucher on the demo's orders", () => {
 		);
 		expect(held?.state).toBe("held");
 		expect(
-			(await client.placeOrder(request(lines, 29000, { voucher: gift?.id ?? "" })))
-				.refusal,
+			(
+				await client.placeOrder(
+					request(lines, 29000, { voucher: gift?.id ?? "" }),
+				)
+			).refusal,
 		).toBe("voucher_held");
 		await client.cancelOrder(first.order?.id ?? "");
 		const second = await client.placeOrder(
@@ -412,17 +421,25 @@ describe("a voucher on the demo's orders", () => {
 	it("refuses another customer's or an unknown voucher, and a voucher with the stamp reward", async () => {
 		const { client, request } = await setup("2026-11-30T09:00:00");
 		const unknown = await client.placeOrder(
-			request([{ size: DEMO_SIZES.blackCoffee, qty: 1, options: DRINK }], 29000, {
-				voucher: "66666666-0000-4000-8000-999999999999",
-			}),
+			request(
+				[{ size: DEMO_SIZES.blackCoffee, qty: 1, options: DRINK }],
+				29000,
+				{
+					voucher: "66666666-0000-4000-8000-999999999999",
+				},
+			),
 		);
 		expect(unknown.refusal).toBe("voucher_unknown");
 		await expect(
 			client.placeOrder(
-				request([{ size: DEMO_SIZES.blackCoffee, qty: 1, options: DRINK }], 29000, {
-					voucher: "66666666-0000-4000-8000-000000000001",
-					use_reward: true,
-				}),
+				request(
+					[{ size: DEMO_SIZES.blackCoffee, qty: 1, options: DRINK }],
+					29000,
+					{
+						voucher: "66666666-0000-4000-8000-000000000001",
+						use_reward: true,
+					},
+				),
 			),
 		).rejects.toThrow();
 		expect(DEMO_ITEMS.bananaCake).toBeTruthy();

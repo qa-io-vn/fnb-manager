@@ -149,9 +149,9 @@ describe("the offers' readers", () => {
 	});
 
 	it("read a window's days 1 to 7 once each, its end after its start", () => {
-		expect(readOfferWindow({ days: [7, 1], from: "00:00", to: "23:59" })).toEqual(
-			{ days: [1, 7], from: "00:00", to: "23:59" },
-		);
+		expect(
+			readOfferWindow({ days: [7, 1], from: "00:00", to: "23:59" }),
+		).toEqual({ days: [1, 7], from: "00:00", to: "23:59" });
 		expect(() =>
 			readOfferWindow({ days: [0], from: "07:00", to: "10:00" }),
 		).toThrow();
@@ -203,7 +203,11 @@ describe("the offers' readers", () => {
 describe("the claim's answers", () => {
 	it("read a claimed voucher and a replay", () => {
 		expect(
-			readClaimAnswer({ state: "claimed", replayed: false, voucher: voucher() }),
+			readClaimAnswer({
+				state: "claimed",
+				replayed: false,
+				voucher: voucher(),
+			}),
 		).toMatchObject({ state: "claimed", replayed: false });
 		expect(
 			readClaimAnswer({ state: "claimed", replayed: true, voucher: voucher() }),
@@ -218,7 +222,12 @@ describe("the claim's answers", () => {
 				retry_at: null,
 				minutes: null,
 			}),
-		).toEqual({ state: "refused", refusal: "invalid", retryAt: null, minutes: null });
+		).toEqual({
+			state: "refused",
+			refusal: "invalid",
+			retryAt: null,
+			minutes: null,
+		});
 		expect(
 			readClaimAnswer({ state: "refused", refusal: "used" }),
 		).toMatchObject({ refusal: "used" });

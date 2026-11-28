@@ -227,7 +227,11 @@ export function OrderDetailPage() {
 								data-testid="order-subtotal-row"
 							>
 								<span>{t("order.subtotal")}</span>
-								<PriceText amount={order.subtotal} tone="ink" testId="order-subtotal" />
+								<PriceText
+									amount={order.subtotal}
+									tone="ink"
+									testId="order-subtotal"
+								/>
 							</p>
 							<p
 								className="flex items-baseline justify-between gap-3 text-body font-bold"

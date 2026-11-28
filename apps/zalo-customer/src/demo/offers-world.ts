@@ -213,7 +213,8 @@ export function demoVoucherDiscount(
 			const upgrades = covered
 				.map((line) => ({
 					lineNo: line.line_no,
-					discount: line.unit_price - (smallestSize(line.item_id) ?? line.unit_price),
+					discount:
+						line.unit_price - (smallestSize(line.item_id) ?? line.unit_price),
 				}))
 				.sort((a, b) => b.discount - a.discount || a.lineNo - b.lineNo);
 			const best = upgrades[0];
@@ -321,8 +322,18 @@ export function createOffersWorld(
 
 	if (options.seed) {
 		const start = now();
-		issue("77777777-0000-4000-8000-000000000001", "campaign", null, start - DAY);
-		issue("77777777-0000-4000-8000-000000000002", "campaign", null, start - DAY);
+		issue(
+			"77777777-0000-4000-8000-000000000001",
+			"campaign",
+			null,
+			start - DAY,
+		);
+		issue(
+			"77777777-0000-4000-8000-000000000002",
+			"campaign",
+			null,
+			start - DAY,
+		);
 		const birthday = issue(
 			"77777777-0000-4000-8000-000000000003",
 			"campaign",

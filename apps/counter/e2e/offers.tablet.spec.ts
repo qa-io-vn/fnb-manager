@@ -62,41 +62,82 @@ test("@criterion-6 an app order with a voucher shows its offer and discount on t
 	await expect(card(page, id)).toBeVisible({ timeout: 10_000 });
 
 	await card(page, id).getByTestId("open-order").click();
-	await expect(page.getByTestId("order-subtotal")).toHaveAttribute("data-price", String(TEA));
+	await expect(page.getByTestId("order-subtotal")).toHaveAttribute(
+		"data-price",
+		String(TEA),
+	);
 	const offer = page.getByTestId("order-offer");
 	await expect(offer).toContainText("Ưu đãi Ưu đãi cuối tuần");
-	await expect(page.getByTestId("order-discount")).toHaveAttribute("data-price", "-5000");
+	await expect(page.getByTestId("order-discount")).toHaveAttribute(
+		"data-price",
+		"-5000",
+	);
 	await expect(page.getByTestId("order-discount")).toContainText("−5.000đ");
-	await expect(page.getByTestId("order-total")).toHaveAttribute("data-price", String(TEA - 5000));
-	expect(await contrastOf(offer.locator("span").first())).toBeGreaterThanOrEqual(4.5);
+	await expect(page.getByTestId("order-total")).toHaveAttribute(
+		"data-price",
+		String(TEA - 5000),
+	);
+	expect(
+		await contrastOf(offer.locator("span").first()),
+	).toBeGreaterThanOrEqual(4.5);
 	await expectNoHorizontalScroll(page);
 
 	await page.getByTestId("print-ticket").click();
 	await expect
-		.poll(() => page.evaluate(() => (window as unknown as { printed?: number }).printed ?? 0))
+		.poll(() =>
+			page.evaluate(
+				() => (window as unknown as { printed?: number }).printed ?? 0,
+			),
+		)
 		.toBe(1);
 	const ticket = page.getByTestId("print-ticket-view");
-	await expect(ticket).toContainText(`Tạm tính: ${TEA.toLocaleString("de-DE")}đ`);
+	await expect(ticket).toContainText(
+		`Tạm tính: ${TEA.toLocaleString("de-DE")}đ`,
+	);
 	await expect(ticket).toContainText("Ưu đãi Ưu đãi cuối tuần: −5.000đ");
-	await expect(ticket).toContainText(`Tổng cộng: ${(TEA - 5000).toLocaleString("de-DE")}đ`);
+	await expect(ticket).toContainText(
+		`Tổng cộng: ${(TEA - 5000).toLocaleString("de-DE")}đ`,
+	);
 
 	await page.getByTestId("open-pay").click();
-	await expect(page.getByTestId("pay-submit")).toContainText(`${(TEA - 5000).toLocaleString("de-DE")}đ`);
+	await expect(page.getByTestId("pay-submit")).toContainText(
+		`${(TEA - 5000).toLocaleString("de-DE")}đ`,
+	);
 	await page.getByTestId("pay-given").fill(String(TEA - 5000));
 	await page.getByTestId("pay-submit").click();
 	await expect(page.getByTestId("payment-status")).toContainText("Đã thu tiền");
 	await page.getByTestId("act-start").click();
-	await expect(page.getByTestId("order-detail")).toHaveAttribute("data-order-status", "preparing");
+	await expect(page.getByTestId("order-detail")).toHaveAttribute(
+		"data-order-status",
+		"preparing",
+	);
 	await page.getByTestId("act-done").click();
-	await expect(page.getByTestId("order-detail")).toHaveAttribute("data-order-status", "serving");
+	await expect(page.getByTestId("order-detail")).toHaveAttribute(
+		"data-order-status",
+		"serving",
+	);
 	await page.getByTestId("act-complete").click();
-	await expect(page.getByTestId("order-detail")).toHaveAttribute("data-order-status", "completed");
+	await expect(page.getByTestId("order-detail")).toHaveAttribute(
+		"data-order-status",
+		"completed",
+	);
 	await expect
-		.poll(async () => (await db<{ status: string }[]>`select status from public.offer_vouchers where id = ${voucher}`)[0]?.status)
+		.poll(
+			async () =>
+				(
+					await db<
+						{ status: string }[]
+					>`select status from public.offer_vouchers where id = ${voucher}`
+				)[0]?.status,
+		)
 		.toBe("used");
 });
 
-test("an order without a voucher shows no subtotal and no offer line", async ({ page, seeded, db }) => {
+test("an order without a voucher shows no subtotal and no offer line", async ({
+	page,
+	seeded,
+	db,
+}) => {
 	await openShiftFor(db, seeded, seeded.people.staff.id);
 	await signIn(page, seeded.people.staff);
 	const customer = await seedCustomer(db, seeded);
@@ -108,7 +149,10 @@ test("an order without a voucher shows no subtotal and no offer line", async ({ 
 	const id = placed.order?.id ?? "";
 	await expect(card(page, id)).toBeVisible({ timeout: 10_000 });
 	await card(page, id).getByTestId("open-order").click();
-	await expect(page.getByTestId("order-total")).toHaveAttribute("data-price", String(TEA));
+	await expect(page.getByTestId("order-total")).toHaveAttribute(
+		"data-price",
+		String(TEA),
+	);
 	await expect(page.getByTestId("order-offer")).toHaveCount(0);
 	await expect(page.getByTestId("order-subtotal")).toHaveCount(0);
 });

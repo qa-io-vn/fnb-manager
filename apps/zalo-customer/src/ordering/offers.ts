@@ -1,8 +1,8 @@
 import { formatDate } from "@fnb/zalo-mini/format";
 import type {
 	ClaimAnswer,
-	OfferWindow,
 	Offers,
+	OfferWindow,
 	PlaceRequest,
 	StampRewardOffer,
 	Voucher,
@@ -172,7 +172,8 @@ function voucherCard(voucher: Voucher, t: Translate): OfferCard {
 				...base,
 				state: "used",
 				meta: t("offers.meta.used", {
-					date: voucher.usedAt === null ? "" : formatDate(localDay(voucher.usedAt)),
+					date:
+						voucher.usedAt === null ? "" : formatDate(localDay(voucher.usedAt)),
 				}),
 				pill: "used",
 				offer: null,

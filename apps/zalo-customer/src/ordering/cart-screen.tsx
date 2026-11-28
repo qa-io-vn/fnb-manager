@@ -155,7 +155,10 @@ function OfferLine({
 					<span>{label}</span>
 					{remove}
 				</div>
-				<p className="text-[13px] text-ink-muted" data-testid="cart-offer-checking">
+				<p
+					className="text-[13px] text-ink-muted"
+					data-testid="cart-offer-checking"
+				>
 					{check.status === "failed"
 						? t("customer.error.network")
 						: t("cart.offerChecking")}
@@ -614,7 +617,11 @@ export function CartScreen() {
 							{t("cart.offerPick")}
 						</button>
 					) : (
-						<OfferLine offer={offer} check={offerCheck} onRemove={removeOffer} />
+						<OfferLine
+							offer={offer}
+							check={offerCheck}
+							onRemove={removeOffer}
+						/>
 					)}
 					<div className="flex items-center justify-between border-t border-dashed border-line pt-3">
 						<span className="text-[19px] font-bold text-ink">

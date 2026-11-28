@@ -125,7 +125,10 @@ function OfferCardView({
 					/>
 				)}
 				{card.condition === null ? null : (
-					<span className="text-[13px] text-ink-muted" data-testid="offer-condition">
+					<span
+						className="text-[13px] text-ink-muted"
+						data-testid="offer-condition"
+					>
 						{card.condition}
 					</span>
 				)}
@@ -302,7 +305,9 @@ export function OffersScreen() {
 				if (!live) return;
 				const failure = recover(error);
 				setLoad((previous) =>
-					previous.status === "ready" ? previous : { status: "failed", failure },
+					previous.status === "ready"
+						? previous
+						: { status: "failed", failure },
 				);
 			},
 		);
@@ -316,9 +321,12 @@ export function OffersScreen() {
 		setOffer(chosen);
 		navigate("/gio-hang", {
 			state: {
-				offerApplied: t(basketHasItems ? "offers.applied" : "offers.appliedEmpty", {
-					name: chosen.name,
-				}),
+				offerApplied: t(
+					basketHasItems ? "offers.applied" : "offers.appliedEmpty",
+					{
+						name: chosen.name,
+					},
+				),
 			},
 		});
 	};
@@ -327,14 +335,18 @@ export function OffersScreen() {
 		candidate !== null &&
 		offer.kind === candidate.kind &&
 		(offer.kind === "reward" ||
-			(candidate.kind === "voucher" && offer.voucherId === candidate.voucherId));
+			(candidate.kind === "voucher" &&
+				offer.voucherId === candidate.voucherId));
 
 	const cards = load.status === "ready" ? offerCards(load.offers, t) : [];
 	return (
 		<section className="flex flex-col gap-4 pt-4 pb-6" data-testid="offers">
 			<h1 className="px-4 text-xl font-bold text-ink">{t("offers.title")}</h1>
 			<CodeCard onClaimed={reload} />
-			<section aria-labelledby="offers-list" className="flex flex-col gap-2 px-4">
+			<section
+				aria-labelledby="offers-list"
+				className="flex flex-col gap-2 px-4"
+			>
 				<h2 id="offers-list" className={kicker}>
 					{t("offers.list")}
 				</h2>
