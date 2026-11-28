@@ -2656,6 +2656,11 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"brand_id": {
+					"description": "the native brand whose customers' Zalo logins receive the offer as vouchers (C13; ADR-074); null for a loyalty programme's reward",
+					"format": "uuid",
+					"type": "string"
+				},
 				"cost_points": {
 					"default": 0,
 					"format": "int32",
@@ -2688,6 +2693,14 @@
 					},
 					"type": "array"
 				},
+				"excluded_menu_item_ids": {
+					"description": "a native offer: the brand's menu items it never discounts",
+					"format": "uuid[]",
+					"items": {
+						"type": "string"
+					},
+					"type": "array"
+				},
 				"hold_hours": {
 					"default": 24,
 					"format": "int32",
@@ -2714,6 +2727,7 @@
 					"type": "integer"
 				},
 				"programme_id": {
+					"description": "the loyalty programme of a reward bought with stamps or points (redeemed at the POS through a rail); null for an offer of the native till, which names its brand instead",
 					"format": "uuid",
 					"type": "string"
 				},
@@ -2740,6 +2754,19 @@
 					"enum": ["free_item", "percent_off", "amount_off", "free_upgrade"],
 					"format": "public.coupon_reward_kind",
 					"type": "string"
+				},
+				"reward_max_amount": {
+					"description": "the most a percent_off reward takes off, in whole đồng; null for no cap",
+					"format": "numeric",
+					"type": "number"
+				},
+				"reward_menu_item_ids": {
+					"description": "a native offer: the brand's menu items it gives (free_item, free_upgrade) or discounts (percent_off, amount_off); null for the whole order",
+					"format": "uuid[]",
+					"items": {
+						"type": "string"
+					},
+					"type": "array"
 				},
 				"reward_percent": {
 					"description": "the percentage of a percent_off reward, at most the dated discount cap (FR-CMP-12)",
@@ -2790,12 +2817,29 @@
 					"description": "last business day the reward may be redeemed (fixed dates); null for no end; valid_days still bounds each hold after issue",
 					"format": "date",
 					"type": "string"
+				},
+				"window_days": {
+					"description": "the weekly window (GA-069): the ISO weekdays (1 Monday … 7 Sunday) of the store's wall clock on which the offer applies; null for every day and hour",
+					"format": "smallint[]",
+					"items": {
+						"type": "integer"
+					},
+					"type": "array"
+				},
+				"window_from": {
+					"description": "the weekly window: the first minute it applies on the store's wall clock (inclusive)",
+					"format": "time without time zone",
+					"type": "string"
+				},
+				"window_to": {
+					"description": "the weekly window: when it stops applying on the store's wall clock (exclusive), after window_from on the same day",
+					"format": "time without time zone",
+					"type": "string"
 				}
 			},
 			"required": [
 				"id",
 				"tenant_id",
-				"programme_id",
 				"reward_key",
 				"name",
 				"cost_stamps",
@@ -2808,7 +2852,8 @@
 				"updated_at",
 				"reward_kind",
 				"excluded_item_external_ids",
-				"status"
+				"status",
+				"excluded_menu_item_ids"
 			],
 			"type": "object"
 		},
@@ -7218,6 +7263,90 @@
 			],
 			"type": "object"
 		},
+		"offer_vouchers": {
+			"description": "C13: a native offer issued to a customer's Zalo login (by a promo code, or later a campaign): available; held by one open order of that login (released when the order is cancelled, by anyone or by the payment window's end); used when that order completes (a later refund does not give it back); void. Expired is read from expires_at. Written only by the claim and the order functions; read by owners, managers and viewers of the tenant, and by the customer through customer_offers; deleted with the login",
+			"properties": {
+				"brand_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"coupon_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"customer_login_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"expires_at": {
+					"description": "the end of the voucher's last day in the tenant's zone: valid_days days after the issue day, never past the offer's valid_until",
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"held_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"id": {
+					"default": "gen_random_uuid()",
+					"description": "Note:\nThis is a Primary Key.<pk/>",
+					"format": "uuid",
+					"type": "string"
+				},
+				"issued_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"order_id": {
+					"description": "the order that holds (held) or used (used) the voucher; null while available or void",
+					"format": "uuid",
+					"type": "string"
+				},
+				"promo_code_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"released_at": {
+					"description": "when an order holding the voucher was last cancelled and gave it back",
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"source": {
+					"format": "text",
+					"type": "string"
+				},
+				"status": {
+					"default": "available",
+					"format": "text",
+					"type": "string"
+				},
+				"tenant_id": {
+					"description": "Note:\nThis is a Foreign Key to `tenants.id`.<fk table='tenants' column='id'/>",
+					"format": "uuid",
+					"type": "string"
+				},
+				"used_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"void_reason": {
+					"format": "text",
+					"type": "string"
+				}
+			},
+			"required": [
+				"id",
+				"tenant_id",
+				"brand_id",
+				"coupon_id",
+				"customer_login_id",
+				"source",
+				"status",
+				"issued_at",
+				"expires_at"
+			],
+			"type": "object"
+		},
 		"order_events": {
 			"description": "the append-only log of every order: each lifecycle and payment step with its actor (customer, staff with the user, system, provider), reason and amount; every cancellation and refund is here with who, when and how much; no role changes or deletes a row",
 			"properties": {
@@ -7670,6 +7799,11 @@
 					"format": "numeric",
 					"type": "number"
 				},
+				"discount_name": {
+					"description": "the name of the offer whose voucher made discount_amount, as it was at placement; null for the stamp reward and without a discount",
+					"format": "text",
+					"type": "string"
+				},
 				"done_at": {
 					"format": "timestamp with time zone",
 					"type": "string"
@@ -7809,6 +7943,11 @@
 					"description": "moves by one at every change; a counter action names the version it saw",
 					"format": "int32",
 					"type": "integer"
+				},
+				"voucher_id": {
+					"description": "the voucher (C13) the order used, set at placement; at most one order that is not cancelled per voucher (orders_voucher_key); null after the customer's login and its vouchers are deleted\n\nNote:\nThis is a Foreign Key to `offer_vouchers.id`.<fk table='offer_vouchers' column='id'/>",
+					"format": "uuid",
+					"type": "string"
 				}
 			},
 			"required": [
@@ -8661,6 +8800,97 @@
 				"account_key",
 				"display_name",
 				"status",
+				"created_at",
+				"updated_at"
+			],
+			"type": "object"
+		},
+		"promo_codes": {
+			"description": "C13 \"Nhập mã ưu đãi\" (GA-067): a code that issues a native offer's voucher to a Zalo login; the code is kept only as an HMAC under the tenant's secret key (app.promo_code_hash), never as text; valid from starts_at (inclusive) to ends_at (exclusive), at most total_limit claims in all (claimed counts them under the row's lock) and per_login_limit per login; written only by app.promo_code_create and app.customer_claim_code; read by owners and managers with every store",
+			"properties": {
+				"active": {
+					"default": true,
+					"format": "boolean",
+					"type": "boolean"
+				},
+				"brand_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"claimed": {
+					"default": 0,
+					"description": "how many vouchers the code issued; the total limit is checked against it under the row's lock, so two claims of the last place cannot both pass",
+					"format": "int32",
+					"type": "integer"
+				},
+				"code_hash": {
+					"description": "HMAC-SHA-256 of the normalised code (upper case, no spaces or hyphens) under the tenant's key, with the brand as a purpose label; one code per brand",
+					"format": "text",
+					"type": "string"
+				},
+				"coupon_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"created_at": {
+					"default": "now()",
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"created_by": {
+					"default": "auth.uid()",
+					"format": "uuid",
+					"type": "string"
+				},
+				"ends_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"id": {
+					"default": "gen_random_uuid()",
+					"description": "Note:\nThis is a Primary Key.<pk/>",
+					"format": "uuid",
+					"type": "string"
+				},
+				"label": {
+					"description": "what owners and managers call the code; never shown to customers",
+					"format": "text",
+					"type": "string"
+				},
+				"per_login_limit": {
+					"default": 1,
+					"format": "int32",
+					"type": "integer"
+				},
+				"starts_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"tenant_id": {
+					"description": "Note:\nThis is a Foreign Key to `tenants.id`.<fk table='tenants' column='id'/>",
+					"format": "uuid",
+					"type": "string"
+				},
+				"total_limit": {
+					"format": "int32",
+					"type": "integer"
+				},
+				"updated_at": {
+					"default": "now()",
+					"format": "timestamp with time zone",
+					"type": "string"
+				}
+			},
+			"required": [
+				"id",
+				"tenant_id",
+				"brand_id",
+				"coupon_id",
+				"code_hash",
+				"label",
+				"per_login_limit",
+				"claimed",
+				"active",
 				"created_at",
 				"updated_at"
 			],
@@ -12169,6 +12399,15 @@
 				"$ref": "#/definitions/oas"
 			}
 		},
+		"body.offer_vouchers": {
+			"description": "offer_vouchers",
+			"in": "body",
+			"name": "offer_vouchers",
+			"required": false,
+			"schema": {
+				"$ref": "#/definitions/offer_vouchers"
+			}
+		},
 		"body.order_events": {
 			"description": "order_events",
 			"in": "body",
@@ -12311,6 +12550,15 @@
 			"required": false,
 			"schema": {
 				"$ref": "#/definitions/pos_accounts"
+			}
+		},
+		"body.promo_codes": {
+			"description": "promo_codes",
+			"in": "body",
+			"name": "promo_codes",
+			"required": false,
+			"schema": {
+				"$ref": "#/definitions/promo_codes"
 			}
 		},
 		"body.promotions": {
@@ -15359,6 +15607,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.coupons.brand_id": {
+			"description": "the native brand whose customers' Zalo logins receive the offer as vouchers (C13; ADR-074); null for a loyalty programme's reward",
+			"in": "query",
+			"name": "brand_id",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.coupons.cost_points": {
 			"in": "query",
 			"name": "cost_points",
@@ -15396,6 +15651,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.coupons.excluded_menu_item_ids": {
+			"description": "a native offer: the brand's menu items it never discounts",
+			"in": "query",
+			"name": "excluded_menu_item_ids",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.coupons.hold_hours": {
 			"in": "query",
 			"name": "hold_hours",
@@ -15428,6 +15690,7 @@
 			"type": "string"
 		},
 		"rowFilter.coupons.programme_id": {
+			"description": "the loyalty programme of a reward bought with stamps or points (redeemed at the POS through a rail); null for an offer of the native till, which names its brand instead",
 			"in": "query",
 			"name": "programme_id",
 			"required": false,
@@ -15457,6 +15720,20 @@
 			"description": "what the reward gives: free_item (an item free, a gift), percent_off (reward_percent off the bill or the reward items), amount_off (reward_amount off a bill of at least min_bill_amount) or free_upgrade (a larger size or an extra, a gift); no cash-like kind (payout, stored value, top-up) exists (FR-CMP-13)",
 			"in": "query",
 			"name": "reward_kind",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.coupons.reward_max_amount": {
+			"description": "the most a percent_off reward takes off, in whole đồng; null for no cap",
+			"in": "query",
+			"name": "reward_max_amount",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.coupons.reward_menu_item_ids": {
+			"description": "a native offer: the brand's menu items it gives (free_item, free_upgrade) or discounts (percent_off, amount_off); null for the whole order",
+			"in": "query",
+			"name": "reward_menu_item_ids",
 			"required": false,
 			"type": "string"
 		},
@@ -15516,6 +15793,27 @@
 			"description": "last business day the reward may be redeemed (fixed dates); null for no end; valid_days still bounds each hold after issue",
 			"in": "query",
 			"name": "valid_until",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.coupons.window_days": {
+			"description": "the weekly window (GA-069): the ISO weekdays (1 Monday … 7 Sunday) of the store's wall clock on which the offer applies; null for every day and hour",
+			"in": "query",
+			"name": "window_days",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.coupons.window_from": {
+			"description": "the weekly window: the first minute it applies on the store's wall clock (inclusive)",
+			"in": "query",
+			"name": "window_from",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.coupons.window_to": {
+			"description": "the weekly window: when it stops applying on the store's wall clock (exclusive), after window_from on the same day",
+			"in": "query",
+			"name": "window_to",
 			"required": false,
 			"type": "string"
 		},
@@ -20070,6 +20368,99 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.offer_vouchers.brand_id": {
+			"in": "query",
+			"name": "brand_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.coupon_id": {
+			"in": "query",
+			"name": "coupon_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.customer_login_id": {
+			"in": "query",
+			"name": "customer_login_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.expires_at": {
+			"description": "the end of the voucher's last day in the tenant's zone: valid_days days after the issue day, never past the offer's valid_until",
+			"in": "query",
+			"name": "expires_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.held_at": {
+			"in": "query",
+			"name": "held_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.id": {
+			"in": "query",
+			"name": "id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.issued_at": {
+			"in": "query",
+			"name": "issued_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.order_id": {
+			"description": "the order that holds (held) or used (used) the voucher; null while available or void",
+			"in": "query",
+			"name": "order_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.promo_code_id": {
+			"in": "query",
+			"name": "promo_code_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.released_at": {
+			"description": "when an order holding the voucher was last cancelled and gave it back",
+			"in": "query",
+			"name": "released_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.source": {
+			"in": "query",
+			"name": "source",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.status": {
+			"in": "query",
+			"name": "status",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.tenant_id": {
+			"in": "query",
+			"name": "tenant_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.used_at": {
+			"in": "query",
+			"name": "used_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.offer_vouchers.void_reason": {
+			"in": "query",
+			"name": "void_reason",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.order_events.action": {
 			"in": "query",
 			"name": "action",
@@ -20582,6 +20973,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.orders.discount_name": {
+			"description": "the name of the offer whose voucher made discount_amount, as it was at placement; null for the stamp reward and without a discount",
+			"in": "query",
+			"name": "discount_name",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.orders.done_at": {
 			"in": "query",
 			"name": "done_at",
@@ -20752,6 +21150,13 @@
 			"description": "moves by one at every change; a counter action names the version it saw",
 			"in": "query",
 			"name": "version",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.orders.voucher_id": {
+			"description": "the voucher (C13) the order used, set at placement; at most one order that is not cancelled per voucher (orders_voucher_key); null after the customer's login and its vouchers are deleted",
+			"in": "query",
+			"name": "voucher_id",
 			"required": false,
 			"type": "string"
 		},
@@ -21621,6 +22026,99 @@
 			"type": "string"
 		},
 		"rowFilter.pos_accounts.updated_at": {
+			"in": "query",
+			"name": "updated_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.active": {
+			"in": "query",
+			"name": "active",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.brand_id": {
+			"in": "query",
+			"name": "brand_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.claimed": {
+			"description": "how many vouchers the code issued; the total limit is checked against it under the row's lock, so two claims of the last place cannot both pass",
+			"in": "query",
+			"name": "claimed",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.code_hash": {
+			"description": "HMAC-SHA-256 of the normalised code (upper case, no spaces or hyphens) under the tenant's key, with the brand as a purpose label; one code per brand",
+			"in": "query",
+			"name": "code_hash",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.coupon_id": {
+			"in": "query",
+			"name": "coupon_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.created_at": {
+			"in": "query",
+			"name": "created_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.created_by": {
+			"in": "query",
+			"name": "created_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.ends_at": {
+			"in": "query",
+			"name": "ends_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.id": {
+			"in": "query",
+			"name": "id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.label": {
+			"description": "what owners and managers call the code; never shown to customers",
+			"in": "query",
+			"name": "label",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.per_login_limit": {
+			"in": "query",
+			"name": "per_login_limit",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.starts_at": {
+			"in": "query",
+			"name": "starts_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.tenant_id": {
+			"in": "query",
+			"name": "tenant_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.total_limit": {
+			"in": "query",
+			"name": "total_limit",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.promo_codes.updated_at": {
 			"in": "query",
 			"name": "updated_at",
 			"required": false,
@@ -31599,6 +32097,27 @@
 						"$ref": "#/parameters/rowFilter.coupons.approved_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.coupons.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.reward_menu_item_ids"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.excluded_menu_item_ids"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.reward_max_amount"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_days"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_from"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_to"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -31695,6 +32214,27 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.coupons.approved_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.reward_menu_item_ids"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.excluded_menu_item_ids"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.reward_max_amount"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_days"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_from"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_to"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -31820,6 +32360,27 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.coupons.approved_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.reward_menu_item_ids"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.excluded_menu_item_ids"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.reward_max_amount"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_days"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_from"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.coupons.window_to"
 					},
 					{
 						"$ref": "#/parameters/body.coupons"
@@ -43471,6 +44032,235 @@
 				"tags": ["oas"]
 			}
 		},
+		"/offer_vouchers": {
+			"delete": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.coupon_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.customer_login_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.source"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.promo_code_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.status"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.issued_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.expires_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.held_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.used_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.released_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.void_reason"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "C13: a native offer issued to a customer's Zalo login (by a promo code, or later a campaign): available; held by one open order of that login (released when the order is cancelled, by anyone or by the payment window's end); used when that order completes (a later refund does not give it back); void. Expired is read from expires_at. Written only by the claim and the order functions; read by owners, managers and viewers of the tenant, and by the customer through customer_offers; deleted with the login",
+				"tags": ["offer_vouchers"]
+			},
+			"get": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.coupon_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.customer_login_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.source"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.promo_code_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.status"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.issued_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.expires_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.held_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.used_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.released_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.void_reason"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/order"
+					},
+					{
+						"$ref": "#/parameters/range"
+					},
+					{
+						"$ref": "#/parameters/rangeUnit"
+					},
+					{
+						"$ref": "#/parameters/offset"
+					},
+					{
+						"$ref": "#/parameters/limit"
+					},
+					{
+						"$ref": "#/parameters/preferCount"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"items": {
+								"$ref": "#/definitions/offer_vouchers"
+							},
+							"type": "array"
+						}
+					},
+					"206": {
+						"description": "Partial Content"
+					}
+				},
+				"summary": "C13: a native offer issued to a customer's Zalo login (by a promo code, or later a campaign): available; held by one open order of that login (released when the order is cancelled, by anyone or by the payment window's end); used when that order completes (a later refund does not give it back); void. Expired is read from expires_at. Written only by the claim and the order functions; read by owners, managers and viewers of the tenant, and by the customer through customer_offers; deleted with the login",
+				"tags": ["offer_vouchers"]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.coupon_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.customer_login_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.source"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.promo_code_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.status"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.issued_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.expires_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.held_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.used_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.released_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.offer_vouchers.void_reason"
+					},
+					{
+						"$ref": "#/parameters/body.offer_vouchers"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "C13: a native offer issued to a customer's Zalo login (by a promo code, or later a campaign): available; held by one open order of that login (released when the order is cancelled, by anyone or by the payment window's end); used when that order completes (a later refund does not give it back); void. Expired is read from expires_at. Written only by the claim and the order functions; read by owners, managers and viewers of the tenant, and by the customer through customer_offers; deleted with the login",
+				"tags": ["offer_vouchers"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/body.offer_vouchers"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/preferPost"
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created"
+					}
+				},
+				"summary": "C13: a native offer issued to a customer's Zalo login (by a promo code, or later a campaign): available; held by one open order of that login (released when the order is cancelled, by anyone or by the payment window's end); used when that order completes (a later refund does not give it back); void. Expired is read from expires_at. Written only by the claim and the order functions; read by owners, managers and viewers of the tenant, and by the customer through customer_offers; deleted with the login",
+				"tags": ["offer_vouchers"]
+			}
+		},
 		"/order_events": {
 			"delete": {
 				"parameters": [
@@ -44710,6 +45500,12 @@
 						"$ref": "#/parameters/rowFilter.orders.member_attached_by"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.orders.voucher_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.orders.discount_name"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -44848,6 +45644,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.orders.member_attached_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.orders.voucher_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.orders.discount_name"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -45015,6 +45817,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.orders.member_attached_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.orders.voucher_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.orders.discount_name"
 					},
 					{
 						"$ref": "#/parameters/body.orders"
@@ -47261,6 +48069,235 @@
 					}
 				},
 				"tags": ["pos_accounts"]
+			}
+		},
+		"/promo_codes": {
+			"delete": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.coupon_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.code_hash"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.label"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.starts_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.ends_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.total_limit"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.per_login_limit"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.claimed"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.active"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.created_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.updated_at"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "C13 \"Nhập mã ưu đãi\" (GA-067): a code that issues a native offer's voucher to a Zalo login; the code is kept only as an HMAC under the tenant's secret key (app.promo_code_hash), never as text; valid from starts_at (inclusive) to ends_at (exclusive), at most total_limit claims in all (claimed counts them under the row's lock) and per_login_limit per login; written only by app.promo_code_create and app.customer_claim_code; read by owners and managers with every store",
+				"tags": ["promo_codes"]
+			},
+			"get": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.coupon_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.code_hash"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.label"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.starts_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.ends_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.total_limit"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.per_login_limit"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.claimed"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.active"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.created_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.updated_at"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/order"
+					},
+					{
+						"$ref": "#/parameters/range"
+					},
+					{
+						"$ref": "#/parameters/rangeUnit"
+					},
+					{
+						"$ref": "#/parameters/offset"
+					},
+					{
+						"$ref": "#/parameters/limit"
+					},
+					{
+						"$ref": "#/parameters/preferCount"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"items": {
+								"$ref": "#/definitions/promo_codes"
+							},
+							"type": "array"
+						}
+					},
+					"206": {
+						"description": "Partial Content"
+					}
+				},
+				"summary": "C13 \"Nhập mã ưu đãi\" (GA-067): a code that issues a native offer's voucher to a Zalo login; the code is kept only as an HMAC under the tenant's secret key (app.promo_code_hash), never as text; valid from starts_at (inclusive) to ends_at (exclusive), at most total_limit claims in all (claimed counts them under the row's lock) and per_login_limit per login; written only by app.promo_code_create and app.customer_claim_code; read by owners and managers with every store",
+				"tags": ["promo_codes"]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.coupon_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.code_hash"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.label"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.starts_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.ends_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.total_limit"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.per_login_limit"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.claimed"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.active"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.created_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.promo_codes.updated_at"
+					},
+					{
+						"$ref": "#/parameters/body.promo_codes"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "C13 \"Nhập mã ưu đãi\" (GA-067): a code that issues a native offer's voucher to a Zalo login; the code is kept only as an HMAC under the tenant's secret key (app.promo_code_hash), never as text; valid from starts_at (inclusive) to ends_at (exclusive), at most total_limit claims in all (claimed counts them under the row's lock) and per_login_limit per login; written only by app.promo_code_create and app.customer_claim_code; read by owners and managers with every store",
+				"tags": ["promo_codes"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/body.promo_codes"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/preferPost"
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created"
+					}
+				},
+				"summary": "C13 \"Nhập mã ưu đãi\" (GA-067): a code that issues a native offer's voucher to a Zalo login; the code is kept only as an HMAC under the tenant's secret key (app.promo_code_hash), never as text; valid from starts_at (inclusive) to ends_at (exclusive), at most total_limit claims in all (claimed counts them under the row's lock) and per_login_limit per login; written only by app.promo_code_create and app.customer_claim_code; read by owners and managers with every store",
+				"tags": ["promo_codes"]
 			}
 		},
 		"/promotions": {
@@ -50666,6 +51703,43 @@
 				"tags": ["(rpc) customer_check_cart"]
 			}
 		},
+		"/rpc/customer_claim_code": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer Mini App (C13 \"Áp dụng\"): app.customer_claim_code at the current time",
+							"properties": {
+								"p_code": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_code"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (C13 \"Áp dụng\"): app.customer_claim_code at the current time",
+				"tags": ["(rpc) customer_claim_code"]
+			}
+		},
 		"/rpc/customer_confirm_bill": {
 			"post": {
 				"parameters": [
@@ -51415,6 +52489,65 @@
 				},
 				"summary": "the customer and loyalty metrics of docs/metrics.md over 1 to 50 stores and 1 to 366 business dates, as one row of aggregates read as the caller (42501 unless an owner, manager or viewer; 22023 for a bad store list or range): invoices (neither voided nor refund documents) and customer_capture_rate beside every customer figure; customers, repeat_customers and repeat_rate over customer-days of non-voided invoices with a customer_id; visit frequency (customer-days per active customer) over the 30 and 90 days ending on p_to; the loyalty liability (spendable outstanding points x point value x (1 - expected breakage)), the breakage rate (expired points over points of cohorts already past their expiry) and the reward cost rate (confirmed redeem value of the range over net revenue of member invoices) over the ledger rows of the requested stores and rows without a store; and the member frequency uplift against the identified non-members of the same stores, with the comparison group named in uplift_comparison and both sizes given, null below 10 customers in a group. A figure whose input is not measured is null, never 0. No phone, name or customer id leaves the function. customer_ltv needs costs and is not computed here",
 				"tags": ["(rpc) customer_metrics"]
+			}
+		},
+		"/rpc/customer_offers": {
+			"get": {
+				"parameters": [
+					{
+						"format": "text",
+						"in": "query",
+						"name": "p_store",
+						"required": false,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (C13): app.customer_offers at the current time",
+				"tags": ["(rpc) customer_offers"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer Mini App (C13): app.customer_offers at the current time",
+							"properties": {
+								"p_store": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (C13): app.customer_offers at the current time",
+				"tags": ["(rpc) customer_offers"]
 			}
 		},
 		"/rpc/customer_order": {
@@ -52913,7 +54046,7 @@
 						"name": "args",
 						"required": true,
 						"schema": {
-							"description": "RPC for owners and managers with every store (42501 for every other caller, a customer session included): every row of the customer of a data-subject request of their tenant as one JSON (the customer, the customer fields of invoices, memberships, ledger, stamps, claims, redemptions, consent records, message log rows and the inbox items of the customer's Zalo logins, with the counts) and nothing of another customer or tenant; the full phone only for an owner, masked for a manager; moves a received request to in_progress and records an export action in data_subject_request_actions (the caller, the moment, the counts; never the content, ADR-054) at every answer; 22023 for a request about staff, naming no customer, rejected or whose customer is gone",
+							"description": "RPC for owners and managers with every store (42501 for every other caller, a customer session included): every row of the customer of a data-subject request of their tenant as one JSON (the customer, the customer fields of invoices, memberships, ledger, stamps, claims, redemptions, consent records, message log rows, and the inbox items and offer vouchers of the customer's Zalo logins, with the counts) and nothing of another customer or tenant; the full phone only for an owner, masked for a manager; moves a received request to in_progress and records an export action in data_subject_request_actions (the caller, the moment, the counts; never the content, ADR-054) at every answer; 22023 for a request about staff, naming no customer, rejected or whose customer is gone",
 							"properties": {
 								"p_request_id": {
 									"format": "uuid",
@@ -52938,7 +54071,7 @@
 						"description": "OK"
 					}
 				},
-				"summary": "RPC for owners and managers with every store (42501 for every other caller, a customer session included): every row of the customer of a data-subject request of their tenant as one JSON (the customer, the customer fields of invoices, memberships, ledger, stamps, claims, redemptions, consent records, message log rows and the inbox items of the customer's Zalo logins, with the counts) and nothing of another customer or tenant; the full phone only for an owner, masked for a manager; moves a received request to in_progress and records an export action in data_subject_request_actions (the caller, the moment, the counts; never the content, ADR-054) at every answer; 22023 for a request about staff, naming no customer, rejected or whose customer is gone",
+				"summary": "RPC for owners and managers with every store (42501 for every other caller, a customer session included): every row of the customer of a data-subject request of their tenant as one JSON (the customer, the customer fields of invoices, memberships, ledger, stamps, claims, redemptions, consent records, message log rows, and the inbox items and offer vouchers of the customer's Zalo logins, with the counts) and nothing of another customer or tenant; the full phone only for an owner, masked for a manager; moves a received request to in_progress and records an export action in data_subject_request_actions (the caller, the moment, the counts; never the content, ADR-054) at every answer; 22023 for a request about staff, naming no customer, rejected or whose customer is gone",
 				"tags": ["(rpc) dsr_export"]
 			}
 		},

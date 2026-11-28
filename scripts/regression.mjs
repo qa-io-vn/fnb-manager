@@ -70,10 +70,11 @@ const SMOKE_STAFF_SPECS = [
 // the gateway and the counted cash, 7 the month's worked days equal to the recorded clock-ins and clock-outs. 301 is
 // criterion 6 with refunds handed back on a later business day (defect D-1, ADR-071); 302 is the reader of the money
 // held for a manager (criteria 3 and 6: Quản lý → Tiền chờ xử lý); 307 is criterion 4 as the customer hears it: the
-// cancellation and the refund in the inbox (C12) and by ZBS with the amount and the day.
+// cancellation and the refund in the inbox (C12) and by ZBS with the amount and the day; 313 is criterion 6 with
+// vouchers on the orders (C13, ADR-074): the discounted totals in the sales facts, the e-invoice lines and the day.
 const ACCEPTANCE_PGTAP = new Set([
 	44, 46, 49, 260, 262, 263, 265, 266, 267, 268, 269, 270, 271, 273, 274, 275,
-	276, 277, 279, 290, 295, 296, 298, 299, 300, 301, 302, 307,
+	276, 277, 279, 290, 295, 296, 298, 299, 300, 301, 302, 307, 313,
 ]);
 
 const ACCEPTANCE_UNIT = [
@@ -96,6 +97,7 @@ const ACCEPTANCE_UNIT = [
 			"src/orders/payment-shift.test.tsx",
 			"src/orders/refund-shift.test.tsx",
 			"src/orders/vietqr.test.tsx",
+			"src/orders/offer.test.ts",
 			"src/tables/tables-menu.test.ts",
 			"src/shift/shift.test.ts",
 			"src/shift/reconciliation.test.ts",
