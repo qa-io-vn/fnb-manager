@@ -10,6 +10,7 @@ import {
 	MAX_CART_LINES,
 	MAX_LINE_OPTIONS,
 	MAX_LINE_QUANTITY,
+	OFFER_FUNCTIONS,
 	ORDER_NOTE_MAX,
 	ORDERING_FUNCTIONS,
 	PLATFORM_ORDER_ID_PATTERN,
@@ -25,6 +26,7 @@ import {
 	type DemoInboxOrder,
 } from "./inbox-world";
 import { createInvoiceWorld, type DemoInvoiceTill } from "./invoice-world";
+import { createOffersWorld } from "./offers-world";
 import {
 	DEMO_BANK,
 	DEMO_CATEGORY_NAMES,
@@ -244,6 +246,15 @@ interface DemoOrder {
 	stampsCounted: boolean;
 	/** the store's name in the history; the demo store's unless an earlier order says otherwise */
 	readonly storeName?: string;
+	/** C13: the discount of the voucher or the stamp reward the order used, and what it was */
+	readonly discount?: number;
+	readonly offer?: {
+		readonly kind: "voucher" | "reward";
+		readonly name: string | null;
+		readonly amount: number;
+	} | null;
+	readonly voucherId?: string | null;
+	readonly rewardId?: string | null;
 }
 
 /** A payment record: the counter's cash, or an online attempt with its reference, keys and Zalo order id. */
@@ -368,8 +379,24 @@ function checkShape(
 		"expected_total",
 		"menu_version",
 		"use_reward",
+		"voucher",
 	];
 	if (Object.keys(row).some((key) => !allowed.includes(key))) invalidRequest();
+	// one offer an order: the stamp reward or one voucher (app.order_request_shape)
+	if (
+		row.voucher !== undefined &&
+		row.voucher !== null &&
+		(typeof row.voucher !== "string" || !UUID.test(row.voucher))
+	)
+		invalidRequest();
+	if (
+		row.use_reward !== undefined &&
+		row.use_reward !== null &&
+		typeof row.use_reward !== "boolean"
+	)
+		invalidRequest();
+	if (typeof row.voucher === "string" && row.use_reward === true)
+		invalidRequest();
 	if (
 		placing &&
 		(typeof row.request_id !== "string" || !UUID.test(row.request_id))
@@ -459,6 +486,9 @@ export function createOrderingWorld(
 		setMarketing: () => undefined,
 		policyVersion: DEMO_POLICY_VERSION,
 	},
+	/** C13: the customer starts with the demo's vouchers (`?offers=none` for none) and with a stamp reward (`?reward=1`) */
+	offersOn = true,
+	rewardOn = false,
 ): OrderingWorld {
 	const items = demoMenuItems();
 	// this world's own option groups: the till takes options off and makes a group required
@@ -479,6 +509,13 @@ export function createOrderingWorld(
 	let stamps = 0;
 	let totalEarned = 0;
 	const rewards: { id: string; issued_at: string }[] = [];
+	// C13: the rewards orders used, given back when the order is cancelled
+	const usedRewards: {
+		id: string;
+		issued_at: string;
+		used_at: string;
+		order_id: string;
+	}[] = [];
 	const history: {
 		kind: string;
 		delta: number;
@@ -531,6 +568,117 @@ export function createOrderingWorld(
 		};
 	};
 	const inbox = createInboxWorld(now, consent, inboxOrder, REWARD_NAME);
+	if (rewardOn)
+		rewards.push({
+			id: "88888888-0000-4000-8000-000000000000",
+			issued_at: new Date(now() - 86_400_000).toISOString(),
+		});
+	// C13: the customer's vouchers and codes, priced on a basket as the server does
+	const offers = createOffersWorld(now, {
+		seed: offersOn,
+		itemName: (itemId) =>
+			items.find((item) => item.id === itemId)?.name ?? null,
+		smallestSize: (itemId) => {
+			const item = items.find((entry) => entry.id === itemId);
+			return item === undefined
+				? null
+				: Math.min(...item.sizes.map((size) => size.price));
+		},
+		order: (orderId) => {
+			const order = orders.find(
+				(entry) => entry.id === orderId && entry.owner === "me",
+			);
+			return order === undefined
+				? null
+				: {
+						id: order.id,
+						display_no: displayNo(order.orderNo),
+						status: order.status,
+					};
+		},
+		card: () => ({
+			enabled: true,
+			rewardName: REWARD_NAME,
+			stampsPerReward: STAMPS_PER_REWARD,
+			stamps,
+			rewards: [
+				...rewards.map((reward) => ({
+					id: reward.id,
+					status: "available" as const,
+					issuedAt: reward.issued_at,
+					usedAt: null,
+					orderId: null,
+				})),
+				...usedRewards.map((reward) => ({
+					id: reward.id,
+					status: "used" as const,
+					issuedAt: reward.issued_at,
+					usedAt: reward.used_at,
+					orderId: reward.order_id,
+				})),
+			],
+		}),
+	});
+	/** The discount of the request's offer on priced lines, or the refusal, as customer_place_order prices it. */
+	const priceOffer = (
+		request: Record<string, unknown>,
+		priced: { readonly lines: readonly DemoLine[]; readonly subtotal: number },
+	):
+		| {
+				readonly ok: true;
+				readonly discount: number;
+				readonly offer: NonNullable<DemoOrder["offer"]> | null;
+				readonly voucherId: string | null;
+				readonly rewardId: string | null;
+				readonly lineNo: number | null;
+		  }
+		| {
+				readonly ok: false;
+				readonly refusal: string;
+				readonly detail: Readonly<Record<string, unknown>>;
+		  } => {
+		if (request.use_reward === true) {
+			const reward = rewards[0];
+			if (reward === undefined)
+				return { ok: false, refusal: "no_reward", detail: {} };
+			const drinks = priced.lines.filter((line) => line.counts_for_stamps);
+			if (drinks.length === 0)
+				return { ok: false, refusal: "reward_not_applicable", detail: {} };
+			const discount = Math.min(...drinks.map((line) => line.unit_price));
+			return {
+				ok: true,
+				discount,
+				offer: { kind: "reward", name: REWARD_NAME, amount: discount },
+				voucherId: null,
+				rewardId: reward.id,
+				lineNo: null,
+			};
+		}
+		if (typeof request.voucher === "string") {
+			const terms = offers.price(
+				request.voucher,
+				priced.lines,
+				priced.subtotal,
+			);
+			if (!terms.ok) return terms;
+			return {
+				ok: true,
+				discount: terms.discount,
+				offer: { kind: "voucher", name: terms.name, amount: terms.discount },
+				voucherId: request.voucher,
+				rewardId: null,
+				lineNo: terms.lineNo,
+			};
+		}
+		return {
+			ok: true,
+			discount: 0,
+			offer: null,
+			voucherId: null,
+			rewardId: null,
+			lineNo: null,
+		};
+	};
 	// a cancellation by the shop or the system: the item names the reason and, for a paid order, the refund due
 	const noticeCancel = (order: DemoOrder, refundDue: number | null) => {
 		if (order.owner !== "me") return;
@@ -950,7 +1098,8 @@ export function createOrderingWorld(
 		payment_method: order.paymentMethod,
 		version: order.version,
 		subtotal: order.subtotal,
-		discount_amount: 0,
+		discount_amount: order.discount ?? 0,
+		offer: order.offer ?? null,
 		total: order.total,
 		note: order.note,
 		placed_at: order.placedAt,
@@ -1086,17 +1235,21 @@ export function createOrderingWorld(
 			const { ok: _ok, refusal, ...rest } = priced;
 			return refused(refusal, { ...rest, menu_version: version });
 		}
-		if (priced.subtotal !== request.expected_total)
+		const discounted = priceOffer(request, priced);
+		if (!discounted.ok) return refused(discounted.refusal, discounted.detail);
+		const total = priced.subtotal - discounted.discount;
+		if (total !== request.expected_total)
 			return refused("price_changed", {
-				total: priced.subtotal,
-				discount_amount: 0,
+				total,
+				discount_amount: discounted.discount,
 				menu_version: version,
 				lines: priced.lines,
 			});
 		placements += 1;
 		orderCount += 1;
 		const at = iso();
-		const online = payment !== "counter";
+		// an order its offer makes free is accepted and paid at once, as the server does
+		const online = payment !== "counter" && total > 0;
 		if (!online) numbers += 1;
 		const order: DemoOrder = {
 			id: `99999999-0000-4000-8000-${String(orderCount).padStart(12, "0")}`,
@@ -1109,10 +1262,14 @@ export function createOrderingWorld(
 			pickupAt,
 			paymentMethod: payment as DemoOrder["paymentMethod"],
 			status: online ? "awaiting_payment" : "accepted",
-			paymentStatus: "unpaid",
+			paymentStatus: total === 0 ? "paid" : "unpaid",
 			version: 1,
 			subtotal: priced.subtotal,
-			total: priced.subtotal,
+			total,
+			discount: discounted.discount,
+			offer: discounted.offer,
+			voucherId: discounted.voucherId,
+			rewardId: discounted.rewardId,
 			note: noteOf(request.note),
 			placedAt: at,
 			paymentDueAt: online
@@ -1124,7 +1281,7 @@ export function createOrderingWorld(
 			preparingAt: null,
 			doneAt: null,
 			completedAt: null,
-			paidAt: null,
+			paidAt: total === 0 ? at : null,
 			cancelledAt: null,
 			cancelReason: null,
 			lines: priced.lines,
@@ -1136,12 +1293,36 @@ export function createOrderingWorld(
 					to: online ? "awaiting_payment" : "accepted",
 					at,
 					reason_code: null,
-					amount: priced.subtotal,
+					amount: total,
 				},
+				...(total === 0
+					? [
+							{
+								kind: "payment" as const,
+								action: "paid",
+								from: "unpaid",
+								to: "paid",
+								at,
+								reason_code:
+									discounted.voucherId === null ? "reward" : "voucher",
+								amount: 0,
+							},
+						]
+					: []),
 			],
 			stampsCounted: false,
 		};
 		orders.push(order);
+		if (discounted.voucherId !== null)
+			offers.hold(discounted.voucherId, order.id);
+		if (discounted.rewardId !== null) {
+			const index = rewards.findIndex(
+				(reward) => reward.id === discounted.rewardId,
+			);
+			const [reward] = rewards.splice(index, 1);
+			if (reward !== undefined)
+				usedRewards.push({ ...reward, used_at: at, order_id: order.id });
+		}
 		return {
 			state: placeState(order),
 			refusal: null,
@@ -1154,6 +1335,10 @@ export function createOrderingWorld(
 		const request = checkShape(args.p_request, false);
 		checkStore(request.store);
 		const priced = priceLines(request.lines as Record<string, unknown>[]);
+		const discounted = priced.ok ? priceOffer(request, priced) : null;
+		const discount = discounted?.ok === true ? discounted.discount : 0;
+		const askedVoucher = priced.ok && typeof request.voucher === "string";
+		const askedReward = priced.ok && request.use_reward === true;
 		return {
 			state: priced.ok ? "ok" : "refused",
 			refusal: priced.ok ? null : priced.refusal,
@@ -1166,9 +1351,30 @@ export function createOrderingWorld(
 				: ((priced as { lines?: number[] }).lines ?? []),
 			lines: priced.ok ? priced.lines : [],
 			subtotal: priced.ok ? priced.subtotal : null,
-			discount_amount: 0,
-			total: priced.ok ? priced.subtotal : null,
-			reward: null,
+			discount_amount: discount,
+			total: priced.ok ? priced.subtotal - discount : null,
+			reward: askedReward
+				? discounted?.ok === true
+					? "applied"
+					: ((discounted as { refusal?: string } | null)?.refusal ?? null)
+				: null,
+			voucher: askedVoucher
+				? discounted?.ok === true
+					? "applied"
+					: ((discounted as { refusal?: string } | null)?.refusal ?? null)
+				: null,
+			voucher_detail:
+				askedVoucher && discounted?.ok === false ? discounted.detail : null,
+			offer:
+				discounted?.ok === true && discounted.offer !== null
+					? {
+							kind: discounted.offer.kind,
+							voucher_id: discounted.voucherId,
+							name: discounted.offer.name,
+							amount: discount,
+							line_no: discounted.lineNo,
+						}
+					: null,
 			menu_version: version,
 			ordering: orderingState(String(request.type)),
 		};
@@ -1238,9 +1444,12 @@ export function createOrderingWorld(
 	const earnStamps = (order: DemoOrder) => {
 		if (order.stampsCounted) return;
 		order.stampsCounted = true;
-		const earned = order.lines
-			.filter((line) => line.counts_for_stamps)
-			.reduce((sum, line) => sum + line.quantity, 0);
+		// the drink the stamp reward gave earns no stamp, as app.stamps_on_completion counts
+		const earned =
+			order.lines
+				.filter((line) => line.counts_for_stamps)
+				.reduce((sum, line) => sum + line.quantity, 0) -
+			(order.rewardId ? 1 : 0);
 		if (earned === 0) return;
 		// C12: stamps added, or a card complete when they make a reward (the server's stamp trigger)
 		const after = stamps + earned;
@@ -1312,6 +1521,19 @@ export function createOrderingWorld(
 		});
 		order.status = to;
 		order.version += 1;
+		// C13: a cancelled order gives its voucher and its stamp reward back; a completed one uses its voucher
+		if (to === "cancelled") {
+			offers.release(order.id);
+			const index = usedRewards.findIndex(
+				(reward) => reward.order_id === order.id,
+			);
+			if (index >= 0) {
+				const [reward] = usedRewards.splice(index, 1);
+				if (reward !== undefined)
+					rewards.push({ id: reward.id, issued_at: reward.issued_at });
+			}
+		}
+		if (to === "completed") offers.use(order.id);
 		// C12: ready for takeaway or brought to the table, in the app only
 		if ((to === "ready" || to === "serving") && order.owner === "me")
 			inbox.add({
@@ -1870,10 +2092,12 @@ export function createOrderingWorld(
 		stamps = 0;
 		totalEarned = 0;
 		rewards.length = 0;
+		usedRewards.length = 0;
 		history.length = 0;
 		requests.length = 0;
 		attached.length = 0;
 		inbox.clear();
+		offers.clear();
 		invoices.accountDeleted();
 		return {
 			state: "deleted",
@@ -2152,6 +2376,9 @@ export function createOrderingWorld(
 			case INBOX_FUNCTIONS.read:
 			case INBOX_FUNCTIONS.startMarketing:
 				return inbox.answer(fn, args);
+			case OFFER_FUNCTIONS.offers:
+			case OFFER_FUNCTIONS.claimCode:
+				return offers.answer(fn, args);
 			default:
 				return invoices.answer(fn, args);
 		}
@@ -2339,6 +2566,7 @@ export function createOrderingWorld(
 			ACCOUNT_FUNCTIONS.acceptProposal,
 			...inbox.changingFunctions,
 			...invoices.changingFunctions,
+			...offers.changingFunctions,
 		],
 	};
 }

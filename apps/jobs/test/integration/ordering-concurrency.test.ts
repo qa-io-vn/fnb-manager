@@ -294,5 +294,48 @@ describe.skipIf(!DATABASE_URL)(
 			expect(new Set(answers.map((answer) => answer?.order?.id)).size).toBe(1);
 			expect(answers.filter((answer) => answer?.replayed)).toHaveLength(7);
 		});
+
+		it("eight orders taking one voucher at once: one holds it, seven are told it is held (C13, ADR-074)", async () => {
+			const couponId = randomUUID();
+			const customer = customers[0] ?? "";
+			await control`
+				insert into public.coupons (id, tenant_id, brand_id, reward_key, name, reward_kind, reward_amount, min_bill_amount, status)
+				values (${couponId}, ${tenantId}, ${brandId}, 'it-race', 'IT giảm 10.000đ', 'amount_off', 10000, 20000, 'active')
+			`;
+			const [voucher] = await control<{ id: string }[]>`
+				select (app.offer_voucher_issue(c, l, 'campaign', null, now())).id as id
+				from public.coupons c, app.customer_logins l
+				where c.id = ${couponId} and l.user_id = ${customer}
+			`;
+			if (!voucher) {
+				throw new Error("no voucher");
+			}
+			const answers = await race(8, (tx) =>
+				place(tx, customer, {
+					...request(randomUUID(), 19000),
+					voucher: voucher.id,
+				}),
+			);
+			const outcomes = answers
+				.map((answer) => answer.refusal ?? answer.state)
+				.sort();
+			expect(outcomes).toEqual([
+				"placed",
+				...Array.from({ length: 7 }, () => "voucher_held"),
+			]);
+			const placed = answers.find((answer) => answer.state === "placed");
+			const [held] = await control<
+				{ status: string; order_id: string | null; orders: number }[]
+			>`
+				select v.status, v.order_id::text as order_id,
+					(select count(*)::int from public.orders o where o.voucher_id = v.id) as orders
+				from public.offer_vouchers v where v.id = ${voucher.id}
+			`;
+			expect(held).toEqual({
+				status: "held",
+				order_id: placed?.order?.id ?? "",
+				orders: 1,
+			});
+		});
 	},
 );

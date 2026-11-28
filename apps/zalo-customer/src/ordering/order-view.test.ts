@@ -45,6 +45,7 @@ function order(overrides: Partial<Order> = {}): Order {
 		version: 1,
 		subtotal: 35000,
 		discountAmount: 0,
+		offer: null,
 		total: 35000,
 		note: null,
 		placedAt: T0,

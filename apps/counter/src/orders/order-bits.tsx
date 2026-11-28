@@ -15,6 +15,23 @@ export function useNow(ms = 15_000): number {
 	return now;
 }
 
+/**
+ * The words of an order's discount (C13): "Ưu đãi {offer}" for a voucher, "Quà thẻ tích dấu: {gift}" for the stamp
+ * card's gift; null without a discount. The detail and the ticket say the same.
+ */
+export function offerWords(
+	order: Pick<Order, "discount_amount" | "offer">,
+	t: (key: string, params?: Record<string, string | number>) => string,
+): string | null {
+	if (order.discount_amount <= 0) return null;
+	const name = order.offer?.name ?? null;
+	if (order.offer?.kind === "voucher")
+		return name === null ? t("order.offerUnnamed") : t("order.offer", { name });
+	return name === null
+		? t("order.offerRewardUnnamed")
+		: t("order.offerReward", { name });
+}
+
 /** "Bàn 12" or "Mang đi", the way the queue names an order. */
 export function placeOf(
 	order: Order,

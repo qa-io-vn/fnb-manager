@@ -73,6 +73,13 @@ export interface Money {
 	}[];
 }
 
+/** The offer that took an order's discount off (C13, ADR-074). */
+export interface OrderOffer {
+	readonly kind: "voucher" | "reward";
+	readonly name: string | null;
+	readonly amount: number;
+}
+
 export interface Order {
 	readonly id: string;
 	readonly order_no: number | null;
@@ -95,6 +102,11 @@ export interface Order {
 	readonly version: number;
 	readonly subtotal: number;
 	readonly discount_amount: number;
+	/**
+	 * C13: what made discount_amount, as the server names it on every order with a discount: a voucher with the offer's
+	 * name, or the stamp card's gift (with the gift's name)
+	 */
+	readonly offer?: OrderOffer | null;
 	readonly total: number;
 	readonly note: string | null;
 	readonly placed_at: string;

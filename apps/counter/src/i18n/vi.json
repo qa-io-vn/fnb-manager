@@ -810,5 +810,10 @@
 	"shift.recon.dialogTitle": "Đối chiếu ca {when}",
 	"shift.recon.dialogTitleOf": "Đối chiếu · {name} · {when}",
 	"shift.recon.closedTitle": "Đã ra ca · đối chiếu",
-	"shift.recon.dismiss": "Xong"
+	"shift.recon.dismiss": "Xong",
+	"order.subtotal": "Tạm tính",
+	"order.offer": "Ưu đãi {name}",
+	"order.offerUnnamed": "Ưu đãi",
+	"order.offerReward": "Quà thẻ tích dấu: {name}",
+	"order.offerRewardUnnamed": "Quà thẻ tích dấu"
 }

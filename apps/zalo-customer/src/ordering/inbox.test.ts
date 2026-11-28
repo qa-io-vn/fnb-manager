@@ -280,7 +280,7 @@ describe("where an item leads, and the badge", () => {
 		).toBe("/the-thanh-vien");
 		expect(
 			inboxPath(item({ kind: "offer", target: "offers", orderId: null })),
-		).toBe("/doi-qua");
+		).toBe("/uu-dai");
 	});
 
 	it("counts to 99 and then says 99+", () => {

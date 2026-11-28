@@ -292,6 +292,24 @@ function Lines({ order }: { readonly order: Order }) {
 					</li>
 				))}
 			</ul>
+			{order.offer === null || order.discountAmount === 0 ? null : (
+				<div
+					className="flex items-center justify-between gap-3 text-body text-ink"
+					data-testid="order-offer"
+				>
+					<span>
+						{order.offer.kind === "voucher"
+							? t("order.offer", { name: order.offer.name ?? "" })
+							: t("order.offerReward", { name: order.offer.name ?? "" })}
+					</span>
+					<PriceText
+						amount={-order.discountAmount}
+						kind="delta"
+						tone="ink"
+						testId="order-discount"
+					/>
+				</div>
+			)}
 			<div className="flex items-center justify-between border-t border-line pt-3">
 				<span className="text-[15px] font-bold text-ink">
 					{t("order.total")}

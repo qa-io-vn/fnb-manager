@@ -375,6 +375,11 @@ insert into public.stamp_rewards (tenant_id, brand_id, card_id, status, stamps, 
 select c.tenant_id, c.brand_id, c.id, 'available', 9, now() from public.stamp_cards c cross join fx where c.tenant_id in (fx.tenant_a, fx.tenant_b);
 insert into public.stamp_entries (tenant_id, brand_id, card_id, reward_id, kind, delta, balance_after, actor_kind, occurred_at)
 select r.tenant_id, r.brand_id, r.card_id, r.id, 'reward_issued', -9, 0, 'system', now() from public.stamp_rewards r cross join fx where r.tenant_id in (fx.tenant_a, fx.tenant_b);
+insert into public.coupons (tenant_id, brand_id, reward_key, name, reward_kind, reward_amount, min_bill_amount, status)
+select b.tenant_id, b.id, 'matrix-offer', 'Ưu đãi mẫu', 'amount_off', 5000, 20000, 'active' from public.brands b cross join fx where b.tenant_id in (fx.tenant_a, fx.tenant_b);
+select app.promo_code_create(c.id, 'MATRIX121', 'Mẫu') from public.coupons c cross join fx where c.reward_key = 'matrix-offer' and c.tenant_id in (fx.tenant_a, fx.tenant_b);
+select app.offer_voucher_issue(c, l, 'campaign', null, now()) from app.customer_logins l join public.zalo_apps a on a.id = l.zalo_app_id
+  join public.coupons c on c.brand_id = a.brand_id and c.reward_key = 'matrix-offer' cross join fx where l.user_id in (fx.customer_u, fx.customer_b_u);
 insert into public.store_requests (tenant_id, store_id, kind, channel, customer_login_id, client_request_id, request_hash, contact_name, contact_phone,
   party_size, requested_for, created_at)
 select s.tenant_id, s.id, 'booking', 'app', l.id, gen_random_uuid(), repeat('b', 64), 'Khách', '+84' || '900012101', 2, now() + interval '1 day', now()
@@ -409,7 +414,7 @@ insert into tables_in_scope (tbl, readers, scoped, own, writers) values
   ('coupon_rails', 'data', true, null, '{owner,manager}'),
   ('coupon_rail_rewards', 'data', true, null, '{owner,manager}'),
   ('coupon_codes', 'om', true, null, '{}'),
-  ('coupons', 'data', false, 'active', '{owner,manager}'),
+  ('coupons', 'data', false, 'active and programme_id is not null', '{owner,manager}'),
   ('memberships', 'omv', false, 'customer_id = {cust}', '{}'),
   ('loyalty_ledger', 'omv', true, 'membership_id in (select m.id from public.memberships m where m.customer_id = {cust})', '{}'),
   ('stamps', 'omv', false, 'membership_id in (select m.id from public.memberships m where m.customer_id = {cust})', '{}'),
@@ -486,7 +491,11 @@ insert into tables_in_scope (tbl, readers, scoped, own, writers) values
   ('einvoice_provider_changes', 'om', false, null, '{}'),
   ('e_invoices', 'omv', true, null, '{}'),
   ('invoice_requests', 'om', true, null, '{}'),
-  ('saved_companies', 'own', false, 'customer_login_id in (select l.id from app.customer_logins l where l.customer_id = {cust})', '{}');
+  ('saved_companies', 'own', false, 'customer_login_id in (select l.id from app.customer_logins l where l.customer_id = {cust})', '{}'),
+  -- C13 offers (ADR-074): promo codes (keyed hashes) for owners and managers with every store; vouchers for owners,
+  -- managers and viewers of the tenant; customers read neither directly (customer_offers), and nobody writes them by hand.
+  ('promo_codes', 'om_all', false, null, '{}'),
+  ('offer_vouchers', 'omv', false, null, '{}');
 
 create function pg_temp.signature_sql(p_table text, p_filter text default 'true')
 returns text
@@ -601,7 +610,7 @@ create temp table tables_found as
 select c.relname::text as tbl
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relkind in ('r', 'p', 'v')
-  and c.relname ~ '(loyalty|coupon|membership|stamps|checkin|claim|redemption|customer|consent|data_subject|outbound|notification|^oa|zalo|mini_app|brand|zbs|^bill_|^menu_|ordering|order|store_tables|item_option|table_calls|^stamp_|store_requests|staff_shifts|^payment_providers$|^payment_provider_changes$|^payment_exceptions$|^einvoice_provider|^e_invoices$|^invoice_requests$|^saved_companies$)';
+  and c.relname ~ '(loyalty|coupon|membership|stamps|checkin|claim|redemption|customer|consent|data_subject|outbound|notification|^oa|zalo|mini_app|brand|zbs|^bill_|^menu_|ordering|order|store_tables|item_option|table_calls|^stamp_|store_requests|staff_shifts|^payment_providers$|^payment_provider_changes$|^payment_exceptions$|^einvoice_provider|^e_invoices$|^invoice_requests$|^saved_companies$|^promo_codes$|^offer_vouchers$)';
 
 select plan((select count(*)::integer from read_cells) + (select count(*)::integer from write_cells) + 4);
 

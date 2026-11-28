@@ -1,8 +1,10 @@
 import { RestError } from "@fnb/zalo-mini";
-import type {
-	CartCheck,
-	PaymentMethod,
-	PlaceAnswer,
+import {
+	type CartCheck,
+	isVoucherRefusal,
+	type PaymentMethod,
+	type PlaceAnswer,
+	type VoucherDetail,
 } from "@fnb/zalo-mini/ordering";
 import {
 	kitButton,
@@ -19,6 +21,8 @@ import { useLegalPopup } from "../legal/legal-popups";
 import { Loading } from "../ui";
 import { requestLines } from "./cart";
 import { methodSelectable, ONLINE_PAYMENT_ENABLED } from "./flag";
+import { splitAtPrice } from "./inbox";
+import { offerRefusalText, offerRequest } from "./offers";
 import { refusalBacksToCart, refusalKey } from "./order-view";
 import { basketSignature, useOrdering } from "./ordering-data";
 import { ClockIcon, clock, FlowBack, kicker, Panel, Problem } from "./parts";
@@ -48,8 +52,23 @@ type Check =
 type CheckoutProblem =
 	| { readonly kind: "refused"; readonly answer: PlaceAnswer }
 	| { readonly kind: "check"; readonly refusal: string | null }
+	/** C13: the basket's offer did not apply (at the check or at placement); "Bỏ ưu đãi" takes it off */
+	| {
+			readonly kind: "offer";
+			readonly refusal: string;
+			readonly detail: VoucherDetail;
+	  }
 	| { readonly kind: "network" }
 	| { readonly kind: "unknown" };
+
+/** A refusal of the basket's offer: a voucher's, or the stamp reward's. */
+function offerRefused(refusal: string | null): refusal is string {
+	return (
+		isVoucherRefusal(refusal) ||
+		refusal === "no_reward" ||
+		refusal === "reward_not_applicable"
+	);
+}
 
 const METHODS: readonly {
 	readonly method: PaymentMethod;
@@ -94,6 +113,42 @@ function pickupRow(
 	}
 }
 
+/** The basket's offer refused at the check or at placement, with "Bỏ ưu đãi" to go on without it. */
+function OfferProblem({
+	refusal,
+	detail,
+	onRemove,
+}: {
+	readonly refusal: string;
+	readonly detail: VoucherDetail;
+	readonly onRemove: () => void;
+}) {
+	const { t } = useI18n();
+	const words = offerRefusalText(refusal, detail, t);
+	const [before, after] = splitAtPrice(words.text);
+	return (
+		<Problem testId="checkout-problem" data={{ problem: refusal }}>
+			<span className="block">
+				{before}
+				{after !== null && words.price !== null ? (
+					<>
+						<PriceText amount={words.price} tone="inherit" />
+						{after}
+					</>
+				) : null}
+			</span>
+			<button
+				type="button"
+				className={`${kitButton.secondary} mt-3 w-full`}
+				onClick={onRemove}
+				data-testid="checkout-offer-remove"
+			>
+				{t("cart.offerRemove")}
+			</button>
+		</Problem>
+	);
+}
+
 function lostAnswer(error: unknown): boolean {
 	return (
 		error instanceof RestError && (error.status === 0 || error.status >= 500)
@@ -118,6 +173,8 @@ export function CheckoutScreen() {
 		takeaway,
 		setFulfilment,
 		pickup,
+		offer,
+		setOffer,
 	} = useOrdering();
 	const forTakeaway = fulfilment === "takeaway";
 	const storeAddress = menu.status === "ready" ? menu.data.store.address : null;
@@ -142,6 +199,7 @@ export function CheckoutScreen() {
 					? {}
 					: { table_token: tableToken }),
 				lines: requestLines(cart),
+				...offerRequest(offer),
 			})
 			.then(
 				(answer) => {
@@ -149,14 +207,27 @@ export function CheckoutScreen() {
 					if (answer.state === "refused") {
 						setProblem({ kind: "check", refusal: answer.refusal });
 						reloadMenu();
+						return;
 					}
+					const asked =
+						offer === null
+							? null
+							: offer.kind === "voucher"
+								? answer.voucher
+								: answer.reward;
+					if (offer !== null && asked !== "applied")
+						setProblem({
+							kind: "offer",
+							refusal: asked ?? "other",
+							detail: answer.voucherDetail,
+						});
 				},
 				(error: unknown) => {
 					recover(error);
 					setCheck({ status: "failed" });
 				},
 			);
-	}, [client, store, cart, tableToken, fulfilment, recover, reloadMenu]);
+	}, [client, store, cart, tableToken, fulfilment, recover, reloadMenu, offer]);
 
 	useEffect(() => {
 		runCheck();
@@ -218,6 +289,7 @@ export function CheckoutScreen() {
 			: ordering.accepting);
 	const canSend =
 		total !== null &&
+		problem?.kind !== "offer" &&
 		method !== null &&
 		online &&
 		!sending &&
@@ -238,6 +310,12 @@ export function CheckoutScreen() {
 				total,
 				menuVersion,
 				payment: method,
+				offer:
+					offer === null
+						? null
+						: offer.kind === "voucher"
+							? offer.voucherId
+							: "reward",
 			}),
 			(requestId) => ({
 				request_id: requestId,
@@ -251,6 +329,7 @@ export function CheckoutScreen() {
 				payment: method,
 				expected_total: total,
 				...(menuVersion === null ? {} : { menu_version: menuVersion }),
+				...offerRequest(offer),
 			}),
 		);
 		setSending(true);
@@ -278,6 +357,14 @@ export function CheckoutScreen() {
 						at: answer.pickupAt ?? pickupAt ?? null,
 					};
 					navigate("/gio-lay", { state });
+					return;
+				}
+				if (offerRefused(answer.refusal)) {
+					setProblem({
+						kind: "offer",
+						refusal: answer.refusal,
+						detail: answer.voucherDetail,
+					});
 					return;
 				}
 				setProblem({ kind: "refused", answer });
@@ -311,7 +398,18 @@ export function CheckoutScreen() {
 			<section className="flex flex-col gap-5 px-4 py-4" data-testid="checkout">
 				<FlowBack to="/gio-hang" />
 				<h1 className="text-xl font-bold text-ink">{t("checkout.title")}</h1>
-				{problem === null ? null : (
+				{problem?.kind === "offer" ? (
+					<div ref={problemRef} tabIndex={-1} className="outline-none">
+						<OfferProblem
+							refusal={problem.refusal}
+							detail={problem.detail}
+							onRemove={() => {
+								setOffer(null);
+								setProblem(null);
+							}}
+						/>
+					</div>
+				) : problem === null ? null : (
 					<div ref={problemRef} tabIndex={-1} className="outline-none">
 						<Problem
 							testId="checkout-problem"
@@ -572,6 +670,28 @@ export function CheckoutScreen() {
 							))}
 						</ul>
 					)}
+					{check.status === "ready" &&
+					check.check.offer !== null &&
+					check.check.discountAmount > 0 ? (
+						<div
+							className="flex items-center justify-between gap-3 text-body text-ink"
+							data-testid="checkout-offer"
+						>
+							<span>
+								{check.check.offer.kind === "voucher"
+									? t("cart.offer", { name: check.check.offer.name ?? "" })
+									: t("cart.offerReward", {
+											name: check.check.offer.name ?? "",
+										})}
+							</span>
+							<PriceText
+								amount={-check.check.discountAmount}
+								kind="delta"
+								tone="ink"
+								testId="checkout-discount"
+							/>
+						</div>
+					) : null}
 					{total === null ? null : (
 						<div className="flex items-center justify-between border-t border-dashed border-line pt-3">
 							<span className="text-[19px] font-bold text-ink">

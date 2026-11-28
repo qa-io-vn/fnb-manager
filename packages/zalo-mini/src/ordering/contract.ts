@@ -25,6 +25,15 @@ import type {
 	RequestInvoiceAnswer,
 	SavedCompany,
 } from "./invoice-contract";
+import {
+	type AppliedOffer,
+	type ClaimAnswer,
+	type Offers,
+	readAppliedOffer,
+	readVoucherDetail,
+	VOUCHER_REFUSALS,
+	type VoucherDetail,
+} from "./offers-contract";
 
 export const ORDERING_FUNCTIONS = {
 	menu: "customer_menu",
@@ -126,6 +135,8 @@ export const PLACE_REFUSALS = [
 	"slot_passed",
 	"closed",
 	"slot_full",
+	// a voucher on the order (C13): the server's check at placement, on its clock
+	...VOUCHER_REFUSALS,
 ] as const;
 export type PlaceRefusal = (typeof PLACE_REFUSALS)[number];
 
@@ -316,6 +327,12 @@ export interface CartCheck {
 	readonly discountAmount: number;
 	readonly total: number | null;
 	readonly reward: string | null;
+	/** the voucher asked for: applied, or why not (a voucher refusal) */
+	readonly voucher: string | null;
+	/** what a voucher's refusal names (its minimum bill, its window, the order holding it) */
+	readonly voucherDetail: VoucherDetail;
+	/** the offer that took the discount off: the voucher or the stamp reward */
+	readonly offer: AppliedOffer | null;
 	readonly menuVersion: number;
 	readonly ordering: OrderingState;
 }
@@ -375,6 +392,8 @@ export interface Order {
 	readonly version: number;
 	readonly subtotal: number;
 	readonly discountAmount: number;
+	/** the offer that made discountAmount (C13): a voucher with its name, or the stamp reward */
+	readonly offer: AppliedOffer | null;
 	readonly total: number;
 	readonly note: string | null;
 	readonly placedAt: string;
@@ -417,7 +436,10 @@ export interface PlaceRequest {
 	readonly payment: PaymentMethod;
 	readonly expected_total: number;
 	readonly menu_version?: number;
+	/** the stamp card's reward on this order (never with a voucher) */
 	readonly use_reward?: boolean;
+	/** one of the customer's vouchers on this order (C13; never with use_reward) */
+	readonly voucher?: string;
 }
 
 export type CheckRequest = Omit<
@@ -445,6 +467,8 @@ export interface PlaceAnswer {
 	readonly menuVersion: number | null;
 	/** a slot refusal (slot_full, slot_passed, closed…): the pick-up time asked */
 	readonly pickupAt: string | null;
+	/** a voucher refusal: its minimum bill, its window or the order holding it */
+	readonly voucherDetail: VoucherDetail;
 }
 
 export type CancelAnswer =
@@ -552,6 +576,10 @@ export interface OrderingClient {
 	savedCompanies(): Promise<{ readonly companies: readonly SavedCompany[] }>;
 	/** C19: forgets a saved company (a request made with it stays) */
 	deleteSavedCompany(id: string): Promise<DeleteSavedCompanyAnswer>;
+	/** C13: the customer's offers (the stamp card's rewards and their vouchers); with a store, each window's state there */
+	offers(store: string | null): Promise<Offers>;
+	/** C13 "Áp dụng": claims a promo code (the server normalises it) */
+	claimCode(code: string): Promise<ClaimAnswer>;
 	/** C12: a page of the customer's own inbox (20, newest first; before is the cursor of the next page) */
 	inbox(filter: InboxFilter, before: number | null): Promise<InboxPage>;
 	/** C01's bell: how many of the customer's items are unread */
@@ -889,6 +917,9 @@ export function readCartCheck(value: unknown): CartCheck {
 		discountAmount: amount(row.discount_amount ?? 0, "discount"),
 		total: optionalAmount(row.total, "total"),
 		reward: optionalCode(row.reward, "reward"),
+		voucher: optionalCode(row.voucher, "voucher"),
+		voucherDetail: readVoucherDetail(row.voucher_detail),
+		offer: readAppliedOffer(row.offer),
 		menuVersion: menuVersionOf(row.menu_version),
 		ordering: readOrderingState(row.ordering),
 	};
@@ -965,6 +996,7 @@ export function readOrder(value: unknown): Order {
 		version: amount(row.version, "order version"),
 		subtotal: amount(row.subtotal, "subtotal"),
 		discountAmount: amount(row.discount_amount ?? 0, "discount"),
+		offer: readAppliedOffer(row.offer),
 		total: amount(row.total, "total"),
 		note: typeof row.note === "string" && row.note !== "" ? row.note : null,
 		placedAt: instant(row.placed_at, "placed_at"),
@@ -1022,6 +1054,7 @@ export function readPlaceAnswer(value: unknown): PlaceAnswer {
 		maxOrderAmount: optionalAmount(row.max_order_amount, "max order amount"),
 		menuVersion: optionalAmount(row.menu_version, "menu version"),
 		pickupAt: optionalInstant(row.pickup_at, "pickup time"),
+		voucherDetail: readVoucherDetail(refused ? row : null),
 	};
 }
 
