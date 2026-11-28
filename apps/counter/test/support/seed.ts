@@ -369,9 +369,12 @@ export async function placeCustomerOrder(
 			readonly options?: readonly string[];
 		}[];
 		readonly expectedTotal: number;
+		/** C13: one of the customer's vouchers (issueVoucher) */
+		readonly voucher?: string;
 	},
 ): Promise<{
 	readonly state: string;
+	readonly refusal?: string | null;
 	readonly order: { readonly id: string; readonly display_no: string } | null;
 }> {
 	const token = await tableToken(sql, seeded, input.table);
@@ -398,10 +401,38 @@ export async function placeCustomerOrder(
 					options: line.options ?? [],
 				})),
 				expected_total: input.expectedTotal,
+				...(input.voucher === undefined ? {} : { voucher: input.voucher }),
 			} as never)}::jsonb, now()) as r`;
 		if (row === undefined) throw new Error("no answer");
 		return row.r;
 	});
+}
+
+/**
+ * C13: a native offer of the seeded brand (approved by the database owner) and one voucher of it for the customer, as
+ * a promo code's claim issues it; answers the voucher's id. The offer goes with the tenant.
+ */
+export async function issueVoucher(
+	sql: Sql,
+	seeded: SeededTenant,
+	customer: string,
+	offer: {
+		readonly name: string;
+		readonly amount: number;
+		readonly minBill: number;
+	},
+): Promise<string> {
+	const key = `ct-${randomUUID().slice(0, 8)}`;
+	const [coupon] = await sql<{ id: string }[]>`
+		insert into public.coupons (tenant_id, brand_id, reward_key, name, reward_kind, reward_amount, min_bill_amount, status)
+		values (${seeded.tenantId}, ${seeded.brandId}, ${key}, ${offer.name}, 'amount_off', ${offer.amount}, ${offer.minBill}, 'active')
+		returning id`;
+	const [voucher] = await sql<{ id: string }[]>`
+		select (app.offer_voucher_issue(c, l, 'campaign', null, now())).id as id
+		from public.coupons c, app.customer_logins l
+		where c.id = ${coupon?.id ?? ""} and l.user_id = ${customer}`;
+	if (voucher === undefined) throw new Error("no voucher");
+	return voucher.id;
 }
 
 /**

@@ -810,5 +810,10 @@
 	"shift.recon.dialogTitle": "Reconciliation · {when}",
 	"shift.recon.dialogTitleOf": "Reconciliation · {name} · {when}",
 	"shift.recon.closedTitle": "Clocked out · reconciliation",
-	"shift.recon.dismiss": "Done"
+	"shift.recon.dismiss": "Done",
+	"order.subtotal": "Subtotal",
+	"order.offer": "Offer {name}",
+	"order.offerUnnamed": "Offer",
+	"order.offerReward": "Stamp card gift: {name}",
+	"order.offerRewardUnnamed": "Stamp card gift"
 }

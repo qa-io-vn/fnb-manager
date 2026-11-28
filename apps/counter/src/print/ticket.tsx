@@ -1,7 +1,7 @@
-import { formatVnd } from "@fnb/zalo-mini/format";
+import { formatVnd, formatVndDelta } from "@fnb/zalo-mini/format";
 import { dayAndClock } from "../lib/time";
 import { isScheduled } from "../orders/board-model";
-import { lineDetails, timeOn } from "../orders/order-bits";
+import { lineDetails, offerWords, timeOn } from "../orders/order-bits";
 import type { Order } from "../orders/types";
 
 /**
@@ -74,6 +74,20 @@ export function ticketOf(
 			text: `${t("order.customerNote")} ${order.note}`,
 			size: "normal",
 		});
+	// C13: a discount is printed as the subtotal, the offer's name with its amount, then the total paid
+	const offer = offerWords(order, t);
+	if (offer !== null) {
+		lines.push({
+			text: `${t("order.subtotal")}: ${formatVnd(order.subtotal)}`,
+			size: "normal",
+			align: "right",
+		});
+		lines.push({
+			text: `${offer}: ${formatVndDelta(-order.discount_amount)}`,
+			size: "normal",
+			align: "right",
+		});
+	}
 	lines.push({
 		text: `${t("order.total")}: ${formatVnd(order.total)}`,
 		size: "big",

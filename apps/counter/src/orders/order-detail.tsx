@@ -27,6 +27,7 @@ import { attachable } from "./member";
 import { MemberDialog } from "./member-dialog";
 import {
 	LineList,
+	offerWords,
 	PaymentLabel,
 	placeOf,
 	StatusLabel,
@@ -218,6 +219,29 @@ export function OrderDetailPage() {
 								{order.note}”
 							</span>
 						</p>
+					)}
+					{offerWords(order, t) === null ? null : (
+						<>
+							<p
+								className="flex items-baseline justify-between border-t border-line pt-3 text-body"
+								data-testid="order-subtotal-row"
+							>
+								<span>{t("order.subtotal")}</span>
+								<PriceText amount={order.subtotal} tone="ink" testId="order-subtotal" />
+							</p>
+							<p
+								className="flex items-baseline justify-between gap-3 text-body font-bold"
+								data-testid="order-offer"
+							>
+								<span>{offerWords(order, t)}</span>
+								<PriceText
+									amount={-order.discount_amount}
+									kind="delta"
+									tone="ink"
+									testId="order-discount"
+								/>
+							</p>
+						</>
 					)}
 					<p className="flex items-baseline justify-between border-t border-line pt-3 text-lg font-extrabold">
 						<span>{t("order.total")}</span>
