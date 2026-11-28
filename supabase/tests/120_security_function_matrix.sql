@@ -736,6 +736,17 @@ insert into matrix (fn, label, statement, expect) values
 ('customer_inbox_read', 'customer_inbox_read of an item of no one',
   $$select public.customer_inbox_read(array['aaaaaaaa-aaaa-4aaa-8aaa-000000012089'::uuid]) ->> 'marked'$$,
   '{"*": "DENY", "customer": "^ok:0$", "visitor": "^ok:0$", "customer_b": "^ok:0$"}'),
+-- C13 offers (ADR-074): every customer session reads its own vouchers (none here) and claims codes of its own brand; an
+-- unknown code is invalid for each (a miss towards the guessing lock, rolled back with the cell); a store of no app is 22023.
+('customer_offers', 'customer_offers of the session',
+  $$select jsonb_array_length(public.customer_offers(null) -> 'vouchers')$$,
+  '{"*": "DENY", "customer": "^ok:0$", "visitor": "^ok:0$", "customer_b": "^ok:0$"}'),
+('customer_offers', 'customer_offers at a store of no app',
+  $$select public.customer_offers('zz-120')::text$$,
+  '{"*": "DENY", "customer": "BAD", "visitor": "BAD", "customer_b": "BAD"}'),
+('customer_claim_code', 'customer_claim_code of an unknown code',
+  $$select public.customer_claim_code('NOPE120X') ->> 'refusal'$$,
+  '{"*": "DENY", "customer": "^ok:invalid$", "visitor": "^ok:invalid$", "customer_b": "^ok:invalid$"}'),
 ('customer_start_marketing', 'customer_start_marketing with a version never published',
   $$select public.customer_start_marketing('privacy-120-9', 'inbox-optin-1', now()) ->> 'refusal'$$,
   '{"*": "DENY", "customer": "^ok:policy_outdated$", "customer_b": "^ok:policy_outdated$"}'),
@@ -856,7 +867,7 @@ where n.nspname = 'public'
   and d.objid is null
   and p.prorettype <> 'trigger'::regtype
   and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute'))
-  and p.proname ~ '(customer|loyalty|coupon|redemption|redeem|dsr|member|notification|bot|muted|oa_|_oa|zalo|phone|voucher|claim|checkin|^staff_|consent|^bill_|^counter_|import_menu|till_mode|table_qr|order|ordering|sold_out|checkout|^manager_|^web_|einvoice)';
+  and p.proname ~ '(customer|loyalty|coupon|redemption|redeem|dsr|member|notification|bot|muted|oa_|_oa|zalo|phone|voucher|claim|checkin|^staff_|consent|^bill_|^counter_|import_menu|till_mode|table_qr|order|ordering|sold_out|checkout|^manager_|^web_|einvoice|promo_code|offer)';
 
 select plan((select count(*)::integer from cells) + 4);
 
