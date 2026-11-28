@@ -773,7 +773,7 @@
 	"offers.use": "Use now",
 	"offers.useNamed": "Use {name} now",
 	"offers.useForCart": "Use on the order you are placing",
-	"offers.useForCartNamed": "Use {name} on the order you are placing",
+	"offers.useForCartNamed": "Use on the order you are placing: {name}",
 	"offers.inCart": "Applied to your basket",
 	"offers.pill.used": "Used",
 	"offers.pill.expired": "Expired",

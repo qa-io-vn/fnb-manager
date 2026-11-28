@@ -773,7 +773,7 @@
 	"offers.use": "Dùng ngay",
 	"offers.useNamed": "Dùng ngay {name}",
 	"offers.useForCart": "Dùng cho đơn đang đặt",
-	"offers.useForCartNamed": "Dùng {name} cho đơn đang đặt",
+	"offers.useForCartNamed": "Dùng cho đơn đang đặt: {name}",
 	"offers.inCart": "Đang áp vào giỏ",
 	"offers.pill.used": "Đã dùng",
 	"offers.pill.expired": "Hết hạn",

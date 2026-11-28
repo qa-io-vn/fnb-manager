@@ -100,7 +100,7 @@ describe("the offer on the basket", () => {
 		await basketOfCakeAndCoffee();
 		expect(screen.getByTestId("cart-total")).toHaveAttribute("data-price", "54000");
 		fireEvent.click(screen.getByTestId("cart-offer-pick"));
-		fireEvent.click(await screen.findByRole("button", { name: "Dùng Mừng khách mới cho đơn đang đặt" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Dùng cho đơn đang đặt: Mừng khách mới" }));
 		expect(await screen.findByTestId("cart-offer-applied")).toHaveTextContent(
 			"Đã chọn Mừng khách mới cho đơn đang đặt.",
 		);
@@ -116,7 +116,7 @@ describe("the offer on the basket", () => {
 	it("C05 sends the voucher, the order shows its discount, and C13 reads it held by the order", async () => {
 		await basketOfCakeAndCoffee();
 		fireEvent.click(screen.getByTestId("cart-offer-pick"));
-		fireEvent.click(await screen.findByRole("button", { name: "Dùng Mừng khách mới cho đơn đang đặt" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Dùng cho đơn đang đặt: Mừng khách mới" }));
 		await waitFor(() => expect(screen.getByTestId("cart-total")).toHaveAttribute("data-price", "29000"));
 		fireEvent.click(screen.getByTestId("cart-continue"));
 		const submit = await screen.findByTestId("checkout-submit");
@@ -134,7 +134,7 @@ describe("the offer on the basket", () => {
 	it("a voucher refused by its window says why and blocks the order until it is removed", async () => {
 		await basketOfCakeAndCoffee(MONDAY_LATE);
 		fireEvent.click(screen.getByTestId("cart-offer-pick"));
-		fireEvent.click(await screen.findByRole("button", { name: "Dùng Cà phê sáng sớm cho đơn đang đặt" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Dùng cho đơn đang đặt: Cà phê sáng sớm" }));
 		const refused = await screen.findByTestId("cart-offer-refused");
 		expect(refused).toHaveTextContent("Ưu đãi này chỉ dùng được khi: Ghé trước 10:00, thứ Hai – thứ Sáu.");
 		expect(screen.getByTestId("cart-continue")).toBeDisabled();
