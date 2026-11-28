@@ -58,6 +58,8 @@ export function demoOrderingWorld(
 			setMarketing: (on) => world.setMarketing(on),
 			policyVersion: DEMO_POLICY_VERSION,
 		},
+		world.settings.offers,
+		world.settings.reward,
 	);
 	world.extend(ordering);
 	attached.set(world, ordering);

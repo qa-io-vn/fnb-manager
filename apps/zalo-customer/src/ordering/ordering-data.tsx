@@ -36,6 +36,7 @@ import {
 	setQuantity,
 } from "./cart";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
+import type { CartOffer } from "./offers";
 import type { CheckoutPort } from "./payment-port";
 import {
 	applyReorder,
@@ -136,6 +137,12 @@ export interface OrderingValue {
 	/** "Đặt lại" (C14): an earlier order's plan in place of the basket or with it; null without a store */
 	reorder(plan: ReorderPlan, mode: ReorderMode): ReorderReport | null;
 	acknowledgePriceChanges(): void;
+	/**
+	 * C13 "Dùng ngay": the offer the basket carries (a voucher or the stamp reward), priced by the server on the basket
+	 * (C04) and at placement (C05); it goes with the order placed and with an emptied basket
+	 */
+	readonly offer: CartOffer | null;
+	setOffer(offer: CartOffer | null): void;
 	/** the request for this basket: the one made before when the basket is the same, so a retry replays it */
 	placement(
 		signature: string,
@@ -290,6 +297,7 @@ export function OrderingProvider({
 	const cartRef = useRef(cart);
 	cartRef.current = cart;
 	const [priceChanges, setPriceChanges] = useState<readonly PriceChange[]>([]);
+	const [offer, setOffer] = useState<CartOffer | null>(null);
 	const menuGeneration = useRef(0);
 	const loadedVersion = useRef<number | null>(null);
 
@@ -423,6 +431,7 @@ export function OrderingProvider({
 					cartRef.current = EMPTY_CART;
 					setCart(EMPTY_CART);
 					setPriceChanges([]);
+					setOffer(null);
 				}
 				reloadOrders();
 			}
@@ -496,9 +505,14 @@ export function OrderingProvider({
 			setQuantity: (key, quantity) =>
 				change((previous) => setQuantity(previous, key, quantity)),
 			remove: (key) => change((previous) => removeLine(previous, key)),
-			clearCart: () => change(() => EMPTY_CART),
+			clearCart: () => {
+				change(() => EMPTY_CART);
+				setOffer(null);
+			},
 			reorder,
 			acknowledgePriceChanges: () => setPriceChanges([]),
+			offer,
+			setOffer,
 			placement,
 			settlePlacement,
 			reloadOrders,
@@ -524,6 +538,7 @@ export function OrderingProvider({
 			add,
 			change,
 			reorder,
+			offer,
 			placement,
 			settlePlacement,
 			reloadOrders,

@@ -53,6 +53,13 @@ import {
 	requestInvoiceArgs,
 	savedCompanyArgs,
 } from "./invoice-contract";
+import {
+	claimCodeArgs,
+	OFFER_FUNCTIONS,
+	offersArgs,
+	readClaimAnswer,
+	readOffers,
+} from "./offers-contract";
 
 /** The native till's customer functions through the Data API, with the customer's session. */
 export function createRestOrderingClient(rest: RestClient): OrderingClient {
@@ -166,6 +173,16 @@ export function createRestOrderingClient(rest: RestClient): OrderingClient {
 					INVOICE_FUNCTIONS.deleteSavedCompany,
 					savedCompanyArgs(id),
 				),
+			);
+		},
+		async offers(store) {
+			return readOffers(
+				await rest.rpc(OFFER_FUNCTIONS.offers, offersArgs(store)),
+			);
+		},
+		async claimCode(code) {
+			return readClaimAnswer(
+				await rest.rpc(OFFER_FUNCTIONS.claimCode, claimCodeArgs(code)),
 			);
 		},
 		async inbox(filter, before) {

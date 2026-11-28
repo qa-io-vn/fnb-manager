@@ -75,6 +75,10 @@ const CompanyInvoiceScreen = lazyScreen(
 	() => import("./company-invoice-screen"),
 	(m) => m.CompanyInvoiceScreen,
 );
+const OffersScreen = lazyScreen(
+	() => import("./offers-screen"),
+	(m) => m.OffersScreen,
+);
 const InboxScreen = lazyScreen(
 	() => import("./inbox-screen"),
 	(m) => m.InboxScreen,
@@ -132,6 +136,8 @@ export const orderingRoutes: readonly MiniAppRoute[] = [
 	{ path: "/don-hang", activeTab: null, element: <OrdersScreen /> },
 	// C12: the customer's notifications, with the tabs and none of them active
 	{ path: "/thong-bao", activeTab: null, element: <InboxScreen /> },
+	// C13: the customer's offers (the stamp card's gifts and the vouchers) and the code field
+	{ path: "/uu-dai", activeTab: null, element: <OffersScreen /> },
 	{ path: "/tra-tien/:id", chrome: "flow", element: <PayScreen /> },
 	{ path: "/thanh-toan/:id", chrome: "flow", element: <PaymentScreen /> },
 	{ path: "/du-lieu", chrome: "flow", element: <DataPolicyScreen /> },

@@ -43,12 +43,12 @@ export function inboxAgo(
 	return { key: "inbox.ago.days", values: { days } };
 }
 
-/** Where tapping an item leads: its order (C06), the stamp card (C07), or the offers (C13 once it is built; Đổi quà until then). */
+/** Where tapping an item leads: its order (C06), the stamp card (C07), or the offers (C13). */
 export function inboxPath(item: InboxItem): string {
 	if (item.target === "order" && item.orderId !== null)
 		return `/don/${item.orderId}`;
 	if (item.target === "stamps") return "/the-thanh-vien";
-	return "/doi-qua";
+	return "/uu-dai";
 }
 
 const REFUND_METHODS = ["cash", "card", "zalo_checkout", "vietqr"] as const;

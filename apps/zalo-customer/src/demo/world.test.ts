@@ -83,8 +83,15 @@ describe("demo settings", () => {
 			onlinePayments: false,
 			einvoiceOff: false,
 			takeaway: false,
+			offers: true,
+			reward: false,
 		});
 		expect(demoSettingsFrom("?takeaway=on").takeaway).toBe(true);
+		// C13: the vouchers seeded unless offers=none, a stamp reward with reward=1
+		expect(demoSettingsFrom("?offers=none").offers).toBe(false);
+		expect(demoSettingsFrom("?offers=all").offers).toBe(true);
+		expect(demoSettingsFrom("?reward=1").reward).toBe(true);
+		expect(demoSettingsFrom("?reward=yes").reward).toBe(false);
 		expect(demoSettingsFrom("?takeaway=1").takeaway).toBe(false);
 		expect(demoSettingsFrom("?payments=online").onlinePayments).toBe(true);
 		expect(demoSettingsFrom("?payments=all").onlinePayments).toBe(false);

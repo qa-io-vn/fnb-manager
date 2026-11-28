@@ -1,4 +1,8 @@
-import { MAX_LINE_QUANTITY, type OptionGroup } from "@fnb/zalo-mini/ordering";
+import {
+	type CartCheck,
+	MAX_LINE_QUANTITY,
+	type OptionGroup,
+} from "@fnb/zalo-mini/ordering";
 import {
 	kitButton,
 	PriceText,
@@ -6,17 +10,21 @@ import {
 	StickyActionBar,
 	useI18n,
 } from "@fnb/zalo-mini/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useCustomerData } from "../data/customer-data";
 import { useOnline } from "../data/offline";
 import {
 	type CartLine,
 	cartSubtotal,
 	choiceNeeded,
 	lineTotal,
+	requestLines,
 	unavailableLines,
 } from "./cart";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
+import { splitAtPrice } from "./inbox";
+import { type CartOffer, offerRefusalText, offerRequest } from "./offers";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import {
 	BagIcon,
@@ -39,9 +47,160 @@ import { orderingOpen, pickupWords } from "./takeaway";
 // confirmation only with a table the server named (or as a takeaway, C17), a shop that takes orders (or books a
 // takeaway for its next opening) and a network. Arriving from "Đặt lại", it says first what could not be added.
 
-/** The navigation state "Đặt lại" leaves for the basket. */
+/** The navigation state "Đặt lại" and "Dùng ngay" leave for the basket. */
 export interface CartLocationState {
 	readonly reorder?: ReorderReport;
+	/** C13: the words of the offer just put on the basket */
+	readonly offerApplied?: string;
+}
+
+/** The server's price of the basket with its offer (customer_check_cart), asked again whenever either changes. */
+type OfferCheck =
+	| { readonly status: "idle" }
+	| { readonly status: "checking" }
+	| { readonly status: "ready"; readonly check: CartCheck }
+	| { readonly status: "failed" };
+
+function useOfferCheck(offer: CartOffer | null): OfferCheck {
+	const { client, store, cart, fulfilment, table } = useOrdering();
+	const { recover } = useCustomerData();
+	const [check, setCheck] = useState<OfferCheck>({ status: "idle" });
+	const tableToken = table?.state === "ok" ? table.token : null;
+	useEffect(() => {
+		if (
+			offer === null ||
+			client === null ||
+			store === null ||
+			cart.store !== store ||
+			cart.lines.length === 0
+		) {
+			setCheck({ status: "idle" });
+			return;
+		}
+		let live = true;
+		setCheck({ status: "checking" });
+		// a burst of quantity taps asks once
+		const timer = setTimeout(() => {
+			client
+				.checkCart({
+					store,
+					type: fulfilment,
+					...(tableToken === null || fulfilment === "takeaway"
+						? {}
+						: { table_token: tableToken }),
+					lines: requestLines(cart),
+					...offerRequest(offer),
+				})
+				.then(
+					(answer) => {
+						if (live) setCheck({ status: "ready", check: answer });
+					},
+					(error: unknown) => {
+						if (!live) return;
+						recover(error);
+						setCheck({ status: "failed" });
+					},
+				);
+		}, 250);
+		return () => {
+			live = false;
+			clearTimeout(timer);
+		};
+	}, [offer, client, store, cart, fulfilment, tableToken, recover]);
+	return check;
+}
+
+/** Whether the basket's offer applied: the voucher's or the stamp reward's answer of the check. */
+function offerOutcome(
+	offer: CartOffer,
+	check: CartCheck,
+): { readonly applied: boolean; readonly refusal: string | null } {
+	if (check.state !== "ok") return { applied: false, refusal: null };
+	const answer = offer.kind === "voucher" ? check.voucher : check.reward;
+	return answer === "applied"
+		? { applied: true, refusal: null }
+		: { applied: false, refusal: answer ?? "other" };
+}
+
+/** C04's discount line (D9): "Ưu đãi {name} −{amount}" with "Bỏ ưu đãi", or why it did not apply. */
+function OfferLine({
+	offer,
+	check,
+	onRemove,
+}: {
+	readonly offer: CartOffer;
+	readonly check: OfferCheck;
+	readonly onRemove: () => void;
+}) {
+	const { t } = useI18n();
+	const label =
+		offer.kind === "voucher"
+			? t("cart.offer", { name: offer.name })
+			: t("cart.offerReward", { name: offer.name });
+	const remove = (
+		<button
+			type="button"
+			className={kitButton.quiet}
+			onClick={onRemove}
+			aria-label={t("cart.offerRemoveNamed", { name: offer.name })}
+			data-testid="cart-offer-remove"
+		>
+			{t("cart.offerRemove")}
+		</button>
+	);
+	if (check.status !== "ready")
+		return (
+			<div className="flex flex-col gap-1" data-testid="cart-offer">
+				<div className="flex items-center justify-between gap-2 text-body text-ink">
+					<span>{label}</span>
+					{remove}
+				</div>
+				<p className="text-[13px] text-ink-muted" data-testid="cart-offer-checking">
+					{check.status === "failed"
+						? t("customer.error.network")
+						: t("cart.offerChecking")}
+				</p>
+			</div>
+		);
+	const outcome = offerOutcome(offer, check.check);
+	if (outcome.applied)
+		return (
+			<div className="flex flex-col gap-1" data-testid="cart-offer">
+				<div className="flex items-center justify-between gap-2 text-body text-ink">
+					<span>{label}</span>
+					<PriceText
+						amount={-check.check.discountAmount}
+						kind="delta"
+						tone="ink"
+						testId="cart-discount"
+					/>
+				</div>
+				<div className="flex justify-end">{remove}</div>
+			</div>
+		);
+	const refusal = offerRefusalText(
+		outcome.refusal ?? "other",
+		check.check.voucherDetail,
+		t,
+	);
+	const [before, after] = splitAtPrice(refusal.text);
+	return (
+		<div className="flex flex-col gap-1" data-testid="cart-offer">
+			<div className="flex items-center justify-between gap-2 text-body text-ink">
+				<span>{label}</span>
+				{remove}
+			</div>
+			<Problem testId="cart-offer-refused">
+				{before}
+				{after !== null && refusal.price !== null ? (
+					<>
+						<PriceText amount={refusal.price} tone="inherit" />
+						{after}
+					</>
+				) : null}
+			</Problem>
+		</div>
+	);
 }
 
 export function EmptyCart() {
@@ -334,17 +493,38 @@ export function CartScreen() {
 		acknowledgePriceChanges,
 		fulfilment,
 	} = useOrdering();
+	const { offer, setOffer } = useOrdering();
 	const [announce, setAnnounce] = useState("");
-	const report = (useLocation().state as CartLocationState | null)?.reorder;
+	const located = useLocation().state as CartLocationState | null;
+	const report = located?.reorder;
+	const offerApplied = located?.offerApplied;
+	const offerCheck = useOfferCheck(offer);
 	useMenuPoll();
 	if (cart.store !== store || cart.lines.length === 0)
 		return (
 			<section className="flex flex-col gap-4 px-4 pt-4" data-testid="cart">
 				<FlowBack />
 				{report === undefined ? null : <ReorderReportNotice report={report} />}
+				{offerApplied === undefined || offer === null ? null : (
+					<Notice testId="cart-offer-applied">{offerApplied}</Notice>
+				)}
 				<EmptyCart />
 			</section>
 		);
+	const outcome =
+		offer !== null && offerCheck.status === "ready"
+			? offerOutcome(offer, offerCheck.check)
+			: null;
+	const total =
+		outcome?.applied === true &&
+		offerCheck.status === "ready" &&
+		offerCheck.check.total !== null
+			? offerCheck.check.total
+			: cartSubtotal(cart);
+	const removeOffer = () => {
+		setOffer(null);
+		setAnnounce(t("cart.offerRemoved"));
+	};
 	const soldOut = unavailableLines(cart, unavailable);
 	const choices = new Map(
 		cart.lines.map((line) => [
@@ -367,13 +547,20 @@ export function CartScreen() {
 					? t("cart.blockedNoTable")
 					: held && ordering !== null
 						? t(`order.reason.${ordering.reason ?? "ordering_off"}`)
-						: null;
+						: offer !== null && outcome === null
+							? t("cart.offerChecking")
+							: outcome !== null && !outcome.applied
+								? t("cart.blockedOffer")
+								: null;
 	return (
 		<>
 			<section className="flex flex-col gap-4 px-4 py-4" data-testid="cart">
 				<FlowBack />
 				<h1 className="text-xl font-bold text-ink">{t("cart.title")}</h1>
 				{report === undefined ? null : <ReorderReportNotice report={report} />}
+				{offerApplied === undefined || offer === null ? null : (
+					<Notice testId="cart-offer-applied">{offerApplied}</Notice>
+				)}
 				<ContextCard />
 				{priceChanges.length === 0 ? null : (
 					<Notice testId="cart-price-changed">
@@ -417,21 +604,23 @@ export function CartScreen() {
 							testId="cart-subtotal"
 						/>
 					</div>
-					<p
-						className="text-[13px] text-ink-muted"
-						data-testid="cart-voucher-note"
-					>
-						{t("cart.voucherAtCounter")}
-					</p>
+					{offer === null ? (
+						<button
+							type="button"
+							className={`${kitButton.quiet} self-start`}
+							onClick={() => navigate("/uu-dai")}
+							data-testid="cart-offer-pick"
+						>
+							{t("cart.offerPick")}
+						</button>
+					) : (
+						<OfferLine offer={offer} check={offerCheck} onRemove={removeOffer} />
+					)}
 					<div className="flex items-center justify-between border-t border-dashed border-line pt-3">
 						<span className="text-[19px] font-bold text-ink">
 							{t("cart.total")}
 						</span>
-						<PriceText
-							amount={cartSubtotal(cart)}
-							size="lead"
-							testId="cart-total"
-						/>
+						<PriceText amount={total} size="lead" testId="cart-total" />
 					</div>
 				</Panel>
 				{reason === null ? null : (

@@ -143,6 +143,13 @@ export interface DemoSettings {
 	 * minutes from now plus 15 minutes to prepare (or from the next opening while closed), two orders a slot.
 	 */
 	readonly takeaway: boolean;
+	/**
+	 * C13: the customer starts with the demo's vouchers (a gift once per customer, a morning window, one used); none
+	 * with `?offers=none`, the empty state.
+	 */
+	readonly offers: boolean;
+	/** C13: the stamp card holds one reward from the start (`?reward=1`), as after nine drinks */
+	readonly reward: boolean;
 }
 
 export const DEMO_DEFAULTS: DemoSettings = {
@@ -165,6 +172,8 @@ export const DEMO_DEFAULTS: DemoSettings = {
 	onlinePayments: false,
 	einvoiceOff: false,
 	takeaway: false,
+	offers: true,
+	reward: false,
 };
 
 const MAX_DEMO_DELAY_MS = 10_000;
@@ -227,6 +236,8 @@ export function demoSettingsFrom(search: string): DemoSettings {
 		onlinePayments: params.get("payments") === "online",
 		einvoiceOff: params.get("einvoice") === "off",
 		takeaway: params.get("takeaway") === "on",
+		offers: params.get("offers") !== "none",
+		reward: params.get("reward") === "1",
 	};
 }
 

@@ -8,9 +8,9 @@ import { ChevronRight, kicker } from "./parts";
 import { StampSlots, useStampCard } from "./stamp-card";
 
 // C07 Tích điểm (design spec 6.2; native-till.md 10): the stamp card of the customer's Zalo account, no phone needed:
-// one stamp per drink of a completed order, a gift for every full card. The slots are drawn and stated in words; the
-// gifts are used at the counter (owner decision D9 keeps the discount out of the basket). The member code and the
-// receipt claim of the points programme stay reachable from here.
+// one stamp per drink of a completed order, a gift for every full card. The slots are drawn and stated in words; a
+// gift is used on an order in the app from C13 "Ưu đãi" (D9: "Dùng ngay" puts it on the basket), which "Xem tất cả ưu
+// đãi" opens. The member code and the receipt claim of the points programme stay reachable from here.
 
 function entryKey(kind: string): string {
 	return [
@@ -127,6 +127,14 @@ function CardView({ card }: { readonly card: NativeStampCard }) {
 						))}
 					</ul>
 				)}
+				<button
+					type="button"
+					className={`${kitButton.quiet} self-start`}
+					onClick={() => navigate("/uu-dai")}
+					data-testid="offers-all"
+				>
+					{t("offers.all")}
+				</button>
 			</section>
 			<section
 				aria-labelledby="stamp-history"
