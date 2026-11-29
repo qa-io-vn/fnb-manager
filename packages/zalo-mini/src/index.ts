@@ -111,6 +111,7 @@ export {
 	languageFrom,
 	type MessageParams,
 	mergeCatalogs,
+	placeholderNames,
 	type Translate,
 } from "./i18n/translate";
 export {

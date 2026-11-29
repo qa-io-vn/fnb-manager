@@ -237,7 +237,8 @@ describe("app-config command", () => {
 			"brand-3 staff",
 			"brand-3 customer",
 		]);
-	});
+		// four runs of the command, the last of which also reads the customer app's catalogues for brand-3's copy pack
+	}, 60_000);
 
 	it("fails when two files differ outside the configured fields", () => {
 		const first = join(directory, "a.json");

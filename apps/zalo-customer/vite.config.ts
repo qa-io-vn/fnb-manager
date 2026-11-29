@@ -20,6 +20,8 @@ export default defineConfig({
 				"company-invoice-form",
 				"inbox-marketing-card",
 			],
+			// the ordering screens' messages: a build without the flag leaves the brand's words for them out of its copy pack
+			orderingCatalogs: ["src/ordering/i18n"],
 			appRoot: fileURLToPath(new URL(".", import.meta.url)),
 		}),
 	],

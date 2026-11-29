@@ -1,3 +1,29 @@
+import {
+	type BrandCopy,
+	COPY_FILE_PATTERN,
+	type CopyRules,
+	copyCatalogProblems,
+	isEmptyCopy,
+	validateCopyPack,
+	validateCopyRules,
+} from "./copy.ts";
+
+export {
+	type BrandCopy,
+	COPY_FILE_PATTERN,
+	COPY_KEY_PATTERN,
+	COPY_MAX_TEXTS,
+	COPY_TEXT_MAX_LENGTH,
+	type CopyRules,
+	copyCatalogProblems,
+	copyTextProblems,
+	copyWithin,
+	EMPTY_COPY,
+	isEmptyCopy,
+	validateCopyPack,
+	validateCopyRules,
+} from "./copy.ts";
+
 export const MINI_APP_KINDS = ["staff", "customer"] as const;
 
 export type MiniAppKind = (typeof MINI_APP_KINDS)[number];
@@ -47,10 +73,33 @@ export interface MiniAppBuildConfig {
 	readonly kind: MiniAppKind;
 	readonly app: AppConfigApp;
 	readonly theme?: BrandTheme | null;
+	/** The brand's own words (its copy pack, ADR-077), checked by the build; null or absent keeps the app's texts. */
+	readonly copy?: BrandCopy | null;
 }
 
 export function buildThemeOf(config: AppConfig): BrandTheme | null {
 	return config.theme === undefined ? null : brandThemeOf(config.theme);
+}
+
+/**
+ * The copy pack a build embeds, checked against the app's catalogues (the key exists, the placeholders are the same):
+ * null when the brand has none or an empty one. A pack still named by its file is refused: the app-config command
+ * reads the file and writes the pack itself into the generated app-config.json.
+ */
+export function buildCopyOf(
+	config: AppConfig,
+	catalogs: Readonly<Record<"vi" | "en", Readonly<Record<string, string>>>>,
+): BrandCopy | null {
+	const copy = config.theme?.copy;
+	if (copy === undefined) return null;
+	if (typeof copy === "string") {
+		throw new AppConfigError([
+			`theme.copy names the file ${copy}: the app-config command reads it and writes the pack into the generated app-config.json`,
+		]);
+	}
+	const problems = copyCatalogProblems(copy, catalogs);
+	if (problems.length > 0) throw new AppConfigError(problems);
+	return isEmptyCopy(copy) ? null : copy;
 }
 
 export const CONFIGURED_APP_FIELDS: readonly string[] = [
@@ -225,11 +274,23 @@ export function validateMiniAppRow(value: unknown): MiniAppRow {
 	};
 }
 
+/**
+ * The rows of a configuration file: `{"mini_apps": [...]}` with a `brand_key` in each row, or a brand file, whose
+ * top-level `brand` stands in for the `brand_key` of its rows (the other things a brand file holds are not read here).
+ */
 export function parseMiniAppConfiguration(value: unknown): MiniAppRow[] {
 	if (!isRecord(value) || !Array.isArray(value.mini_apps)) {
 		throw new AppConfigError(["the configuration needs a mini_apps list"]);
 	}
-	const rows = value.mini_apps.map((row: unknown, index: number) => {
+	const brand =
+		typeof value.brand === "string" && value.brand.trim() !== ""
+			? value.brand.trim()
+			: null;
+	const rows = value.mini_apps.map((given: unknown, index: number) => {
+		const row =
+			brand !== null && isRecord(given) && given.brand_key === undefined
+				? { ...given, brand_key: brand }
+				: given;
 		try {
 			return validateMiniAppRow(row);
 		} catch (error) {
@@ -402,6 +463,9 @@ export const OPTIONAL_THEME_GROUPS = {
 	tone_3: ["tone_3", "tone_3_ink", "tone_3_soft"],
 	tone_4: ["tone_4", "tone_4_ink", "tone_4_soft"],
 	art_plate: ["art_plate"],
+	// the brand's primary colour where it is brighter than `hero`: shapes, and bold lettering from 24 px only (the
+	// answer tile and the pin badge decide; smaller text always sits on `hero`)
+	primary: ["primary"],
 } as const;
 
 export type OptionalThemeGroup = keyof typeof OPTIONAL_THEME_GROUPS;
@@ -537,6 +601,13 @@ export interface BrandThemeRow {
 	readonly kicker?: string;
 	readonly shape?: BrandShape;
 	readonly type?: BrandType;
+	/**
+	 * The brand's own words (ADR-077): the pack itself, or the name of a JSON file beside the brand file, which the
+	 * app-config command and the build's synthetic configuration read (`copy-files.ts`). A generated app-config.json
+	 * always holds the pack.
+	 */
+	readonly copy?: BrandCopy | string;
+	readonly copy_rules?: CopyRules;
 }
 
 export interface ContrastRule {
@@ -656,6 +727,12 @@ export const THEME_CONTRAST_RULES: readonly ContrastRule[] = [
 	),
 	rule("inverse_ink", "inverse", 4.5, "the label on an inverse bar or button"),
 	...TONE_NUMBERS.flatMap(toneRules),
+	rule(
+		"hero_ink",
+		"primary",
+		3,
+		"bold lettering from 24 px on the brand's primary colour; large text only",
+	),
 ];
 
 export const WORDMARK_MAX_LETTERS = 4;
@@ -912,6 +989,24 @@ function typeOf(value: unknown, problems: string[]): BrandType | undefined {
 	return type;
 }
 
+// theme.copy: the pack itself, checked text by text, or the plain name of a JSON file beside the brand file (a name
+// with a folder in it is refused, so nothing outside that folder can be named)
+function copyOf(
+	value: unknown,
+	rules: CopyRules,
+	problems: string[],
+): BrandCopy | string | undefined {
+	if (value === undefined || value === null) return undefined;
+	if (typeof value === "string") {
+		if (COPY_FILE_PATTERN.test(value)) return value;
+		problems.push(
+			"theme.copy must name a JSON file beside the brand file (a file name such as brand-1.copy.json, without a folder)",
+		);
+		return undefined;
+	}
+	return validateCopyPack(value, rules, problems) ?? undefined;
+}
+
 /** Checks a theme row and returns it normalised, or adds its problems; null when it is unusable. */
 export function validateBrandThemeRow(
 	value: unknown,
@@ -930,6 +1025,8 @@ export function validateBrandThemeRow(
 		"kicker",
 		"shape",
 		"type",
+		"copy",
+		"copy_rules",
 	];
 	const unknown = Object.keys(value).filter((key) => !known.includes(key));
 	if (unknown.length > 0) {
@@ -983,12 +1080,16 @@ export function validateBrandThemeRow(
 	}
 	const shape = shapeOf(value.shape, problems);
 	const type = typeOf(value.type, problems);
+	const copyRules = validateCopyRules(value.copy_rules, problems);
+	const copy = copyOf(value.copy, copyRules ?? {}, problems);
 	if (problems.length > before || light === null || dark === null) return null;
 	return {
 		light,
 		dark,
 		...(shape === undefined ? {} : { shape }),
 		...(type === undefined ? {} : { type }),
+		...(copy === undefined ? {} : { copy }),
+		...(copyRules === undefined ? {} : { copy_rules: copyRules }),
 		...(wordmark === undefined ? {} : { wordmark }),
 		...(taglineVi === undefined ? {} : { tagline_vi: taglineVi }),
 		...(taglineEn === undefined ? {} : { tagline_en: taglineEn }),
@@ -1047,6 +1148,7 @@ const CSS_VARIABLES: Readonly<Record<ThemeRole, string>> = {
 	tone_4_ink: "--tone-4-ink",
 	tone_4_soft: "--tone-4-soft",
 	art_plate: "--art-plate",
+	primary: "--brand-primary",
 };
 
 // Only a #RRGGBB value is ever written, so nothing a brand's configuration holds can add a rule, a selector or a URL

@@ -13,7 +13,7 @@ import {
 	useNavigate,
 } from "react-router-dom";
 import { App, BottomNavigation, ZMPRouter } from "zmp-ui";
-import type { AppConfigApp } from "../app-config/index";
+import type { AppConfigApp, BrandCopy } from "../app-config/index";
 import { type DataEndpoint, STAND_IN_DATA } from "../data/endpoint";
 import type { Catalog, Language } from "../i18n/translate";
 import type { CustomerSessionClient } from "../session/customer-session-client";
@@ -346,6 +346,8 @@ function Frame({
 export interface MiniAppProps {
 	readonly language: Language;
 	readonly catalogs: Readonly<Record<Language, Catalog>>;
+	/** The brand's own words (its copy pack, ADR-077): each text it overrides replaces the catalogues'. */
+	readonly copy?: BrandCopy | null;
 	readonly sessionClient?: SessionClient;
 	readonly customerSessionClient?: CustomerSessionClient;
 	readonly routes: readonly MiniAppRoute[];
@@ -384,6 +386,7 @@ function Sessions({
 export function MiniApp({
 	language,
 	catalogs,
+	copy = null,
 	sessionClient,
 	customerSessionClient,
 	routes,
@@ -400,7 +403,7 @@ export function MiniApp({
 	const problems = shellProblems(routes, tabs);
 	if (problems.length > 0) throw new Error(problems.join("; "));
 	return (
-		<I18nProvider language={language} catalogs={catalogs}>
+		<I18nProvider language={language} catalogs={catalogs} copy={copy}>
 			<DataEndpointProvider endpoint={dataEndpoint}>
 				<Sessions
 					sessionClient={sessionClient}
