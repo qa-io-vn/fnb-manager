@@ -3,6 +3,8 @@ import { StatusPill } from "@fnb/zalo-mini/ui-kit";
 import { Link } from "react-router-dom";
 import { card, PageTitle } from "../ui/kit";
 import { useEInvoiceAttention } from "./einvoices-page";
+import { FEEDBACK_PATH, newCount } from "./feedback";
+import { useFeedback } from "./feedback-page";
 import { OFFERS_PATH } from "./offers";
 import {
 	PAYMENT_EXCEPTIONS_PATH,
@@ -10,29 +12,34 @@ import {
 } from "./payment-exceptions-page";
 import { unreadCount } from "./requests";
 import { useInbox } from "./requests-page";
+import { STORE_INFO_PATH } from "./store-info";
 
 export const MANAGER_SECTIONS = [
 	{ to: "/quan-ly/tong-quan", key: "overview" },
 	{ to: "/quan-ly/thuc-don", key: "menu" },
 	{ to: OFFERS_PATH, key: "offers" },
 	{ to: "/quan-ly/yeu-cau", key: "requests" },
+	{ to: FEEDBACK_PATH, key: "feedback" },
 	{ to: "/quan-ly/nhan-su", key: "staff" },
 	{ to: "/quan-ly/ca-lam", key: "shifts" },
 	{ to: "/quan-ly/hoa-don-dien-tu", key: "einvoices" },
 	{ to: PAYMENT_EXCEPTIONS_PATH, key: "paymentExceptions" },
+	{ to: STORE_INFO_PATH, key: "storeInfo" },
 	{ to: "/quan-ly/ma-qr", key: "qr" },
 ] as const;
 
 /**
  * Quản lý: the manager's sections, on the tablet and on the phone; the inbox says how many are unread (M01: the new
  * requests nobody opened and the customers' acceptances nobody saw), the e-invoices how many failed (ADR-069) and the
- * money a provider reported that the server did not apply how much waits for a manager (ADR-068).
+ * money a provider reported that the server did not apply how much waits for a manager (ADR-068) and the customers'
+ * feedback how many nobody opened yet (C18, ADR-076).
  */
 export function ManagerHome() {
 	const { t } = useI18n();
 	const unread = unreadCount(useInbox().data);
 	const failing = useEInvoiceAttention(true);
 	const held = useOpenPaymentExceptions(true);
+	const fresh = newCount(useFeedback().data);
 	return (
 		<div className="mx-auto flex max-w-5xl flex-col gap-4">
 			<PageTitle>{t("nav.manager")}</PageTitle>
@@ -49,6 +56,11 @@ export function ManagerHome() {
 								{section.key === "requests" && unread > 0 ? (
 									<StatusPill tone="warning" testId="manager-requests-unread">
 										{t("requests.unread", { count: unread })}
+									</StatusPill>
+								) : null}
+								{section.key === "feedback" && fresh > 0 ? (
+									<StatusPill tone="badge" testId="manager-feedback-new">
+										{t("feedback.newCount", { count: fresh })}
 									</StatusPill>
 								) : null}
 								{section.key === "einvoices" && failing > 0 ? (

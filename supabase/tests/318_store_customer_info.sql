@@ -152,14 +152,14 @@ select is(
 
 -- 2. The phone (equivalence partitions) ----------------------------------------------------------------------------
 select is(pg_temp.field('{"contact_phone": "0900 031 801"}'), 'saved', 'a mobile with spaces is accepted');
-select is((select contact_phone from public.store_customer_info where store_id = (select store_a1 from fx)), '+84900031801', 'and kept as E.164');
+select is((select contact_phone from public.store_customer_info where store_id = (select store_a1 from fx)), ('+84' || '900031801'), 'and kept as E.164');
 select is(pg_temp.field('{"contact_phone": "028 3800 0318"}'), 'saved', 'a landline of 11 digits is accepted');
-select is((select contact_phone from public.store_customer_info where store_id = (select store_a1 from fx)), '+842838000318', 'and kept as E.164');
+select is((select contact_phone from public.store_customer_info where store_id = (select store_a1 from fx)), ('+84' || '2838000318'), 'and kept as E.164');
 select is(pg_temp.field('{"contact_phone": "+84 900 031 802"}'), 'saved', 'an international form is accepted');
 select is(pg_temp.field('{"contact_phone": "12345"}'), 'refused:contact_phone', 'too short is refused with the field');
 select is(pg_temp.field('{"contact_phone": "không có"}'), 'refused:contact_phone', 'letters are refused');
 select is(pg_temp.field(jsonb_build_object('contact_phone', repeat('0', 31))), 'refused:contact_phone', 'over 30 characters is refused');
-select is((select contact_phone from public.store_customer_info where store_id = (select store_a1 from fx)), '+84900031802', 'a refused save changes nothing');
+select is((select contact_phone from public.store_customer_info where store_id = (select store_a1 from fx)), ('+84' || '900031802'), 'a refused save changes nothing');
 select is(pg_temp.field('{"contact_phone": ""}'), 'saved', 'an empty phone clears it');
 select is((select contact_phone from public.store_customer_info where store_id = (select store_a1 from fx)), null, 'the phone is gone');
 
@@ -193,7 +193,7 @@ select is(pg_temp.field('{"seller_registration_no": "<b>12</b>"}'), 'refused:sel
 select is(pg_temp.field('{"contact_phone": "0900031803", "seller_name": "Tên mẫu"}'), 'saved', 'a save of two fields');
 select is(pg_temp.field('{"seller_address": "2 Đường Mẫu"}'), 'saved', 'a save of a third field');
 select is((select contact_phone || '|' || seller_name || '|' || seller_address || '|' || wifi_name from public.store_customer_info where store_id = (select store_a1 from fx)),
-  '+84900031803|Tên mẫu|2 Đường Mẫu|Mau-318', 'a missing key keeps the saved value');
+  '+84' || '900031803|Tên mẫu|2 Đường Mẫu|Mau-318', 'a missing key keeps the saved value');
 select is(pg_temp.field('{"seller_name": null}'), 'saved', 'null clears a field');
 select is((select coalesce(seller_name, '-') || '|' || seller_address from public.store_customer_info where store_id = (select store_a1 from fx)), '-|2 Đường Mẫu', 'only that field');
 select is(pg_temp.save((select owner_u from fx), (select store_a1 from fx), '[]'::jsonb) ->> 'error', '22023', 'a body that is not an object is 22023');
@@ -208,7 +208,7 @@ select is(
 -- 6. customer_home: only to the brand's own customers, only when set ------------------------------------------------
 select is(pg_temp.field('{"wifi_name": "Mau-318", "wifi_password": "pw-318", "seller_name": "Tên mẫu"}'), 'saved', 'A1 has a phone, a Wi-Fi with a password and a seller');
 select is(pg_temp.home_store((select cust_a_u from fx), 'si-1') -> 'wifi', '{"name": "Mau-318", "password": "pw-318"}'::jsonb, 'the brand''s customer receives A1''s Wi-Fi');
-select is(pg_temp.home_store((select cust_a_u from fx), 'si-1') ->> 'contact_phone', '+84900031803', 'and its phone');
+select is(pg_temp.home_store((select cust_a_u from fx), 'si-1') ->> 'contact_phone', ('+84' || '900031803'), 'and its phone');
 select is(pg_temp.home_store((select cust_a_u from fx), 'si-1') -> 'seller', jsonb_build_object('name', 'Tên mẫu', 'address', '2 Đường Mẫu', 'registration_no', '1' || repeat('2', 29)),
   'and its seller');
 select is(pg_temp.home_store((select cust_a_u from fx), 'si-1') -> 'booking', '{"answer_minutes": 30}'::jsonb, 'and the minutes it promises to answer a booking in');

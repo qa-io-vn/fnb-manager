@@ -93,3 +93,18 @@ export const PRICE_PATTERN =
 export function looksLikePrice(text: string): boolean {
 	return PRICE_PATTERN.test(text);
 }
+
+const VIETNAM_PHONE = /^\+84(\d{9,10})$/;
+
+/**
+ * A phone kept as E.164 written the Vietnamese way: +84 and 9 digits is a mobile ("0912 345 678") and +84 and 10
+ * digits a landline ("028 3800 0318"); another country's number is shown as it is kept.
+ */
+export function formatPhone(e164: string): string {
+	const digits = VIETNAM_PHONE.exec(e164)?.[1];
+	if (digits === undefined) return e164;
+	const national = `0${digits}`;
+	return national.length === 10
+		? `${national.slice(0, 4)} ${national.slice(4, 7)} ${national.slice(7)}`
+		: `${national.slice(0, 3)} ${national.slice(3, 7)} ${national.slice(7)}`;
+}
