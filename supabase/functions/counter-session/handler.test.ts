@@ -672,6 +672,80 @@ Deno.test("CORS lets in only the counter's configured origins; loopback only on 
 	assertEquals(get.status, 405, "only POST");
 });
 
+// The counter served from a folder of a shared host (GitHub Pages, "shop.example.com/repo/counter/"): the
+// list holds the folder's exact address. Decision table of one start request against that list: the address itself is
+// the one allowed row; the same host with the repository's root (the manager app), without the last slash, with a file
+// name, a query or a hash, on another host of the same account, a look-alike host and plain http are refused, and CORS
+// lets in the host's origin and nothing that only starts with it.
+Deno.test("a counter in a folder of a shared host: only the folder's exact address signs in", async () => {
+	const folder = "https://shop.example.com/repo/counter/";
+	const environment: FunctionEnvironment = {
+		...ENVIRONMENT,
+		COUNTER_REDIRECT_URIS: folder,
+	};
+	const test = harness();
+	const challenge = await codeChallengeOf(VERIFIER);
+	const start = (redirect: string) =>
+		test.send(
+			{
+				action: "start",
+				brand: "brand-1",
+				redirect_uri: redirect,
+				code_challenge: challenge,
+			},
+			{ environment },
+		);
+	const accepted = await start(folder);
+	assertEquals(accepted.status, 200, "the folder's address");
+	assertEquals(
+		new URL((await accepted.json()).authorize_url).searchParams.get(
+			"redirect_uri",
+		),
+		folder,
+		"the address Zalo is given",
+	);
+	for (const refused of [
+		"https://shop.example.com/repo/",
+		"https://shop.example.com/",
+		"https://shop.example.com/repo/counter",
+		"https://shop.example.com/repo/counter//",
+		"https://shop.example.com/repo/counter/index.html",
+		"https://shop.example.com/repo/counter/?next=x",
+		"https://shop.example.com/repo/counter/#x",
+		"https://shop.example.com/repo/counter/../",
+		"https://other.example.com/repo/counter/",
+		"https://shop.example.com.evil.example.com/repo/counter/",
+		"http://shop.example.com/repo/counter/",
+	]) {
+		const response = await start(refused);
+		assertEquals(response.status, 403, `${refused}: status`);
+		assertEquals(
+			(await response.json()).error,
+			"redirect_not_allowed",
+			`${refused}: code`,
+		);
+	}
+	const origin = async (value: string) =>
+		(
+			await test.send({ action: "nothing" }, { environment, origin: value })
+		).headers.get("access-control-allow-origin");
+	assertEquals(
+		await origin("https://shop.example.com"),
+		"https://shop.example.com",
+		"the host's origin",
+	);
+	assertEquals(
+		await origin("https://shop.example.com.evil.example.com"),
+		null,
+		"a host that starts with it",
+	);
+	assertEquals(
+		await origin("https://other.example.com"),
+		null,
+		"another account's host",
+	);
+});
+
 Deno.test("an OAuth base override is refused outside the local stack and the integration gate", async () => {
 	const test = harness();
 	const response = await test.send(

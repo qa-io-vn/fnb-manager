@@ -215,6 +215,7 @@ export function SessionProvider({
 			async signIn() {
 				const address = await startLogin(environment, {
 					location: window.location,
+					basePath: import.meta.env.BASE_URL,
 					storage: tab,
 				});
 				window.location.assign(address);

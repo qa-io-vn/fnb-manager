@@ -56,10 +56,16 @@ describe("the return address", () => {
 		expect(callbackOf(search)).toEqual(expected);
 	});
 
-	it("is the page without its query or hash", () => {
+	it("is the app's own address, never the page's query or hash", () => {
+		expect(returnAddress({ origin: "https://counter.example.com" }, "/")).toBe(
+			"https://counter.example.com/",
+		);
+	});
+
+	it("is the build's folder on a host the manager app shares (issue #334)", () => {
 		expect(
-			returnAddress({ origin: "https://counter.example.com", pathname: "/" }),
-		).toBe("https://counter.example.com/");
+			returnAddress({ origin: "https://shop.example.com" }, "/repo/counter/"),
+		).toBe("https://shop.example.com/repo/counter/");
 	});
 });
 
@@ -83,7 +89,8 @@ describe("starting and finishing", () => {
 			},
 		);
 		const url = await startLogin(ENV, {
-			location: { origin: "https://counter.example.com", pathname: "/" },
+			location: { origin: "https://counter.example.com" },
+			basePath: "/",
 			storage,
 			fetch: fetch as unknown as typeof globalThis.fetch,
 			now: () => 1000,
@@ -98,6 +105,42 @@ describe("starting and finishing", () => {
 			redirect: "https://counter.example.com/",
 			at: 1000,
 		});
+	});
+
+	it("in a folder of a shared host, starts and finishes with the folder's address, the one the function's list holds (issue #334)", async () => {
+		const storage = memoryStorage();
+		const folder = "https://shop.example.com/repo/counter/";
+		const sent: Record<string, unknown>[] = [];
+		const fetch = vi.fn(
+			async (_url: string | URL | Request, init?: RequestInit) => {
+				const body = JSON.parse(String(init?.body));
+				sent.push(body);
+				return body.action === "start"
+					? answer({
+							status: "authorize",
+							authorize_url: "https://zalo.example/authorize",
+							state: "s".repeat(60),
+						})
+					: answer({ status: "unpaired", ticket: "t".repeat(60) });
+			},
+		);
+		await startLogin(ENV, {
+			// the page may have been opened with a file name or a query: the address does not follow it
+			location: { origin: "https://shop.example.com" },
+			basePath: "/repo/counter/",
+			storage,
+			fetch: fetch as unknown as typeof globalThis.fetch,
+			now: () => 1000,
+		});
+		await finishLogin(
+			ENV,
+			{ code: "c", state: "s".repeat(60) },
+			{ storage, fetch: fetch as never, now: () => 2000 },
+		);
+		expect(sent.map((body) => [body.action, body.redirect_uri])).toEqual([
+			["start", folder],
+			["callback", folder],
+		]);
 	});
 
 	it("refuses a return it did not start, another state, or one older than ten minutes, before sending anything", async () => {

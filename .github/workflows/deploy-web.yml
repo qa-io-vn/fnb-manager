@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "apps/web/**"
+      - "apps/counter/**"
       - "packages/**"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
@@ -44,6 +45,24 @@ jobs:
             echo "path=apps/web/dist" >> "$GITHUB_OUTPUT"
           else
             echo "path=apps/web/public" >> "$GITHUB_OUTPUT"
+          fi
+      # A Pages site takes one artifact: the counter app (apps/counter, the till's tablet) goes into the same site, in the
+      # folder "counter/" beside the manager app, which keeps the root and so its address. Its base path follows the
+      # Pages configuration the same way (/<repository>/counter/ on a project site, /counter/ on a custom domain), and
+      # its build is the neutral one: no brand file is read, and the build's own bundle check fails on a secret. Both
+      # apps route on the hash, so a path is always a real file and the site needs no 404.html (a shared one could
+      # serve only one of the two apps).
+      - name: Build the counter app into the same site
+        env:
+          SITE: ${{ steps.site.outputs.path }}
+          VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/counter/
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -f apps/counter/package.json ]; then
+            pnpm --filter @fnb/counter build
+            rm -rf "$SITE/counter"
+            cp -r apps/counter/dist "$SITE/counter"
           fi
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -1,4 +1,5 @@
 import type { CounterEnvironment } from "../env";
+import { appAddress } from "./base-path";
 
 /**
  * The browser half of Zalo's web login (ADR-066): the PKCE verifier is made and kept here (sessionStorage of the tab,
@@ -81,11 +82,16 @@ export async function challengeOf(verifier: string): Promise<string> {
 	return base64Url(new Uint8Array(digest));
 }
 
-/** The address Zalo brings the person back to: this page without its query or hash. */
+/**
+ * The address Zalo brings the person back to: the app's own address, its origin and the base path the build was made
+ * for (at the root of a host, or a folder such as "/<repository>/counter/"). It is the address the function's list
+ * holds (COUNTER_REDIRECT_URIS), so it never carries a query, a hash or "index.html", whatever the page was opened as.
+ */
 export function returnAddress(
-	location: Pick<Location, "origin" | "pathname">,
+	location: Pick<Location, "origin">,
+	basePath: string,
 ): string {
-	return `${location.origin}${location.pathname}`;
+	return appAddress(location.origin, basePath);
 }
 
 async function post(
@@ -128,14 +134,16 @@ async function post(
 export async function startLogin(
 	environment: CounterEnvironment,
 	options: {
-		readonly location: Pick<Location, "origin" | "pathname">;
+		readonly location: Pick<Location, "origin">;
+		/** the build's base path (import.meta.env.BASE_URL) */
+		readonly basePath: string;
 		readonly storage: Pick<Storage, "setItem">;
 		readonly fetch?: typeof fetch;
 		readonly now?: () => number;
 	},
 ): Promise<string> {
 	const verifier = newVerifier();
-	const redirect = returnAddress(options.location);
+	const redirect = returnAddress(options.location, options.basePath);
 	const answer = await post(
 		environment,
 		{

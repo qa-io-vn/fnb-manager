@@ -28,6 +28,11 @@ keepScreenOn();
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
 	window.addEventListener("load", () => {
-		navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+		// the worker sits in the app's own folder and controls only that folder, so it never touches the manager app
+		// that shares the host
+		const base = import.meta.env.BASE_URL;
+		navigator.serviceWorker
+			.register(`${base}sw.js`, { scope: base })
+			.catch(() => undefined);
 	});
 }
