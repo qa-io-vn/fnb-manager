@@ -100,6 +100,7 @@ export function bootCustomerMiniApp(options: CustomerBootOptions): void {
 			<MiniApp
 				language={environment.language}
 				catalogs={options.catalogs}
+				copy={options.config.copy ?? null}
 				customerSessionClient={environment.sessionClient}
 				routes={options.routes}
 				tabs={options.tabs}

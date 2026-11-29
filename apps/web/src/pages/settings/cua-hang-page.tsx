@@ -20,6 +20,7 @@ import type {
 	TenantProfileChange,
 } from "../../settings/source";
 import { profileOutcomeOf } from "../../settings/store/profile-outcome";
+import { StoreCustomerInfoSection } from "../../settings/store/store-customer-info-form";
 import { touchesOpeningHours } from "../../settings/store/store-fields";
 import { StoreProfileForm } from "../../settings/store/store-profile-form";
 import { TenantProfileForm } from "../../settings/store/tenant-profile-form";
@@ -153,23 +154,26 @@ function StoreSection({
 	const mutation = useSettingsMutation(writeStore, { touchesOpeningHours });
 	const outcome = profileOutcomeOf(mutation);
 	return (
-		<StoreProfileForm
-			profile={profile}
-			access={access}
-			hoursAccess={hoursAccess}
-			suggestion={suggestion}
-			formatters={formatters}
-			timeZone={profile.timeZone}
-			today={todayIn(profile.timeZone, new Date())}
-			saving={mutation.saving}
-			outcome={outcome}
-			onSave={(change) =>
-				void mutation.save({ storeId: profile.storeId, change })
-			}
-			onEdit={() => {
-				if (outcome.kind !== "idle" && !mutation.saving) mutation.reset();
-			}}
-		/>
+		<div className="min-w-0 space-y-3">
+			<StoreProfileForm
+				profile={profile}
+				access={access}
+				hoursAccess={hoursAccess}
+				suggestion={suggestion}
+				formatters={formatters}
+				timeZone={profile.timeZone}
+				today={todayIn(profile.timeZone, new Date())}
+				saving={mutation.saving}
+				outcome={outcome}
+				onSave={(change) =>
+					void mutation.save({ storeId: profile.storeId, change })
+				}
+				onEdit={() => {
+					if (outcome.kind !== "idle" && !mutation.saving) mutation.reset();
+				}}
+			/>
+			<StoreCustomerInfoSection profile={profile} />
+		</div>
 	);
 }
 

@@ -406,8 +406,9 @@ test("Tôi leads to the order history, the member code and the data screen, and 
 	await addBlackCoffee(page);
 	await placeOrder(page);
 	await page.getByRole("navigation").getByText("Tôi", { exact: true }).click();
-	// orders, member code, company invoices (C18), requests, notifications and offers (C12), data
-	await expect(page.getByTestId("account-row")).toHaveCount(6);
+	// C08: yours (orders, favourites, requests), the shop (Wi-Fi, phone, feedback, data) and the rest (member code,
+	// offers, notifications, company invoices, seller, settings)
+	await expect(page.getByTestId("account-row")).toHaveCount(13);
 	await checkOrderingScreen(page);
 	await page.locator("[data-testid=account-row][data-row=orders]").click();
 	await expect(page.getByTestId("order-row")).toHaveCount(1);

@@ -637,3 +637,36 @@ export async function submitBooking(
 		return row.r.request;
 	});
 }
+
+/** C18: a feedback the customer sends store A from the app (customer_send_feedback); answers the server's answer. */
+export async function sendFeedback(
+	sql: Sql,
+	seeded: SeededTenant,
+	customer: string,
+	text: string,
+	extra: { readonly rating?: number; readonly order?: string } = {},
+): Promise<{
+	readonly state: string;
+	readonly refusal: string | null;
+	readonly feedback: { readonly id: string; readonly version?: number } | null;
+}> {
+	return await asCustomer(sql, seeded, customer, async (tx) => {
+		const [row] = await tx<
+			{
+				r: {
+					state: string;
+					refusal: string | null;
+					feedback: { id: string } | null;
+				};
+			}[]
+		>`select public.customer_send_feedback(${tx.json({
+			request_id: randomUUID(),
+			store: seeded.storeCodeA,
+			text,
+			...(extra.rating === undefined ? {} : { rating: extra.rating }),
+			...(extra.order === undefined ? {} : { order: extra.order }),
+		} as never)}) as r`;
+		if (row === undefined) throw new Error("no answer");
+		return row.r;
+	});
+}

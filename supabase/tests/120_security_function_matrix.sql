@@ -139,6 +139,13 @@ select tenant_a, brand_a, v.key, v.name, 'amount_off'::public.coupon_reward_kind
 from fx cross join lateral (values ('matrix-live', 'Ưu đãi mẫu', 'active'), ('matrix-draft', 'Bản nháp mẫu', 'draft')) as v (key, name, status);
 insert into ids select 'offer_live', id from public.coupons where brand_id = (select brand_a from fx) and reward_key = 'matrix-live';
 insert into ids select 'offer_draft', id from public.coupons where brand_id = (select brand_a from fx) and reward_key = 'matrix-draft';
+-- C08 (ADR-076): store A1's phone and Wi-Fi, and a feedback the customer sent A1
+insert into public.store_customer_info (store_id, tenant_id, contact_phone, wifi_name, wifi_password)
+select store_a1, tenant_a, '+84' || '900012020', 'Mau-120', 'pw-120-a1' from fx;
+insert into public.customer_feedback (tenant_id, store_id, customer_login_id, client_request_id, request_hash, body, created_at)
+select fx.tenant_a, fx.store_a1, l.id, 'aaaaaaaa-aaaa-4aaa-8aaa-000000012096', repeat('f', 64), 'Góp ý mẫu', now() - interval '1 hour'
+from fx join app.customer_logins l on l.user_id = fx.customer_u;
+insert into ids select 'feedback_a1', id from public.customer_feedback where store_id = (select store_a1 from fx);
 
 insert into public.loyalty_queue (tenant_id, store_id, membership_id, redemption_id, matched_path, candidate_invoice_ids, reason, created_at)
 select tenant_a, store_a1, (select id from ids where name = 'm_a1'), (select id from ids where name = 'redemption'), 'D', '{}'::uuid[], 'verified_without_invoice', now() - interval '5 minutes' from fx;
@@ -873,6 +880,53 @@ insert into matrix (fn, label, statement, expect) values
 ('manager_create_promo_code', 'manager_create_promo_code of brand A''s running offer',
   $$select public.manager_create_promo_code('{offer_live}', '{"label": "Mẫu"}'::jsonb) ->> 'state'$$,
   '{"*": "DENY", "owner": "^ok:created$", "manager": "^ok:created$"}');
+
+-- C08 (ADR-076): the customer's favourites and feedback for a customer session only (another brand's store is
+-- store_unknown, an item of no brand unknown_item); the store's Wi-Fi password only in the home of the brand's own
+-- customers; the store's information and its feedback for owners and managers of the store.
+insert into matrix (fn, label, statement, expect) values
+('customer_home', 'customer_home gives the Wi-Fi password to the brand''s own customers only',
+  $$select string_agg((s ->> 'code') || '=' || coalesce(s -> 'wifi' ->> 'password', '-'), ',' order by s ->> 'code') from jsonb_array_elements(public.customer_home() -> 'stores') s$$,
+  '{"*": "DENY", "customer": "^ok:sa-1=pw-120-a1,sa-2=-$", "visitor": "^ok:sa-1=pw-120-a1,sa-2=-$", "customer_b": "^ok:sb-1=-$"}'),
+('customer_favourites', 'customer_favourites of the session only',
+  $$select public.customer_favourites() ->> 'count'$$,
+  '{"*": "DENY", "customer": "^ok:0$", "visitor": "^ok:0$", "customer_b": "^ok:0$"}'),
+('customer_set_favourite', 'customer_set_favourite of an item of no brand',
+  $$select public.customer_set_favourite('aaaaaaaa-aaaa-4aaa-8aaa-000000012095', true) ->> 'refusal'$$,
+  '{"*": "DENY", "customer": "^ok:unknown_item$", "visitor": "^ok:unknown_item$", "customer_b": "^ok:unknown_item$"}'),
+('customer_send_feedback', 'customer_send_feedback to a store of no brand',
+  $$select public.customer_send_feedback(jsonb_build_object('request_id', gen_random_uuid(), 'store', 'sz-9', 'text', 'Góp ý')) ->> 'refusal'$$,
+  '{"*": "DENY", "customer": "^ok:store_unknown$", "visitor": "^ok:store_unknown$", "customer_b": "^ok:store_unknown$"}'),
+('customer_send_feedback', 'customer_send_feedback to A1',
+  $$select public.customer_send_feedback(jsonb_build_object('request_id', gen_random_uuid(), 'store', 'sa-1', 'text', 'Góp ý')) ->> 'state'$$,
+  '{"*": "DENY", "customer": "^ok:sent$", "visitor": "^ok:sent$", "customer_b": "^ok:refused$"}'),
+('customer_my_feedback', 'customer_my_feedback of the session only',
+  $$select jsonb_array_length(public.customer_my_feedback() -> 'feedback')$$,
+  '{"*": "DENY", "customer": "^ok:1$", "visitor": "^ok:0$", "customer_b": "^ok:0$"}'),
+('manager_store_info', 'manager_store_info at A1',
+  $$select public.manager_store_info('{store_a1}') -> 'info' ->> 'wifi_password'$$,
+  '{"*": "DENY", "owner": "^ok:pw-120-a1$", "owner_a1": "^ok:pw-120-a1$", "manager": "^ok:pw-120-a1$", "manager_a1": "^ok:pw-120-a1$"}'),
+('manager_store_info', 'manager_store_info at A2',
+  $$select public.manager_store_info('{store_a2}') -> 'info' ->> 'wifi_password'$$,
+  '{"*": "DENY", "owner": "^ok:null$", "manager": "^ok:null$"}'),
+('manager_set_store_info', 'manager_set_store_info at A1',
+  $$select public.manager_set_store_info('{store_a1}', '{"contact_phone": "0900 012 021"}'::jsonb) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:saved$", "owner_a1": "^ok:saved$", "manager": "^ok:saved$", "manager_a1": "^ok:saved$"}'),
+('manager_set_store_info', 'manager_set_store_info at A2',
+  $$select public.manager_set_store_info('{store_a2}', '{"wifi_name": "Mau"}'::jsonb) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:saved$", "manager": "^ok:saved$"}'),
+('manager_feedback', 'manager_feedback at A1',
+  $$select jsonb_array_length(public.manager_feedback('{store_a1}') -> 'feedback')$$,
+  '{"*": "DENY", "owner": "^ok:1$", "owner_a1": "^ok:1$", "manager": "^ok:1$", "manager_a1": "^ok:1$"}'),
+('manager_feedback', 'manager_feedback at A2',
+  $$select jsonb_array_length(public.manager_feedback('{store_a2}') -> 'feedback')$$,
+  '{"*": "DENY", "owner": "^ok:0$", "manager": "^ok:0$"}'),
+('manager_read_feedback', 'manager_read_feedback of A1''s feedback',
+  $$select public.manager_read_feedback('{feedback_a1}') ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:read$", "owner_a1": "^ok:read$", "manager": "^ok:read$", "manager_a1": "^ok:read$"}'),
+('manager_answer_feedback', 'manager_answer_feedback of A1''s feedback',
+  $$select public.manager_answer_feedback('{feedback_a1}', 'Cảm ơn bạn', 1) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:answered$", "owner_a1": "^ok:answered$", "manager": "^ok:answered$", "manager_a1": "^ok:answered$"}');
 
 insert into ph select 'customer_2_u', customer_2_u::text from fx;
 

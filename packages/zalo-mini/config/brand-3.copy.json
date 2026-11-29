@@ -1,0 +1,14 @@
+{
+	"vi": {
+		"home.hello": "Quán mẫu ba chào bạn!",
+		"home.helloName": "Quán mẫu ba chào {name}!",
+		"home.stores": "Các quán mẫu",
+		"home.menuNote": "Món và giá hôm nay có ở quầy mẫu.",
+		"popup.close": "Đóng lại",
+		"ordering.hello": "Mẫu ba chào bạn,"
+	},
+	"en": {
+		"home.hello": "Sample three says hello!",
+		"home.helloName": "Sample three says hello, {name}!"
+	}
+}

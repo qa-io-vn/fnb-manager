@@ -128,6 +128,29 @@ export interface StoreProfile extends StoreProfileFields {
 
 export type StoreProfileChange = Partial<StoreProfileFields>;
 
+/**
+ * What a store tells its customers in the Mini App (C08, ADR-076): the phone they may call (kept as E.164), the shop's
+ * Wi-Fi and the seller's information. Read and written only through manager_store_info and manager_set_store_info, by
+ * owners and managers of the store; null is a field left empty.
+ */
+export interface StoreCustomerInfoFields {
+	readonly contactPhone: string | null;
+	readonly wifiName: string | null;
+	readonly wifiPassword: string | null;
+	readonly sellerName: string | null;
+	readonly sellerRegistrationNo: string | null;
+	readonly sellerAddress: string | null;
+}
+
+export interface StoreCustomerInfo extends StoreCustomerInfoFields {
+	readonly storeId: string;
+	/** when it was last saved, null before the first save */
+	readonly updatedAt: string | null;
+}
+
+/** A save: a field left out keeps its value, null clears it. */
+export type StoreCustomerInfoChange = Partial<StoreCustomerInfoFields>;
+
 export interface ItemEntry {
 	readonly posAccountId: string;
 	readonly itemExternalId: string;
@@ -206,6 +229,15 @@ export interface SettingsSource {
 		storeId: string,
 		change: StoreProfileChange,
 	): Promise<StoreProfile>;
+	storeCustomerInfo(
+		tenantId: string,
+		storeId: string,
+	): Promise<StoreCustomerInfo>;
+	updateStoreCustomerInfo(
+		tenantId: string,
+		storeId: string,
+		change: StoreCustomerInfoChange,
+	): Promise<StoreCustomerInfo>;
 	itemTypes(tenantId: string): Promise<ItemTypeEntry[]>;
 	saveRoles(tenantId: string, changes: readonly RoleChange[]): Promise<void>;
 	items(tenantId: string): Promise<ItemEntry[]>;

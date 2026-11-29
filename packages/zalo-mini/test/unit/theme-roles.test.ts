@@ -427,6 +427,8 @@ const BRAND_3_PROOF: ReadonlyArray<
 	["tone_4", "surface", 4.5, "5.62", "8.60"],
 	["tone_4", "surface_raised", 4.5, "6.32", "7.73"],
 	["tone_4_ink", "tone_4", 4.5, "6.32", "7.94"],
+	// the brand's primary colour carries bold lettering from 24 px only, so it answers to the large-text minimum
+	["hero_ink", "primary", 3, "3.90", "3.90"],
 ];
 
 describe("the contrast proof over the synthetic brand-3", () => {
@@ -665,6 +667,7 @@ describe("the style sheet of a theme with optional roles", () => {
 			"tone-4-ink",
 			"tone-4-soft",
 			"art-plate",
+			"brand-primary",
 		]);
 		expect(css).toContain(`--tone-2-soft:${brand3.light.tone_2_soft}`);
 		expect(css).toContain(`--tone-2-soft:${brand3.dark.tone_2_soft}`);

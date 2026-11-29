@@ -1,11 +1,16 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadEnv, type Plugin, searchForWorkspaceRoot } from "vite";
+import { loadAppCatalogs, resolveCopyFiles } from "../app-config/copy-files.ts";
 import {
 	type AppConfig,
 	AppConfigError,
+	type BrandCopy,
 	buildAppConfig,
+	buildCopyOf,
 	buildThemeOf,
+	copyWithin,
+	isEmptyCopy,
 	type MiniAppBuildConfig,
 	type MiniAppKind,
 	parseMiniAppConfiguration,
@@ -22,6 +27,15 @@ import {
 	TUNNEL_HOST_PATTERN,
 } from "./access-guard.ts";
 
+export {
+	type AppCatalogOptions,
+	CATALOG_FOLDER,
+	COPY_FILE_MAX_BYTES,
+	catalogFolders,
+	defaultAppRoot,
+	loadAppCatalogs,
+	resolveCopyFiles,
+} from "../app-config/copy-files.ts";
 export {
 	ACCESS_COOKIE,
 	ACCESS_KEY_PARAMETER,
@@ -112,6 +126,11 @@ export interface MiniAppPluginOptions {
 	readonly developmentOnlyMarkers?: readonly string[];
 	/** Strings only the ordering screens hold: a build without VITE_ORDERING=on that contains one fails. */
 	readonly orderingOnlyMarkers?: readonly string[];
+	/**
+	 * Catalogue folders only the ordering screens load (such as "src/ordering/i18n"): a build without VITE_ORDERING=on
+	 * leaves the brand's words for their messages out of its copy pack.
+	 */
+	readonly orderingCatalogs?: readonly string[];
 }
 
 function pick<T extends string>(
@@ -289,8 +308,12 @@ export function loadMiniAppConfig(
 			"a Zalo build needs the generated app-config.json of its brand",
 		]);
 	}
+	// a synthetic brand may name its copy pack by a file beside the synthetic configuration, as a brand file does
 	const rows = parseMiniAppConfiguration(
-		JSON.parse(readFileSync(SYNTHETIC_CONFIGURATION_PATH, "utf8")),
+		resolveCopyFiles(
+			JSON.parse(readFileSync(SYNTHETIC_CONFIGURATION_PATH, "utf8")),
+			SYNTHETIC_CONFIGURATION_PATH,
+		),
 	);
 	// a browser build may name another synthetic brand (the design checks build brand-2, the one with a theme); a key
 	// the synthetic configuration does not hold keeps the default synthetic brand, as before
@@ -300,6 +323,27 @@ export function loadMiniAppConfig(
 	return buildAppConfig(
 		selectMiniAppRow(rows, named ? settings.brand : SYNTHETIC_BRAND, kind),
 	);
+}
+
+/**
+ * The copy pack a build embeds (ADR-077), or null without one. The pack is checked again here, against every catalogue
+ * of the app (a hand-edited app-config.json does not get past the build): an unknown key or other placeholders fail the
+ * build. `without` names the catalogue folders this build does not carry: the brand's words for their messages are left
+ * out. A brand without a pack reads no catalogue at all, so its build is what it was.
+ */
+export function miniAppCopy(
+	config: AppConfig,
+	appRoot: string,
+	without: readonly string[] = [],
+): BrandCopy | null {
+	if (config.theme?.copy === undefined) return null;
+	const copy = buildCopyOf(config, loadAppCatalogs(appRoot));
+	if (copy === null) return null;
+	const carried =
+		without.length === 0
+			? copy
+			: copyWithin(copy, loadAppCatalogs(appRoot, { without }));
+	return isEmptyCopy(carried) ? null : carried;
 }
 
 export function forbiddenImport(source: string): string | null {
@@ -479,10 +523,11 @@ export function localServerOptions(local: LocalSessionSettings): {
 export function miniApp(options: MiniAppPluginOptions): Plugin[] {
 	let settings: MiniAppSettings | null = null;
 	let appConfig: AppConfig | null = null;
+	let copy: BrandCopy | null = null;
 	const current = () => {
 		if (!settings || !appConfig)
 			throw new Error("the Mini App plugin ran out of order");
-		return { settings, appConfig };
+		return { settings, appConfig, copy };
 	};
 	const main: Plugin = {
 		name: "fnb-mini-app",
@@ -508,6 +553,11 @@ export function miniApp(options: MiniAppPluginOptions): Plugin[] {
 				options.appRoot,
 			);
 			appConfig = loadMiniAppConfig(settings, options.kind);
+			copy = miniAppCopy(
+				appConfig,
+				options.appRoot,
+				settings.ordering === true ? [] : (options.orderingCatalogs ?? []),
+			);
 			const local = settings.local;
 			return {
 				...(env.command === "build" ? { base: "./" } : {}),
@@ -561,12 +611,14 @@ export function miniApp(options: MiniAppPluginOptions): Plugin[] {
 		},
 		load(id) {
 			if (id !== RESOLVED_VIRTUAL_APP_CONFIG) return null;
-			const { settings: active, appConfig: config } = current();
+			const { settings: active, appConfig: config, copy: pack } = current();
 			const value: MiniAppBuildConfig = {
 				brand: active.brand,
 				kind: options.kind,
 				app: config.app,
 				theme: buildThemeOf(config),
+				// only a brand with a pack adds the field, so every other build's configuration is what it was
+				...(pack === null ? {} : { copy: pack }),
 			};
 			return `export default ${JSON.stringify(value)};`;
 		},

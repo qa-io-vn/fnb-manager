@@ -5,6 +5,7 @@ export type SettingsArea =
 	| "thresholds"
 	| "tenantProfile"
 	| "storeProfile"
+	| "storeCustomerInfo"
 	| "openingHours"
 	| "holidays"
 	| "alertRules"
@@ -109,6 +110,8 @@ const AREA_ACCESS: Readonly<
 	thresholds: unlimitedOwnerAccess,
 	tenantProfile: unlimitedOwnerAccess,
 	storeProfile: storeProfileAccess,
+	// C08 (ADR-076): manager_store_info and manager_set_store_info: owners and managers of the store, for reading too
+	storeCustomerInfo: storeProfileAccess,
 	openingHours: openingHoursAccess,
 	holidays: rolesAccess,
 	alertRules: unlimitedOwnerAccess,

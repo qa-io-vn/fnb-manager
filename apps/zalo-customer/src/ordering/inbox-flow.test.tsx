@@ -187,25 +187,42 @@ describe("Nhận tin ưu đãi qua Zalo", () => {
 
 describe("regression: Tôi", () => {
 	it("keeps its rows and the settings, and names the unread count on the new row", async () => {
-		const { till } = renderOrderingApp({
-			search: "?route=/tai-khoan",
-			settings: { member: true },
-		});
+		const { till } = renderOrderingApp({ settings: { member: true } });
 		servedOrder(till);
+		fireEvent.click(
+			within(await screen.findByRole("navigation")).getByText("Tôi", {
+				exact: true,
+			}),
+		);
+		await screen.findByTestId("find-us");
 		const rows = await screen.findAllByTestId("account-row");
+		// C08 regroups the rows: every earlier row is still there, and the settings are a row of their own
 		expect(rows.map((row) => row.getAttribute("data-row"))).toEqual([
 			"orders",
-			"code",
-			"company",
+			"favourites",
 			"requests",
-			"inbox",
+			"wifi",
+			"phone",
+			"feedback",
 			"data",
+			"code",
+			"offers",
+			"inbox",
+			"company",
+			"seller",
+			"settings",
 		]);
 		await waitFor(() =>
 			expect(
 				rows.find((row) => row.getAttribute("data-row") === "inbox"),
 			).toHaveTextContent("2 chưa đọc"),
 		);
+		fireEvent.click(
+			screen
+				.getAllByTestId("account-row")
+				.find((row) => row.getAttribute("data-row") === "settings") as Element,
+		);
+		expect(await screen.findByTestId("settings")).toBeInTheDocument();
 		expect(await screen.findByTestId("settings-marketing")).toBeInTheDocument();
 	});
 });

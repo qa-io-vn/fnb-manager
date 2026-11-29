@@ -1,5 +1,6 @@
 import config from "virtual:mini-app-config";
 import { fromZmpNativeStorage, type Language } from "@fnb/zalo-mini";
+import type { BrandCopy } from "@fnb/zalo-mini/app-config";
 import { MiniApp } from "@fnb/zalo-mini/react";
 import { resetMockSdk } from "@fnb/zalo-mini/testing/mock-sdk";
 import { render } from "@testing-library/react";
@@ -27,6 +28,8 @@ export interface OrderingRenderOptions {
 	readonly search?: string;
 	readonly language?: Language;
 	readonly now?: () => number;
+	/** a brand's copy pack, as the build would embed it */
+	readonly copy?: BrandCopy;
 }
 
 export interface RenderedOrderingApp {
@@ -50,6 +53,7 @@ export function renderOrderingApp(
 		<MiniApp
 			language={options.language ?? "vi"}
 			catalogs={orderingCatalogs}
+			copy={options.copy ?? null}
 			customerSessionClient={demoSessionClient(
 				fromZmpNativeStorage(nativeStorage),
 			)}

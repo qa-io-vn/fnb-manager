@@ -54,6 +54,15 @@ import {
 	savedCompanyArgs,
 } from "./invoice-contract";
 import {
+	ME_FUNCTIONS,
+	readFavourites,
+	readMyFeedback,
+	readSendFeedbackAnswer,
+	readSetFavouriteAnswer,
+	sendFeedbackArgs,
+	setFavouriteArgs,
+} from "./me-contract";
+import {
 	claimCodeArgs,
 	OFFER_FUNCTIONS,
 	offersArgs,
@@ -197,6 +206,22 @@ export function createRestOrderingClient(rest: RestClient): OrderingClient {
 			return readInboxReadAnswer(
 				await rest.rpc(INBOX_FUNCTIONS.read, inboxReadArgs(ids)),
 			);
+		},
+		async favourites() {
+			return readFavourites(await rest.rpc(ME_FUNCTIONS.favourites));
+		},
+		async setFavourite(itemId, on) {
+			return readSetFavouriteAnswer(
+				await rest.rpc(ME_FUNCTIONS.setFavourite, setFavouriteArgs(itemId, on)),
+			);
+		},
+		async sendFeedback(input) {
+			return readSendFeedbackAnswer(
+				await rest.rpc(ME_FUNCTIONS.sendFeedback, sendFeedbackArgs(input)),
+			);
+		},
+		async myFeedback() {
+			return readMyFeedback(await rest.rpc(ME_FUNCTIONS.myFeedback));
 		},
 		async startMarketing(policyVersion, shownAt) {
 			return readStartMarketingAnswer(

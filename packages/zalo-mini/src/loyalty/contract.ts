@@ -218,7 +218,33 @@ export interface CustomerStore {
 	readonly confirmation: StoreConfirmation;
 	/** the store shows a rotating counter QR the customer claims with (staff mode with self claims) */
 	readonly counterClaims: boolean;
+	/** what the store tells its customers (C08, ADR-076), each only when the store set it */
+	readonly contactPhone: string | null;
+	readonly wifi: StoreWifi | null;
+	readonly seller: StoreSeller | null;
+	readonly booking: StoreBooking | null;
 }
+
+/** A store's Wi-Fi: the network and its password (null for an open network). */
+export interface StoreWifi {
+	readonly name: string;
+	readonly password: string | null;
+}
+
+/** The seller's information of the Mini App agreement: any of them may be unset. */
+export interface StoreSeller {
+	readonly name: string | null;
+	readonly registrationNo: string | null;
+	readonly address: string | null;
+}
+
+/** A store that takes bookings: the minutes it promises to answer one in. */
+export interface StoreBooking {
+	readonly answerMinutes: number | null;
+}
+
+/** A phone as the server keeps it: E.164. */
+export const E164_PATTERN = /^[+][1-9][0-9]{7,14}$/;
 
 export interface MenuHighlight {
 	readonly id: string;
@@ -808,6 +834,45 @@ export function readCustomerStore(value: unknown): CustomerStore {
 			row.counter_claims === null || row.counter_claims === undefined
 				? false
 				: flag(row.counter_claims, "store counter claims"),
+		contactPhone: readContactPhone(row.contact_phone),
+		wifi: readStoreWifi(row.wifi),
+		seller: readStoreSeller(row.seller),
+		booking: readStoreBooking(row.booking),
+	};
+}
+
+function readContactPhone(value: unknown): string | null {
+	if (value === null || value === undefined) return null;
+	return typeof value === "string" && E164_PATTERN.test(value)
+		? value
+		: invalid("store phone");
+}
+
+function readStoreWifi(value: unknown): StoreWifi | null {
+	if (value === null || value === undefined) return null;
+	const row = record(value, "store Wi-Fi");
+	const password = optionalText(row.password, "store Wi-Fi password");
+	return {
+		name: text(row.name, "store Wi-Fi name"),
+		password: password === "" ? null : password,
+	};
+}
+
+function readStoreSeller(value: unknown): StoreSeller | null {
+	if (value === null || value === undefined) return null;
+	const row = record(value, "store seller");
+	return {
+		name: optionalText(row.name, "seller name"),
+		registrationNo: optionalText(row.registration_no, "seller number"),
+		address: optionalText(row.address, "seller address"),
+	};
+}
+
+function readStoreBooking(value: unknown): StoreBooking | null {
+	if (value === null || value === undefined) return null;
+	const row = record(value, "store booking");
+	return {
+		answerMinutes: optionalCount(row.answer_minutes, "booking answer minutes"),
 	};
 }
 

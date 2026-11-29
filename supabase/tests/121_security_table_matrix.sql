@@ -395,6 +395,17 @@ where s.id in (fx.store_a1, fx.store_a2, fx.store_b1);
 insert into public.customer_order_blocks (tenant_id, store_id, customer_login_id, blocked_until, reason)
 select o.tenant_id, o.store_id, o.customer_login_id, now() + interval '1 day', 'suspected_prank' from public.orders o cross join fx
 where o.tenant_id in (fx.tenant_a, fx.tenant_b) and o.customer_login_id is not null;
+-- C08 (ADR-076): every store's phone, Wi-Fi and seller, a favourite per customer login and a feedback per order; written
+-- only by the server's functions.
+insert into public.store_customer_info (store_id, tenant_id, contact_phone, wifi_name, wifi_password, seller_name)
+select s.id, s.tenant_id, '+84' || '900012121', 'Mau-WiFi', 'mat-khau-mau', 'Hộ kinh doanh mẫu' from public.stores s cross join fx
+where s.id in (fx.store_a1, fx.store_a2, fx.store_b1);
+insert into public.customer_favourites (customer_login_id, menu_item_id, tenant_id, brand_id)
+select l.id, i.id, l.tenant_id, a.brand_id from app.customer_logins l join public.zalo_apps a on a.id = l.zalo_app_id
+  join public.menu_items i on i.brand_id = a.brand_id cross join fx where l.user_id in (fx.customer_u, fx.customer_b_u);
+insert into public.customer_feedback (tenant_id, store_id, customer_login_id, client_request_id, request_hash, order_id, body, created_at)
+select o.tenant_id, o.store_id, o.customer_login_id, gen_random_uuid(), repeat('f', 64), o.id, 'Góp ý mẫu', now() from public.orders o cross join fx
+where o.tenant_id in (fx.tenant_a, fx.tenant_b) and o.customer_login_id is not null;
 
 -- Who reads what (docs/security.md 5.3, docs/api.md section 4). Reader groups:
 --   data: owner, owner_a1, manager, manager_a1, viewer, staff, staff_a2 (and owner_b in tenant B)
@@ -495,7 +506,13 @@ insert into tables_in_scope (tbl, readers, scoped, own, writers) values
   -- C13 offers (ADR-074): promo codes (keyed hashes) for owners and managers with every store; vouchers for owners,
   -- managers and viewers of the tenant; customers read neither directly (customer_offers), and nobody writes them by hand.
   ('promo_codes', 'om_all', false, null, '{}'),
-  ('offer_vouchers', 'omv', false, null, '{}');
+  ('offer_vouchers', 'omv', false, null, '{}'),
+  -- C08 (ADR-076): a store's phone, Wi-Fi password and seller, a login's favourites and feedback are read by no API role
+  -- (owners and managers through manager_store_info and manager_feedback, customers through customer_home,
+  -- customer_favourites and customer_my_feedback), and nobody writes them by hand.
+  ('store_customer_info', 'nobody', false, null, '{}'),
+  ('customer_favourites', 'nobody', false, null, '{}'),
+  ('customer_feedback', 'nobody', false, null, '{}');
 
 create function pg_temp.signature_sql(p_table text, p_filter text default 'true')
 returns text

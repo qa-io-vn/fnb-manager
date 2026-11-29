@@ -35,12 +35,18 @@ import {
 	type RoleChange,
 	type SettingsSource,
 	SettingsWriteError,
+	type StoreCustomerInfo,
+	type StoreCustomerInfoChange,
 	type StoreProfile,
 	type StoreProfileChange,
 	type TenantProfile,
 	type TenantProfileChange,
 	yearBounds,
 } from "./source";
+import {
+	readStoreCustomerInfo,
+	saveStoreCustomerInfo,
+} from "./store/supabase-customer-info";
 import {
 	type AuditOf,
 	clearedByAccount,
@@ -520,6 +526,18 @@ export function createSupabaseSettingsSource(
 				),
 			);
 			return storeProfileOf(row, await audits.auditsFor(tenantId));
+		},
+
+		async storeCustomerInfo(_tenantId, storeId): Promise<StoreCustomerInfo> {
+			return readStoreCustomerInfo(client, storeId);
+		},
+
+		async updateStoreCustomerInfo(
+			_tenantId,
+			storeId,
+			change: StoreCustomerInfoChange,
+		): Promise<StoreCustomerInfo> {
+			return saveStoreCustomerInfo(client, storeId, change);
 		},
 
 		async itemTypes(tenantId): Promise<ItemTypeEntry[]> {

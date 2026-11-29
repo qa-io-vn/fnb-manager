@@ -118,6 +118,7 @@ export function bootMiniApp(options: BootOptions): void {
 			<MiniApp
 				language={environment.language}
 				catalogs={options.catalogs}
+				copy={options.config.copy ?? null}
 				sessionClient={environment.sessionClient}
 				routes={options.routes}
 				tabs={options.tabs}

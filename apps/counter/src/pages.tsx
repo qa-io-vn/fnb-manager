@@ -5,6 +5,8 @@ import { CreateOrderPage } from "./create/create-order-page";
 import { useMember, useSession } from "./lib/session";
 import { clockOf } from "./lib/time";
 import { EInvoicesPage, useEInvoiceAttention } from "./manager/einvoices-page";
+import { FEEDBACK_PATH } from "./manager/feedback";
+import { FeedbackPage } from "./manager/feedback-page";
 import { ManagerHome } from "./manager/manager-home";
 import { MenuEditorPage } from "./manager/menu-page";
 import { OFFERS_PATH, OffersPage } from "./manager/offers-page";
@@ -19,6 +21,8 @@ import { unreadCount } from "./manager/requests";
 import { RequestsPage, useInbox } from "./manager/requests-page";
 import { ManagerShiftsPage } from "./manager/shifts-page";
 import { StaffPage } from "./manager/staff-page";
+import { STORE_INFO_PATH } from "./manager/store-info";
+import { StoreInfoPage } from "./manager/store-info-page";
 import { SoldOutPage } from "./menu/sold-out-page";
 import { BoardProvider, useBoard } from "./orders/board-context";
 import { laneOrders } from "./orders/board-model";
@@ -235,6 +239,8 @@ function Frame({ manager }: { readonly manager: boolean }) {
 				<Route path="/quan-ly/thuc-don" element={manage(<MenuEditorPage />)} />
 				<Route path={OFFERS_PATH} element={manage(<OffersPage />)} />
 				<Route path="/quan-ly/yeu-cau" element={manage(<RequestsPage />)} />
+				<Route path={FEEDBACK_PATH} element={manage(<FeedbackPage />)} />
+				<Route path={STORE_INFO_PATH} element={manage(<StoreInfoPage />)} />
 				<Route path="/quan-ly/nhan-su" element={manage(<StaffPage />)} />
 				<Route path="/quan-ly/ma-qr" element={manage(<QrPage />)} />
 				<Route

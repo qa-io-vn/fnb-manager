@@ -247,6 +247,9 @@ test("C12 regression: Tôi keeps its settings and names the inbox; C06 still tra
 	const row = page.locator("[data-testid=account-row][data-row=inbox]");
 	await expect(row).toContainText("Thông báo và tin ưu đãi");
 	await expect(row).toContainText("1 chưa đọc");
+	await checkOrderingScreen(page);
+	// the settings are a screen of their own since C08
+	await page.locator("[data-testid=account-row][data-row=settings]").click();
 	await expect(page.getByTestId("settings-marketing")).toBeVisible();
 	await expect(
 		page
@@ -254,6 +257,7 @@ test("C12 regression: Tôi keeps its settings and names the inbox; C06 still tra
 			.getByRole("button", { name: "Dừng nhận tin" }),
 	).toBeVisible();
 	await checkOrderingScreen(page);
+	await page.getByRole("navigation").getByText("Tôi", { exact: true }).click();
 	await row.click();
 	await page.getByTestId("inbox-row").first().click();
 	const tracked = page.getByTestId("order");

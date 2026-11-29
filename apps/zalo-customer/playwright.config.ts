@@ -120,20 +120,20 @@ export default defineConfig({
 		{
 			name: "ordering-light",
 			testMatch:
-				/(ordering|ordering-history|company-invoice|inbox|offers)\.spec\.ts/,
+				/(ordering|ordering-history|company-invoice|inbox|offers|c08)\.spec\.ts/,
 			use: { ...phone, ...ordering, colorScheme: "light" },
 		},
 		{
 			name: "ordering-dark",
 			testMatch:
-				/(ordering|ordering-history|company-invoice|inbox|offers)\.spec\.ts/,
+				/(ordering|ordering-history|company-invoice|inbox|offers|c08)\.spec\.ts/,
 			use: { ...phone, ...ordering, colorScheme: "dark" },
 		},
 		{
 			// the owner's phone is an iPhone: the ordering screens on WebKit as well
 			name: "ordering-webkit",
 			testMatch:
-				/(ordering|ordering-history|company-invoice|inbox|offers)\.spec\.ts/,
+				/(ordering|ordering-history|company-invoice|inbox|offers|c08)\.spec\.ts/,
 			use: { ...devices["iPhone 14"], ...ordering, colorScheme: "light" },
 		},
 		{

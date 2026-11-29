@@ -51981,6 +51981,50 @@
 				"tags": ["(rpc) customer_export_data"]
 			}
 		},
+		"/rpc/customer_favourites": {
+			"get": {
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (C19 \"Món yêu thích\"): app.customer_favourites",
+				"tags": ["(rpc) customer_favourites"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer Mini App (C19 \"Món yêu thích\"): app.customer_favourites",
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (C19 \"Món yêu thích\"): app.customer_favourites",
+				"tags": ["(rpc) customer_favourites"]
+			}
+		},
 		"/rpc/customer_home": {
 			"get": {
 				"produces": [
@@ -52491,6 +52535,50 @@
 				"tags": ["(rpc) customer_metrics"]
 			}
 		},
+		"/rpc/customer_my_feedback": {
+			"get": {
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (C18): app.customer_my_feedback at the current time",
+				"tags": ["(rpc) customer_my_feedback"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer Mini App (C18): app.customer_my_feedback at the current time",
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (C18): app.customer_my_feedback at the current time",
+				"tags": ["(rpc) customer_my_feedback"]
+			}
+		},
 		"/rpc/customer_offers": {
 			"get": {
 				"parameters": [
@@ -52942,6 +53030,83 @@
 				},
 				"summary": "RPC for the customer Mini App (C18): app.customer_saved_companies",
 				"tags": ["(rpc) customer_saved_companies"]
+			}
+		},
+		"/rpc/customer_send_feedback": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer Mini App (C18 \"Gửi góp ý\"): app.customer_send_feedback at the current time",
+							"properties": {
+								"p_feedback": {
+									"format": "jsonb"
+								}
+							},
+							"required": ["p_feedback"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (C18 \"Gửi góp ý\"): app.customer_send_feedback at the current time",
+				"tags": ["(rpc) customer_send_feedback"]
+			}
+		},
+		"/rpc/customer_set_favourite": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer Mini App (the star on C03 and C19): app.customer_set_favourite at the current time",
+							"properties": {
+								"p_item": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_on": {
+									"format": "boolean",
+									"type": "boolean"
+								}
+							},
+							"required": ["p_item", "p_on"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App (the star on C03 and C19): app.customer_set_favourite at the current time",
+				"tags": ["(rpc) customer_set_favourite"]
 			}
 		},
 		"/rpc/customer_stamp_card": {
@@ -54046,7 +54211,7 @@
 						"name": "args",
 						"required": true,
 						"schema": {
-							"description": "RPC for owners and managers with every store (42501 for every other caller, a customer session included): every row of the customer of a data-subject request of their tenant as one JSON (the customer, the customer fields of invoices, memberships, ledger, stamps, claims, redemptions, consent records, message log rows, and the inbox items and offer vouchers of the customer's Zalo logins, with the counts) and nothing of another customer or tenant; the full phone only for an owner, masked for a manager; moves a received request to in_progress and records an export action in data_subject_request_actions (the caller, the moment, the counts; never the content, ADR-054) at every answer; 22023 for a request about staff, naming no customer, rejected or whose customer is gone",
+							"description": "RPC for owners and managers with every store (42501 for every other caller, a customer session included): every row of the customer of a data-subject request of their tenant as one JSON (the customer, the customer fields of invoices, memberships, ledger, stamps, claims, redemptions, consent records, message log rows, and the inbox items, offer vouchers, favourites and feedback of the customer's Zalo logins, with the counts) and nothing of another customer or tenant; the full phone only for an owner, masked for a manager; moves a received request to in_progress and records an export action in data_subject_request_actions (the caller, the moment, the counts; never the content, ADR-054) at every answer; 22023 for a request about staff, naming no customer, rejected or whose customer is gone",
 							"properties": {
 								"p_request_id": {
 									"format": "uuid",
@@ -54071,7 +54236,7 @@
 						"description": "OK"
 					}
 				},
-				"summary": "RPC for owners and managers with every store (42501 for every other caller, a customer session included): every row of the customer of a data-subject request of their tenant as one JSON (the customer, the customer fields of invoices, memberships, ledger, stamps, claims, redemptions, consent records, message log rows, and the inbox items and offer vouchers of the customer's Zalo logins, with the counts) and nothing of another customer or tenant; the full phone only for an owner, masked for a manager; moves a received request to in_progress and records an export action in data_subject_request_actions (the caller, the moment, the counts; never the content, ADR-054) at every answer; 22023 for a request about staff, naming no customer, rejected or whose customer is gone",
+				"summary": "RPC for owners and managers with every store (42501 for every other caller, a customer session included): every row of the customer of a data-subject request of their tenant as one JSON (the customer, the customer fields of invoices, memberships, ledger, stamps, claims, redemptions, consent records, message log rows, and the inbox items, offer vouchers, favourites and feedback of the customer's Zalo logins, with the counts) and nothing of another customer or tenant; the full phone only for an owner, masked for a manager; moves a received request to in_progress and records an export action in data_subject_request_actions (the caller, the moment, the counts; never the content, ADR-054) at every answer; 22023 for a request about staff, naming no customer, rejected or whose customer is gone",
 				"tags": ["(rpc) dsr_export"]
 			}
 		},
@@ -55952,6 +56117,51 @@
 				"tags": ["(rpc) loyalty_shift_anomalies"]
 			}
 		},
+		"/rpc/manager_answer_feedback": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's Quản lý → Góp ý \"Gửi trả lời\": app.manager_answer_feedback at the current time",
+							"properties": {
+								"p_answer": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_expected_version": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_feedback": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_feedback", "p_answer", "p_expected_version"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Góp ý \"Gửi trả lời\": app.manager_answer_feedback at the current time",
+				"tags": ["(rpc) manager_answer_feedback"]
+			}
+		},
 		"/rpc/manager_answer_request": {
 			"post": {
 				"parameters": [
@@ -56579,6 +56789,88 @@
 				"tags": ["(rpc) manager_einvoices"]
 			}
 		},
+		"/rpc/manager_feedback": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					},
+					{
+						"format": "text",
+						"in": "query",
+						"name": "p_status",
+						"required": false,
+						"type": "string"
+					},
+					{
+						"format": "int32",
+						"in": "query",
+						"name": "p_limit",
+						"required": false,
+						"type": "integer"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Góp ý: app.manager_feedback at the current time",
+				"tags": ["(rpc) manager_feedback"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's Quản lý → Góp ý: app.manager_feedback at the current time",
+							"properties": {
+								"p_limit": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_status": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Góp ý: app.manager_feedback at the current time",
+				"tags": ["(rpc) manager_feedback"]
+			}
+		},
 		"/rpc/manager_offers": {
 			"get": {
 				"parameters": [
@@ -56719,6 +57011,43 @@
 				},
 				"summary": "RPC for owners and managers: app.manager_payment_exceptions",
 				"tags": ["(rpc) manager_payment_exceptions"]
+			}
+		},
+		"/rpc/manager_read_feedback": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's Quản lý → Góp ý, opening a feedback: app.manager_read_feedback at the current time",
+							"properties": {
+								"p_feedback": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_feedback"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Góp ý, opening a feedback: app.manager_read_feedback at the current time",
+				"tags": ["(rpc) manager_read_feedback"]
 			}
 		},
 		"/rpc/manager_request_read": {
@@ -56922,6 +57251,46 @@
 				"tags": ["(rpc) manager_retry_einvoice"]
 			}
 		},
+		"/rpc/manager_set_store_info": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for Quản lý → Cửa hàng \"Lưu\": app.manager_set_store_info at the current time",
+							"properties": {
+								"p_info": {
+									"format": "jsonb"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store", "p_info"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for Quản lý → Cửa hàng \"Lưu\": app.manager_set_store_info at the current time",
+				"tags": ["(rpc) manager_set_store_info"]
+			}
+		},
 		"/rpc/manager_shifts": {
 			"get": {
 				"parameters": [
@@ -57002,6 +57371,66 @@
 				},
 				"summary": "RPC for the manager app: app.manager_shifts at the current time",
 				"tags": ["(rpc) manager_shifts"]
+			}
+		},
+		"/rpc/manager_store_info": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for Quản lý → Cửa hàng (counter) and Cài đặt → Cửa hàng (web): app.manager_store_info",
+				"tags": ["(rpc) manager_store_info"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for Quản lý → Cửa hàng (counter) and Cài đặt → Cửa hàng (web): app.manager_store_info",
+							"properties": {
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for Quản lý → Cửa hàng (counter) and Cài đặt → Cửa hàng (web): app.manager_store_info",
+				"tags": ["(rpc) manager_store_info"]
 			}
 		},
 		"/rpc/manager_switch_offer": {

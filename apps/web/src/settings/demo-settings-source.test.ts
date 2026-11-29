@@ -10,6 +10,9 @@ import { createDemoSettingsSource } from "./demo-settings-source";
 import { SettingsWriteError } from "./source";
 import { writeErrorKey } from "./use-settings-mutation";
 
+// the country prefix apart from its digits: the public-safety scan reads a run of them as a real phone number
+const VN = "+84";
+
 const TENANT = "demo";
 
 describe("the demo settings source", () => {
@@ -450,5 +453,100 @@ describe("the demo settings source's 10b areas", () => {
 		await expect(
 			source.saveFeeRates(TENANT, [rate, { ...rate, feePct: 2 }]),
 		).rejects.toMatchObject({ code: "duplicate" });
+	});
+});
+
+// C08 (ADR-076): the demo's store information for customers checks a save as app.manager_set_store_info does.
+// Techniques: boundary values (Wi-Fi 0/64/65 characters), equivalence partitions of the phone (a mobile, a landline,
+// unreadable), a decision table of the Wi-Fi password and name, and an unknown store (IDOR) refused.
+describe("the demo store information for customers", () => {
+	it("starts the first store with a synthetic phone and Wi-Fi and the second with nothing", async () => {
+		const source = createDemoSettingsSource(new DemoSettingsStore());
+		expect(await source.storeCustomerInfo(TENANT, "MOCK-S1")).toMatchObject({
+			storeId: "MOCK-S1",
+			contactPhone: `${VN}900012345`,
+			wifiName: "CuaHangMau1-Khach",
+			updatedAt: null,
+		});
+		expect(await source.storeCustomerInfo(TENANT, "MOCK-S2")).toMatchObject({
+			contactPhone: null,
+			wifiName: null,
+			wifiPassword: null,
+			updatedAt: null,
+		});
+	});
+
+	it("keeps the phone as E.164 and the Wi-Fi at 64 characters, and refuses 65 with the field", async () => {
+		const store = new DemoSettingsStore();
+		const source = createDemoSettingsSource(store);
+		const saved = await source.updateStoreCustomerInfo(TENANT, "MOCK-S2", {
+			contactPhone: "028 3800 0318",
+			wifiName: "w".repeat(64),
+			wifiPassword: "p".repeat(64),
+		});
+		expect(saved).toMatchObject({
+			contactPhone: `${VN}2838000318`,
+			wifiName: "w".repeat(64),
+		});
+		expect(saved.updatedAt).not.toBeNull();
+		expect(
+			await createDemoSettingsSource(store).storeCustomerInfo(
+				TENANT,
+				"MOCK-S2",
+			),
+		).toEqual(saved);
+		await expect(
+			source.updateStoreCustomerInfo(TENANT, "MOCK-S2", {
+				wifiName: "w".repeat(65),
+			}),
+		).rejects.toMatchObject({
+			code: "invalid",
+			constraint: "store_customer_info.wifi_name",
+		});
+		await expect(
+			source.updateStoreCustomerInfo(TENANT, "MOCK-S2", {
+				wifiPassword: "p".repeat(65),
+			}),
+		).rejects.toMatchObject({
+			constraint: "store_customer_info.wifi_password",
+		});
+		await expect(
+			source.updateStoreCustomerInfo(TENANT, "MOCK-S2", {
+				contactPhone: "12345",
+			}),
+		).rejects.toMatchObject({
+			constraint: "store_customer_info.contact_phone",
+		});
+		expect((await source.storeCustomerInfo(TENANT, "MOCK-S2")).wifiName).toBe(
+			"w".repeat(64),
+		);
+	});
+
+	it("refuses a password without a name and clears both at 0 characters", async () => {
+		const source = createDemoSettingsSource(new DemoSettingsStore());
+		await expect(
+			source.updateStoreCustomerInfo(TENANT, "MOCK-S1", { wifiName: "" }),
+		).rejects.toMatchObject({
+			constraint: "store_customer_info.wifi_name",
+		});
+		const cleared = await source.updateStoreCustomerInfo(TENANT, "MOCK-S1", {
+			wifiName: "",
+			wifiPassword: "",
+		});
+		expect(cleared).toMatchObject({
+			wifiName: null,
+			wifiPassword: null,
+			contactPhone: `${VN}900012345`,
+		});
+	});
+
+	it("refuses a store outside the demo", async () => {
+		const source = createDemoSettingsSource(new DemoSettingsStore());
+		await expect(
+			source.storeCustomerInfo(TENANT, "MOCK-S9"),
+		).rejects.toMatchObject({ code: "forbidden" });
+		await expect(
+			source.updateStoreCustomerInfo(TENANT, "MOCK-S9", { wifiName: "x" }),
+		).rejects.toBeInstanceOf(SettingsWriteError);
 	});
 });

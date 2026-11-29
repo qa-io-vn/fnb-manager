@@ -85,7 +85,13 @@ describe("demo settings", () => {
 			takeaway: false,
 			offers: true,
 			reward: false,
+			storeInfo: ["phone", "wifi", "seller", "booking"],
 		});
+		// C08: what the first store tells its customers (everything, nothing, or a list)
+		expect(demoSettingsFrom("?info=none").storeInfo).toEqual([]);
+		expect(
+			demoSettingsFrom("?info=open_wifi,phone,nonsense").storeInfo,
+		).toEqual(["phone", "open_wifi"]);
 		expect(demoSettingsFrom("?takeaway=on").takeaway).toBe(true);
 		// C13: the vouchers seeded unless offers=none, a stamp reward with reward=1
 		expect(demoSettingsFrom("?offers=none").offers).toBe(false);

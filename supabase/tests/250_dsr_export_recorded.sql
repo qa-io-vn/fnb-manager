@@ -117,8 +117,8 @@ select is(
 );
 select is(
   (select array_agg(k order by k) from first_export, jsonb_object_keys(counts) k),
-  array['consent_records', 'inbox', 'invoices', 'loyalty_ledger', 'memberships', 'messages', 'offer_vouchers', 'receipt_claims', 'redemptions', 'stamps'],
-  'the counts name the eight tables of the file and the inbox (C12) and offer vouchers (C13) of the customer''s Zalo logins'
+  array['consent_records', 'favourites', 'feedback', 'inbox', 'invoices', 'loyalty_ledger', 'memberships', 'messages', 'offer_vouchers', 'receipt_claims', 'redemptions', 'stamps'],
+  'the counts name the eight tables of the file and the inbox (C12), offer vouchers (C13), favourites and feedback (C08) of the customer''s Zalo logins'
 );
 select ok(
   (select app.facts_are_count_only(a.counts) from public.data_subject_request_actions a where a.request_id = pg_temp.rid('access_x') and a.action = 'export'),

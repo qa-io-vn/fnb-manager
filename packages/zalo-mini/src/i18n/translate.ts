@@ -20,9 +20,15 @@ export function languageFrom(value: string | null | undefined): Language {
 	return value?.trim().toLowerCase().startsWith("en") ? "en" : "vi";
 }
 
+/**
+ * The translator of one language. `overrides` are a brand's own words (its copy pack, ADR-077): a text of the catalogue
+ * that the brand overrides is answered in the brand's words, and every other key by the catalogue (the app's messages
+ * over the shared ones). An override never adds a key: one the catalogue does not have is still reported as missing.
+ */
 export function createTranslator(
 	catalog: Catalog,
 	onMissing: (key: string) => void = () => undefined,
+	overrides?: Catalog | null,
 ): Translate {
 	return (key, params) => {
 		const template = catalog[key];
@@ -30,8 +36,23 @@ export function createTranslator(
 			onMissing(key);
 			return key;
 		}
-		return interpolate(template, params);
+		const override =
+			overrides !== undefined &&
+			overrides !== null &&
+			Object.hasOwn(overrides, key)
+				? overrides[key]
+				: undefined;
+		return interpolate(override ?? template, params);
 	};
+}
+
+/** The names of the {placeholders} of a text, each once, in alphabetical order. */
+export function placeholderNames(template: string): string[] {
+	return [
+		...new Set(
+			[...template.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? ""),
+		),
+	].sort();
 }
 
 export function mergeCatalogs(...catalogs: readonly Catalog[]): Catalog {

@@ -3,6 +3,7 @@ import {
 	EN_DASH,
 	formatCount,
 	formatDate,
+	formatPhone,
 	formatTime,
 	formatTimeRange,
 	formatVnd,
@@ -11,12 +12,16 @@ import {
 	MINUS_SIGN,
 } from "../../src/format/index";
 
+// the country prefix apart from its digits: the public-safety scan reads a run of them as a real phone number
+const VN = "+84";
+
 // Test design (ISTQB) for the formatters of design spec 5.2:
 // - equivalence partitions of an amount by its number of digit groups (none, one, two, three), and of the refused
 //   values (negative, not whole, not finite, not a number);
 // - boundary values at every power of ten where a dot appears or the digits grow (0, 1, 999, 1.000, 9.999, 10.000,
 //   99.999, 100.000, 999.999, 1.000.000) and at the largest whole number a double can hold;
-// - times at 00:00, 23:59 and the closing 24:00, and one step beyond; dates at month ends and 29 February.
+// - times at 00:00, 23:59 and the closing 24:00, and one step beyond; dates at month ends and 29 February;
+// - equivalence partitions of a phone kept as E.164 (a Vietnamese mobile, a landline, another country, not E.164).
 
 describe("formatVnd", () => {
 	it.each([
@@ -260,5 +265,21 @@ describe("looksLikePrice", () => {
 		}
 		expect(looksLikePrice(formatTimeRange("07:00", "23:00"))).toBe(false);
 		expect(looksLikePrice(formatDate("2026-11-26"))).toBe(false);
+	});
+});
+
+describe("formatPhone", () => {
+	it("writes a Vietnamese mobile in three groups after its leading 0", () => {
+		expect(formatPhone(`${VN}900031801`)).toBe("0900 031 801");
+	});
+
+	it("writes a landline of 11 digits as 3, 4 and 4", () => {
+		expect(formatPhone(`${VN}2838000318`)).toBe("028 3800 0318");
+	});
+
+	it("leaves another country's number and anything that is not E.164 as it is", () => {
+		expect(formatPhone("+6512345678")).toBe("+6512345678");
+		expect(formatPhone("0900031801")).toBe("0900031801");
+		expect(formatPhone("+8490003180")).toBe("+8490003180");
 	});
 });

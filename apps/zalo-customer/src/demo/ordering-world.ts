@@ -26,6 +26,7 @@ import {
 	type DemoInboxOrder,
 } from "./inbox-world";
 import { createInvoiceWorld, type DemoInvoiceTill } from "./invoice-world";
+import { createMeWorld, type DemoMeTill } from "./me-world";
 import { createOffersWorld } from "./offers-world";
 import {
 	DEMO_BANK,
@@ -97,7 +98,7 @@ export interface DemoPastOrder {
 }
 
 /** The counter's side of the demo, for tests: what staff do at the till, and the gateway and the bank. */
-export interface DemoTill extends DemoInvoiceTill {
+export interface DemoTill extends DemoInvoiceTill, DemoMeTill {
 	/** switch an item sold out (true) or back on sale; moves the menu version */
 	soldOut(itemId: string, on: boolean): void;
 	/** change a size's price; moves the menu version */
@@ -1647,8 +1648,19 @@ export function createOrderingWorld(
 	// e-invoices and company invoices (C18), with the order's money as this world holds it
 	const invoices = createInvoiceWorld({ now, einvoiceOn, mine, target });
 
+	// C08: the favourites and the feedback of the login (ADR-076)
+	const me = createMeWorld(now, {
+		items: () => items,
+		store: DEMO_ORDERING_STORE,
+		orderNo: (id) => {
+			const order = mine(id);
+			return order === null ? null : displayNo(order.orderNo);
+		},
+	});
+
 	const till: DemoTill = {
 		...invoices.till,
+		...me.till,
 		addRequest() {
 			const tomorrow = isoDateIn(now() + 24 * 3_600_000);
 			const id = crypto.randomUUID();
@@ -2098,6 +2110,7 @@ export function createOrderingWorld(
 		attached.length = 0;
 		inbox.clear();
 		offers.clear();
+		me.clear();
 		invoices.accountDeleted();
 		return {
 			state: "deleted",
@@ -2151,6 +2164,8 @@ export function createOrderingWorld(
 			staff_calls: [],
 			order_blocks: [],
 			inbox: inbox.exportSection(),
+			favourites: me.exportSections().favourites,
+			feedback: me.exportSections().feedback,
 			deletion_request: null,
 			not_kept: ["location", "contacts", "zalo_messages", "card_numbers"],
 			counts: {
@@ -2380,7 +2395,7 @@ export function createOrderingWorld(
 			case OFFER_FUNCTIONS.claimCode:
 				return offers.answer(fn, args);
 			default:
-				return invoices.answer(fn, args);
+				return me.answer(fn, args) ?? invoices.answer(fn, args);
 		}
 	};
 
@@ -2567,6 +2582,7 @@ export function createOrderingWorld(
 			...inbox.changingFunctions,
 			...invoices.changingFunctions,
 			...offers.changingFunctions,
+			...me.changingFunctions,
 		],
 	};
 }

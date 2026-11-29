@@ -1,6 +1,12 @@
 import { RestError } from "@fnb/zalo-mini";
 import { ORDER_POLL_MS, type Order } from "@fnb/zalo-mini/ordering";
-import { kitButton, Popup, PriceText, useI18n } from "@fnb/zalo-mini/react";
+import {
+	AnswerTile,
+	kitButton,
+	Popup,
+	PriceText,
+	useI18n,
+} from "@fnb/zalo-mini/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
@@ -22,7 +28,7 @@ import { useOrdering } from "./ordering-data";
 import { BellIcon, CheckIcon, clock, Notice, Panel, Problem } from "./parts";
 import { pickupWords } from "./takeaway";
 
-// C06 Đơn của bạn (design spec 6.2): the order's state from the server, asked every 3 seconds while the screen is on
+// C06 Đơn của bạn (design spec 6.2; the ready moment of design v2): the order's state from the server, asked every 3 seconds while the screen is on
 // show and the order is not finished, the timeline with the time of each step, the lines and the total, "Gọi nhân
 // viên" for a table order (once every two minutes) and "Gọi thêm" for a new order at the same table. Another
 // customer's order answers as an unknown one, and the screen says only that it was not found.
@@ -205,6 +211,69 @@ function StatusCard({
 					})}
 				</p>
 			)}
+		</Panel>
+	);
+}
+
+/** The lines of an order in a few words: the first item, and how many more. */
+function itemsWords(
+	order: Order,
+	t: (key: string, params?: Record<string, string | number>) => string,
+): string {
+	const first = order.lines[0]?.itemName ?? "";
+	return order.lines.length > 1
+		? t("order.moment.more", { first, count: order.lines.length - 1 })
+		: first;
+}
+
+/**
+ * The moment the order is ready (design v2): the answer tile in place of a line in the list, with a kicker that says
+ * where the order is (the counter with its number, or the table) and a sentence under it. The headline stays on the
+ * page for assistive technology; the tile repeats it for the eye. No price and no error sits in this card.
+ */
+function Moment({ order }: { readonly order: Order }) {
+	const { t } = useI18n();
+	const number = order.displayNo ?? "";
+	const atCounter = orderStage(order) === "ready";
+	const items = itemsWords(order, t);
+	return (
+		<Panel testId="order-moment" className="items-center !bg-surface-raised">
+			<p
+				className="kicker text-highlight"
+				data-testid="order-number"
+				data-where={atCounter ? "counter" : "table"}
+			>
+				{atCounter
+					? t("order.moment.kickerCounter", { number })
+					: order.tableLabel === null
+						? t("order.moment.kickerTableOnly")
+						: t("order.moment.kickerTable", { table: order.tableLabel })}
+			</p>
+			<h1 aria-live="polite" className="sr-only" data-testid="order-headline">
+				{atCounter
+					? t("order.stage.ready", { number })
+					: order.tableLabel === null
+						? t("order.stage.serving_noTable")
+						: t("order.stage.serving", { table: order.tableLabel })}
+			</h1>
+			<div aria-hidden="true" className="w-full max-w-[260px]">
+				<AnswerTile
+					lead={t("order.moment.lead")}
+					answer={t("order.moment.answer")}
+					size={40}
+					testId="order-moment-tile"
+				/>
+			</div>
+			<p
+				className="text-center text-[14px] text-ink"
+				data-testid="order-moment-body"
+			>
+				{atCounter
+					? t("order.moment.bodyCounter", { items, number })
+					: order.tableLabel === null
+						? t("order.moment.bodyTableOnly", { items })
+						: t("order.moment.bodyTable", { items, table: order.tableLabel })}
+			</p>
 		</Panel>
 	);
 }
@@ -532,7 +601,11 @@ export function OrderScreen() {
 			data-status={order.status}
 			data-payment={order.paymentStatus}
 		>
-			<StatusCard order={order} now={now} />
+			{order.status === "ready" || order.status === "serving" ? (
+				<Moment order={order} />
+			) : (
+				<StatusCard order={order} now={now} />
+			)}
 			{order.status === "awaiting_payment" && ONLINE_PAYMENT_ENABLED ? (
 				<button
 					type="button"

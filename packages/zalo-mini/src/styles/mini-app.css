@@ -61,6 +61,14 @@
 	--color-art-plate: var(--art-plate);
 	/* the brand's price, link and active-tab colour; the accent when the brand sets none */
 	--color-highlight: var(--brand-highlight, var(--accent));
+	/*
+	 * the ground of a greeting card or an answer tile and the light ink on it: the brand's hero pair, or the accent pair
+	 * without a theme. `primary` is the brand's brighter main colour, for shapes and for bold lettering from 24 px only
+	 * (the answer tile and the pin badge decide); a brand that sets none draws them on its hero colour
+	 */
+	--color-hero: var(--brand-hero, var(--accent));
+	--color-hero-ink: var(--brand-hero-ink, var(--accent-ink));
+	--color-primary: var(--brand-primary, var(--brand-hero, var(--accent)));
 }
 
 /*

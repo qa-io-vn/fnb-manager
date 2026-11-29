@@ -160,7 +160,8 @@
 					"tone_4": "#2F5FA8",
 					"tone_4_ink": "#FFFFFF",
 					"tone_4_soft": "#E0EAF8",
-					"art_plate": "#F5F0F6"
+					"art_plate": "#F5F0F6",
+					"primary": "#A35DB5"
 				},
 				"dark": {
 					"surface": "#1A1320",
@@ -199,7 +200,8 @@
 					"tone_4": "#8FB4F0",
 					"tone_4_ink": "#231A2B",
 					"tone_4_soft": "#1D2A44",
-					"art_plate": "#EDE3F0"
+					"art_plate": "#EDE3F0",
+					"primary": "#A35DB5"
 				},
 				"wordmark": "QMB",
 				"tagline_vi": "Quán mẫu thứ ba, chỉ để thử.",
@@ -269,7 +271,8 @@
 					"tone_4": "#2F5FA8",
 					"tone_4_ink": "#FFFFFF",
 					"tone_4_soft": "#E0EAF8",
-					"art_plate": "#F5F0F6"
+					"art_plate": "#F5F0F6",
+					"primary": "#A35DB5"
 				},
 				"dark": {
 					"surface": "#1A1320",
@@ -308,7 +311,8 @@
 					"tone_4": "#8FB4F0",
 					"tone_4_ink": "#231A2B",
 					"tone_4_soft": "#1D2A44",
-					"art_plate": "#EDE3F0"
+					"art_plate": "#EDE3F0",
+					"primary": "#A35DB5"
 				},
 				"wordmark": "QMB",
 				"tagline_vi": "Quán mẫu thứ ba, chỉ để thử.",
@@ -327,6 +331,10 @@
 				},
 				"type": {
 					"body": 15
+				},
+				"copy": "brand-3.copy.json",
+				"copy_rules": {
+					"no_emoji": true
 				}
 			}
 		}

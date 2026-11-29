@@ -43,6 +43,15 @@ export const CONSTRAINT_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
 	item_costs_amount_whole_dong: "settings.manual.costs.amountRefused",
 	payment_fee_rates_within_limits: "settings.fees.refused",
 	targets_amount_whole_dong: "settings.targets.refused",
+	// C08: manager_set_store_info refuses one field (named under it) or the 31st save in 15 minutes
+	"store_customer_info.contact_phone": "settings.store.customer.refused",
+	"store_customer_info.wifi_name": "settings.store.customer.refused",
+	"store_customer_info.wifi_password": "settings.store.customer.refused",
+	"store_customer_info.seller_name": "settings.store.customer.refused",
+	"store_customer_info.seller_registration_no":
+		"settings.store.customer.refused",
+	"store_customer_info.seller_address": "settings.store.customer.refused",
+	"store_customer_info.rate_limited": "settings.store.customer.rateLimited",
 };
 
 export function writeErrorKey(

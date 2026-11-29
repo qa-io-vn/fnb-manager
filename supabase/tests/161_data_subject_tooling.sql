@@ -380,9 +380,11 @@ select is(
     'consent_records', 3,
     'messages', 2,
     'inbox', 0,
-    'offer_vouchers', 0
+    'offer_vouchers', 0,
+    'favourites', 0,
+    'feedback', 0
   ),
-  'the export counts every row of the subject per table (the inbox and offer vouchers of the customer''s Zalo logins since C12 and C13: none here)'
+  'the export counts every row of the subject per table (the inbox, offer vouchers, favourites and feedback of the customer''s Zalo logins since C12, C13 and C08: none here)'
 );
 select ok(
   (select (j -> 'counts' ->> 'loyalty_ledger')::int > 0 and (j -> 'counts' ->> 'stamps')::int > 0 and (j -> 'counts' ->> 'receipt_claims')::int > 0
