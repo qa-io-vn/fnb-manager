@@ -448,6 +448,82 @@ export async function expectNoTextOpacity(page: Page): Promise<void> {
 	expect(faint, "text drawn with an opacity or an alpha below 1").toEqual([]);
 }
 
+export const MIN_TEXT_PX = 12;
+
+// No text is drawn smaller than 12 px (design system 2.4). Text that is on the page only for assistive technology (clipped
+// to a pixel) is left out, and so is the bottom navigation, which is zmp-ui's own.
+export async function expectTextAtLeast12(page: Page): Promise<void> {
+	const small = await page.evaluate((minimum) => {
+		const found: string[] = [];
+		for (const element of document.body.querySelectorAll("*")) {
+			const own = [...element.childNodes]
+				.filter((node) => node.nodeType === Node.TEXT_NODE)
+				.map((node) => (node.textContent ?? "").trim())
+				.join(" ")
+				.trim();
+			if (own === "" || element.getClientRects().length === 0) continue;
+			if (element.closest(".zaui-bottom-navigation, script, style") !== null)
+				continue;
+			const style = getComputedStyle(element);
+			const box = element.getBoundingClientRect();
+			if (style.visibility === "hidden" || (box.width <= 1 && box.height <= 1))
+				continue;
+			const size = Number.parseFloat(style.fontSize);
+			if (size < minimum) found.push(`"${own.slice(0, 40)}" ${size}px`);
+		}
+		return found;
+	}, MIN_TEXT_PX);
+	expect(small, `text smaller than ${MIN_TEXT_PX} px`).toEqual([]);
+}
+
+// Art (a brand's shapes and pictures, each marked data-art) stays away from money: the card, section, list row or
+// dialog that holds a price holds no art (design system 2.4).
+export async function expectNoArtNearPrices(page: Page): Promise<void> {
+	const near = await page.evaluate(() =>
+		[...document.querySelectorAll("[data-price]")].flatMap((price) => {
+			const holder = price.closest(
+				"section, article, li, [data-card], [role=dialog]",
+			);
+			const art = holder?.querySelector("[data-art]");
+			return art === null || art === undefined
+				? []
+				: [
+						`${art.getAttribute("data-art")} beside the price ${price.getAttribute("data-price")}`,
+					];
+		}),
+	);
+	expect(near, "art in the same card as a price").toEqual([]);
+}
+
+/** Where trouble is told: an alert, a failure that is not the network's, a problem, a payment result, a late or cancelled order. */
+export const TROUBLE_SELECTOR = [
+	"[role=alert]",
+	"[data-failure]:not([data-failure=network])",
+	"[data-problem]",
+	"[data-testid=failed]",
+	"[data-testid=payment-result]",
+	"[data-testid=order-cancelled]",
+	"[data-testid=order-late]",
+].join(",");
+
+// ...and away from trouble: nothing that tells an error holds art or sits inside it.
+export async function expectNoArtOnErrors(page: Page): Promise<void> {
+	const found = await page.evaluate(
+		(selector) =>
+			[...document.querySelectorAll(selector)].flatMap((trouble) => {
+				const art =
+					trouble.querySelector("[data-art]") ?? trouble.closest("[data-art]");
+				return art === null
+					? []
+					: [
+							`${art.getAttribute("data-art")} with "${(trouble.textContent ?? "").trim().slice(0, 40)}"`,
+						];
+			}),
+		TROUBLE_SELECTOR,
+	);
+	expect(found, "art on an error").toEqual([]);
+}
+
 // The fonts of a brand come with the app (design spec 2.6, 7.5): every font file the page asked for is served from the
 // page's own origin, so nothing is fetched from Google or any other host.
 export async function expectFontsBundled(page: Page): Promise<void> {
