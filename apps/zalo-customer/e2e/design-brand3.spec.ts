@@ -371,3 +371,81 @@ test.describe("the design kit screen", () => {
 		expect(await style(bar, "position")).toBe("sticky");
 	});
 });
+
+// ADR-077: brand-3 names a copy pack beside the synthetic configuration. Its words replace the app's on the home (an
+// app message with a placeholder, a section title, a note) and in the popup's close button (a shared message); every
+// other text stays the app's. The pack's ordering texts are not in this build, which has no ordering screen.
+test("the home speaks brand-3's copy pack where it has words, and the app's elsewhere", async ({
+	page,
+}) => {
+	await page.goto("./");
+	await expect(page.getByRole("heading", { name: PROGRAMME })).toBeVisible();
+	await expect(page.getByTestId("greeting")).toHaveText(
+		"Quán mẫu ba chào Khách thử!",
+	);
+	await expect(
+		page.getByRole("heading", { name: "Các quán mẫu" }),
+	).toBeVisible();
+	await expect(
+		page.getByText("Món và giá hôm nay có ở quầy mẫu."),
+	).toBeVisible();
+	// a text the pack leaves alone
+	await expect(
+		page.getByRole("button", { name: "Tham gia thành viên" }),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Chính sách bảo mật" }).click();
+	await expect(page.getByRole("button", { name: "Đóng lại" })).toBeVisible();
+	await checkCustomerScreen(page);
+	const scripts = await page.evaluate(async () => {
+		const sources = [...document.querySelectorAll("script[src]")].map(
+			(script) => (script as HTMLScriptElement).src,
+		);
+		const texts = await Promise.all(
+			sources.map((source) => fetch(source).then((answer) => answer.text())),
+		);
+		return texts.join(" ");
+	});
+	expect(scripts).toContain("Quán mẫu ba chào bạn!");
+	expect(scripts).not.toContain("Mẫu ba chào bạn,");
+});
+
+// The answer tile, the pin badge and the name tag take brand-3's colours and shape: the tile with bold lettering only
+// stands on the brand's primary colour, the one with a small lead line on the darker hero colour.
+test("the answer shapes wear brand-3's colours and corners, and keep the contrast rule", async ({
+	page,
+}) => {
+	await page.goto("./?route=/kit");
+	const colours = await palette(page);
+	const large = page.getByTestId("kit-answer-large");
+	await expect(large).toHaveAttribute("data-ground", "primary");
+	expect(await style(large, "background-color")).toBe(
+		rgb(colours.primary as string),
+	);
+	expect(await style(large, "color")).toBe(rgb(colours.hero_ink as string));
+	expect(await style(large, "border-top-left-radius")).toBe(
+		`${THEME.shape.panel}px`,
+	);
+	expect(await style(large, "border-bottom-left-radius")).toBe("3px");
+	const lead = page.getByTestId("kit-answer-lead");
+	await expect(lead).toHaveAttribute("data-ground", "deep");
+	expect(await style(lead, "background-color")).toBe(
+		rgb(colours.hero as string),
+	);
+	const pin = page.getByTestId("kit-pin-light").locator("span").first();
+	expect(await style(pin, "background-color")).toBe(
+		rgb(colours.hero_ink as string),
+	);
+	expect(
+		await style(
+			page.getByTestId("kit-pin-primary").locator("span").first(),
+			"background-color",
+		),
+	).toBe(rgb(colours.primary as string));
+	const tag = page.getByTestId("kit-tag");
+	expect(await style(tag, "border-top-left-radius")).toBe(
+		`${THEME.shape.tile}px`,
+	);
+	expect(await style(tag, "color")).toBe(rgb(colours.ink as string));
+	await checkMiniAppScreen(page);
+	await expectNoTextOpacity(page);
+});

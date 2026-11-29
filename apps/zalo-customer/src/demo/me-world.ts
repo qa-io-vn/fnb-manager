@@ -80,7 +80,7 @@ function invalid(): never {
 }
 
 function syntheticId(index: number): string {
-	return `abababab-0000-4000-8000-${String(index).padStart(12, "0")}`;
+	return `cccccccc-0000-4000-8000-${String(index).padStart(12, "0")}`;
 }
 
 export function createMeWorld(
@@ -96,9 +96,9 @@ export function createMeWorld(
 	const favourites: DemoFavourite[] = [];
 	const feedback: DemoFeedback[] = [
 		{
-			id: "fbfbfbfb-0000-4000-8000-0000000000ff",
+			id: "bbbbbbbb-0000-4000-8000-0000000000ff",
 			owner: "someone",
-			requestId: "fbfbfbfb-0000-4000-8000-0000000000fe",
+			requestId: "bbbbbbbb-0000-4000-8000-0000000000fe",
 			signature: "",
 			store: options.store,
 			text: "Góp ý của một khách khác",
@@ -267,7 +267,7 @@ export function createMeWorld(
 		}
 		sent += 1;
 		const entry: DemoFeedback = {
-			id: `fbfbfbfb-0000-4000-8000-${String(sent).padStart(12, "0")}`,
+			id: `bbbbbbbb-0000-4000-8000-${String(sent).padStart(12, "0")}`,
 			owner: "me",
 			requestId: row.request_id,
 			signature,

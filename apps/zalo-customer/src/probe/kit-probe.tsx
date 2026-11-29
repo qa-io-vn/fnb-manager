@@ -1,7 +1,10 @@
 import {
+	AnswerTile,
 	ChipGroup,
 	kitButton,
+	NameTag,
 	OptionPills,
+	PinBadge,
 	PriceText,
 	StatusPill,
 	Stepper,
@@ -153,6 +156,21 @@ export function KitScreen({
 					<PriceText amount={5000} kind="delta" size="note" tone="muted" />
 					<PriceText amount={-5000} kind="delta" size="note" tone="muted" />
 				</p>
+			</Card>
+
+			<Card testId="kit-answer">
+				<h2 className="text-lg font-bold text-ink">Ô trả lời</h2>
+				<AnswerTile answer="mẫu đây!" testId="kit-answer-large" />
+				<AnswerTile
+					lead="Món mẫu của bạn"
+					answer="xong rồi!"
+					testId="kit-answer-lead"
+				/>
+				<div className="flex items-center gap-4 rounded-panel bg-hero p-4">
+					<PinBadge text="12" tone="light" testId="kit-pin-light" />
+					<PinBadge tone="primary" testId="kit-pin-primary" />
+					<NameTag testId="kit-tag">Quán mẫu</NameTag>
+				</div>
 			</Card>
 
 			<Card testId="kit-bars">
