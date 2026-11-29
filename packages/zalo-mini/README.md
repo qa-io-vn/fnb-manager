@@ -2,7 +2,7 @@
 
 Purpose and audience: what the two Zalo Mini Apps share, so that each app holds only its screens: the Native Storage adapter, the session client behind a small interface with a local stand-in, the data endpoint and a small Data API client, the Vietnamese and English translator, the React shell on zmp-ui, `app-config.json` per brand with its command line, the Vite plugin that builds for the browser or for the Zalo runtime and serves the `local` mode of `pnpm zalo:dev` behind an access guard, the size budgets, the mocked Zalo SDK and the Playwright design checks. For developers of the Mini Apps ([apps/zalo-staff](../../apps/zalo-staff/README.md), [apps/zalo-customer](../../apps/zalo-customer/README.md)) and for reviewers of Zalo's rules (ADR-022). Phase 13 (#208) and the client side of phase 14a (#212, #213, #217): built and tested in a browser and against the local stack; nothing has run inside Zalo yet, because the owner's Zalo accounts do not exist yet (#8).
 
-Last updated 2026-11-19
+Last updated 2026-11-29 (the copy pack and the answer shapes, ADR-077)
 
 ## Entry points
 
@@ -50,6 +50,28 @@ A `theme` in a Mini App row (the owner's private brand file, or `config/syntheti
 ```
 
 `app-config` refuses a colour that is not `#RRGGBB`, a group set in part or in one palette only, tones that are not numbered from 1 without a gap, an unknown field, a contrast below its rule and a shape or type value outside its bounds (`validateBrandThemeRow` names the field). A brand without the status group is checked against the design tokens' status colours. [docs/design-system.md](../../docs/design-system.md#24-brand-themes-of-the-mini-apps) lists every role, custom property and utility.
+
+## The copy pack
+
+A brand's own words for its Mini Apps (ADR-077). The example is the synthetic brand-3's (`config/brand-3.copy.json`, named by `"copy": "brand-3.copy.json"` in its customer row), not any real brand's:
+
+```json
+{
+	"vi": {
+		"home.hello": "Quán mẫu ba chào bạn!",
+		"home.helloName": "Quán mẫu ba chào {name}!",
+		"popup.close": "Đóng lại"
+	},
+	"en": { "home.hello": "Sample three says hello!" }
+}
+```
+
+- **Where.** `theme.copy` of a Mini App row: the object above, or the plain name of a JSON file beside the configuration file (`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.json$`: no folder, so nothing outside that folder can be named; a link that leads out of it is refused; at most 256 kB). `theme.copy_rules` is `{ "no_emoji": true }` or absent. The staff row and the customer row each have their own.
+- **A text on its own** (`copyTextProblems`): 1 to 240 characters after trimming; no control character, line break, line separator or bidirectional override; no `<`, `>` or backtick; no link (`://`, `www.`, a label and a common top-level domain such as `.vn` or `.com`); no phone number (8 digits or more, with the spaces, dots, hyphens and brackets people put between them); no emoji with `no_emoji`; no brace outside a `{placeholder}`. Only `vi` and `en` are languages; a language left out is empty; at most 1,000 texts.
+- **A text against the app** (`copyCatalogProblems`): the key is a message of the app, and the set of `{placeholders}` is exactly the app's text's (none missing, none extra, none renamed; order and repetition are free). The app's messages are this package's shared ones and every folder named `i18n` under the app's `src` that holds `vi.json` and `en.json` (`loadAppCatalogs`); a unit test of each app (`src/i18n/copy-pack.test.ts*`) holds that convention to what the app loads.
+- **The command** `app-config --config <file> [--brand <key>] --app staff|customer --out <path>` reads the file a row names, runs both checks (the catalogues of `apps/zalo-<app>` of this workspace, or of `--app-root <folder>`), prints one line a problem naming the brand, the app, the language and the key, and writes the pack itself into the generated `app-config.json`. `--list` checks every row's pack. A brand file is read as it is: its top-level `brand` stands in for the rows' `brand_key`, and `--brand` may be left out when the file holds one brand.
+- **The build** checks again whatever it reads (`readAppConfig`, then `miniAppCopy`): an unknown key, other placeholders or a text that may not be shown fail the build; a pack still named by its file fails it too. It embeds the pack in `virtual:mini-app-config` as `copy`, without the texts of the catalogue folders the build does not carry (`orderingCatalogs` of the plugin: a customer build without `VITE_ORDERING=on` holds no ordering words). A brand without a pack reads no catalogue and has no `copy`.
+- **At run time** `I18nProvider` takes `copy` (the boot passes it) and resolves a key in the brand's words, then the app's, then the shared ones; a provider nested for a feature's messages inherits it; `copy={null}` turns it off below. An override never adds a key, and every text is drawn as React text.
 
 ## The build plugin
 
@@ -102,6 +124,9 @@ The listing fields live beside the `mini_apps` columns, never in `config/synthet
 
 | File | Proves |
 |---|---|
+| `test/unit/copy-pack.test.ts`, `copy-files.test.ts`, `copy-i18n.test.tsx` | the copy pack (ADR-077): every rule of a text at its boundary (0, 1, 240, 241 characters; 7 and 8 digits), markup, links, emoji with and without `no_emoji`, braces; a pack with no, one or both languages and an unknown one; the decision table against the catalogue (unknown key; a missing, an extra and a renamed placeholder); the file beside the brand file (missing, not JSON, too large, linked out of the folder, named with a folder); the command's messages and exit code; the build's check and what it embeds with and without ordering; the order of resolution, nested providers and text drawn as text |
+| `test/unit/answer-kit.test.tsx` | the answer tile, the pin badge and the name tag: the ground at 23 and 24 px and with a lead line, the pin's text of 0 to 4 characters and its smallest size, both tones, every corner, the theme's radii, text as text |
+| `test/unit/me-contract.test.ts` | the wire contract of C08: a store's information in `customer_home` (each key alone, all, malformed), favourites at 49, 50 and the refused 51st, a feedback of 0, 1, 500 and 501 characters and its cleaning, ratings 0, 1, 5, 6 and 2.5, every refusal |
 | `test/unit/app-config.test.ts` | the generated file per brand, the title, colour and contrast rules, the list and the comparison |
 | `test/unit/shell-chrome.test.tsx` | the route chrome: a decision table of the route (tab or flow) against the strip and a bar of the screen (which bars show, how many, what the page leaves room for, the console report above two, a sticky bar that is cleared but takes no padding, a bar that gives its room back); a focused control scrolled clear of the bars (the delta at each boundary, the scroller lookup, a control inside a bar left alone); a tab's badge by partition (none, 0, -1, 0.4, NaN, 1, 99, 100, 2.7), through a store that changes, with its own message; the rules for a wrong chrome and a flow route behind a tab; `routeAt` |
 | `test/unit/ui-kit.test.tsx`, `dev-route.test.tsx` | the kit: the stepper at its bounds and its bin (a decision table of the minus), one choice and several, the chips and their tones, the pills, the toast over time and its cancelled timer, no button class with an opacity, a label with markup drawn as text; `?route=` by stage and path (one to six segments, a host, a query, a dot, an encoded dot and a scheme refused, a Testing build ignoring it) and through the shell |
