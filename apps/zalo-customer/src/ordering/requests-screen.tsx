@@ -172,12 +172,24 @@ export function MyRequestsScreen() {
 	// one acceptance id per request until the server answers it: a retry after a lost answer sends the same id again
 	const attempts = useRef(new Map<string, string>());
 	const sending = useRef(false);
+	// an answer that arrives after the customer left the screen is dropped: nothing is set on an unmounted screen
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 	const reload = useCallback(() => {
 		if (client === null) return;
 		client.requests().then(
-			(data) => setLoad({ status: "ready", data }),
-			(error: unknown) =>
-				setLoad({ status: "failed", failure: recover(error) }),
+			(data) => {
+				if (mounted.current) setLoad({ status: "ready", data });
+			},
+			(error: unknown) => {
+				if (mounted.current)
+					setLoad({ status: "failed", failure: recover(error) });
+			},
 		);
 	}, [client, recover]);
 	useEffect(() => {
@@ -207,6 +219,7 @@ export function MyRequestsScreen() {
 		client.acceptProposal(request.id, attempt).then(
 			(answer) => {
 				sending.current = false;
+				if (!mounted.current) return;
 				setBusy(false);
 				// answered: the next tap (another proposal, or after a conflict) is a new attempt
 				attempts.current.delete(request.id);
@@ -215,6 +228,7 @@ export function MyRequestsScreen() {
 			},
 			(error: unknown) => {
 				sending.current = false;
+				if (!mounted.current) return;
 				setBusy(false);
 				recover(error);
 				setProblem(t("myRequests.acceptFailed"));
@@ -228,6 +242,7 @@ export function MyRequestsScreen() {
 		setDone(null);
 		client.cancelRequest(asking.id).then(
 			(answer) => {
+				if (!mounted.current) return;
 				setBusy(false);
 				setAsking(null);
 				if (answer.state === "refused")
@@ -241,6 +256,7 @@ export function MyRequestsScreen() {
 				reload();
 			},
 			(error: unknown) => {
+				if (!mounted.current) return;
 				setBusy(false);
 				recover(error);
 				setProblem(t("myRequests.failed"));
