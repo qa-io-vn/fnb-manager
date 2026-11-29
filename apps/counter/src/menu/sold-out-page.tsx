@@ -11,12 +11,19 @@ import { SearchIcon } from "../ui/icons";
 import { button, card, field, Loading, PageTitle, PlainNote } from "../ui/kit";
 import { useToast } from "../ui/toast";
 import {
+	brandToImport,
 	byCategory,
 	counterMenu,
 	matches,
 	setPause,
 	setSoldOut,
 } from "./menu-api";
+import {
+	EmptyMenu,
+	ImportDialog,
+	ImportResult,
+	useMenuImport,
+} from "./menu-import";
 
 const PAUSES = [15, 30, 60] as const;
 
@@ -100,10 +107,14 @@ function PausePanel() {
 	);
 }
 
-/** Món: switch an item sold out (S05) so the customer app hides it within seconds, and pause new app orders. */
+/**
+ * Món: switch an item sold out (S05) so the customer app hides it within seconds, and pause new app orders. An empty
+ * menu says so: the owner brings it in from the POS catalogue once (ADR-060), anyone else is told who can.
+ */
 export function SoldOutPage() {
 	const { t } = useI18n();
 	const { client } = useSession();
+	const { member } = useMember();
 	const { store } = useStore();
 	const { show } = useToast();
 	const queries = useQueryClient();
@@ -135,26 +146,40 @@ export function SoldOutPage() {
 	const items = (menu.data?.items ?? []).filter((item) =>
 		matches(item, search),
 	);
+	const menuEmpty = menu.data !== undefined && menu.data.items.length === 0;
+	const brandId = menu.data === undefined ? null : brandToImport(menu.data);
+	const importing = useMenuImport(brandId);
 	return (
 		<div className="flex flex-col gap-4">
 			<PageTitle>{t("soldOut.title")}</PageTitle>
 			<div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
 				<section className="flex flex-col gap-4">
-					<label className="relative">
-						<span className="sr-only">{t("soldOut.search")}</span>
-						<span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-muted">
-							<SearchIcon />
-						</span>
-						<input
-							className={`${field} pl-11`}
-							placeholder={t("soldOut.search")}
-							value={search}
-							onChange={(event) => setSearch(event.target.value)}
-							data-testid="menu-search"
-						/>
-					</label>
+					{importing.done === null ? null : (
+						<ImportResult counts={importing.done} />
+					)}
+					{menuEmpty ? null : (
+						<label className="relative">
+							<span className="sr-only">{t("soldOut.search")}</span>
+							<span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-muted">
+								<SearchIcon />
+							</span>
+							<input
+								className={`${field} pl-11`}
+								placeholder={t("soldOut.search")}
+								value={search}
+								onChange={(event) => setSearch(event.target.value)}
+								data-testid="menu-search"
+							/>
+						</label>
+					)}
 					{menu.data === undefined ? (
 						<Loading label={t("app.loading")} />
+					) : menuEmpty && importing.done === null ? (
+						<EmptyMenu
+							owner={member.role === "owner"}
+							brandId={brandId}
+							flow={importing}
+						/>
 					) : items.length === 0 ? (
 						<PlainNote>{t("soldOut.none")}</PlainNote>
 					) : (
@@ -231,6 +256,7 @@ export function SoldOutPage() {
 				</section>
 				<PausePanel />
 			</div>
+			{importing.open ? <ImportDialog flow={importing} /> : null}
 		</div>
 	);
 }

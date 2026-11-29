@@ -670,3 +670,148 @@ export async function sendFeedback(
 		return row.r;
 	});
 }
+
+/**
+ * A second brand of the tenant with an empty menu and a POS catalogue to import (ADR-060), at a store of its own (the
+ * synthetic account's POS items are this brand's only): drinks in two sizes, a coffee with a store price, a beer (kept
+ * hidden as restricted), a food item, an item whose name is markup, a topping group on the tea and its topping. The
+ * seeded brand keeps its menu, so a test of the owner's import signs in at this store. `dropImportBrand` takes it away
+ * with its menu, its import record and its store, so the other suites find the tenant as seeded.
+ */
+export interface SeededImportBrand {
+	readonly brandId: string;
+	readonly storeId: string;
+	readonly storeCode: string;
+	readonly storeName: string;
+	readonly accountId: string;
+	/** what the import of the catalogue counts */
+	readonly counts: {
+		readonly categories: number;
+		readonly items: number;
+		readonly sizes: number;
+		readonly restricted: number;
+		readonly option_groups: number;
+		readonly options: number;
+	};
+}
+
+export const IMPORT_STORE_NAME = "Cửa hàng nhập thử";
+/** a POS item name that is markup: it must be shown as text everywhere */
+export const MARKUP_ITEM = "<img src=x onerror=alert(1)>";
+
+export async function seedImportBrand(
+	sql: Sql,
+	seeded: SeededTenant,
+	options: { readonly catalogue?: boolean } = {},
+): Promise<SeededImportBrand> {
+	const hex = randomBytes(3).toString("hex");
+	const brandId = randomUUID();
+	const storeId = randomUUID();
+	const accountId = randomUUID();
+	const storeCode = `${seeded.slug}-i${hex}`;
+	await sql`insert into public.pos_accounts (id, tenant_id, connector, account_key, display_name)
+		values (${accountId}, ${seeded.tenantId}, 'mock', ${`${seeded.slug}-import-${hex}`}, 'Synthetic import account')`;
+	await sql`insert into public.stores (id, tenant_id, pos_account_id, external_id, code, name, opening_hours)
+		values (${storeId}, ${seeded.tenantId}, ${accountId}, ${storeCode}, ${storeCode}, ${IMPORT_STORE_NAME}, ${sql.json(HOURS as never)})`;
+	await sql`insert into public.store_ordering_settings (store_id, tenant_id, till_mode, ordering_enabled, order_types, payment_methods, staff_presence_required, late_order_minutes)
+		values (${storeId}, ${seeded.tenantId}, 'native', true, array['table', 'takeaway'], array['counter'], false, 10)`;
+	await sql`insert into public.brands (id, tenant_id, brand_key, display_name, store_ids)
+		values (${brandId}, ${seeded.tenantId}, 'brand-2', 'Synthetic import brand', array[${storeId}::uuid])`;
+	if (options.catalogue === false) {
+		return {
+			brandId,
+			storeId,
+			storeCode,
+			storeName: IMPORT_STORE_NAME,
+			accountId,
+			counts: {
+				categories: 0,
+				items: 0,
+				sizes: 0,
+				restricted: 0,
+				option_groups: 0,
+				options: 0,
+			},
+		};
+	}
+	const tenant = seeded.tenantId;
+	for (const [external, name] of [
+		["T-DRINK", "Đồ uống"],
+		["T-BEER", "Bia"],
+		["T-FOOD", "Món ăn"],
+	] as const) {
+		await sql`insert into public.item_types (tenant_id, pos_account_id, external_id, name)
+			values (${tenant}, ${accountId}, ${external}, ${name})`;
+	}
+	for (const [external, name, base, size, type, price, modifier] of [
+		["TS-M", "Trà sữa M", "Trà sữa", "M", "T-DRINK", 35000, false],
+		["TS-L", "Trà sữa L", "Trà sữa", "L", "T-DRINK", 42000, false],
+		["CF", "Cà phê đen", "Cà phê đen", null, "T-DRINK", 29000, false],
+		["XSS", MARKUP_ITEM, MARKUP_ITEM, null, "T-DRINK", 30000, false],
+		["BEER", "Bia lon", "Bia lon", null, "T-BEER", 25000, false],
+		["BANH", "Bánh mì", "Bánh mì", null, "T-FOOD", 30000, false],
+		["TOP1", "Trân châu", "Trân châu", null, "T-DRINK", 5000, false],
+		["TOP2", "Thạch", "Thạch", null, "T-DRINK", 0, true],
+	] as const) {
+		await sql`insert into public.items (tenant_id, pos_account_id, external_id, name, base_name, size_label, item_type_external_id, list_price, is_modifier, active)
+			values (${tenant}, ${accountId}, ${external}, ${name}, ${base}, ${size}, ${type}, ${price}, ${modifier}, true)`;
+	}
+	await sql`insert into public.store_items (tenant_id, store_id, item_external_id, list_price) values (${tenant}, ${storeId}, 'CF', 31000)`;
+	await sql`insert into public.item_option_groups (tenant_id, pos_account_id, external_id, name, min_select, max_select)
+		values (${tenant}, ${accountId}, 'G1:0', 'Topping', 0, 2)`;
+	await sql`insert into public.item_option_group_options (tenant_id, pos_account_id, group_external_id, item_external_id, sort_order)
+		values (${tenant}, ${accountId}, 'G1:0', 'TOP1', 0), (${tenant}, ${accountId}, 'G1:0', 'TOP2', 1)`;
+	await sql`insert into public.item_option_group_targets (tenant_id, pos_account_id, group_external_id, item_external_id)
+		values (${tenant}, ${accountId}, 'G1:0', 'TS-M'), (${tenant}, ${accountId}, 'G1:0', 'TS-L')`;
+	return {
+		brandId,
+		storeId,
+		storeCode,
+		storeName: IMPORT_STORE_NAME,
+		accountId,
+		counts: {
+			categories: 3,
+			items: 5,
+			sizes: 6,
+			restricted: 1,
+			option_groups: 1,
+			options: 2,
+		},
+	};
+}
+
+/** Takes the import brand away with its menu and import record, its store and its POS account (and catalogue). */
+export async function dropImportBrand(
+	sql: Sql,
+	brand: SeededImportBrand,
+): Promise<void> {
+	await sql`delete from public.brands where id = ${brand.brandId}`;
+	await sql`delete from public.stores where id = ${brand.storeId}`;
+	await sql`delete from public.pos_accounts where id = ${brand.accountId}`;
+}
+
+/**
+ * The end-to-end suite signs in to the tenant's one staff app, whose brand is the seeded one (with its menu). To sign
+ * in at a brand whose menu is empty, the import brand takes the seeded brand's place for the app: the two swap brand
+ * keys and the staff app points at the import brand, so a member's stores are the import brand's store.
+ * `restoreAppBrand` puts everything back; a test calls it in its `afterEach`, before `dropImportBrand`.
+ */
+export async function makeImportBrandTheApp(
+	sql: Sql,
+	seeded: SeededTenant,
+	brand: SeededImportBrand,
+): Promise<void> {
+	await sql`update public.brands set brand_key = 'brand-8' where id = ${seeded.brandId}`;
+	await sql`update public.brands set brand_key = 'brand-1' where id = ${brand.brandId}`;
+	await sql`update public.zalo_apps set brand_id = ${brand.brandId} where id = ${seeded.zaloAppId}`;
+}
+
+export async function restoreAppBrand(
+	sql: Sql,
+	seeded: SeededTenant,
+	brand: SeededImportBrand,
+): Promise<void> {
+	await sql`update public.zalo_apps set brand_id = ${seeded.brandId} where id = ${seeded.zaloAppId}`;
+	await sql`update public.brands set brand_key = 'brand-2' where id = ${brand.brandId}`;
+	await sql`update public.brands set brand_key = 'brand-1' where id = ${seeded.brandId}`;
+}
