@@ -31,11 +31,9 @@ async function dropOffers(db: Sql, seeded: SeededTenant) {
 }
 
 function card(page: Page, name: string): Locator {
-	return page
-		.getByTestId("promo-card")
-		.filter({
-			has: page.getByTestId("promo-name").getByText(name, { exact: true }),
-		});
+	return page.getByTestId("promo-card").filter({
+		has: page.getByTestId("promo-name").getByText(name, { exact: true }),
+	});
 }
 
 test.beforeEach(async ({ db, seeded }) => {

@@ -57,11 +57,9 @@ async function claim(
 }
 
 function card(page: Page, name: string): Locator {
-	return page
-		.getByTestId("promo-card")
-		.filter({
-			has: page.getByTestId("promo-name").getByText(name, { exact: true }),
-		});
+	return page.getByTestId("promo-card").filter({
+		has: page.getByTestId("promo-name").getByText(name, { exact: true }),
+	});
 }
 
 function chip(page: Page, name: RegExp): Locator {
