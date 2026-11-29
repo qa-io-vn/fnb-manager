@@ -1086,5 +1086,19 @@
 	"feedback.alreadyAnswered": "Góp ý này đã được trả lời.",
 	"feedback.rateLimited": "Bạn vừa gửi nhiều câu trả lời. Đợi 15 phút rồi gửi lại.",
 	"feedback.refused": "Máy chủ chưa nhận câu trả lời. Thử lại.",
-	"feedback.answered": "Đã trả lời."
+	"feedback.answered": "Đã trả lời.",
+	"topbar.onShift": "Đang trong ca: {names}",
+	"status.accepting": "Đang nhận đơn",
+	"status.notAccepting": "Tạm ngừng nhận đơn",
+	"notice.newOrder": "Có đơn mới",
+	"notice.newOrderDetail": "{number} · {place} · {count} món",
+	"notice.open": "Mở đơn",
+	"order.preview.title": "Khách thấy khi món xong",
+	"order.preview.lead": "Món của bạn",
+	"order.preview.answer": "xong rồi!",
+	"order.preview.bodyTable": "{items}. Nhân viên đang mang ra {table}.",
+	"order.preview.bodyCounter": "{items}. Quán để sẵn ở quầy, bạn đọc số {number} là có ngay.",
+	"order.preview.more": "{first} và {count} món khác",
+	"order.say.title": "Khi mang món ra bàn, nói",
+	"order.say.line": "Dạ, {items} của anh/chị ạ."
 }

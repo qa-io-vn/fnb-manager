@@ -20,6 +20,12 @@ export const COPY_FILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.json$/;
 /** A message key as the catalogues write them (`order.stage.serving_noTable`). */
 export const COPY_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 
+/**
+ * Where a pack is written in a theme row, as its messages name it: `theme.copy` is the words of the row's own Mini App,
+ * `theme.counter_copy` the words of the counter web app, which reads the staff row (ADR-066, ADR-077 point 8).
+ */
+export type CopyField = "theme.copy" | "theme.counter_copy";
+
 /** A validated pack: both languages, each possibly empty. */
 export type BrandCopy = Readonly<Record<Language, Catalog>>;
 
@@ -120,10 +126,11 @@ export function validateCopyPack(
 	value: unknown,
 	rules: CopyRules,
 	problems: string[],
+	field: CopyField = "theme.copy",
 ): BrandCopy | null {
 	if (!isRecord(value)) {
 		problems.push(
-			'theme.copy must be the name of a JSON file beside the brand file, or an object such as {"vi": {…}, "en": {…}}',
+			`${field} must be the name of a JSON file beside the brand file, or an object such as {"vi": {…}, "en": {…}}`,
 		);
 		return null;
 	}
@@ -133,7 +140,7 @@ export function validateCopyPack(
 	);
 	if (unknown.length > 0) {
 		problems.push(
-			`theme.copy has unknown languages: ${unknown.join(", ")} (it takes ${LANGUAGES.join(" and ")})`,
+			`${field} has unknown languages: ${unknown.join(", ")} (it takes ${LANGUAGES.join(" and ")})`,
 		);
 	}
 	const copy: Record<Language, Record<string, string>> = { vi: {}, en: {} };
@@ -142,12 +149,12 @@ export function validateCopyPack(
 		const given = value[language];
 		if (given === undefined || given === null) continue;
 		if (!isRecord(given)) {
-			problems.push(`theme.copy.${language} must be an object of key and text`);
+			problems.push(`${field}.${language} must be an object of key and text`);
 			continue;
 		}
 		for (const [key, text] of Object.entries(given)) {
 			texts += 1;
-			const where = `theme.copy.${language} "${key.slice(0, 100)}"`;
+			const where = `${field}.${language} "${key.slice(0, 100)}"`;
 			if (!COPY_KEY_PATTERN.test(key)) {
 				problems.push(`${where} is not a message key`);
 				continue;
@@ -166,7 +173,7 @@ export function validateCopyPack(
 		}
 	}
 	if (texts > COPY_MAX_TEXTS) {
-		problems.push(`theme.copy holds more than ${COPY_MAX_TEXTS} texts`);
+		problems.push(`${field} holds more than ${COPY_MAX_TEXTS} texts`);
 	}
 	return problems.length > before ? null : copy;
 }
@@ -184,12 +191,13 @@ function braces(names: readonly string[]): string {
 export function copyCatalogProblems(
 	copy: BrandCopy,
 	catalogs: Readonly<Record<Language, Catalog>>,
+	field: CopyField = "theme.copy",
 ): string[] {
 	const problems: string[] = [];
 	for (const language of LANGUAGES) {
 		const catalog = catalogs[language];
 		for (const [key, text] of Object.entries(copy[language])) {
-			const where = `theme.copy.${language} "${key}"`;
+			const where = `${field}.${language} "${key}"`;
 			if (!Object.hasOwn(catalog, key)) {
 				problems.push(`${where} is not a message of the app`);
 				continue;

@@ -1,6 +1,7 @@
 import {
 	type BrandCopy,
 	COPY_FILE_PATTERN,
+	type CopyField,
 	type CopyRules,
 	copyCatalogProblems,
 	isEmptyCopy,
@@ -14,6 +15,7 @@ export {
 	COPY_KEY_PATTERN,
 	COPY_MAX_TEXTS,
 	COPY_TEXT_MAX_LENGTH,
+	type CopyField,
 	type CopyRules,
 	copyCatalogProblems,
 	copyTextProblems,
@@ -90,14 +92,36 @@ export function buildCopyOf(
 	config: AppConfig,
 	catalogs: Readonly<Record<"vi" | "en", Readonly<Record<string, string>>>>,
 ): BrandCopy | null {
-	const copy = config.theme?.copy;
+	return embeddedCopyOf(config.theme?.copy, "theme.copy", catalogs);
+}
+
+/**
+ * The counter's copy pack (ADR-077 point 8), the staff row's `theme.counter_copy`, checked against the counter's
+ * catalogue exactly as buildCopyOf checks a Mini App's: null when the brand has none or an empty one.
+ */
+export function buildCounterCopyOf(
+	config: AppConfig,
+	catalogs: Readonly<Record<"vi" | "en", Readonly<Record<string, string>>>>,
+): BrandCopy | null {
+	return embeddedCopyOf(
+		config.theme?.counter_copy,
+		"theme.counter_copy",
+		catalogs,
+	);
+}
+
+function embeddedCopyOf(
+	copy: BrandCopy | string | undefined,
+	field: CopyField,
+	catalogs: Readonly<Record<"vi" | "en", Readonly<Record<string, string>>>>,
+): BrandCopy | null {
 	if (copy === undefined) return null;
 	if (typeof copy === "string") {
 		throw new AppConfigError([
-			`theme.copy names the file ${copy}: the app-config command reads it and writes the pack into the generated app-config.json`,
+			`${field} names the file ${copy}: the app-config command reads it and writes the pack into the generated app-config.json`,
 		]);
 	}
-	const problems = copyCatalogProblems(copy, catalogs);
+	const problems = copyCatalogProblems(copy, catalogs, field);
 	if (problems.length > 0) throw new AppConfigError(problems);
 	return isEmptyCopy(copy) ? null : copy;
 }
@@ -257,6 +281,11 @@ export function validateMiniAppRow(value: unknown): MiniAppRow {
 		value.theme === undefined || value.theme === null
 			? null
 			: validateBrandThemeRow(value.theme, problems);
+	if (kind === "customer" && theme?.counter_copy !== undefined) {
+		problems.push(
+			"theme.counter_copy belongs to the staff row: the counter reads its brand from the staff Mini App's configuration",
+		);
+	}
 	if (problems.length > 0 || !kind || !light.textColor || !dark.textColor) {
 		throw new AppConfigError(problems);
 	}
@@ -607,6 +636,11 @@ export interface BrandThemeRow {
 	 * always holds the pack.
 	 */
 	readonly copy?: BrandCopy | string;
+	/**
+	 * The words of the counter web app, which reads its brand from the staff row (ADR-066): the same shapes as `copy`,
+	 * checked against the counter's catalogue instead of the Mini App's (ADR-077 point 8). Only a staff row has one.
+	 */
+	readonly counter_copy?: BrandCopy | string;
 	readonly copy_rules?: CopyRules;
 }
 
@@ -995,16 +1029,17 @@ function copyOf(
 	value: unknown,
 	rules: CopyRules,
 	problems: string[],
+	field: CopyField = "theme.copy",
 ): BrandCopy | string | undefined {
 	if (value === undefined || value === null) return undefined;
 	if (typeof value === "string") {
 		if (COPY_FILE_PATTERN.test(value)) return value;
 		problems.push(
-			"theme.copy must name a JSON file beside the brand file (a file name such as brand-1.copy.json, without a folder)",
+			`${field} must name a JSON file beside the brand file (a file name such as brand-1.copy.json, without a folder)`,
 		);
 		return undefined;
 	}
-	return validateCopyPack(value, rules, problems) ?? undefined;
+	return validateCopyPack(value, rules, problems, field) ?? undefined;
 }
 
 /** Checks a theme row and returns it normalised, or adds its problems; null when it is unusable. */
@@ -1026,6 +1061,7 @@ export function validateBrandThemeRow(
 		"shape",
 		"type",
 		"copy",
+		"counter_copy",
 		"copy_rules",
 	];
 	const unknown = Object.keys(value).filter((key) => !known.includes(key));
@@ -1082,6 +1118,12 @@ export function validateBrandThemeRow(
 	const type = typeOf(value.type, problems);
 	const copyRules = validateCopyRules(value.copy_rules, problems);
 	const copy = copyOf(value.copy, copyRules ?? {}, problems);
+	const counterCopy = copyOf(
+		value.counter_copy,
+		copyRules ?? {},
+		problems,
+		"theme.counter_copy",
+	);
 	if (problems.length > before || light === null || dark === null) return null;
 	return {
 		light,
@@ -1089,6 +1131,7 @@ export function validateBrandThemeRow(
 		...(shape === undefined ? {} : { shape }),
 		...(type === undefined ? {} : { type }),
 		...(copy === undefined ? {} : { copy }),
+		...(counterCopy === undefined ? {} : { counter_copy: counterCopy }),
 		...(copyRules === undefined ? {} : { copy_rules: copyRules }),
 		...(wordmark === undefined ? {} : { wordmark }),
 		...(taglineVi === undefined ? {} : { tagline_vi: taglineVi }),

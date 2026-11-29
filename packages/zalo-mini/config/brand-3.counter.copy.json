@@ -1,0 +1,19 @@
+{
+	"vi": {
+		"topbar.onShift": "Mẫu ba đây: {names}",
+		"status.accepting": "Mẫu ba đây! Đang nhận đơn",
+		"queue.lane.done": "Trao tay đây",
+		"notice.newOrder": "Đơn mới đây!",
+		"order.preview.lead": "Phần của bạn",
+		"order.preview.answer": "đây!",
+		"order.preview.bodyTable": "{items}. Mẫu ba mang ra {table} ngay.",
+		"order.preview.bodyCounter": "{items}. Để sẵn ở quầy, bạn đọc số {number} là nhận.",
+		"order.say.title": "Khi mang ra bàn, nói",
+		"order.say.line": "Dạ, {items} của anh/chị đây ạ.",
+		"shift.clockInButton": "Có mặt! Vào ca"
+	},
+	"en": {
+		"status.accepting": "Sample three is in! Taking orders",
+		"shift.clockInButton": "Here! Clock in"
+	}
+}

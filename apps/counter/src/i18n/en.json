@@ -1086,5 +1086,19 @@
 	"feedback.alreadyAnswered": "This feedback is answered already.",
 	"feedback.rateLimited": "You sent many answers just now. Wait 15 minutes and send again.",
 	"feedback.refused": "The server did not take the answer. Try again.",
-	"feedback.answered": "Answered."
+	"feedback.answered": "Answered.",
+	"topbar.onShift": "On shift: {names}",
+	"status.accepting": "Taking orders",
+	"status.notAccepting": "Orders paused",
+	"notice.newOrder": "New order",
+	"notice.newOrderDetail": "{number} · {place} · {count} items",
+	"notice.open": "Open order",
+	"order.preview.title": "What the customer sees when it is ready",
+	"order.preview.lead": "Your order",
+	"order.preview.answer": "is ready!",
+	"order.preview.bodyTable": "{items}. Staff are bringing it to {table}.",
+	"order.preview.bodyCounter": "{items}. It is waiting at the counter: say number {number}.",
+	"order.preview.more": "{first} and {count} more",
+	"order.say.title": "When you bring it to the table, say",
+	"order.say.line": "Here is {items} for you."
 }

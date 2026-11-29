@@ -33,6 +33,7 @@ export {
 	COPY_FILE_MAX_BYTES,
 	catalogFolders,
 	defaultAppRoot,
+	defaultCounterRoot,
 	loadAppCatalogs,
 	resolveCopyFiles,
 } from "../app-config/copy-files.ts";
