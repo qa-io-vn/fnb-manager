@@ -1,12 +1,14 @@
 import config from "virtual:counter-config";
 import { useI18n } from "@fnb/zalo-mini/i18n";
+import { NameTag } from "@fnb/zalo-mini/ui-kit";
 import { type ReactNode, useEffect, useState } from "react";
 import { clockOf } from "../lib/time";
 import type { Member } from "../lib/zalo-login";
 import { LogoutIcon } from "../ui/icons";
 
-function Mark() {
-	const { language } = useI18n();
+/** The brand: its mark where its theme has a wordmark, its name, the word for the counter and who is on shift. */
+function Mark({ onShift }: { readonly onShift: readonly string[] }) {
+	const { t, language } = useI18n();
 	const wordmark = config.theme?.wordmark ?? null;
 	const title = language === "en" ? config.title.en : config.title.vi;
 	return (
@@ -23,8 +25,45 @@ function Mark() {
 					{[...wordmark].slice(0, 2).join("")}
 				</span>
 			)}
-			<span className="truncate text-lg font-extrabold">{title}</span>
+			<div className="flex min-w-0 flex-col gap-0.5">
+				<div className="flex min-w-0 items-baseline gap-2">
+					<span className="truncate text-lg font-extrabold">{title}</span>
+					<span className="kicker hidden text-highlight sm:inline">
+						{t("app.kicker")}
+					</span>
+				</div>
+				<OnShift names={onShift} />
+			</div>
 		</div>
+	);
+}
+
+// a mark that cannot be in a person's name: the sentence is cut where the names go
+const NAMES_AT = "\uE000";
+
+/**
+ * Who is on shift, in the brand's sentence with each name on a tag. The counter reads only the signed-in person's own
+ * shift (a staff member cannot read the others' clock-ins), so today this is that one person while they are clocked in.
+ */
+function OnShift({ names }: { readonly names: readonly string[] }) {
+	const { t } = useI18n();
+	if (names.length === 0) return null;
+	const [before = "", after = ""] = t("topbar.onShift", {
+		names: NAMES_AT,
+	}).split(NAMES_AT);
+	return (
+		<p
+			className="hidden items-center gap-1.5 text-sm text-ink-muted md:flex"
+			data-testid="on-shift"
+		>
+			{before.trim() === "" ? null : <span>{before.trim()}</span>}
+			{names.map((name) => (
+				<NameTag key={name} className="px-2! py-0! text-sm">
+					{name}
+				</NameTag>
+			))}
+			{after.trim() === "" ? null : <span>{after.trim()}</span>}
+		</p>
 	);
 }
 
@@ -102,23 +141,24 @@ function AccountMenu({
 	);
 }
 
-/** The top bar: the brand, "Quầy", the status pills (shift, network, sound, printer), the person and the time. */
+/**
+ * The top bar: the brand with "Quầy" and who is on shift, the status pills (taking orders, shift, sound, network), the
+ * person and the time. `onShift` are the names to show as on shift.
+ */
 export function TopBar({
 	member,
 	pills,
+	onShift = [],
 	onSignOut,
 }: {
 	readonly member: Member;
 	readonly pills: ReactNode;
+	readonly onShift?: readonly string[];
 	readonly onSignOut: () => void;
 }) {
-	const { t } = useI18n();
 	return (
 		<header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-line bg-surface-raised px-4 md:px-5 print:hidden">
-			<Mark />
-			<span className="kicker hidden text-highlight sm:inline">
-				{t("app.kicker")}
-			</span>
+			<Mark onShift={onShift} />
 			<div className="ml-auto flex min-w-0 items-center gap-2">{pills}</div>
 			<AccountMenu member={member} onSignOut={onSignOut} />
 			<Clock />
@@ -134,6 +174,7 @@ export function StatusChip({
 	onClick,
 	label,
 	testId,
+	wordsFrom = "lg",
 }: {
 	readonly icon?: ReactNode;
 	readonly children: ReactNode;
@@ -141,6 +182,8 @@ export function StatusChip({
 	readonly onClick?: () => void;
 	readonly label?: string;
 	readonly testId?: string;
+	/** from which screen width the words show beside the icon (a long one waits for the wide tablet); smaller screens read it aloud */
+	readonly wordsFrom?: "lg" | "xl";
 }) {
 	const tones = {
 		neutral: "border-line bg-surface-raised text-ink",
@@ -163,8 +206,16 @@ export function StatusChip({
 				/>
 			)}
 			{icon}
-			<span className="hidden whitespace-nowrap lg:inline">{children}</span>
-			<span className="sr-only lg:hidden">{children}</span>
+			<span
+				className={`hidden whitespace-nowrap ${wordsFrom === "xl" ? "xl:inline" : "lg:inline"}`}
+			>
+				{children}
+			</span>
+			<span
+				className={`sr-only ${wordsFrom === "xl" ? "xl:hidden" : "lg:hidden"}`}
+			>
+				{children}
+			</span>
 		</>
 	);
 	const classes = `inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm font-bold ${tones[tone]}`;

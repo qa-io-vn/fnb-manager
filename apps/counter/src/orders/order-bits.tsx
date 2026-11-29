@@ -1,5 +1,9 @@
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { StatusPill, type StatusPillTone } from "@fnb/zalo-mini/ui-kit";
+import {
+	PIN_TEXT_MAX,
+	StatusPill,
+	type StatusPillTone,
+} from "@fnb/zalo-mini/ui-kit";
 import { useEffect, useState } from "react";
 import { clockOf, dayAndClock, vietnamDate } from "../lib/time";
 import { isScheduled } from "./board-model";
@@ -38,6 +42,26 @@ export function placeOf(
 	t: (key: string, params?: Record<string, string | number>) => string,
 ): string {
 	return order.table === null ? t("order.takeaway") : order.table.label;
+}
+
+/**
+ * What the pin badge holds for a table: the label itself when it is three characters or fewer ("A12"), else its last
+ * word when that is a number of three characters or fewer ("Bàn 12" gives "12"), else nothing (the pin is drawn plain and
+ * the words beside it say the table).
+ */
+export function pinText(label: string): string | undefined {
+	const trimmed = label.trim();
+	if (trimmed !== "" && [...trimmed].length <= PIN_TEXT_MAX) return trimmed;
+	const last = trimmed.split(/\s+/).at(-1) ?? "";
+	return /[0-9]/.test(last) && [...last].length <= PIN_TEXT_MAX
+		? last
+		: undefined;
+}
+
+/** The pin's props for a table: its text when it has one (exact optional properties do not take an undefined). */
+export function pinProps(label: string): { readonly text?: string } {
+	const text = pinText(label);
+	return text === undefined ? {} : { text };
 }
 
 /** "15:30", or "28/11 07:30" when it is not on the day of `now` (a booking for the next morning). */

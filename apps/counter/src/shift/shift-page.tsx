@@ -36,7 +36,8 @@ function refusalKey(answer: ClockAnswer): string | null {
 	return `shift.refusal.${answer.refusal}`;
 }
 
-function ClockIn() {
+/** "Vào ca": the counter code, the opening cash and the button (its words may be a brand's, ADR-077 point 8). */
+export function ClockIn() {
 	const { t } = useI18n();
 	const { client } = useSession();
 	const { store } = useStore();
