@@ -74,7 +74,7 @@ function FeedbackCard({ feedback }: { readonly feedback: Feedback }) {
 					</span>
 				</div>
 				<p
-					className="text-body text-ink break-words whitespace-pre-wrap"
+					className="text-body text-ink wrap-anywhere whitespace-pre-wrap"
 					data-testid="feedback-row-text"
 				>
 					{feedback.text}
@@ -87,7 +87,7 @@ function FeedbackCard({ feedback }: { readonly feedback: Feedback }) {
 						<span className="text-[13px] font-bold text-ink">
 							{t("feedback.answer")}
 						</span>
-						<p className="text-body text-ink break-words whitespace-pre-wrap">
+						<p className="text-body text-ink wrap-anywhere whitespace-pre-wrap">
 							{feedback.answer}
 						</p>
 					</div>

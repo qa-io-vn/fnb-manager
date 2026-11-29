@@ -87,7 +87,7 @@ function Value({
 	const { t } = useI18n();
 	const plain = plainValue(value);
 	if (plain !== null)
-		return <span className="break-words whitespace-pre-wrap">{plain}</span>;
+		return <span className="wrap-anywhere whitespace-pre-wrap">{plain}</span>;
 	if (Array.isArray(value)) {
 		if (value.length === 0)
 			return <span className="text-ink-muted">{t("dataExport.empty")}</span>;
@@ -96,7 +96,7 @@ function Value({
 				{value.map((entry, index) => (
 					// the copy is read only and in the answer's order, so the position is its key
 					// biome-ignore lint/suspicious/noArrayIndexKey: a read-only list in a fixed order
-					<li key={index}>
+					<li key={index} className="min-w-0">
 						<Value value={entry} depth={depth + 1} section={section} />
 					</li>
 				))}
@@ -110,7 +110,7 @@ function Value({
 		section === undefined ? [] : (COMPANY_EXPORT_FIELDS[section] ?? []);
 	return (
 		<dl
-			className={`grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 ${depth > 0 ? "rounded-tile bg-surface-sunken p-2" : ""}`}
+			className={`grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1 ${depth > 0 ? "rounded-tile bg-surface-sunken p-2" : ""}`}
 		>
 			{entries.map(([key, entry]) => (
 				<div key={key} className="contents">

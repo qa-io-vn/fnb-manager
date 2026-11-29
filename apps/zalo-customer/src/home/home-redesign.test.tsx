@@ -118,6 +118,27 @@ describe("a stamp card's progress", () => {
 				?.getAttribute("aria-hidden"),
 		).toBe("true");
 	});
+
+	it("lays the cups in at most six columns that may shrink, so the row never grows past its card (the iPhone overflow)", () => {
+		const columns = (total: number) => {
+			const { container, unmount } = render(<CupRow total={total} />);
+			const row = container.querySelector(
+				"[data-testid=cup-row]",
+			) as HTMLElement;
+			const template = row.style.gridTemplateColumns;
+			const cups = [...row.children] as HTMLElement[];
+			unmount();
+			return { template, cups };
+		};
+		// boundaries: one cup, five, six (one full row), seven (wraps), the most a card draws
+		expect(columns(1).template).toBe("repeat(1, minmax(0px, 3.5rem))");
+		expect(columns(5).template).toBe("repeat(5, minmax(0px, 3.5rem))");
+		expect(columns(6).template).toBe("repeat(6, minmax(0px, 3.5rem))");
+		expect(columns(7).template).toBe("repeat(6, minmax(0px, 3.5rem))");
+		const most = columns(MAX_CUPS);
+		expect(most.template).toBe("repeat(6, minmax(0px, 3.5rem))");
+		for (const cup of most.cups) expect(cup.className).toContain("min-w-0");
+	});
 });
 
 describe("the redesigned home", () => {

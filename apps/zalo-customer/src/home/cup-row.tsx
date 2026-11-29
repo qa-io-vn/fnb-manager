@@ -33,10 +33,15 @@ export function CupRow({
 }) {
 	const count = Math.min(stampsProgress(0, total).total, MAX_CUPS);
 	const earned = stampsProgress(filled, count).filled;
+	// Columns of a fixed most-width that may shrink to nothing: the row never grows past the card. Auto-sized columns
+	// let the cup's 100%-wide SVG fall back to its 300 × 150 default on iOS WebKit, and six of them pushed the page
+	// sideways in the Zalo app on an iPhone.
+	const columns = Math.min(count, 6);
 	return (
 		<div
 			aria-hidden="true"
-			className={`grid gap-1.5 ${count > 6 ? "grid-cols-6" : "grid-flow-col"}`}
+			className="grid w-full max-w-full gap-1.5"
+			style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 3.5rem))` }}
 			data-testid="cup-row"
 		>
 			{Array.from({ length: count }, (_, index) => {
@@ -46,7 +51,7 @@ export function CupRow({
 						// a fixed row of identical cups: the position is the identity
 						// biome-ignore lint/suspicious/noArrayIndexKey: cups never move
 						key={index}
-						className={`flex aspect-square items-center justify-center rounded-full p-1.5 ${on ? "bg-accent text-accent-ink" : "bg-surface-sunken text-ink-muted"}`}
+						className={`flex aspect-square min-w-0 items-center justify-center rounded-full p-1.5 ${on ? "bg-accent text-accent-ink" : "bg-surface-sunken text-ink-muted"}`}
 						data-on={on}
 					>
 						<CupIcon filled={on} />

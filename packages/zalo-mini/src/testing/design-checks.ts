@@ -173,6 +173,56 @@ export async function expectNoExternalOpenCalls(page: Page): Promise<void> {
 	expect(opened, "external-open calls").toEqual([]);
 }
 
+/**
+ * The page fits the phone's width: nothing makes it scroll sideways, and no element's box reaches past the screen's
+ * edges (a box wider than the screen inside an overflow-hidden parent still breaks the layout on a phone). Found on an
+ * iPhone in the Zalo app: a row of cups sized by their SVGs pushed the home sideways (2026-11-29).
+ */
+export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+	const found = await page.evaluate(() => {
+		const width = document.documentElement.clientWidth;
+		const scroll = document.documentElement.scrollWidth;
+		const sticking: string[] = [];
+		for (const el of Array.from(
+			document.body.querySelectorAll<HTMLElement>("*"),
+		)) {
+			const box = el.getBoundingClientRect();
+			if (box.width === 0 || box.height === 0) continue;
+			const style = getComputedStyle(el);
+			if (style.position === "fixed" && style.visibility === "hidden") continue;
+			// an element inside a horizontally scrolling strip (chips, carousels) may sit past the edge on purpose
+			let inScroller = false;
+			for (
+				let p = el.parentElement;
+				p && p !== document.body;
+				p = p.parentElement
+			) {
+				const ox = getComputedStyle(p).overflowX;
+				if (ox === "auto" || ox === "scroll") {
+					inScroller = true;
+					break;
+				}
+			}
+			if (inScroller) continue;
+			if (box.right > width + 1 || box.left < -1) {
+				const id =
+					el.getAttribute("data-testid") ??
+					(el.getAttribute("class") ?? "").slice(0, 40);
+				sticking.push(
+					`${el.tagName.toLowerCase()}[${id}] ${Math.round(box.left)}..${Math.round(box.right)} of ${width}`,
+				);
+				if (sticking.length >= 5) break;
+			}
+		}
+		return { width, scroll, sticking };
+	});
+	expect(
+		found.scroll,
+		`page scrolls sideways: ${found.scroll} px wide on a ${found.width} px screen`,
+	).toBeLessThanOrEqual(found.width);
+	expect(found.sticking, "elements past the screen's edges").toEqual([]);
+}
+
 export async function expectNoWebStorage(page: Page): Promise<void> {
 	const touched = await page.evaluate(
 		(name) => (window as unknown as Record<string, unknown>)[name],
@@ -547,6 +597,7 @@ export async function checkMiniAppScreen(page: Page): Promise<void> {
 	await expectTargetsAtLeast44(page);
 	await expectNoOutboundLinks(page);
 	await expectNoExternalOpenCalls(page);
+	await expectNoHorizontalOverflow(page);
 	await expectNoWebStorage(page);
 	await expectNoSeriousAxeViolations(page);
 	expect(record.errors, "console errors").toEqual([]);
