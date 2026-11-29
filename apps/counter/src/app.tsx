@@ -7,6 +7,7 @@ import { HashRouter } from "react-router-dom";
 import { BlockedScreen, NotConfigured, SignInScreen } from "./auth/sign-in";
 import type { CounterEnvironment } from "./env";
 import { catalogs } from "./i18n/catalog";
+import { BrandNameProvider } from "./lib/brand-name";
 import {
 	isManager,
 	SessionProvider,
@@ -40,9 +41,11 @@ function SignedIn() {
 				<StorePicker stores={stores} onChoose={choose} />
 			)}
 		>
-			<HashRouter>
-				<CounterPages manager={isManager(member)} />
-			</HashRouter>
+			<BrandNameProvider>
+				<HashRouter>
+					<CounterPages manager={isManager(member)} />
+				</HashRouter>
+			</BrandNameProvider>
 		</StoreProvider>
 	);
 }

@@ -66,6 +66,7 @@ jobs:
           VITE_SUPABASE_URL: ""
           VITE_SUPABASE_PUBLISHABLE_KEY: ""
           VITE_BASE_PATH: /fnb-manager/counter/
+          COUNTER_NEUTRAL_BRAND: "1"
         run: pnpm --filter @fnb/counter build
       - name: Check the Edge Function import map is current
         run: node scripts/function-imports.mjs --check

@@ -2654,6 +2654,19 @@ returns jsonb
 - **Who may call:** an owner, manager or staff member whose scope holds the store.
 - **Notes:** `{store_id, business_date, day_ends_at, ordering, items: [{id, brand_id, category, name, order_types, available, sold_out_until, sizes, option_group_ids, counts_for_stamps}], option_groups, stamp_cards: [{brand_id, enabled, stamps_per_reward}]}`: every item on sale of the brands covering the store, for the counter's order form, its ticket and its sold-out switches. `counts_for_stamps` (migration `counter_menu_stamp_flag`, 2026-11-28) is the item's flag that its order lines copy: an order of the app or one the counter attached a member to (`counter_attach_member`) earns one stamp per unit of the lines whose item counts when it completes, less the free drink of a used reward, so the ticket shows the sum of the quantities of the flagged lines ("Đơn xong thì 3 dấu vào thẻ"), and nothing when the brand's card is off (`stamp_cards`: on with 9 stamps to a reward when the brand has no stamp settings). The answer only gained fields.
 
+#### `public.counter_brand`
+
+```sql
+public.counter_brand(p_store uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `counter_brand`, 2026-11-30).
+- **Who may call:** an owner, manager or staff member whose scope holds the store (`42501` for anyone else, for another tenant's store and for a store that does not exist, the same code for all three). Anon and `service_role` may not call it.
+- **Notes:** `{display_name}` of the brand that holds the store, for the counter's top bar: a build of the counter with no brand file (the public deploy never has one) has no name built in and asks after the sign-in. The table `brands` is readable by managers only, so this is the one way a staff member learns the name; nothing else of the brand is answered (no key, no stores, no Zalo rows). A store of no brand answers `null` (the top bar shows no name); a store that two brands hold answers the first by brand key, as `manager_offers` does. The owner edits the name in the web app's settings and the next call answers the new one. Writes nothing.
+
+Tests: pgTAP `322_counter_brand.sql` and `120_security_function_matrix.sql`; the counter's integration suite `test/integration/counter-brand.test.ts`.
+
 #### `public.counter_set_sold_out`
 
 ```sql

@@ -17,6 +17,10 @@ import {
 //   the sign-in sends the folder's address as its return address, whatever the page was opened as;
 // - state transitions: a reload of a deep link (hash routes, a file name, the folder without its slash) stays in the
 //   counter, and the manager app's own page at the root of the repository stays where it is;
+// - the deploy's build is the neutral one (COUNTER_NEUTRAL_BRAND=1): the sign-in screen, in both languages, reads a line
+//   without a brand and nowhere in the page, the manifest or the bundle is the repository's invented shop name; the
+//   document title stays "Quầy" (the brand's real name comes from the database after the sign-in, which the tablet
+//   projects check against the local stack: brand-name.neutral.tablet.spec.ts);
 // - security: the content security policy of the build is the counter's own and holds in the browser; the bundle carries
 //   no secret (the build checks it as well); the real sign-in function refuses a foreign origin and an address of the
 //   folder that is not on its list; a crafted path is a plain 404 that never answers with a Location or leaves the host
@@ -131,6 +135,67 @@ test.describe("the sign-in screen under the folder", () => {
 			expect(parsed.errors).toEqual([]);
 		}
 		expect(seen.failed).toEqual([]);
+	});
+});
+
+test.describe("the sign-in screen of the neutral build names no brand", () => {
+	const INVENTED = /Quán Mẫu|Sample Shop|Quan Mau/i;
+
+	test("reads a line without a brand in Vietnamese and in English, under the document title Quầy", async ({
+		page,
+	}) => {
+		await page.goto("./");
+		await signInScreen(page);
+		await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+			"Quầy · Nội bộ",
+		);
+		await expect(page).toHaveTitle("Quầy");
+		expect(await page.locator("body").textContent()).not.toMatch(INVENTED);
+		await page.goto("./?lang=en");
+		await signInScreen(page);
+		await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+			"Counter · Staff",
+		);
+		await expect(page).toHaveTitle("Quầy");
+		expect(await page.locator("body").textContent()).not.toMatch(INVENTED);
+	});
+
+	test("carries no invented shop name in the page, the manifest or any file of the bundle", async ({
+		page,
+		request,
+	}) => {
+		await page.goto("./");
+		await signInScreen(page);
+		const sources = await page
+			.locator('script[src], link[rel="stylesheet"]')
+			.evaluateAll((nodes) =>
+				nodes.map(
+					(node) =>
+						(node as HTMLScriptElement).src || (node as HTMLLinkElement).href,
+				),
+			);
+		expect(sources.length).toBeGreaterThan(1);
+		for (const source of [
+			...sources,
+			`${COUNTER_URL}index.html`,
+			`${COUNTER_URL}sw.js`,
+			`${COUNTER_URL}manifest.webmanifest`,
+		]) {
+			expect(await (await request.get(source)).text(), source).not.toMatch(
+				INVENTED,
+			);
+		}
+	});
+
+	test("keeps the lead and the sign-in button as they were, with no kicker above the line", async ({
+		page,
+	}) => {
+		await page.goto("./");
+		await expect(page.getByTestId("sign-in-zalo")).toHaveText(
+			"Đăng nhập bằng Zalo",
+		);
+		await expect(page.getByText(/Dành cho nhân viên và quản lý/)).toBeVisible();
+		await expect(page.locator(".kicker")).toHaveCount(0);
 	});
 });
 

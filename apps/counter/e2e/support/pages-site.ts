@@ -22,6 +22,7 @@ import {
  *   asset), and a 404.html at the site's root, when the artifact has one, is the body of every 404;
  * - nothing outside the artifact can be read, whatever the path (dot segments, encoded slashes and backslashes are 404).
  * The artifact has no 404.html: both apps route on the hash, so a path is always a real file.
+ * The build is the deploy's: neutral (COUNTER_NEUTRAL_BRAND=1), so it carries no shop name at all.
  */
 
 const appRoot = resolve(import.meta.dirname, "..", "..");
@@ -45,6 +46,8 @@ function build(): void {
 		...process.env,
 		VITE_BASE_PATH: PAGES_COUNTER_PATH,
 		VITE_BRAND_KEY: "brand-1",
+		// the deploy's build shows no invented shop name: the sign-in screen has a line without a brand
+		COUNTER_NEUTRAL_BRAND: "1",
 	};
 	// the CI build is the neutral one: a brand's file named in the shell is not read
 	delete environment.COUNTER_APP_CONFIG;

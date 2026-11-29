@@ -1,7 +1,8 @@
 /**
  * Fixed loopback ports of the counter's end-to-end stack: the built app, the sign-in function, the mock Zalo and the
  * online payment function (checkout-order, the VietQR of "Thu tiền"), and a second build of the app for a synthetic
- * brand that has a copy pack (ADR-077 point 8), and the Pages stand-in: the built counter served from a folder of a shared
+ * brand that has a copy pack (ADR-077 point 8), a third build of the app that is the deploy's neutral one (no shop name
+ * built in: the top bar asks the database), and the Pages stand-in: the built counter served from a folder of a shared
  * host the way GitHub Pages serves it next to the manager app (issue #334).
  */
 export const E2E_APP_PORT = 5762;
@@ -11,6 +12,9 @@ export const E2E_CHECKOUT_PORT = 5769;
 /** the build of the synthetic brand-3, whose staff row has a counter pack */
 export const E2E_BRAND_PORT = 5771;
 export const E2E_BRAND_URL = `http://127.0.0.1:${E2E_BRAND_PORT}`;
+/** the neutral build (COUNTER_NEUTRAL_BRAND=1, as the public deploy builds it), served from the root of its own port */
+export const E2E_NEUTRAL_PORT = 5772;
+export const E2E_NEUTRAL_URL = `http://127.0.0.1:${E2E_NEUTRAL_PORT}`;
 export const E2E_PAGES_PORT = 5796;
 /** the folder of the stand-in repository (a project site is served at /<repository>/) and the counter's folder in it */
 export const PAGES_REPOSITORY_PATH = "/fnb-manager/";
