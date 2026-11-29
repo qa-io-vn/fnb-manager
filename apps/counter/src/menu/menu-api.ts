@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { rpc } from "../lib/rpc";
+import { RpcError, rpc } from "../lib/rpc";
 
 /** counter_menu: every item on sale at the store with its sizes, its sold-out state and its option groups. */
 export interface CounterMenuItem {
@@ -120,4 +120,91 @@ export function matches(item: CounterMenuItem, search: string): boolean {
 		folded(item.name).includes(query) ||
 		folded(item.category).includes(query)
 	);
+}
+
+/** What the one-time import made, as import_menu_from_pos counts it (ADR-060). */
+export interface MenuImportCounts {
+	readonly categories: number;
+	readonly items: number;
+	readonly sizes: number;
+	/** items kept hidden because they look like alcohol or beer */
+	readonly restricted: number;
+	readonly option_groups: number;
+	readonly options: number;
+}
+
+/** The refusals the function answers as data (a database refusal comes as an RpcError instead: 42501, 22023). */
+export type MenuImportRefusal = "already_imported" | "menu_not_empty";
+
+export type MenuImportAnswer =
+	| { readonly state: "imported"; readonly counts: MenuImportCounts }
+	| { readonly state: "refused"; readonly refusal: MenuImportRefusal };
+
+const COUNT_KEYS = [
+	"categories",
+	"items",
+	"sizes",
+	"restricted",
+	"option_groups",
+	"options",
+] as const;
+
+/**
+ * The function's answer, checked: a count that is not a whole number of at least zero, a state or a refusal this app
+ * does not know, or anything that is not an object is no answer (an RpcError, so the screen says it failed instead
+ * of showing numbers that mean nothing).
+ */
+export function parseImportAnswer(value: unknown): MenuImportAnswer {
+	const bad = () =>
+		new RpcError("unknown", "the import answered nothing usable");
+	if (typeof value !== "object" || value === null) throw bad();
+	const answer = value as Record<string, unknown>;
+	if (answer.state === "refused") {
+		if (
+			answer.refusal === "already_imported" ||
+			answer.refusal === "menu_not_empty"
+		)
+			return { state: "refused", refusal: answer.refusal };
+		throw bad();
+	}
+	if (answer.state !== "imported") throw bad();
+	const counts = answer.counts;
+	if (typeof counts !== "object" || counts === null) throw bad();
+	const read = counts as Record<string, unknown>;
+	const parsed: Record<string, number> = {};
+	for (const key of COUNT_KEYS) {
+		const count = read[key];
+		if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+			throw bad();
+		parsed[key] = count;
+	}
+	return { state: "imported", counts: parsed as unknown as MenuImportCounts };
+}
+
+/**
+ * The owner's one-time import of a brand's menu from the POS catalogue of a store (ADR-060). One call; the server
+ * decides who may and whether the menu is still empty.
+ */
+export async function importMenuFromPos(
+	client: SupabaseClient,
+	brand: string,
+	store: string,
+): Promise<MenuImportAnswer> {
+	return parseImportAnswer(
+		await rpc<unknown>(client, "import_menu_from_pos", {
+			p_brand: brand,
+			p_store: store,
+		}),
+	);
+}
+
+/**
+ * The brand whose empty menu the import fills at this store: the one brand covering the store (counter_menu names each
+ * brand covering it in stamp_cards) that has no item on the menu. Null when the menu has items, or when no brand or
+ * more than one brand is without items: the choice is then not this screen's to make.
+ */
+export function brandToImport(menu: CounterMenu): string | null {
+	if (menu.items.length > 0) return null;
+	const brands = [...new Set(menu.stamp_cards.map((card) => card.brand_id))];
+	return brands.length === 1 ? (brands[0] ?? null) : null;
 }
