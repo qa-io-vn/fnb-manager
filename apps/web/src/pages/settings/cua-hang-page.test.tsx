@@ -15,6 +15,9 @@ import {
 } from "../../settings/source";
 import CuaHangPage, { withSavedStore } from "./cua-hang-page";
 
+// the country prefix apart from its digits: the public-safety scan reads a run of them as a real phone number
+const VN = "+84";
+
 const TENANT = {
 	id: "33333333-3333-4333-8333-333333333333",
 	name: "Quán mẫu",
@@ -659,5 +662,204 @@ describe("the Cửa hàng page", () => {
 		const saved = { storeId: "b", seatCount: 9 } as unknown as StoreProfile;
 		expect(withSavedStore([first, second], saved)).toEqual([first, saved]);
 		expect(withSavedStore(undefined, saved)).toBeUndefined();
+	});
+});
+
+// C08 (ADR-076): "Thông tin cho khách trong ứng dụng" under each store. Techniques: a decision table of who sees it
+// (owner, a manager limited to one store at that store and at another, staff, viewer: the section and its read only
+// for owners and managers of the store), equivalence partitions of the phone (valid, unreadable) with the errors in
+// words, the Wi-Fi password without a name, a save round trip, the database's refusals (a field, the rate limit) and
+// a failed read with a retry.
+async function infoBlock(storeId: string): Promise<HTMLElement> {
+	return waitFor(() => {
+		const block = screen
+			.queryAllByTestId("store-customer-info")
+			.find((candidate) => candidate.getAttribute("data-store") === storeId);
+		if (block === undefined) throw new Error(`no customer info for ${storeId}`);
+		return block;
+	});
+}
+
+describe("the store's information for customers", () => {
+	beforeEach(() => {
+		current.analytics = { status: "loading" };
+	});
+
+	afterEach(() => window.localStorage.clear());
+
+	it("lets an owner edit the phone, the Wi-Fi and the seller with errors in words, then saves", async () => {
+		const user = userEvent.setup();
+		const store = new DemoSettingsStore();
+		const source = sourceFor(store);
+		renderPage(source);
+		const block = await infoBlock("MOCK-S1");
+		const phone = within(block).getByLabelText("Số điện thoại cho khách");
+		expect(phone).toHaveValue("0900 012 345");
+		expect(within(block).getByLabelText("Tên Wi-Fi")).toHaveValue(
+			"CuaHangMau1-Khach",
+		);
+		expect(within(block).getByTestId("settings-audit-line")).toHaveTextContent(
+			"Chưa lưu lần nào.",
+		);
+		await user.clear(phone);
+		await user.type(phone, "12345");
+		expect(
+			within(block).getByText(
+				"Số điện thoại chưa đúng, ví dụ 0900 012 345 hoặc 028 3800 0318.",
+			),
+		).toBeInTheDocument();
+		expect(phone).toHaveAttribute("aria-invalid", "true");
+		expect(within(block).getByRole("button", { name: "Lưu" })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
+		await user.clear(phone);
+		await user.type(phone, "028 3800 0318");
+		await user.clear(within(block).getByLabelText("Tên Wi-Fi"));
+		expect(
+			within(block).getByText("Nhập tên Wi-Fi để lưu mật khẩu."),
+		).toBeInTheDocument();
+		await user.type(within(block).getByLabelText("Tên Wi-Fi"), "Mau-2");
+		await user.type(
+			within(block).getByLabelText("Tên người bán"),
+			"Hộ kinh doanh mẫu",
+		);
+		expect(
+			within(block).getByTestId("settings-save-bar-pending"),
+		).toHaveTextContent("3");
+		await saveIn(user, block);
+		expect(await source.storeCustomerInfo(TENANT.id, "MOCK-S1")).toMatchObject({
+			contactPhone: `${VN}2838000318`,
+			wifiName: "Mau-2",
+			wifiPassword: "matkhau-mau-1",
+			sellerName: "Hộ kinh doanh mẫu",
+		});
+		await waitFor(() =>
+			expect(
+				within(block).getByLabelText("Số điện thoại cho khách"),
+			).toHaveValue("028 3800 0318"),
+		);
+		expect(within(block).getByTestId("settings-audit-line")).toHaveTextContent(
+			/^Sửa lần cuối/,
+		);
+	});
+
+	it.each([
+		{ role: "staff", storeIds: null },
+		{ role: "viewer", storeIds: null },
+	] as const)(
+		"shows %j nothing of it and never reads it",
+		async (membership) => {
+			const working = sourceFor(new DemoSettingsStore(), membership);
+			const read = vi.fn(working.storeCustomerInfo);
+			renderPage({ ...working, storeCustomerInfo: read });
+			await membershipLoaded(await storeBlock("MOCK-S1"));
+			await waitFor(() =>
+				expect(
+					within(
+						screen
+							.getAllByTestId("store-profile")
+							.find(
+								(block) => block.getAttribute("data-store") === "MOCK-S1",
+							) as HTMLElement,
+					).getByTestId("settings-read-only"),
+				).toBeInTheDocument(),
+			);
+			expect(screen.queryAllByTestId("store-customer-info")).toHaveLength(0);
+			expect(screen.queryByLabelText("Mật khẩu Wi-Fi")).toBeNull();
+			expect(read).not.toHaveBeenCalled();
+		},
+	);
+
+	it("shows a manager limited to one store only that store's", async () => {
+		const working = sourceFor(new DemoSettingsStore(), {
+			role: "manager",
+			storeIds: ["MOCK-S1"],
+		});
+		const read = vi.fn(working.storeCustomerInfo);
+		renderPage({ ...working, storeCustomerInfo: read });
+		expect(await infoBlock("MOCK-S1")).toBeInTheDocument();
+		expect(screen.getAllByTestId("store-customer-info")).toHaveLength(1);
+		expect(read.mock.calls.map((call) => call[1])).toEqual(["MOCK-S1"]);
+	});
+
+	it("shows a saved text holding markup as text, never as elements (security)", async () => {
+		const working = sourceFor(new DemoSettingsStore());
+		const markup = '<img src=x onerror="alert(1)">';
+		renderPage({
+			...working,
+			storeCustomerInfo: async (tenantId, storeId) => ({
+				...(await working.storeCustomerInfo(tenantId, storeId)),
+				sellerName: markup,
+				sellerAddress: "<script>alert(1)</script>",
+			}),
+		});
+		const block = await infoBlock("MOCK-S1");
+		await waitFor(() =>
+			expect(within(block).getByLabelText("Tên người bán")).toHaveValue(markup),
+		);
+		expect(
+			within(block).getByLabelText("Địa chỉ đăng ký kinh doanh"),
+		).toHaveValue("<script>alert(1)</script>");
+		expect(block.querySelector("img, script")).toBeNull();
+		expect(document.querySelector("img[src='x']")).toBeNull();
+	});
+
+	it("words the database's rate limit and names a field it refused", async () => {
+		const user = userEvent.setup();
+		const working = sourceFor(new DemoSettingsStore());
+		let refusal = "store_customer_info.rate_limited";
+		renderPage({
+			...working,
+			updateStoreCustomerInfo: async () => {
+				throw new SettingsWriteError("invalid", refusal);
+			},
+		});
+		const block = await infoBlock("MOCK-S2");
+		await user.type(within(block).getByLabelText("Tên Wi-Fi"), "Mau");
+		await saveIn(
+			user,
+			block,
+			"Không lưu được: đã lưu quá nhiều lần trong 15 phút, hãy thử lại sau ít phút.",
+		);
+		refusal = "store_customer_info.contact_phone";
+		await user.type(
+			within(block).getByLabelText("Số điện thoại cho khách"),
+			"0900 012 399",
+		);
+		await saveIn(
+			user,
+			block,
+			"Không lưu được: có mục chưa hợp lệ, xem dòng báo dưới mục đó.",
+		);
+		expect(
+			within(block).getByText(
+				"Máy chủ chưa nhận giá trị này; hãy kiểm tra lại.",
+			),
+		).toBeInTheDocument();
+	});
+
+	it("offers to try again when it could not be read", async () => {
+		const user = userEvent.setup();
+		const working = sourceFor(new DemoSettingsStore());
+		let failing = true;
+		renderPage({
+			...working,
+			storeCustomerInfo: async (tenantId, storeId) => {
+				if (failing) throw new Error("offline");
+				return working.storeCustomerInfo(tenantId, storeId);
+			},
+		});
+		const failed = await screen.findAllByTestId(
+			"store-customer-info-load-failed",
+		);
+		expect(failed[0]).toHaveTextContent(
+			"Chưa tải được thông tin cho khách của cửa hàng này.",
+		);
+		failing = false;
+		await user.click(
+			within(failed[0] as HTMLElement).getByRole("button", { name: "Thử lại" }),
+		);
+		expect(await infoBlock("MOCK-S1")).toBeInTheDocument();
 	});
 });

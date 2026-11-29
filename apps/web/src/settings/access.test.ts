@@ -191,6 +191,15 @@ describe("settingsAccess", () => {
 			viewer: "role role role",
 			publisher: "role role role",
 		},
+		storeCustomerInfo: {
+			owner: "write write write",
+			"store-limited owner": "scope write scope",
+			manager: "write write write",
+			"store-limited manager": "scope write scope",
+			staff: "role role role",
+			viewer: "role role role",
+			publisher: "role role role",
+		},
 		openingHours: {
 			owner: "write write write",
 			"store-limited owner": "scope write scope",

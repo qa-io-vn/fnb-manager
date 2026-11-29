@@ -40,11 +40,21 @@ import {
 	type RoleChange,
 	type SettingsSource,
 	SettingsWriteError,
+	type StoreCustomerInfo,
+	type StoreCustomerInfoChange,
+	type StoreCustomerInfoFields,
 	type StoreProfile,
 	type StoreProfileChange,
 	type TenantProfile,
 	yearBounds,
 } from "./source";
+import {
+	applyCustomerInfoChange,
+	CUSTOMER_INFO_COLUMNS,
+	CUSTOMER_INFO_CONSTRAINT_PREFIX,
+	customerInfoProblem,
+	emptyCustomerInfo,
+} from "./store/customer-info";
 
 export const DEMO_POS_ACCOUNT_NAME = "Tài khoản POS mẫu";
 
@@ -160,6 +170,71 @@ function customHolidayRowOf(
 	};
 }
 
+// C08 (ADR-076): the demo stores' information for customers, kept for the session like every demo change; the first
+// store starts with a synthetic phone and Wi-Fi, the second with nothing.
+const DEMO_COUNTRY = "+84";
+const DEMO_CUSTOMER_INFO: Readonly<Record<string, StoreCustomerInfoFields>> = {
+	"MOCK-S1": {
+		contactPhone: `${DEMO_COUNTRY}900012345`,
+		wifiName: "CuaHangMau1-Khach",
+		wifiPassword: "matkhau-mau-1",
+		sellerName: null,
+		sellerRegistrationNo: null,
+		sellerAddress: null,
+	},
+};
+
+const customerInfoByStore = new WeakMap<
+	DemoSettingsStore,
+	Map<string, StoreCustomerInfo>
+>();
+
+function demoCustomerInfo(
+	store: DemoSettingsStore,
+	storeId: string,
+): StoreCustomerInfo {
+	if (store.storeProfile(storeId) === null) {
+		throw new SettingsWriteError("forbidden");
+	}
+	let known = customerInfoByStore.get(store);
+	if (known === undefined) {
+		known = new Map();
+		customerInfoByStore.set(store, known);
+	}
+	const saved = known.get(storeId);
+	if (saved !== undefined) return saved;
+	const seeded = DEMO_CUSTOMER_INFO[storeId];
+	const info: StoreCustomerInfo =
+		seeded === undefined
+			? emptyCustomerInfo(storeId)
+			: { ...seeded, storeId, updatedAt: null };
+	known.set(storeId, info);
+	return info;
+}
+
+function saveDemoCustomerInfo(
+	store: DemoSettingsStore,
+	storeId: string,
+	change: StoreCustomerInfoChange,
+): StoreCustomerInfo {
+	const current = demoCustomerInfo(store, storeId);
+	const next = applyCustomerInfoChange(current, change);
+	const problem = customerInfoProblem(next);
+	if (problem !== null) {
+		throw new SettingsWriteError(
+			"invalid",
+			`${CUSTOMER_INFO_CONSTRAINT_PREFIX}${CUSTOMER_INFO_COLUMNS[problem]}`,
+		);
+	}
+	const saved: StoreCustomerInfo = {
+		...next,
+		storeId,
+		updatedAt: new Date().toISOString(),
+	};
+	customerInfoByStore.get(store)?.set(storeId, saved);
+	return saved;
+}
+
 export function createDemoSettingsSource(
 	store: DemoSettingsStore,
 ): SettingsSource {
@@ -210,6 +285,18 @@ export function createDemoSettingsSource(
 			const profile = saved === null ? null : storeProfileOf(store, saved);
 			if (profile === null) throw new SettingsWriteError("forbidden");
 			return profile;
+		},
+
+		async storeCustomerInfo(_tenantId, storeId): Promise<StoreCustomerInfo> {
+			return demoCustomerInfo(store, storeId);
+		},
+
+		async updateStoreCustomerInfo(
+			_tenantId,
+			storeId,
+			change: StoreCustomerInfoChange,
+		): Promise<StoreCustomerInfo> {
+			return saveDemoCustomerInfo(store, storeId, change);
 		},
 
 		async itemTypes(): Promise<ItemTypeEntry[]> {

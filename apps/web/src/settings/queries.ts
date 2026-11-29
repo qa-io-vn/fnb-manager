@@ -19,6 +19,7 @@ export type SettingsRead =
 	| "tenantProfile"
 	| "defaultLanguage"
 	| "storeProfiles"
+	| "storeCustomerInfo"
 	| "items"
 	| "paymentMethods"
 	| "feeRates"
@@ -141,6 +142,16 @@ export function useTenantDefaultLanguage() {
 export function useStoreProfiles() {
 	return useSettingsRead("storeProfiles", (source, tenantId) =>
 		source.storeProfiles(tenantId),
+	);
+}
+
+/** C08: a store's information for customers; read only when the caller may (owners and managers of the store). */
+export function useStoreCustomerInfo(storeId: string, enabled: boolean) {
+	return useSettingsRead(
+		["storeCustomerInfo", storeId],
+		(source, tenantId) => source.storeCustomerInfo(tenantId, storeId),
+		undefined,
+		enabled,
 	);
 }
 
