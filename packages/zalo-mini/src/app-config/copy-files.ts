@@ -12,7 +12,7 @@ import {
 	type Language,
 	mergeCatalogs,
 } from "../i18n/translate.ts";
-import { COPY_FILE_PATTERN } from "./copy.ts";
+import { COPY_FILE_PATTERN, type CopyField } from "./copy.ts";
 import { AppConfigError, type MiniAppKind } from "./index.ts";
 
 // The files behind a copy pack (ADR-077), for Node only (the command line and the build; never a bundle): the JSON file
@@ -41,22 +41,27 @@ function inside(folder: string, path: string): boolean {
 }
 
 // the pack a row names, read from beside the configuration file; a name the validator will refuse is left as it is
-function readCopyFile(name: string, folder: string, where: string): unknown {
+function readCopyFile(
+	name: string,
+	folder: string,
+	where: string,
+	field: CopyField,
+): unknown {
 	const path = join(folder, name);
 	if (!existsSync(path)) {
 		throw new AppConfigError([
-			`${where}theme.copy names ${name}, which is not beside the configuration file`,
+			`${where}${field} names ${name}, which is not beside the configuration file`,
 		]);
 	}
 	// a link may not lead out of the folder of the configuration file
 	if (!inside(realpathSync(folder), realpathSync(path))) {
 		throw new AppConfigError([
-			`${where}theme.copy names ${name}, which leads outside the folder of the configuration file`,
+			`${where}${field} names ${name}, which leads outside the folder of the configuration file`,
 		]);
 	}
 	if (statSync(path).size > COPY_FILE_MAX_BYTES) {
 		throw new AppConfigError([
-			`${where}theme.copy names ${name}, which is larger than ${COPY_FILE_MAX_BYTES} bytes`,
+			`${where}${field} names ${name}, which is larger than ${COPY_FILE_MAX_BYTES} bytes`,
 		]);
 	}
 	try {
@@ -65,9 +70,24 @@ function readCopyFile(name: string, folder: string, where: string): unknown {
 		return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 	} catch {
 		throw new AppConfigError([
-			`${where}theme.copy names ${name}, which is not valid JSON`,
+			`${where}${field} names ${name}, which is not valid JSON`,
 		]);
 	}
+}
+
+// the pack a field of a theme names, replaced by the file's content; a field that is not a plain file name stays
+function withCopyFile(
+	theme: Record<string, unknown>,
+	field: "copy" | "counter_copy",
+	folder: string,
+	where: string,
+): Record<string, unknown> {
+	const name = theme[field];
+	if (typeof name !== "string" || !COPY_FILE_PATTERN.test(name)) return theme;
+	return {
+		...theme,
+		[field]: readCopyFile(name, folder, where, `theme.${field}`),
+	};
 }
 
 /**
@@ -86,14 +106,15 @@ export function resolveCopyFiles(
 		...configuration,
 		mini_apps: configuration.mini_apps.map((row: unknown, index: number) => {
 			if (!isRecord(row) || !isRecord(row.theme)) return row;
-			const copy = row.theme.copy;
-			if (typeof copy !== "string" || !COPY_FILE_PATTERN.test(copy)) return row;
+			const where = `row ${index + 1}: `;
 			return {
 				...row,
-				theme: {
-					...row.theme,
-					copy: readCopyFile(copy, folder, `row ${index + 1}: `),
-				},
+				theme: withCopyFile(
+					withCopyFile(row.theme, "copy", folder, where),
+					"counter_copy",
+					folder,
+					where,
+				),
 			};
 		}),
 	};
@@ -141,6 +162,11 @@ export function catalogFolders(appRoot: string): string[] {
 export interface AppCatalogOptions {
 	/** Catalogue folders (as catalogFolders names them) to leave out: the ones a build does not carry. */
 	readonly without?: readonly string[];
+	/**
+	 * False leaves this package's shared messages out: the counter web app does not load them (it keeps its own copy of
+	 * the few it needs), so its catalogue is its own folders only.
+	 */
+	readonly shared?: boolean;
 }
 
 /**
@@ -154,14 +180,22 @@ export function loadAppCatalogs(
 	const folders = catalogFolders(appRoot).filter(
 		(folder) => !(options.without ?? []).includes(folder),
 	);
+	const shared = options.shared ?? true;
 	const merged = (language: Language): Catalog =>
 		mergeCatalogs(
-			readCatalog(join(SHARED_MESSAGES, `${language}.json`)),
+			...(shared
+				? [readCatalog(join(SHARED_MESSAGES, `${language}.json`))]
+				: []),
 			...folders.map((folder) =>
 				readCatalog(join(appRoot, folder, `${language}.json`)),
 			),
 		);
 	return { vi: merged("vi"), en: merged("en") };
+}
+
+/** Where the counter web app lives in this workspace: `apps/counter` (its catalogue is its own, see `shared`). */
+export function defaultCounterRoot(): string {
+	return join(WORKSPACE_ROOT, "apps", "counter");
 }
 
 /** Where the Mini App of a kind lives in this workspace: `apps/zalo-staff` or `apps/zalo-customer`. */

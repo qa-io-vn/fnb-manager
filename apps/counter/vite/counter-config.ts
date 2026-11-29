@@ -1,13 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
+	type AppConfig,
+	type BrandCopy,
 	type BrandTheme,
 	buildAppConfig,
+	buildCounterCopyOf,
 	buildThemeOf,
 	parseMiniAppConfiguration,
 	readAppConfig,
 	selectMiniAppRow,
 } from "@fnb/zalo-mini/app-config";
+import { loadAppCatalogs, resolveCopyFiles } from "@fnb/zalo-mini/vite";
 import type { Plugin } from "vite";
 
 /**
@@ -15,6 +19,11 @@ import type { Plugin } from "vite";
  * Mini App, so the code stays generic. COUNTER_APP_CONFIG names the brand's generated app-config.json (private, made
  * by the app-config command); without it the synthetic configuration of the repository is used for VITE_BRAND_KEY
  * (brand-1 by default). The configuration reaches the app as the virtual module "virtual:counter-config".
+ *
+ * The brand's own words for the counter (ADR-077 point 8) are the staff row's theme.counter_copy. The generated file
+ * carries the pack itself; the synthetic configuration may name a file beside it. The pack is checked again here
+ * against the counter's own catalogue (its key exists, its placeholders are the app's), so a hand-edited file does not
+ * get past the build; a brand without a pack reads no catalogue.
  */
 
 export const VIRTUAL_COUNTER_CONFIG = "virtual:counter-config";
@@ -35,6 +44,16 @@ export interface CounterConfig {
 	readonly brand: string;
 	readonly title: { readonly vi: string; readonly en: string };
 	readonly theme: BrandTheme | null;
+	/** the brand's words for the counter's messages (ADR-077 point 8); null keeps the catalogue's */
+	readonly copy: BrandCopy | null;
+}
+
+function counterCopy(config: AppConfig, appRoot: string): BrandCopy | null {
+	if (config.theme?.counter_copy === undefined) return null;
+	return buildCounterCopyOf(
+		config,
+		loadAppCatalogs(appRoot, { shared: false }),
+	);
 }
 
 export function loadCounterConfig(
@@ -53,10 +72,14 @@ export function loadCounterConfig(
 			brand,
 			title: config.app.headerTitle,
 			theme: buildThemeOf(config),
+			copy: counterCopy(config, appRoot),
 		};
 	}
 	const rows = parseMiniAppConfiguration(
-		JSON.parse(readFileSync(SYNTHETIC_CONFIGURATION, "utf8")),
+		resolveCopyFiles(
+			JSON.parse(readFileSync(SYNTHETIC_CONFIGURATION, "utf8")),
+			SYNTHETIC_CONFIGURATION,
+		),
 	);
 	const named = rows.some(
 		(row) => row.brand_key === brand && row.kind === "staff",
@@ -64,7 +87,12 @@ export function loadCounterConfig(
 	const config = buildAppConfig(
 		selectMiniAppRow(rows, named ? brand : SYNTHETIC_BRAND, "staff"),
 	);
-	return { brand, title: config.app.headerTitle, theme: buildThemeOf(config) };
+	return {
+		brand,
+		title: config.app.headerTitle,
+		theme: buildThemeOf(config),
+		copy: counterCopy(config, appRoot),
+	};
 }
 
 export function counterConfig(appRoot: string): Plugin {

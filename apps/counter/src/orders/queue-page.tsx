@@ -1,6 +1,6 @@
 import { formatVnd } from "@fnb/zalo-mini/format";
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { ChipGroup } from "@fnb/zalo-mini/ui-kit";
+import { ChipGroup, PinBadge } from "@fnb/zalo-mini/ui-kit";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { RpcError } from "../lib/rpc";
@@ -25,6 +25,7 @@ import {
 	PaymentLabel,
 	PickupLabel,
 	pickupWords,
+	pinProps,
 	placeOf,
 	StatusLabel,
 	useNow,
@@ -90,6 +91,14 @@ function OrderCard({
 			data-scheduled={booked ? "true" : "false"}
 		>
 			<div className="flex flex-wrap items-center gap-2">
+				{order.table === null ? null : (
+					<PinBadge
+						tone="primary"
+						{...pinProps(order.table.label)}
+						size={48}
+						testId="table-pin"
+					/>
+				)}
 				<button
 					type="button"
 					onClick={() => navigate(`/don/${order.id}`)}

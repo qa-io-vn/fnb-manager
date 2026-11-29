@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
 	defaultAppRoot,
+	defaultCounterRoot,
 	loadAppCatalogs,
 	resolveCopyFiles,
 } from "./copy-files.ts";
@@ -23,34 +24,63 @@ import {
 
 const usage = [
 	"Usage:",
-	"  app-config --config <file> [--brand <key>] --app staff|customer --out <path> [--app-root <folder>]",
-	"  app-config --config <file> --list [--app-root <folder> --app staff|customer]",
+	"  app-config --config <file> [--brand <key>] --app staff|customer --out <path> [--app-root <folder>] [--counter-root <folder>]",
+	"  app-config --config <file> --list [--app-root <folder> --app staff|customer] [--counter-root <folder>]",
 	"  app-config --compare <first app-config.json> <second app-config.json>",
 	"",
 	"--brand may be left out when the file holds one brand. A copy pack (theme.copy) is checked against the",
 	"catalogues of its app: apps/zalo-<app> of this workspace, or the folder --app-root names for the app of --app.",
+	"A staff row's counter pack (theme.counter_copy) is checked against the counter's own catalogue: apps/counter of this",
+	"workspace, or the folder --counter-root names.",
 ].join("\n");
 
 function readJson(path: string): unknown {
 	return JSON.parse(readFileSync(resolve(path), "utf8"));
 }
 
-// a row's copy pack against the catalogues of its app (the key exists, the placeholders are the same)
-function copyProblems(row: MiniAppRow, appRoot: string | undefined): string[] {
+// a row's copy packs against the catalogues of their apps (the key exists, the placeholders are the same): the pack of
+// its own Mini App, and a staff row's counter pack against the counter's catalogue (ADR-077 point 8)
+function copyProblems(
+	row: MiniAppRow,
+	appRoot: string | undefined,
+	counterRoot: string | undefined,
+): string[] {
+	const problems: string[] = [];
 	const copy = row.theme?.copy;
-	if (copy === undefined || typeof copy === "string") return [];
-	const root = appRoot ?? defaultAppRoot(row.kind);
-	if (!existsSync(root)) {
-		return [
-			`the copy pack cannot be checked: ${root} does not exist (name the app's folder with --app-root)`,
-		];
+	if (copy !== undefined && typeof copy !== "string") {
+		const root = appRoot ?? defaultAppRoot(row.kind);
+		if (existsSync(root)) {
+			problems.push(...copyCatalogProblems(copy, loadAppCatalogs(root)));
+		} else {
+			problems.push(
+				`the copy pack cannot be checked: ${root} does not exist (name the app's folder with --app-root)`,
+			);
+		}
 	}
-	return copyCatalogProblems(copy, loadAppCatalogs(root));
+	const counter = row.theme?.counter_copy;
+	if (counter !== undefined && typeof counter !== "string") {
+		const root = counterRoot ?? defaultCounterRoot();
+		if (existsSync(root)) {
+			problems.push(
+				...copyCatalogProblems(
+					counter,
+					loadAppCatalogs(root, { shared: false }),
+					"theme.counter_copy",
+				),
+			);
+		} else {
+			problems.push(
+				`the counter's copy pack cannot be checked: ${root} does not exist (name the counter's folder with --counter-root)`,
+			);
+		}
+	}
+	return problems;
 }
 
 function checkCopy(
 	rows: readonly MiniAppRow[],
 	appRoot: string | undefined,
+	counterRoot: string | undefined,
 	kind: MiniAppKind | undefined,
 ): void {
 	const problems = rows.flatMap((row) =>
@@ -60,6 +90,7 @@ function checkCopy(
 			appRoot !== undefined && (kind === undefined || kind === row.kind)
 				? appRoot
 				: undefined,
+			counterRoot,
 		).map((problem) => `${row.brand_key} ${row.kind}: ${problem}`),
 	);
 	if (problems.length > 0) throw new AppConfigError(problems);
@@ -75,6 +106,7 @@ function run(argv: readonly string[]): number {
 			app: { type: "string" },
 			out: { type: "string" },
 			"app-root": { type: "string" },
+			"counter-root": { type: "string" },
 			list: { type: "boolean", default: false },
 			compare: { type: "boolean", default: false },
 		},
@@ -108,13 +140,17 @@ function run(argv: readonly string[]): number {
 	}
 	const appRoot =
 		values["app-root"] === undefined ? undefined : resolve(values["app-root"]);
+	const counterRoot =
+		values["counter-root"] === undefined
+			? undefined
+			: resolve(values["counter-root"]);
 	const kind = MINI_APP_KINDS.find((name) => name === values.app);
 	// a pack named by its file is read from beside the configuration file, then checked like an inline one
 	const rows = parseMiniAppConfiguration(
 		resolveCopyFiles(readJson(values.config), values.config),
 	);
 	if (values.list) {
-		checkCopy(rows, appRoot, kind);
+		checkCopy(rows, appRoot, counterRoot, kind);
 		for (const row of rows) console.log(`${row.brand_key} ${row.kind}`);
 		return 0;
 	}
@@ -125,7 +161,7 @@ function run(argv: readonly string[]): number {
 		return 2;
 	}
 	const row = selectMiniAppRow(rows, brand, kind);
-	checkCopy([row], appRoot, kind);
+	checkCopy([row], appRoot, counterRoot, kind);
 	const out = resolve(values.out);
 	mkdirSync(dirname(out), { recursive: true });
 	writeFileSync(out, appConfigJson(buildAppConfig(row)));

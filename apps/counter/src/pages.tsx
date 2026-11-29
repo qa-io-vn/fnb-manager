@@ -26,11 +26,13 @@ import { StoreInfoPage } from "./manager/store-info-page";
 import { SoldOutPage } from "./menu/sold-out-page";
 import { BoardProvider, useBoard } from "./orders/board-context";
 import { laneOrders } from "./orders/board-model";
+import { NewOrderNotice } from "./orders/new-order-notice";
 import { useNow } from "./orders/order-bits";
 import { OrderDetailPage } from "./orders/order-detail";
 import { QueuePage } from "./orders/queue-page";
 import { PrinterProvider } from "./print/printer";
 import { AppShell, type NavItem } from "./shell/layout";
+import { OrderingChip } from "./shell/ordering-chip";
 import { StatusChip, TopBar } from "./shell/top-bar";
 import { ShiftProvider, useShift } from "./shift/shift-context";
 import { ShiftPage } from "./shift/shift-page";
@@ -169,6 +171,9 @@ function Frame({ manager }: { readonly manager: boolean }) {
 	const { member } = useMember();
 	const { signOut } = useSession();
 	const { state } = useBoard();
+	// who is on shift: the signed-in person while their shift is open (a staff member cannot read the others' clock-ins)
+	const { current } = useShift();
+	const onShift = current?.status === "open" ? [member.display_name] : [];
 	// the Đơn tab counts the new orders, not the takeaway orders booked for later until their preparation starts (C17)
 	const now = Math.max(useNow(), state.lastOkAt ?? 0);
 	// M01: the new requests nobody opened yet and the customers' acceptances nobody saw, on the manager's tab (staff
@@ -209,52 +214,63 @@ function Frame({ manager }: { readonly manager: boolean }) {
 	];
 	const manage = (page: ReactNode) => (manager ? page : <ManagersOnly />);
 	return (
-		<AppShell
-			items={items}
-			topBar={
-				<TopBar
-					member={member}
-					pills={
-						<>
-							<ShiftChip />
-							<SoundChip />
-							<ConnectionChip />
-						</>
-					}
-					onSignOut={() => void signOut()}
-				/>
-			}
-		>
-			<Routes>
-				<Route path="/" element={<Navigate to="/don" replace />} />
-				<Route path="/don" element={<QueuePage />} />
-				<Route path="/don/:id" element={<OrderDetailPage />} />
-				<Route path="/tao-don" element={<CreateOrderPage />} />
-				<Route path="/ban" element={<TablesPage />} />
-				<Route path="/mon" element={<SoldOutPage />} />
-				<Route path="/ca" element={<ShiftPage />} />
-				<Route path="/quan-ly" element={manage(<ManagerHome />)} />
-				<Route path="/quan-ly/ca-lam" element={manage(<ManagerShiftsPage />)} />
-				<Route path="/quan-ly/tong-quan" element={manage(<OverviewPage />)} />
-				<Route path="/quan-ly/thuc-don" element={manage(<MenuEditorPage />)} />
-				<Route path={OFFERS_PATH} element={manage(<OffersPage />)} />
-				<Route path="/quan-ly/yeu-cau" element={manage(<RequestsPage />)} />
-				<Route path={FEEDBACK_PATH} element={manage(<FeedbackPage />)} />
-				<Route path={STORE_INFO_PATH} element={manage(<StoreInfoPage />)} />
-				<Route path="/quan-ly/nhan-su" element={manage(<StaffPage />)} />
-				<Route path="/quan-ly/ma-qr" element={manage(<QrPage />)} />
-				<Route
-					path="/quan-ly/hoa-don-dien-tu"
-					element={manage(<EInvoicesPage />)}
-				/>
-				<Route
-					path={PAYMENT_EXCEPTIONS_PATH}
-					element={manage(<PaymentExceptionsPage />)}
-				/>
-				<Route path="/quan-ly/*" element={manage(<ManagerHome />)} />
-				<Route path="*" element={<Navigate to="/don" replace />} />
-			</Routes>
-		</AppShell>
+		<>
+			<AppShell
+				items={items}
+				topBar={
+					<TopBar
+						member={member}
+						onShift={onShift}
+						pills={
+							<>
+								<OrderingChip />
+								<ShiftChip />
+								<SoundChip />
+								<ConnectionChip />
+							</>
+						}
+						onSignOut={() => void signOut()}
+					/>
+				}
+			>
+				<Routes>
+					<Route path="/" element={<Navigate to="/don" replace />} />
+					<Route path="/don" element={<QueuePage />} />
+					<Route path="/don/:id" element={<OrderDetailPage />} />
+					<Route path="/tao-don" element={<CreateOrderPage />} />
+					<Route path="/ban" element={<TablesPage />} />
+					<Route path="/mon" element={<SoldOutPage />} />
+					<Route path="/ca" element={<ShiftPage />} />
+					<Route path="/quan-ly" element={manage(<ManagerHome />)} />
+					<Route
+						path="/quan-ly/ca-lam"
+						element={manage(<ManagerShiftsPage />)}
+					/>
+					<Route path="/quan-ly/tong-quan" element={manage(<OverviewPage />)} />
+					<Route
+						path="/quan-ly/thuc-don"
+						element={manage(<MenuEditorPage />)}
+					/>
+					<Route path={OFFERS_PATH} element={manage(<OffersPage />)} />
+					<Route path="/quan-ly/yeu-cau" element={manage(<RequestsPage />)} />
+					<Route path={FEEDBACK_PATH} element={manage(<FeedbackPage />)} />
+					<Route path={STORE_INFO_PATH} element={manage(<StoreInfoPage />)} />
+					<Route path="/quan-ly/nhan-su" element={manage(<StaffPage />)} />
+					<Route path="/quan-ly/ma-qr" element={manage(<QrPage />)} />
+					<Route
+						path="/quan-ly/hoa-don-dien-tu"
+						element={manage(<EInvoicesPage />)}
+					/>
+					<Route
+						path={PAYMENT_EXCEPTIONS_PATH}
+						element={manage(<PaymentExceptionsPage />)}
+					/>
+					<Route path="/quan-ly/*" element={manage(<ManagerHome />)} />
+					<Route path="*" element={<Navigate to="/don" replace />} />
+				</Routes>
+			</AppShell>
+			<NewOrderNotice />
+		</>
 	);
 }
 

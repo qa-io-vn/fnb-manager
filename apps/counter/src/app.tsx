@@ -1,3 +1,4 @@
+import type { BrandCopy } from "@fnb/zalo-mini/app-config";
 import { I18nProvider, useI18n } from "@fnb/zalo-mini/i18n";
 import { languageFrom } from "@fnb/zalo-mini/i18n/translate";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -77,9 +78,12 @@ function languageOfPage(): "vi" | "en" {
 
 export function App({
 	environment,
+	copy = null,
 	children,
 }: {
 	readonly environment: CounterEnvironment | null;
+	/** the brand's own words for the counter (ADR-077 point 8), from the build's configuration; null keeps the catalogue's */
+	readonly copy?: BrandCopy | null;
 	readonly children?: ReactNode;
 }) {
 	const queryClient = useMemo(
@@ -92,7 +96,7 @@ export function App({
 		[],
 	);
 	return (
-		<I18nProvider language={languageOfPage()} catalogs={catalogs}>
+		<I18nProvider language={languageOfPage()} catalogs={catalogs} copy={copy}>
 			{environment === null ? (
 				<NotConfigured />
 			) : (

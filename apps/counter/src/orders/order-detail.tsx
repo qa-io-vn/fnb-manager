@@ -22,6 +22,7 @@ import {
 import { useBoard } from "./board-context";
 import { cancellable, nextAction, payable } from "./board-model";
 import { CancelDialog, RefundDialog } from "./cancel-dialog";
+import { CustomerPreview, previewShown, TableLine } from "./customer-preview";
 import { EInvoiceCard } from "./einvoice-ui";
 import { attachable } from "./member";
 import { MemberDialog } from "./member-dialog";
@@ -209,49 +210,57 @@ export function OrderDetailPage() {
 				)}
 			</section>
 			<div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-				<section className={`${card} flex flex-col gap-3 p-5`}>
-					<LineList order={order} />
-					{order.note === null ? null : (
-						<p className="flex gap-2 rounded-card-xl bg-warning-soft p-3 text-body">
-							<NoteIcon />
-							<span>
-								<span className="font-bold">{t("order.customerNote")}</span> “
-								{order.note}”
-							</span>
+				<div className="flex min-w-0 flex-col gap-4">
+					<section className={`${card} flex flex-col gap-3 p-5`}>
+						<LineList order={order} />
+						{order.note === null ? null : (
+							<p className="flex gap-2 rounded-card-xl bg-warning-soft p-3 text-body">
+								<NoteIcon />
+								<span>
+									<span className="font-bold">{t("order.customerNote")}</span> “
+									{order.note}”
+								</span>
+							</p>
+						)}
+						{offerWords(order, t) === null ? null : (
+							<>
+								<p
+									className="flex items-baseline justify-between border-t border-line pt-3 text-body"
+									data-testid="order-subtotal-row"
+								>
+									<span>{t("order.subtotal")}</span>
+									<PriceText
+										amount={order.subtotal}
+										tone="ink"
+										testId="order-subtotal"
+									/>
+								</p>
+								<p
+									className="flex items-baseline justify-between gap-3 text-body font-bold"
+									data-testid="order-offer"
+								>
+									<span>{offerWords(order, t)}</span>
+									<PriceText
+										amount={-order.discount_amount}
+										kind="delta"
+										tone="ink"
+										testId="order-discount"
+									/>
+								</p>
+							</>
+						)}
+						<p className="flex items-baseline justify-between border-t border-line pt-3 text-lg font-extrabold">
+							<span>{t("order.total")}</span>
+							<PriceText
+								amount={order.total}
+								size="lead"
+								testId="order-total"
+							/>
 						</p>
-					)}
-					{offerWords(order, t) === null ? null : (
-						<>
-							<p
-								className="flex items-baseline justify-between border-t border-line pt-3 text-body"
-								data-testid="order-subtotal-row"
-							>
-								<span>{t("order.subtotal")}</span>
-								<PriceText
-									amount={order.subtotal}
-									tone="ink"
-									testId="order-subtotal"
-								/>
-							</p>
-							<p
-								className="flex items-baseline justify-between gap-3 text-body font-bold"
-								data-testid="order-offer"
-							>
-								<span>{offerWords(order, t)}</span>
-								<PriceText
-									amount={-order.discount_amount}
-									kind="delta"
-									tone="ink"
-									testId="order-discount"
-								/>
-							</p>
-						</>
-					)}
-					<p className="flex items-baseline justify-between border-t border-line pt-3 text-lg font-extrabold">
-						<span>{t("order.total")}</span>
-						<PriceText amount={order.total} size="lead" testId="order-total" />
-					</p>
-				</section>
+					</section>
+					{previewShown(order) ? <CustomerPreview order={order} /> : null}
+					{previewShown(order) ? <TableLine order={order} /> : null}
+				</div>
 				<section className="flex flex-col gap-3">
 					{next === null ? null : (
 						<button

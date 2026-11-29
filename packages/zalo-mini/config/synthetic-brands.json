@@ -220,6 +220,10 @@
 				},
 				"type": {
 					"body": 15
+				},
+				"counter_copy": "brand-3.counter.copy.json",
+				"copy_rules": {
+					"no_emoji": true
 				}
 			}
 		},
