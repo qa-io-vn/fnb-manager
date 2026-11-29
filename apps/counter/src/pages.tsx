@@ -7,6 +7,7 @@ import { clockOf } from "./lib/time";
 import { EInvoicesPage, useEInvoiceAttention } from "./manager/einvoices-page";
 import { ManagerHome } from "./manager/manager-home";
 import { MenuEditorPage } from "./manager/menu-page";
+import { OFFERS_PATH, OffersPage } from "./manager/offers-page";
 import { OverviewPage } from "./manager/overview-page";
 import {
 	PAYMENT_EXCEPTIONS_PATH,
@@ -232,6 +233,7 @@ function Frame({ manager }: { readonly manager: boolean }) {
 				<Route path="/quan-ly/ca-lam" element={manage(<ManagerShiftsPage />)} />
 				<Route path="/quan-ly/tong-quan" element={manage(<OverviewPage />)} />
 				<Route path="/quan-ly/thuc-don" element={manage(<MenuEditorPage />)} />
+				<Route path={OFFERS_PATH} element={manage(<OffersPage />)} />
 				<Route path="/quan-ly/yeu-cau" element={manage(<RequestsPage />)} />
 				<Route path="/quan-ly/nhan-su" element={manage(<StaffPage />)} />
 				<Route path="/quan-ly/ma-qr" element={manage(<QrPage />)} />

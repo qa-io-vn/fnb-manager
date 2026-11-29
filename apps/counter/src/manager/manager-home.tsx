@@ -3,6 +3,7 @@ import { StatusPill } from "@fnb/zalo-mini/ui-kit";
 import { Link } from "react-router-dom";
 import { card, PageTitle } from "../ui/kit";
 import { useEInvoiceAttention } from "./einvoices-page";
+import { OFFERS_PATH } from "./offers";
 import {
 	PAYMENT_EXCEPTIONS_PATH,
 	useOpenPaymentExceptions,
@@ -13,6 +14,7 @@ import { useInbox } from "./requests-page";
 export const MANAGER_SECTIONS = [
 	{ to: "/quan-ly/tong-quan", key: "overview" },
 	{ to: "/quan-ly/thuc-don", key: "menu" },
+	{ to: OFFERS_PATH, key: "offers" },
 	{ to: "/quan-ly/yeu-cau", key: "requests" },
 	{ to: "/quan-ly/nhan-su", key: "staff" },
 	{ to: "/quan-ly/ca-lam", key: "shifts" },
