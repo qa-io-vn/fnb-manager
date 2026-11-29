@@ -555,7 +555,7 @@ select is(
         'app.publish_announcement', 'app.reactivate_staff', 'app.reopen_cash_count', 'app.resolve_incident', 'app.resolve_loyalty_queue_item',
         'app.save_checklist_template', 'app.set_announcement_pin', 'app.set_checklist_template_active', 'app.set_ops_photo_retention_days', 'app.set_staff_contact_instructions',
         'app.set_staff_revenue_visibility', 'app.today_store_totals', 'app.update_staff', 'app.withdraw_staff_ops_consent', 'public.bill_anomaly_report',
-        'public.checkout_set_provider', 'public.counter_ack_call', 'public.counter_attach_member', 'public.counter_board', 'public.counter_create_order',
+        'public.checkout_set_provider', 'public.counter_ack_call', 'public.counter_attach_member', 'public.counter_board', 'public.counter_brand', 'public.counter_create_order',
         'public.counter_member_lookup', 'public.counter_menu', 'public.counter_order', 'public.counter_order_act', 'public.counter_order_einvoice',
         'public.counter_payment_methods', 'public.counter_record_payment', 'public.counter_refund', 'public.counter_request_invoice', 'public.counter_set_pause',
         'public.counter_set_sold_out', 'public.counter_table_map', 'public.counter_void_payment', 'public.customer_accept_proposal', 'public.customer_call_staff', 'public.customer_cancel_order',
