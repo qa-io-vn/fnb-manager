@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { appAddress } from "../lib/base-path";
 import { rpc } from "../lib/rpc";
 
 /** The counting person's reason for a cash difference (Q02; staff_clock_out's p_reason). */
@@ -430,7 +431,14 @@ export function counterCodeOf(scanned: string): string | null {
 	return match?.[1] ?? null;
 }
 
-/** The address printed in the counter's QR code: this app's clock-in with the code. */
-export function counterQrAddress(origin: string, token: string): string {
-	return `${origin}/#/ca?ma=${encodeURIComponent(token)}`;
+/**
+ * The address printed in the counter's QR code: this app's clock-in with the code. It names the app's own folder
+ * (the base path of the build), so a counter served from "/<repository>/counter/" opens itself and not the host's root.
+ */
+export function counterQrAddress(
+	origin: string,
+	token: string,
+	basePath: string,
+): string {
+	return `${appAddress(origin, basePath)}#/ca?ma=${encodeURIComponent(token)}`;
 }

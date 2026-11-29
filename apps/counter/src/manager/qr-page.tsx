@@ -96,6 +96,7 @@ export function QrPage() {
 							payload={counterQrAddress(
 								window.location.origin,
 								counter.data.token,
+								import.meta.env.BASE_URL,
 							)}
 							label={t("qr.counterLabel")}
 							testId="counter-qr-code"
