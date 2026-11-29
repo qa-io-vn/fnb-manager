@@ -50,8 +50,8 @@ export interface MenuImportFlow {
 
 /**
  * The import's states: asked (the confirmation), running (one call, however many taps), then done with its counts,
- * refused for good (the server's words, no button), or failed to try again. The menu is read again after any answer,
- * since another device may have changed it.
+ * refused for good (the server's words, no button), or failed to try again. The menu is read again after the function's
+ * own answer, imported or refused as data, since another device may have changed it.
  */
 export function useMenuImport(brandId: string | null): MenuImportFlow {
 	const { client } = useSession();
