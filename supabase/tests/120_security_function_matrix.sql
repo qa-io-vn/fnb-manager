@@ -133,6 +133,12 @@ select tenant_a, programme_a, 'free-drink', 'Free drink', 'free_item'::public.co
 insert into ids select 'coupon', id from public.coupons where tenant_id = (select tenant_a from fx);
 do $$ begin perform app.redeem_coupon((select id from ids where name = 'm_a1'), (select id from ids where name = 'coupon'), (select store_a1 from fx), now() - interval '10 minutes'); end $$;
 insert into ids select 'redemption', id from public.redemptions where membership_id = (select id from ids where name = 'm_a1');
+-- S13 (ADR-075): a running native offer and a draft of brand A, approved by the database owner (no session)
+insert into public.coupons (tenant_id, brand_id, reward_key, name, reward_kind, reward_amount, min_bill_amount, status)
+select tenant_a, brand_a, v.key, v.name, 'amount_off'::public.coupon_reward_kind, 5000, 20000, v.status::public.coupon_status
+from fx cross join lateral (values ('matrix-live', 'Ưu đãi mẫu', 'active'), ('matrix-draft', 'Bản nháp mẫu', 'draft')) as v (key, name, status);
+insert into ids select 'offer_live', id from public.coupons where brand_id = (select brand_a from fx) and reward_key = 'matrix-live';
+insert into ids select 'offer_draft', id from public.coupons where brand_id = (select brand_a from fx) and reward_key = 'matrix-draft';
 
 insert into public.loyalty_queue (tenant_id, store_id, membership_id, redemption_id, matched_path, candidate_invoice_ids, reason, created_at)
 select tenant_a, store_a1, (select id from ids where name = 'm_a1'), (select id from ids where name = 'redemption'), 'D', '{}'::uuid[], 'verified_without_invoice', now() - interval '5 minutes' from fx;
@@ -847,6 +853,26 @@ insert into matrix (fn, label, statement, expect) values
 ('einvoice_job_result', 'einvoice_job_result of an unknown invoice',
   $$select public.einvoice_job_result(jsonb_build_object('invoice_id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012099', 'claim', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012099', 'outcome', 'failed', 'error_class', 'timeout')) ->> 'state'$$,
   '{"*": "DENY", "service": "GATE"}');
+
+-- S13 offers (ADR-075): owners and managers with every store list, draft, switch and make codes of the brand's native
+-- offers; only an owner with every store approves; store-limited owners and managers, staff, viewers, other tenants,
+-- customers and the service role are refused.
+insert into matrix (fn, label, statement, expect) values
+('manager_offers', 'manager_offers at A1',
+  $$select public.manager_offers('{store_a1}') -> 'counts' ->> 'running'$$,
+  '{"*": "DENY", "owner": "^ok:1$", "manager": "^ok:1$"}'),
+('manager_create_offer', 'manager_create_offer at A1',
+  $$select public.manager_create_offer('{store_a1}', '{"request_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000012080", "kind": "amount_off", "name": "Mẫu", "amount": 5000, "min_bill": 20000}'::jsonb) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:created$", "manager": "^ok:created$"}'),
+('manager_switch_offer', 'manager_switch_offer of brand A''s running offer',
+  $$select public.manager_switch_offer('{offer_live}', false) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:off$", "manager": "^ok:off$"}'),
+('manager_approve_offer', 'manager_approve_offer of brand A''s draft',
+  $$select public.manager_approve_offer('{offer_draft}') ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:off$"}'),
+('manager_create_promo_code', 'manager_create_promo_code of brand A''s running offer',
+  $$select public.manager_create_promo_code('{offer_live}', '{"label": "Mẫu"}'::jsonb) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:created$", "manager": "^ok:created$"}');
 
 insert into ph select 'customer_2_u', customer_2_u::text from fx;
 
