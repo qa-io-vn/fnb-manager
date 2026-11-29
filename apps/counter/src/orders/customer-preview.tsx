@@ -1,6 +1,6 @@
-import config from "virtual:counter-config";
 import { useI18n } from "@fnb/zalo-mini/i18n";
 import { AnswerTile } from "@fnb/zalo-mini/ui-kit";
+import { useBrandName } from "../lib/brand-name";
 import { card } from "../ui/kit";
 import type { Order, OrderStatus } from "./types";
 
@@ -57,8 +57,8 @@ export function previewBody(
  * the sentence beneath it. No price and no error sits in this card.
  */
 export function CustomerPreview({ order }: { readonly order: Order }) {
-	const { t, language } = useI18n();
-	const title = language === "en" ? config.title.en : config.title.vi;
+	const { t } = useI18n();
+	const title = useBrandName();
 	return (
 		<section
 			className={`${card} flex flex-col gap-3 p-5`}
@@ -78,9 +78,11 @@ export function CustomerPreview({ order }: { readonly order: Order }) {
 					/>
 				</div>
 				<div className="flex min-w-0 flex-col gap-1">
-					<p className="font-extrabold" data-testid="customer-preview-title">
-						{title}
-					</p>
+					{title === "" ? null : (
+						<p className="font-extrabold" data-testid="customer-preview-title">
+							{title}
+						</p>
+					)}
 					<p className="text-body" data-testid="customer-preview-body">
 						{previewBody(order, t)}
 					</p>

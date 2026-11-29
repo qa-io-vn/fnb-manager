@@ -1,4 +1,3 @@
-import config from "virtual:counter-config";
 import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	createContext,
@@ -8,6 +7,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useBrandName } from "../lib/brand-name";
 import { useStore } from "../lib/store";
 import type { Order } from "../orders/types";
 import { type Ticket, TicketView, ticketOf } from "./ticket";
@@ -34,9 +34,9 @@ export function PrinterProvider({
 }: {
 	readonly children: ReactNode;
 }) {
-	const { language } = useI18n();
 	const { t } = useI18n();
 	const { store } = useStore();
+	const brand = useBrandName();
 	const [ticket, setTicket] = useState<Ticket | null>(null);
 	const browser = useMemo<TicketPrinter>(
 		() => ({
@@ -63,7 +63,7 @@ export function PrinterProvider({
 					ticketOf(
 						order,
 						{
-							brand: language === "en" ? config.title.en : config.title.vi,
+							brand,
 							store: store.name,
 							printedAt: new Date(),
 						},
@@ -71,7 +71,7 @@ export function PrinterProvider({
 					),
 				),
 		}),
-		[browser, language, store.name, t],
+		[browser, brand, store.name, t],
 	);
 	return (
 		<PrinterContext.Provider value={value}>

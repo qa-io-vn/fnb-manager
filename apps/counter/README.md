@@ -13,13 +13,23 @@ node scripts/with-local-stack.mjs npx playwright test   # from apps/counter, wit
 node scripts/with-local-stack.mjs npx playwright test --project=pages-chromium --project=pages-webkit   # only the Pages folder (below)
 ```
 
-`scripts/check-bundle.mjs` fails a build whose bundle holds a secret key, a service-role or non-anon token, a private key, an e-mail address or a non-synthetic UUID; `node scripts/check-bundle.mjs <folder>` checks another build folder. The end-to-end suite and its fixed ports (5762, 5767, 5768, 5769, 5771 and 5796) are described in the deep dive, section 8.
+`scripts/check-bundle.mjs` fails a build whose bundle holds a secret key, a service-role or non-anon token, a private key, an e-mail address or a non-synthetic UUID; `node scripts/check-bundle.mjs <folder>` checks another build folder. The end-to-end suite and its fixed ports (5762, 5767, 5768, 5769, 5771, 5772 and 5796) are described in the deep dive, section 8.
 
 ## Base path and GitHub Pages
 
 `VITE_BASE_PATH` sets the folder the build is served from. It defaults to `/`, which is right for development, the tests and a host of its own. The value is normalised (`repo/counter`, `/repo//counter/` and `/repo/counter/` are the same) and a value that could leave the host or never sign in fails the build: a scheme or host, a dot or `..` segment, a query, a hash, a space, a percent sign, a dot in a name, or more than 100 characters. The base path reaches the asset addresses, the manifest, the service worker's scope and caches, the address Zalo returns to and the address printed in the clock-in QR code. Routing uses the hash (`#/…`), so a path is always a real file and no `404.html` is needed or shipped.
 
 `.github/workflows/deploy-web.yml` builds both apps into the one Pages artifact: the manager app at the root and the counter in `counter/`, so `https://<owner>.github.io/<repository>/counter/` (or `https://<your domain>/counter/`). Its base path is `<Pages base path>/counter/`, so nothing names the `github.io` host. On Git Bash for Windows a value such as `VITE_BASE_PATH=/repo/counter/` typed in the shell is rewritten to a Windows path (the build then stops with a message that names it); set `MSYS_NO_PATHCONV=1` first.
+
+## The brand's name
+
+A build with no brand file shows no invented name. `COUNTER_APP_CONFIG` names a brand's generated `app-config.json` (private, never in the repository): its title is the brand's name on the sign-in screen and in the top bar, and it always wins. Without it the repository's synthetic configuration is used, whose title is an invented shop name that serves local work and the tests. The public deploy has no brand file, so `COUNTER_NEUTRAL_BRAND=1` (set in `deploy-web.yml` and in the counter build step of `ci.yml`) leaves the title out of the build:
+
+- before the sign-in the heading reads "Quầy · Nội bộ" ("Counter · Staff" in English) and the document title stays "Quầy";
+- after it, the top bar, the customer preview of an order and the printed ticket show the display name of the brand of the current store, as the owner edits it in the web app's settings (`public.brands.display_name`). It is read with `counter_brand(p_store)`, which an owner, manager or staff member may call for a store in their scope, though only managers read the table `brands`;
+- while the name loads, when the call fails and for a store of no brand, nothing is drawn in its place (no spinner, no banner); a name that could not be read is asked again every minute.
+
+The flag takes `1` or `true` (on) and `0`, `false`, empty or unset (off); any other value fails the build, so a typo cannot keep the invented name. Without the flag nothing changes: local work, the two synthetic builds of the end-to-end suite and their screens keep the synthetic title and make no call for the name.
 
 ## Sign-in at a Pages address
 

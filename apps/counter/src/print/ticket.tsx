@@ -44,8 +44,11 @@ export function ticketOf(
 	t: T,
 ): Ticket {
 	const place = order.table === null ? t("order.takeaway") : order.table.label;
+	// a brand whose name is not known (yet) leaves its line out rather than printing an empty one
 	const lines: TicketLine[] = [
-		{ text: context.brand, size: "normal", align: "center" },
+		...(context.brand === ""
+			? []
+			: [{ text: context.brand, size: "normal", align: "center" } as const]),
 		{ text: context.store, size: "small", align: "center" },
 		{
 			text: `${place} ${order.display_no ?? ""}`.trim(),

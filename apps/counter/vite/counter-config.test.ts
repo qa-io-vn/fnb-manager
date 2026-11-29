@@ -7,7 +7,7 @@ import {
 	validateMiniAppRow,
 } from "@fnb/zalo-mini/app-config";
 import { afterAll, describe, expect, it } from "vitest";
-import { loadCounterConfig } from "./counter-config";
+import { loadCounterConfig, neutralBrandOf } from "./counter-config";
 
 // counter:unit/config (ADR-066, ADR-077 point 8): what a build of the counter knows of its brand and of its words.
 // - equivalence partitions of the source: the synthetic configuration with a brand that has no pack (brand-1, brand-2),
@@ -17,7 +17,11 @@ import { loadCounterConfig } from "./counter-config";
 //   fails with the key's name), its placeholders are the counter's or not;
 // - error guessing: a file that does not exist; a pack still named by a file in a generated configuration; a hand-edited
 //   text with markup;
-// - regression: a brand without a pack has `copy: null`, and its title and theme are what they were.
+// - regression: a brand without a pack has `copy: null`, and its title and theme are what they were;
+// - the neutral build (COUNTER_NEUTRAL_BRAND, the public deploy: no brand file, no invented name): a decision table of
+//   the flag (unset, empty, spaces, 0, false: off; 1, true, any case or spaces: on; anything else fails the build) x a
+//   brand file (absent: the title is empty in both languages; present: the file's title wins), and what the flag
+//   leaves alone (the brand key, the theme, the copy pack, the synthetic brands' other behaviour).
 
 const appRoot = join(import.meta.dirname, "..");
 const work = mkdtempSync(join(tmpdir(), "fnb-counter-config-"));
@@ -204,5 +208,121 @@ describe("the counter's configuration from a generated app-config.json", () => {
 				appRoot,
 			),
 		).toThrow("which does not exist");
+	});
+});
+
+describe("the neutral build (COUNTER_NEUTRAL_BRAND)", () => {
+	const NONE = { vi: "", en: "" };
+
+	it.each([
+		["1", true],
+		["true", true],
+		["TRUE", true],
+		["True", true],
+		[" 1 ", true],
+		["\t true\n", true],
+		[undefined, false],
+		["", false],
+		["   ", false],
+		["0", false],
+		["false", false],
+		["FALSE", false],
+		[" 0 ", false],
+	] as const)("reads the flag %j as %s", (value, neutral) => {
+		expect(neutralBrandOf({ COUNTER_NEUTRAL_BRAND: value })).toBe(neutral);
+		expect(neutralBrandOf({})).toBe(false);
+	});
+
+	it.each(["yes", "on", "2", "-1", "1 1", "true;", "neutral", "Quán Mẫu Một"])(
+		"fails the build for the flag %j, naming it, so a typo cannot keep the invented name",
+		(value) => {
+			expect(() => neutralBrandOf({ COUNTER_NEUTRAL_BRAND: value })).toThrow(
+				"COUNTER_NEUTRAL_BRAND must be 1 or 0",
+			);
+			expect(() =>
+				loadCounterConfig({ COUNTER_NEUTRAL_BRAND: value }, appRoot),
+			).toThrow("COUNTER_NEUTRAL_BRAND must be 1 or 0");
+		},
+	);
+
+	it("has no title in either language without a brand file, and keeps the brand key", () => {
+		const neutral = loadCounterConfig({ COUNTER_NEUTRAL_BRAND: "1" }, appRoot);
+		expect(neutral.title).toEqual(NONE);
+		expect(neutral.brand).toBe("brand-1");
+		expect(JSON.stringify(neutral)).not.toContain("Quán Mẫu");
+		expect(JSON.stringify(neutral)).not.toContain("Sample Shop");
+	});
+
+	it.each(["", "   ", "0", "false"])(
+		"keeps the synthetic title when the flag is %j (local work, the e2e builds)",
+		(value) => {
+			const config = loadCounterConfig(
+				{ COUNTER_NEUTRAL_BRAND: value },
+				appRoot,
+			);
+			expect(config.title.vi).toBe("Quán Mẫu Một");
+			expect(config.title.en).not.toBe("");
+		},
+	);
+
+	it("keeps the synthetic title when the flag is not set at all (regression)", () => {
+		const config = loadCounterConfig({}, appRoot);
+		expect(config.title.vi).toBe("Quán Mẫu Một");
+		expect(config.title).toEqual(
+			loadCounterConfig({ COUNTER_NEUTRAL_BRAND: "0" }, appRoot).title,
+		);
+	});
+
+	it("blanks the title of a key the configuration does not hold, and of a brand that has a pack", () => {
+		expect(
+			loadCounterConfig(
+				{ COUNTER_NEUTRAL_BRAND: "1", VITE_BRAND_KEY: "brand-77" },
+				appRoot,
+			).title,
+		).toEqual(NONE);
+		const three = loadCounterConfig(
+			{ COUNTER_NEUTRAL_BRAND: "1", VITE_BRAND_KEY: "brand-3" },
+			appRoot,
+		);
+		expect(three.title).toEqual(NONE);
+		// only the title is left out: the brand's look and its words stay what the synthetic configuration says
+		expect(three.theme?.wordmark).toBe("QMB");
+		expect(three.copy?.vi["status.accepting"]).toBe(
+			"Mẫu ba đây! Đang nhận đơn",
+		);
+	});
+
+	it("lets a brand file's title win, with the flag set or not", () => {
+		const path = generated("neutral-with-file", undefined);
+		for (const flag of [undefined, "", "0", "1", "true"]) {
+			const config = loadCounterConfig(
+				{ COUNTER_APP_CONFIG: path, COUNTER_NEUTRAL_BRAND: flag },
+				appRoot,
+			);
+			expect(config.title, `flag ${JSON.stringify(flag)}`).toEqual({
+				vi: "Quán Thử Chín",
+				en: "Test Shop Nine",
+			});
+			expect(config.theme?.light.accent).toBe("#14213D");
+		}
+	});
+
+	it("still checks a brand file's pack and its existence under the flag", () => {
+		expect(() =>
+			loadCounterConfig(
+				{
+					COUNTER_NEUTRAL_BRAND: "1",
+					COUNTER_APP_CONFIG: join(work, "no-such-file.json"),
+				},
+				appRoot,
+			),
+		).toThrow("which does not exist");
+		const path = generated("neutral-bad-pack", { vi: { "home.gone": "Chào" } });
+		expect(() =>
+			loadCounterConfig(
+				{ COUNTER_NEUTRAL_BRAND: "1", COUNTER_APP_CONFIG: path },
+				appRoot,
+			),
+		).toThrow('theme.counter_copy.vi "home.gone" is not a message of the app');
 	});
 });

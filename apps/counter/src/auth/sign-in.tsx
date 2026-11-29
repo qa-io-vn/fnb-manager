@@ -1,18 +1,27 @@
-import config from "virtual:counter-config";
 import { useI18n } from "@fnb/zalo-mini/i18n";
 import { type FormEvent, useState } from "react";
+import { builtInTitle } from "../lib/brand-name";
 import { type Blocked, useSession } from "../lib/session";
 import { AlertIcon, LockIcon, UserIcon } from "../ui/icons";
 import { button, card, field } from "../ui/kit";
 
+/**
+ * The heading of the sign-in screen: the brand's name when the build has one, else a line without a brand (the neutral
+ * build of the public deploy shows no invented name; the name comes from the database after the sign-in). The line
+ * already says "Quầy", so the kicker above it is left out then.
+ */
 function Brand() {
 	const { language, t } = useI18n();
-	const title = language === "en" ? config.title.en : config.title.vi;
+	const title = builtInTitle(language);
 	return (
 		<div className="flex flex-col items-center gap-2 text-center">
-			<p className="kicker text-highlight">{t("app.kicker")}</p>
+			{title === "" ? null : (
+				<p className="kicker text-highlight">{t("app.kicker")}</p>
+			)}
 			<h1 className="text-3xl font-extrabold">
-				{t("signIn.title", { brand: title })}
+				{title === ""
+					? t("signIn.titleNeutral")
+					: t("signIn.title", { brand: title })}
 			</h1>
 		</div>
 	);

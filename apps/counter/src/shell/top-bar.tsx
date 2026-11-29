@@ -2,15 +2,20 @@ import config from "virtual:counter-config";
 import { useI18n } from "@fnb/zalo-mini/i18n";
 import { NameTag } from "@fnb/zalo-mini/ui-kit";
 import { type ReactNode, useEffect, useState } from "react";
+import { useBrandName } from "../lib/brand-name";
 import { clockOf } from "../lib/time";
 import type { Member } from "../lib/zalo-login";
 import { LogoutIcon } from "../ui/icons";
 
-/** The brand: its mark where its theme has a wordmark, its name, the word for the counter and who is on shift. */
+/**
+ * The brand: its mark where its theme has a wordmark, its name, the word for the counter and who is on shift. The name
+ * is the build's own title, or, in the neutral build, the display name the database gives after the sign-in; until it
+ * is known (or when it cannot be read) nothing is drawn in its place.
+ */
 function Mark({ onShift }: { readonly onShift: readonly string[] }) {
-	const { t, language } = useI18n();
+	const { t } = useI18n();
 	const wordmark = config.theme?.wordmark ?? null;
-	const title = language === "en" ? config.title.en : config.title.vi;
+	const title = useBrandName();
 	return (
 		<div className="flex min-w-0 items-center gap-2.5">
 			{wordmark === null ? null : (
@@ -27,7 +32,14 @@ function Mark({ onShift }: { readonly onShift: readonly string[] }) {
 			)}
 			<div className="flex min-w-0 flex-col gap-0.5">
 				<div className="flex min-w-0 items-baseline gap-2">
-					<span className="truncate text-lg font-extrabold">{title}</span>
+					{title === "" ? null : (
+						<span
+							className="truncate text-lg font-extrabold"
+							data-testid="brand-name"
+						>
+							{title}
+						</span>
+					)}
 					<span className="kicker hidden text-highlight sm:inline">
 						{t("app.kicker")}
 					</span>
@@ -159,7 +171,7 @@ export function TopBar({
 	return (
 		<header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-line bg-surface-raised px-4 md:px-5 print:hidden">
 			<Mark onShift={onShift} />
-			<div className="ml-auto flex min-w-0 items-center gap-2">{pills}</div>
+			<div className="ml-auto flex shrink-0 items-center gap-2">{pills}</div>
 			<AccountMenu member={member} onSignOut={onSignOut} />
 			<Clock />
 		</header>

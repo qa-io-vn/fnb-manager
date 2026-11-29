@@ -4,6 +4,7 @@ import {
 	E2E_BRAND_PORT,
 	E2E_CHECKOUT_PORT,
 	E2E_FUNCTION_PORT,
+	E2E_NEUTRAL_PORT,
 	E2E_PAGES_ORIGIN,
 	PAGES_COUNTER_PATH,
 } from "./e2e/support/ports";
@@ -12,12 +13,13 @@ import {
 // the real counter-session function and the real checkout-order function (the VietQR, with the mock bank):
 // `node scripts/with-local-stack.mjs npx playwright test` from apps/counter.
 // Tablets at 1280×800 and 1024×768 in Chromium and WebKit, and phones for the manager pages. Light scheme.
-// The app is built twice: for the synthetic brand-1 (no copy pack: the neutral words) on E2E_APP_PORT, and for the
+// The app is built for the synthetic brand-1 (no copy pack: the neutral words) on E2E_APP_PORT, and for the
 // synthetic brand-3 (a counter pack, ADR-077 point 8, in a generated app-config.json) on E2E_BRAND_PORT;
-// voice.*.spec.ts reads both.
+// voice.*.spec.ts reads both. A third build is the deploy's neutral one (COUNTER_NEUTRAL_BRAND=1, no title at all) on
+// E2E_NEUTRAL_PORT: brand-name.neutral.*.spec.ts signs in on it and reads the brand's name from the database.
 // brand-shots.tablet.spec.ts takes the screens of a brand's build for its review: it runs only with COUNTER_SHOTS_DIR
 // set (and, for a brand's own configuration, COUNTER_APP_CONFIG, which both builds then read).
-// The pages-* projects (base-path.pages.spec.ts, issue #334) build the counter a third time, for the folder it has on
+// The pages-* projects (base-path.pages.spec.ts, issue #334) build the counter once more, for the folder it has on
 // GitHub Pages next to the manager app (VITE_BASE_PATH=/fnb-manager/counter/, always the neutral brand-1), and serve it
 // the way Pages serves a project site (e2e/support/pages-site.ts, port 5796). They need no local stack, except for the
 // one case that asks the real sign-in function; naming only pages-* projects starts only that server.
@@ -26,9 +28,12 @@ const publishableKey =
 	process.env.SUPABASE_PUBLISHABLE_KEY ?? "sb_publishable_missing";
 const brandOutDir = "node_modules/.cache/e2e-brand-dist";
 const brandConfig = "node_modules/.cache/e2e-brand-app-config.json";
+const neutralOutDir = "node_modules/.cache/e2e-neutral-dist";
 const buildEnvironment = {
 	// the two app builds are served from the root of their ports, whatever the shell has set
 	VITE_BASE_PATH: "/",
+	// the two brand builds keep the synthetic title, whatever the shell has set
+	COUNTER_NEUTRAL_BRAND: "0",
 	VITE_SUPABASE_URL: supabaseUrl,
 	VITE_SUPABASE_PUBLISHABLE_KEY: publishableKey,
 	VITE_COUNTER_SESSION_URL: `http://127.0.0.1:${E2E_FUNCTION_PORT}`,
@@ -156,6 +161,19 @@ export default defineConfig({
 							...buildEnvironment,
 							VITE_BRAND_KEY: "brand-1",
 							COUNTER_APP_CONFIG: brandConfig,
+						},
+					},
+					{
+						// the deploy's build: no brand file, no title (COUNTER_NEUTRAL_BRAND=1); the shell's brand file is not read
+						command: `npx vite build --outDir ${neutralOutDir} --emptyOutDir && npx vite preview --outDir ${neutralOutDir} --port ${E2E_NEUTRAL_PORT} --strictPort`,
+						url: `http://127.0.0.1:${E2E_NEUTRAL_PORT}`,
+						reuseExistingServer: false,
+						timeout: 180_000,
+						env: {
+							...buildEnvironment,
+							VITE_BRAND_KEY: "brand-1",
+							COUNTER_NEUTRAL_BRAND: "1",
+							COUNTER_APP_CONFIG: "",
 						},
 					},
 				]

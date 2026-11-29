@@ -14,6 +14,7 @@
 	"role.staff": "Nhân viên",
 	"account.signOut": "Đăng xuất",
 	"signIn.title": "{brand} · Nội bộ",
+	"signIn.titleNeutral": "Quầy · Nội bộ",
 	"signIn.lead": "Dành cho nhân viên và quản lý. Đăng nhập bằng tài khoản Zalo đã được chủ quán thêm vào danh sách.",
 	"signIn.button": "Đăng nhập bằng Zalo",
 	"signIn.opening": "Đang mở Zalo…",
