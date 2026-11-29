@@ -68,7 +68,19 @@ Locally the CLI reads `DATABASE_URL` before `SUPABASE_DB_URL`. If your `.env` st
 
 ## 5. Deploy the web app
 
-Any push that touches `apps/web/**` or `packages/**` rebuilds and deploys the app to Pages. Open the Pages URL on your phone, sign in with the e-mail and password from step 4, pick the store, and compare "Hôm nay" with the POS overview for the same day.
+Any push that touches `apps/web/**`, `apps/counter/**` or `packages/**` rebuilds and deploys the app to Pages. Open the Pages URL on your phone, sign in with the e-mail and password from step 4, pick the store, and compare "Hôm nay" with the POS overview for the same day.
+
+## 5a. Open the counter app on the tablet (owner, about 10 minutes)
+
+The same workflow puts the counter app (`apps/counter`, the till's tablet and the managers' phones) into the same Pages site, in the folder `counter/` beside the manager app: `https://<owner>.github.io/<repository>/counter/` on a project site, `https://<your domain>/counter/` on a custom domain. The manager app keeps its address. The counter build is the neutral one (no brand file), reads the same two repository variables as the web build and holds no secret; the build fails if its bundle does. The first time, run "Deploy web app" from the Actions tab, or merge a change that touches `apps/counter/**`.
+
+The counter signs in with Zalo's web login, which comes back to the counter's own address. Tell both sides that address, written exactly as the browser shows it, with the slash at the end:
+
+1. Supabase → Edge Functions → Secrets: set `COUNTER_REDIRECT_URIS` to the address, for example `https://<owner>.github.io/<repository>/counter/`. Several addresses are separated by commas, so keep the old one while you move to a custom domain. The function accepts only an `https` address whose path holds letters, digits, `-`, `_` and `/` (no dot, query or file name, at most 200 characters), compares it byte for byte, and lets the address's origin call `counter-session` and `checkout-order` from the browser. It reads the value on every request, so nothing is deployed.
+2. Zalo developer console → the brand's Zalo App → the Zalo Login settings: add the same address to the callback URLs. One Zalo App serves the Mini Apps and the web login, so this is the App of section 8, not a new one.
+3. Open the address on the tablet and tap "Đăng nhập bằng Zalo" with an account on the store's roster. "Chưa đăng nhập được. Thử lại." at once, or "Không có mạng" although the tablet is online, means step 1: the secret is missing, or differs from the address in the browser by a character (the slash at the end, the repository's spelling). Zalo's own error page after the tap means step 2.
+
+Install it from the browser's menu ("Add to Home Screen"); the installed app opens the same folder. A custom domain later changes only the address: build again (the base path follows the Pages configuration), then repeat steps 1 and 2 with the new address.
 
 ## 6. Turn on the incremental sync (owner, about 10 minutes)
 

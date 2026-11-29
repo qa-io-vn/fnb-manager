@@ -55,9 +55,12 @@ describe("missing and doubled slashes (decision table)", () => {
 		["/repo", "/counter/", "/repo/counter/"],
 		["/", "/counter/", "/counter/"],
 		["/repo/", "/counter/", "/repo/counter/"],
-	])("the Pages base path %j followed by %j is %j", (pagesBase, folder, expected) => {
-		expect(normalizeBasePath(`${pagesBase}${folder}`)).toBe(expected);
-	});
+	])(
+		"the Pages base path %j followed by %j is %j",
+		(pagesBase, folder, expected) => {
+			expect(normalizeBasePath(`${pagesBase}${folder}`)).toBe(expected);
+		},
+	);
 
 	it("is stable: a normalised value is its own normal form", () => {
 		for (const value of ["/", "/repo/", "/repo/counter/", "/a-b/c_d/"]) {
@@ -163,12 +166,19 @@ describe("the return address Zalo is given", () => {
 			"/repo/counter/",
 			"https://shop.example.com/repo/counter/",
 		],
-		["https://shop.example.com", "/counter/", "https://shop.example.com/counter/"],
-	])("on %s with the base %j is %s and fits the function's list", (origin, base, expected) => {
-		const address = returnAddress({ origin }, base);
-		expect(address).toBe(expected);
-		expect(address).toMatch(FUNCTION_PATTERN);
-	});
+		[
+			"https://shop.example.com",
+			"/counter/",
+			"https://shop.example.com/counter/",
+		],
+	])(
+		"on %s with the base %j is %s and fits the function's list",
+		(origin, base, expected) => {
+			const address = returnAddress({ origin }, base);
+			expect(address).toBe(expected);
+			expect(address).toMatch(FUNCTION_PATTERN);
+		},
+	);
 
 	it("does not follow the page's own path, query or hash", () => {
 		// the page may be opened as /repo/counter/index.html or with a query: the address stays the folder
@@ -191,7 +201,10 @@ describe("the return address Zalo is given", () => {
 
 	it("is what this build's own base path gives (the tests run with the default, the root)", () => {
 		expect(
-			returnAddress({ origin: "http://127.0.0.1:5762" }, import.meta.env.BASE_URL),
+			returnAddress(
+				{ origin: "http://127.0.0.1:5762" },
+				import.meta.env.BASE_URL,
+			),
 		).toBe("http://127.0.0.1:5762/");
 	});
 });

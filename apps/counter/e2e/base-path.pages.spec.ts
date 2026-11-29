@@ -79,8 +79,7 @@ test.describe("the sign-in screen under the folder", () => {
 			.evaluateAll((nodes) =>
 				nodes.map(
 					(node) =>
-						(node as HTMLScriptElement).src ||
-						(node as HTMLLinkElement).href,
+						(node as HTMLScriptElement).src || (node as HTMLLinkElement).href,
 				),
 			);
 		expect(linked.length).toBeGreaterThanOrEqual(5);
@@ -120,7 +119,9 @@ test.describe("the sign-in screen under the folder", () => {
 			expect(answer.status(), icon.src).toBe(200);
 		}
 		for (const rel of ["icon", "apple-touch-icon"]) {
-			const link = await page.locator(`link[rel="${rel}"]`).getAttribute("href");
+			const link = await page
+				.locator(`link[rel="${rel}"]`)
+				.getAttribute("href");
 			expect(link, rel).toBe(`${FOLDER}icon.svg`);
 		}
 		if (browserName === "chromium") {
@@ -134,7 +135,12 @@ test.describe("the sign-in screen under the folder", () => {
 });
 
 test.describe("a reload stays in the counter", () => {
-	for (const hash of ["#/orders", "#/tables", "#/manager/shifts", "#/ca?ma=x"]) {
+	for (const hash of [
+		"#/orders",
+		"#/tables",
+		"#/manager/shifts",
+		"#/ca?ma=x",
+	]) {
 		test(`a reload of ${hash} keeps the folder and shows the counter`, async ({
 			page,
 		}) => {
@@ -228,9 +234,9 @@ test.describe("the service worker follows the folder", () => {
 					const keys = (
 						await Promise.all(
 							names.map(async (name) =>
-								(await (await caches.open(name)).keys()).map(
-									(entry) => new URL(entry.url).pathname,
-								),
+								(
+									await (await caches.open(name)).keys()
+								).map((entry) => new URL(entry.url).pathname),
 							),
 						)
 					).flat();
@@ -238,9 +244,7 @@ test.describe("the service worker follows the folder", () => {
 						names,
 						shell: keys.includes(`${location.pathname}index.html`),
 						assets: keys.some((key) => key.includes("/assets/")),
-						outside: keys.filter(
-							(key) => !key.startsWith(location.pathname),
-						),
+						outside: keys.filter((key) => !key.startsWith(location.pathname)),
 					};
 				}),
 			)
@@ -342,8 +346,7 @@ test.describe("security", () => {
 		const metas = page.locator('meta[http-equiv="Content-Security-Policy"]');
 		await expect(metas).toHaveCount(1);
 		const policy = (await metas.getAttribute("content")) ?? "";
-		const supabaseUrl =
-			process.env.SUPABASE_URL ?? "http://127.0.0.1:54321";
+		const supabaseUrl = process.env.SUPABASE_URL ?? "http://127.0.0.1:54321";
 		expect(policy).toBe(
 			contentSecurityPolicy([
 				originOf(supabaseUrl),
@@ -415,8 +418,7 @@ test.describe("security", () => {
 			.evaluateAll((nodes) =>
 				nodes.map(
 					(node) =>
-						(node as HTMLScriptElement).src ||
-						(node as HTMLLinkElement).href,
+						(node as HTMLScriptElement).src || (node as HTMLLinkElement).href,
 				),
 			);
 		expect(sources.length).toBeGreaterThan(1);
@@ -519,11 +521,12 @@ test.describe("security", () => {
 		}
 		// and nothing of the host's root is served: a missing asset is a 404, never the app's page
 		expect(
-			(await request.get(`${E2E_PAGES_ORIGIN}${FOLDER}assets/missing.js`))
-				.status(),
+			(
+				await request.get(`${E2E_PAGES_ORIGIN}${FOLDER}assets/missing.js`)
+			).status(),
 		).toBe(404);
-		expect((await request.get(`${E2E_PAGES_ORIGIN}/assets/x.js`)).status()).toBe(
-			404,
-		);
+		expect(
+			(await request.get(`${E2E_PAGES_ORIGIN}/assets/x.js`)).status(),
+		).toBe(404);
 	});
 });

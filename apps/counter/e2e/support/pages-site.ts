@@ -93,12 +93,7 @@ function resolveRequest(pathname: string): Resolved {
 		} catch {
 			return { kind: "missing" };
 		}
-		if (
-			text === "" ||
-			text === "." ||
-			text === ".." ||
-			/[\\/\0]/.test(text)
-		) {
+		if (text === "" || text === "." || text === ".." || /[\\/\0]/.test(text)) {
 			return { kind: "missing" };
 		}
 		decoded.push(text);
