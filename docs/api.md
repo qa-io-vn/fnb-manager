@@ -3576,7 +3576,7 @@ returns jsonb
 - **Status:** built (C08); called by the star on C03 and C19.
 - **Who may call:** a customer session, a visitor's included (`42501` otherwise).
 - **Bad input:** a null item or state is `22023`.
-- **Notes:** stars (`p_on` true) or unstars a menu item for the caller's login. Idempotent: starring a starred item or unstarring one that is not starred changes nothing. Answers `{state: "ok", refusal: null, retry_at: null, on, changed, count, max}`. Refusals `{state: "refused", refusal, retry_at, on: false, changed: false, count, max}`: `unknown_item` for any item the app's brand does not show (another brand's or tenant's, hidden, restricted, in a hidden category, unknown: one answer), `too_many` when the login has 50 already (unstarring makes room), `rate_limited` with `retry_at`. A login's calls are serialised, so two taps never pass the limit.
+- **Notes:** stars (`p_on` true) or unstars a menu item for the caller's login. Idempotent: starring a starred item or unstarring one that is not starred changes nothing. Answers `{state: "ok", refusal: null, retry_at: null, on, changed, count, max}`. Refusals `{state: "refused", refusal, retry_at, on: false, changed: false, count, max}`: `unknown_item` for any item the app's brand does not show (another brand's or tenant's, hidden, restricted, in a hidden category, unknown: one answer), `too_many` when the login has 50 already (unstarring makes room), `rate_limited` with `retry_at`. `count` is the login's count for `too_many` and null for the two other refusals (`on` is null for `rate_limited`). A login's calls are serialised, so two taps never pass the limit.
 
 #### `public.customer_send_feedback`
 

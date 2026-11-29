@@ -50,7 +50,8 @@ export type SetFavouriteAnswer =
 			/** unknown_item, too_many, rate_limited, or another the app words generally */
 			readonly refusal: string;
 			readonly retryAt: string | null;
-			readonly count: number;
+			/** how many the login has; null when the server did not count (unknown_item, rate_limited) */
+			readonly count: number | null;
 			readonly max: number;
 	  };
 
@@ -171,23 +172,25 @@ export function readFavourites(value: unknown): Favourites {
 
 export function readSetFavouriteAnswer(value: unknown): SetFavouriteAnswer {
 	const row = record(value, "favourite answer");
-	const counts = {
-		count: count(row.count, "favourite count"),
-		max: count(row.max, "favourite maximum"),
-	};
+	const max = count(row.max, "favourite maximum");
 	if (row.state === "ok")
 		return {
 			state: "ok",
 			on: row.on === true,
 			changed: row.changed === true,
-			...counts,
+			count: count(row.count, "favourite count"),
+			max,
 		};
 	if (row.state === "refused")
 		return {
 			state: "refused",
 			refusal: code(row.refusal, "favourite refusal"),
 			retryAt: optionalInstant(row.retry_at, "favourite retry"),
-			...counts,
+			count:
+				row.count === null || row.count === undefined
+					? null
+					: count(row.count, "favourite count"),
+			max,
 		};
 	return invalid("favourite state");
 }

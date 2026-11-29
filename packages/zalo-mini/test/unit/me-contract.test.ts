@@ -158,6 +158,24 @@ describe("favourites", () => {
 	});
 
 	it("reads the refusal of the 51st, of an unknown item and of too many calls", () => {
+		// the server counts only for the limit's refusal
+		expect(
+			readSetFavouriteAnswer({
+				state: "refused",
+				refusal: "unknown_item",
+				retry_at: null,
+				on: false,
+				changed: false,
+				count: null,
+				max: 50,
+			}),
+		).toEqual({
+			state: "refused",
+			refusal: "unknown_item",
+			retryAt: null,
+			count: null,
+			max: 50,
+		});
 		for (const refusal of ["too_many", "unknown_item", "rate_limited"]) {
 			expect(
 				readSetFavouriteAnswer({

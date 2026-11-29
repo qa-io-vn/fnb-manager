@@ -132,13 +132,14 @@ export function createMeWorld(
 	const setFavourite = (item: unknown, on: unknown) => {
 		if (typeof item !== "string" || !UUID.test(item) || typeof on !== "boolean")
 			return invalid();
+		// as the server answers: it counts only for the limit's refusal
 		const refused = (refusal: string) => ({
 			state: "refused",
 			refusal,
 			retry_at: null,
 			on: false,
 			changed: false,
-			count: favourites.length,
+			count: refusal === "too_many" ? favourites.length : null,
 			max: FAVOURITES_MAX,
 		});
 		const at = favourites.findIndex((entry) => entry.itemId === item);

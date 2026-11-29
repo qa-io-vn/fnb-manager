@@ -6,16 +6,21 @@
 // pnpm zalo:dev --live on a synthetic tenant and moves the order from the database as the counter would, so the
 // screen follows every state. Synthetic tenants only (zalo-it-ordering-<hex>), removed afterwards; no iPOS, no Zalo.
 import { randomUUID } from "node:crypto";
+import { readCustomerHome } from "@fnb/zalo-mini/loyalty";
 import {
 	readCallAnswer,
 	readCancelAnswer,
 	readCartCheck,
+	readFavourites,
 	readMenu,
 	readMenuVersion,
+	readMyFeedback,
 	readOrderAnswer,
 	readOrderList,
 	readPickupChangeAnswer,
 	readPlaceAnswer,
+	readSendFeedbackAnswer,
+	readSetFavouriteAnswer,
 	readStampCard,
 	readTableAnswer,
 	readTakeawaySlots,
@@ -129,6 +134,146 @@ test.describe("the wire contract and the server's refusals", () => {
 	test.afterEach(async () => {
 		await fixture?.cleanup();
 		fixture = null;
+	});
+
+	// C08 (ADR-076): what Tôi reads and writes, against the real functions. Integration of the wire contract (the
+	// app's readers on the server's answers), a decision table of the store's information (nothing set, then
+	// everything), and the security cases only the server can prove: an item of no brand is one refusal, a feedback
+	// with markup is kept as text, another customer reads none of it.
+	test("C08: the store's information, the favourites and the feedback read with the app's readers; another customer sees none", async () => {
+		if (fixture === null) throw new Error("no fixture");
+		const f = fixture;
+		const menu = f.menu();
+		const [customer, other] = f.customers;
+		if (customer === undefined || other === undefined)
+			throw new Error("no customers");
+		const home = (tx: Sql) =>
+			ONE<unknown>(tx`select public.customer_home() as r`).then(
+				readCustomerHome,
+			);
+		const bare = await f.asCustomer(customer, home);
+		expect(bare.stores[0]).toMatchObject({
+			code: f.storeCode,
+			contactPhone: null,
+			wifi: null,
+			seller: null,
+		});
+		// the store's owner tells its customers how to reach it
+		const national = `0${"900000321"}`;
+		const saved = await f.asStaff(
+			(tx) =>
+				ONE<{ state: string }>(
+					tx`select public.manager_set_store_info(${f.storeId}::uuid, ${tx.json(
+						{
+							contact_phone: national,
+							wifi_name: "Quan-IT",
+							wifi_password: "mat khau <b>",
+							seller_name: "Hộ kinh doanh IT",
+							seller_registration_no: "0100000000-001",
+							seller_address: "1 Đường IT",
+						},
+					)}) as r`,
+				),
+			f.ownerId,
+		);
+		expect(saved.state).toBe("saved");
+		const told = await f.asCustomer(customer, home);
+		expect(told.stores[0]).toMatchObject({
+			contactPhone: `+84${national.slice(1)}`,
+			wifi: { name: "Quan-IT", password: "mat khau <b>" },
+			seller: {
+				name: "Hộ kinh doanh IT",
+				registrationNo: "0100000000-001",
+				address: "1 Đường IT",
+			},
+		});
+
+		const hostile = '<img src=x onerror="alert(1)">Ồn\nquá';
+		await f.asCustomer(customer, async (tx) => {
+			const star = (item: string, on: boolean) =>
+				ONE<unknown>(
+					tx`select public.customer_set_favourite(${item}::uuid, ${on}) as r`,
+				).then(readSetFavouriteAnswer);
+			expect(await star(menu.coffee, true)).toEqual({
+				state: "ok",
+				on: true,
+				changed: true,
+				count: 1,
+				max: 50,
+			});
+			expect(await star(menu.coffee, true)).toMatchObject({
+				state: "ok",
+				changed: false,
+				count: 1,
+			});
+			// an item the brand does not show: a size's id is no item
+			expect(await star(menu.coffeeM, true)).toMatchObject({
+				state: "refused",
+				refusal: "unknown_item",
+				count: null,
+			});
+			const list = readFavourites(
+				await ONE<unknown>(tx`select public.customer_favourites() as r`),
+			);
+			expect(
+				list.items.map((item) => [item.itemId, item.name, item.shown]),
+			).toEqual([[menu.coffee, "Cà phê sữa", true]]);
+			const send = (body: Record<string, unknown>) =>
+				ONE<unknown>(
+					tx`select public.customer_send_feedback(${tx.json(body)}) as r`,
+				).then(readSendFeedbackAnswer);
+			const requestId = randomUUID();
+			const body = {
+				request_id: requestId,
+				store: f.storeCode,
+				text: hostile,
+				rating: 5,
+				order: null,
+			};
+			const sent = await send(body);
+			if (sent.state !== "sent") throw new Error(`refused: ${sent.refusal}`);
+			expect(sent.feedback).toMatchObject({
+				store: f.storeCode,
+				status: "new",
+				text: hostile,
+				rating: 5,
+				orderNo: null,
+				answer: null,
+			});
+			expect(await send(body)).toMatchObject({ state: "sent", replayed: true });
+			expect(
+				await send({
+					...body,
+					request_id: randomUUID(),
+					text: "x".repeat(501),
+				}),
+			).toMatchObject({ state: "refused", refusal: "text_invalid" });
+			expect(
+				await send({ ...body, request_id: randomUUID(), rating: 6 }),
+			).toMatchObject({ state: "refused", refusal: "rating_invalid" });
+			const mine = readMyFeedback(
+				await ONE<unknown>(tx`select public.customer_my_feedback() as r`),
+			);
+			expect(mine.feedback.map((entry) => entry.text)).toEqual([hostile]);
+			expect(mine).toMatchObject({
+				leftToday: 2,
+				nextAt: null,
+				maxLength: 500,
+			});
+		});
+		// another customer of the same brand reads neither
+		await f.asCustomer(other, async (tx) => {
+			expect(
+				readFavourites(
+					await ONE<unknown>(tx`select public.customer_favourites() as r`),
+				),
+			).toMatchObject({ items: [], count: 0 });
+			expect(
+				readMyFeedback(
+					await ONE<unknown>(tx`select public.customer_my_feedback() as r`),
+				).feedback,
+			).toEqual([]);
+		});
 	});
 
 	test("every answer reads with the app's readers, and an order goes through every state from the database", async () => {
