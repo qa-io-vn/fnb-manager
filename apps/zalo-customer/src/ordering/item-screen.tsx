@@ -25,6 +25,7 @@ import {
 	noteProblem,
 	selectionProblem,
 } from "./cart";
+import { StarNoteLine, StarToggle, useFavourites } from "./favourites";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import { FlowBack, MenuIcon, Problem } from "./parts";
@@ -49,6 +50,7 @@ function ItemView({
 	const navigate = useNavigate();
 	const location = useLocation();
 	const { add, replace, cart, fulfilment } = useOrdering();
+	const favourites = useFavourites();
 	const lineKey = (location.state as ItemLocationState | null)?.lineKey;
 	const editing = cart.lines.find((line) => line.key === lineKey) ?? null;
 	const groups = useMemo(() => groupsOf(item, menu.optionGroups), [item, menu]);
@@ -152,8 +154,16 @@ function ItemView({
 							</span>
 						) : null}
 					</div>
-					<PriceText amount={unit} size="lead" testId="item-price" />
+					<div className="flex shrink-0 items-center gap-1">
+						<PriceText amount={unit} size="lead" testId="item-price" />
+						<StarToggle
+							name={item.name}
+							on={favourites.starred.has(item.id)}
+							onToggle={() => favourites.toggle(item.id)}
+						/>
+					</div>
 				</div>
+				<StarNoteLine note={favourites.note} />
 				{item.description === null ? null : (
 					<p className="text-[13px] text-ink-muted">{item.description}</p>
 				)}

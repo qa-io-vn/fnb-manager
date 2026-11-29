@@ -1,26 +1,20 @@
-import { kitButton, StatusPill, useI18n } from "@fnb/zalo-mini/react";
+import { kitButton, PinBadge, StatusPill, useI18n } from "@fnb/zalo-mini/react";
 import { useNavigate } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
 import { LegalButtons } from "../legal/legal-popups";
 import { Failed } from "../ui";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { PageActions } from "./inbox-bell";
+import { pinText } from "./me";
 import { closedKind } from "./order-view";
 import { useOrdering } from "./ordering-data";
-import {
-	BagIcon,
-	ChevronRight,
-	MenuIcon,
-	ScanIcon,
-	StarIcon,
-	TableIcon,
-} from "./parts";
+import { ChevronRight } from "./parts";
 import { useStampCard } from "./stamp-card";
 import { ClosedState, useTableScan } from "./states";
 import { preOrderOpen } from "./takeaway";
 
-// C01 Trang chủ of the ordering build (design spec 6.2): the greeting with the table the server named for the
-// scanned QR, two tiles (order at the table, or scan its code; takeaway "Mang đi · Hẹn giờ lấy" where the store offers
+// C01 Trang chủ of the ordering build (design v2): the greeting card (the hello line, the brand's answer line, which a
+// copy pack words, the table the server named for the scanned QR as a pin badge, and the line under it), two tiles (order at the table, or scan its code; takeaway "Mang đi · Hẹn giờ lấy" where the store offers
 // it to a build that pays online (D7, C17), else the menu), the stamp card's progress and the shop's legal texts. No
 // price on this screen. The points programme stays reachable from Tích điểm. Closed (C15), a store that books the next
 // morning offers "Hẹn lấy món sáng mai" first. Above the hero, PageActions holds the bell with the unread count, which
@@ -31,28 +25,42 @@ function Hero() {
 	const { session } = useCustomerData();
 	const { table } = useOrdering();
 	const name = session?.customer.displayName ?? null;
-	const greeting =
-		table?.state === "ok"
-			? t("ordering.helloTable", { table: table.label })
-			: name === null
-				? t("ordering.hello")
-				: t("ordering.helloName", { name });
+	const seated = table?.state === "ok" ? table : null;
 	return (
 		<header
-			className="flex min-h-36 flex-col justify-end gap-2 rounded-card bg-accent p-5 text-accent-ink shadow-card"
+			className="flex min-h-36 items-center gap-3 rounded-panel bg-hero p-5 text-hero-ink"
 			data-testid="brand-hero"
 		>
-			<h1
-				className="text-[24px] font-bold leading-tight"
-				data-testid="greeting"
-			>
-				{greeting}
-			</h1>
-			<p className="text-[15px]">
-				{table?.state === "ok"
-					? t("ordering.heroLineTable")
-					: t("ordering.heroLine")}
-			</p>
+			<div className="flex min-w-0 flex-1 flex-col gap-1.5">
+				<h1 className="flex flex-col" data-testid="greeting">
+					<span className="font-hand text-[20px] leading-tight">
+						{name === null
+							? t("ordering.hello")
+							: t("ordering.helloName", { name })}
+					</span>{" "}
+					<span
+						className="font-display text-[34px] leading-[1.05] font-extrabold break-words"
+						data-testid="greeting-answer"
+					>
+						{t("ordering.answer")}
+					</span>
+				</h1>
+				<p className="text-[14px] leading-snug" data-testid="hero-line">
+					{seated === null
+						? t("ordering.heroLine")
+						: t("ordering.heroLineTable", { table: seated.label })}
+				</p>
+			</div>
+			{seated === null ? null : (
+				<PinBadge
+					tone="light"
+					size={60}
+					testId="table-pin"
+					{...(pinText(seated.label) === null
+						? {}
+						: { text: pinText(seated.label) ?? "" })}
+				/>
+			)}
 		</header>
 	);
 }
@@ -71,7 +79,7 @@ function Tiles() {
 				: t("ordering.tileTableSub", { table: table.label, area: table.area })
 			: t("ordering.tileScan");
 	const tile =
-		"flex min-h-28 flex-col items-start justify-between gap-2 rounded-card border-card border-line/60 bg-surface-raised p-4 text-left shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+		"flex min-h-[76px] flex-col items-start justify-start gap-2 rounded-card border-card border-line/60 bg-surface-raised p-4 text-left shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 	return (
 		<>
 			<div className="grid grid-cols-2 gap-3">
@@ -84,9 +92,6 @@ function Tiles() {
 					data-testid="home-tile-table"
 					data-state={table?.state === "ok" ? "table" : "scan"}
 				>
-					<span className="text-highlight">
-						{table?.state === "ok" ? <TableIcon /> : <ScanIcon />}
-					</span>
 					<span className="flex flex-col gap-0.5">
 						<span className="text-[15px] font-bold text-ink">
 							{t("ordering.tileTable")}
@@ -107,9 +112,6 @@ function Tiles() {
 						}}
 						data-testid="home-tile-takeaway"
 					>
-						<span className="text-highlight">
-							<BagIcon />
-						</span>
 						<span className="flex flex-col gap-0.5">
 							<span className="text-[15px] font-bold text-ink">
 								{t("ordering.tileTakeaway")}
@@ -126,9 +128,6 @@ function Tiles() {
 						onClick={() => navigate("/thuc-don")}
 						data-testid="home-tile-menu"
 					>
-						<span className="text-highlight">
-							<MenuIcon />
-						</span>
 						<span className="flex flex-col gap-0.5">
 							<span className="text-[15px] font-bold text-ink">
 								{t("ordering.tileMenu")}
@@ -165,49 +164,39 @@ function StampStrip() {
 		<button
 			type="button"
 			onClick={() => navigate("/the-thanh-vien")}
-			className="flex items-center gap-3 rounded-card border-card border-line/60 bg-surface-raised p-4 text-left shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+			className="flex flex-col gap-1 rounded-card border-card border-line/60 bg-surface-raised px-4 py-3 text-left shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 			data-testid="loyalty-strip"
 			data-stamps={card.stamps}
 			data-total={card.stampsPerReward}
 		>
-			<span
-				aria-hidden="true"
-				className="flex size-12 shrink-0 items-center justify-center rounded-full bg-badge text-badge-ink"
-			>
-				<StarIcon />
-			</span>
-			<span className="flex min-w-0 flex-1 flex-col gap-1">
+			<span className="flex items-center justify-between gap-3">
 				<span className="text-[15px] font-bold text-ink">
 					{t("stampStrip.title")}
 				</span>
-				<span className="text-[13px] text-ink">
-					{card.rewards.length > 0
-						? t("stampStrip.full", { reward: card.rewardName })
-						: t("stampStrip.left", {
-								stamps: card.stamps,
-								total: card.stampsPerReward,
-								left,
-							})}
-				</span>
-				<span
-					role="progressbar"
-					aria-label={t("stampStrip.title")}
-					aria-valuemin={0}
-					aria-valuemax={card.stampsPerReward}
-					aria-valuenow={card.stamps}
-					aria-valuetext={t("stampStrip.progress", {
-						stamps: card.stamps,
-						total: card.stampsPerReward,
-					})}
-					className="h-2 overflow-hidden rounded-full bg-surface-sunken"
-				>
-					<span
-						className="block h-full rounded-full bg-accent"
-						style={{ width: `${percent}%` }}
-					/>
-				</span>
+				<ChevronRight />
 			</span>
-			<ChevronRight />
+			<span className="text-[13px] text-ink-muted">
+				{card.rewards.length > 0
+					? t("stampStrip.full", { reward: card.rewardName })
+					: t("stampStrip.left", { total: card.stampsPerReward, left })}
+			</span>
+			<span
+				role="progressbar"
+				aria-label={t("stampStrip.title")}
+				aria-valuemin={0}
+				aria-valuemax={card.stampsPerReward}
+				aria-valuenow={card.stamps}
+				aria-valuetext={t("stampStrip.progress", {
+					stamps: card.stamps,
+					total: card.stampsPerReward,
+				})}
+				className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken"
+			>
+				<span
+					className="block h-full rounded-full bg-accent"
+					style={{ width: `${percent}%` }}
+				/>
+			</span>
 		</button>
 	);
 }

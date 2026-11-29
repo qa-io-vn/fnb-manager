@@ -150,6 +150,52 @@ export interface DemoSettings {
 	readonly offers: boolean;
 	/** C13: the stamp card holds one reward from the start (`?reward=1`), as after nine drinks */
 	readonly reward: boolean;
+	/**
+	 * C08: what store mau-1 tells its customers (ADR-076). Everything by default; `?info=none` for a store that set
+	 * nothing, or a list such as `?info=phone,open_wifi` (phone, wifi, open_wifi for a network without a password,
+	 * seller, booking).
+	 */
+	readonly storeInfo: readonly DemoStoreInfo[];
+}
+
+export const DEMO_STORE_INFO = [
+	"phone",
+	"wifi",
+	"open_wifi",
+	"seller",
+	"booking",
+] as const;
+export type DemoStoreInfo = (typeof DEMO_STORE_INFO)[number];
+const DEMO_STORE_INFO_DEFAULT: readonly DemoStoreInfo[] = [
+	"phone",
+	"wifi",
+	"seller",
+	"booking",
+];
+// the synthetic number of the demo store, put together here so that no phone-shaped literal sits in the source
+const VN = "+84";
+export const DEMO_STORE_PHONE = `${VN}900000321`;
+export const DEMO_WIFI = { name: "QuanMau-Khach", password: "camonban2026" };
+export const DEMO_SELLER = {
+	name: "Hộ kinh doanh Quán Mẫu",
+	registration_no: "0100000000-001",
+	address: "12 Đường Số 1, Phường Mẫu, Thành phố Mẫu",
+};
+
+/** The keys customer_home adds to a store, each only when the store set it. */
+export function demoStoreInfo(
+	info: readonly DemoStoreInfo[],
+): Record<string, unknown> {
+	return {
+		...(info.includes("phone") ? { contact_phone: DEMO_STORE_PHONE } : {}),
+		...(info.includes("wifi")
+			? { wifi: DEMO_WIFI }
+			: info.includes("open_wifi")
+				? { wifi: { name: DEMO_WIFI.name, password: null } }
+				: {}),
+		...(info.includes("seller") ? { seller: DEMO_SELLER } : {}),
+		...(info.includes("booking") ? { booking: { answer_minutes: 30 } } : {}),
+	};
 }
 
 export const DEMO_DEFAULTS: DemoSettings = {
@@ -174,6 +220,7 @@ export const DEMO_DEFAULTS: DemoSettings = {
 	takeaway: false,
 	offers: true,
 	reward: false,
+	storeInfo: DEMO_STORE_INFO_DEFAULT,
 };
 
 const MAX_DEMO_DELAY_MS = 10_000;
@@ -238,6 +285,12 @@ export function demoSettingsFrom(search: string): DemoSettings {
 		takeaway: params.get("takeaway") === "on",
 		offers: params.get("offers") !== "none",
 		reward: params.get("reward") === "1",
+		storeInfo:
+			params.get("info") === null
+				? DEMO_STORE_INFO_DEFAULT
+				: DEMO_STORE_INFO.filter((name) =>
+						(params.get("info") ?? "").split(",").includes(name),
+					),
 	};
 }
 
@@ -1404,11 +1457,15 @@ export function createDemoWorld(
 					),
 				},
 		stores: settings.stores
-			? DEMO_STORES.map((store) =>
-					staffStore(store.code)
+			? DEMO_STORES.map((store) => ({
+					...(staffStore(store.code)
 						? { ...store, confirmation: "staff", counter_claims: true }
-						: store,
-				)
+						: store),
+					// C08: only the first store tells its customers anything
+					...(store.code === DEMO_STORES[0].code
+						? demoStoreInfo(settings.storeInfo)
+						: {}),
+				}))
 			: [],
 		menu: DEMO_MENU,
 	});

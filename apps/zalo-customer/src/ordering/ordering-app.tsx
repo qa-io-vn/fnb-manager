@@ -87,6 +87,22 @@ const CompanyHubScreen = lazyScreen(
 	() => import("./saved-companies"),
 	(m) => m.CompanyHubScreen,
 );
+const FavouritesScreen = lazyScreen(
+	() => import("./favourites-screen"),
+	(m) => m.FavouritesScreen,
+);
+const FeedbackScreen = lazyScreen(
+	() => import("./feedback-screen"),
+	(m) => m.FeedbackScreen,
+);
+const SellerScreen = lazyScreen(
+	() => import("./seller-screen"),
+	(m) => m.SellerScreen,
+);
+const SettingsScreen = lazyScreen(
+	() => import("./settings-route"),
+	(m) => m.OrderingSettingsScreen,
+);
 const WalletScreen = lazyScreen(
 	() => import("../wallet/wallet-screen"),
 	(m) => m.WalletScreen,
@@ -150,6 +166,15 @@ export const orderingRoutes: readonly MiniAppRoute[] = [
 	{ path: "/ma-thanh-vien", activeTab: null, element: <MemberCodeScreen /> },
 	{ path: "/yeu-cau-cua-ban", activeTab: null, element: <MyRequestsScreen /> },
 	{ path: "/the-thanh-vien/diem", activeTab: null, element: <WalletScreen /> },
+	// C08: the favourites, the feedback, the seller's information and the settings, each reached from Tôi
+	{ path: "/mon-yeu-thich", activeTab: null, element: <FavouritesScreen /> },
+	{ path: "/gop-y", chrome: "flow", element: <FeedbackScreen /> },
+	{
+		path: "/thong-tin-nguoi-ban",
+		activeTab: null,
+		element: <SellerScreen />,
+	},
+	{ path: "/cai-dat", activeTab: null, element: <SettingsScreen /> },
 	// the loyalty routes the ordering build keeps as they are (the store page, joining, claims, rewards, vouchers)
 	{ path: "/cua-hang/:code", activeTab: null, element: <StoreScreen /> },
 	{ path: "/tham-gia", activeTab: null, element: <JoinFlow /> },

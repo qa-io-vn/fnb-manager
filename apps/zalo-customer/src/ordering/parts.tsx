@@ -200,3 +200,22 @@ export function FlowBack({ to }: { readonly to?: string }) {
 export function clock(iso: string): string {
 	return shownTime(Date.parse(iso)).slice(0, 5);
 }
+
+export const WifiIcon = () => (
+	<Icon path="M2.5 9a14 14 0 0 1 19 0M6 12.7a9 9 0 0 1 12 0M9.3 16.2a4 4 0 0 1 5.4 0M12 19.5h.01" />
+);
+export const PhoneIcon = () => (
+	<Icon path="M6.5 3.5h3l1.5 4-2 1.5a11 11 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A15.5 15.5 0 0 1 4.5 5.500a2 2 0 0 1 2-2z" />
+);
+export const ChatIcon = () => (
+	<Icon path="M4.5 5.5h15v11h-8l-4 3.500v-3.500h-3zM8.5 9.500h7M8.5 12.500h4.5" />
+);
+export const GearIcon = () => (
+	<Icon path="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.500l1.700 1.700M16.8 16.8l1.700 1.700M5.5 18.500l1.700-1.700M16.8 7.2l1.700-1.700" />
+);
+export const InfoIcon = () => (
+	<Icon path="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.500M12 7.500h.01" />
+);
+export const PersonIcon = () => (
+	<Icon path="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" />
+);

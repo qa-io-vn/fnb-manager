@@ -25,6 +25,13 @@ import type {
 	RequestInvoiceAnswer,
 	SavedCompany,
 } from "./invoice-contract";
+import type {
+	Favourites,
+	FeedbackInput,
+	MyFeedback,
+	SendFeedbackAnswer,
+	SetFavouriteAnswer,
+} from "./me-contract";
 import {
 	type AppliedOffer,
 	type ClaimAnswer,
@@ -594,6 +601,14 @@ export interface OrderingClient {
 		policyVersion: string,
 		shownAt: string,
 	): Promise<StartMarketingAnswer>;
+	/** C19: the menu items the login starred, the most recent first (no price: the menu gives it) */
+	favourites(): Promise<Favourites>;
+	/** the star on C03 and C19: stars or unstars an item; idempotent, at most 50 a login */
+	setFavourite(itemId: string, on: boolean): Promise<SetFavouriteAnswer>;
+	/** C18: sends a store a feedback (one request id per sending; at most 3 in 24 hours) */
+	sendFeedback(input: FeedbackInput): Promise<SendFeedbackAnswer>;
+	/** C18: the customer's own feedback with the store's answers, and how many more may be sent now */
+	myFeedback(): Promise<MyFeedback>;
 }
 
 type Row = Readonly<Record<string, unknown>>;
