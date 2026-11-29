@@ -144,3 +144,33 @@ export const LogoutIcon = (p: P) => (
 		<path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h9" />
 	</Icon>
 );
+export const GiftIcon = (p: P) => (
+	<Icon {...p}>
+		<rect x="4" y="9" width="16" height="11" rx="1.5" />
+		<path d="M3 9h18M12 9v11M12 9c-2-4-6-4-6-1.5S9 9 12 9zM12 9c2-4 6-4 6-1.5S15 9 12 9z" />
+	</Icon>
+);
+export const UpgradeIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M8 20h8l1.5-10h-11zM12 3v4M9.5 5.5L12 3l2.5 2.5" />
+	</Icon>
+);
+export const PercentIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M18 6L6 18" />
+		<circle cx="7.5" cy="7.5" r="2.5" />
+		<circle cx="16.5" cy="16.5" r="2.5" />
+	</Icon>
+);
+export const TagIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M4 4h7l9 9-7 7-9-9z" />
+		<circle cx="8.5" cy="8.5" r="1.5" />
+	</Icon>
+);
+export const CopyIcon = (p: P) => (
+	<Icon {...p}>
+		<rect x="8" y="8" width="12" height="12" rx="2" />
+		<path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+	</Icon>
+);

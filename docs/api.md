@@ -3468,7 +3468,77 @@ returns jsonb
 - **Bad input:** a code over 64 characters is `22023`.
 - **Notes:** claims a promo code of the caller's app's brand. The code is read without its spaces and hyphens and in upper case (4 to 32 ASCII letters and digits; a Vietnamese mark is not a code) and found by its keyed hash under the code's row lock. Answers `{state: "claimed", refusal: null, replayed, voucher, retry_at: null, minutes: null}` or `{state: "refused", refusal, replayed: false, voucher: null, retry_at, minutes}`. Refusals: `invalid` for an unknown, malformed, foreign (another brand's or tenant's), not yet or no longer valid, used-up (its total limit) or switched-off code, or one of an offer that is off or ended, always the same answer, each one miss of the guessing lock; `locked` while the caller (10 misses in 15 minutes) or the tenant (1,000) is locked, with when it ends and the whole minutes left (the miss that locks answers `locked` too, and raises `code_guessing_lockout` for the owners and managers); `used` past the code's limit per login or the offer's per customer when no voucher the code gave is still live. A second claim of a code whose voucher is still live answers that voucher with `replayed: true`. A claim issues one voucher (`source: "code"`) and counts one claim of the code.
 
-The internal functions are for the server only (no API role): `app.promo_code_create(coupon, code, label, starts_at, ends_at, total_limit, per_login_limit)` (a code of a native offer; `22023` for a loyalty reward or a malformed code, `23505` when the brand has it; S13 will wrap it), `app.offer_voucher_issue(coupon, login, source, promo_code, at)`, `app.order_voucher_terms(voucher, login, brand, store, priced, at)` (the voucher's refusals in their order, else the discount), `app.order_voucher_discount(coupon, lines)` (the reward kinds' pricing), `app.vouchers_on_cancel` and `app.vouchers_on_completion` (from `app.order_after_cancel` and `app.order_after_completion`), `app.coupon_window_open(coupon, timezone, at)` and `app.promo_code_normalize(code)`.
+The internal functions are for the server only (no API role): `app.promo_code_create(coupon, code, label, starts_at, ends_at, total_limit, per_login_limit)` (a code of a native offer; `22023` for a loyalty reward or a malformed code, `23505` when the brand has it; S13 wraps it: [`manager_create_promo_code`](#publicmanager_create_promo_code)), `app.offer_voucher_issue(coupon, login, source, promo_code, at)`, `app.order_voucher_terms(voucher, login, brand, store, priced, at)` (the voucher's refusals in their order, else the discount), `app.order_voucher_discount(coupon, lines)` (the reward kinds' pricing), `app.vouchers_on_cancel` and `app.vouchers_on_completion` (from `app.order_after_cancel` and `app.order_after_completion`), `app.coupon_window_open(coupon, timezone, at)` and `app.promo_code_normalize(code)`.
+
+### 3.33 The managers' offers (S13, ADR-075)
+
+Migration `manager_offers` (2026-11-29) adds S13 "Ưu đãi" (`/quan-ly/uu-dai` in the counter web app; GA-134, GA-135): owners and managers with every store list a brand's native offers (section 3.32) with their state, usage and codes, save drafts, switch approved offers on and off, and make promo codes; only an owner with every store approves a draft. The approval rule is the catalogue's (`app.guard_coupon_terms`), unchanged: decision K9/D6 (a manager approving) is the owner's. Every write is rate limited through `app.code_attempts` (every call counts): `manager_offer_write` 60 a caller and 600 a tenant in 15 minutes for drafts, switches and approvals, `manager_promo_code` 20 and 200 for codes, each then locked for 15 minutes. Tests: pgTAP `314_manager_offers_access.sql`, `315_manager_offer_drafts.sql`, `316_manager_offer_states.sql`, `317_manager_promo_codes.sql`, rows in `47`, `120`, `170`; `counter:integration/manager-offers`; `counter:e2e/offers-managers`.
+
+An offer as S13 answers it: `{id, name, description, kind, percent, amount, max_amount, min_bill, items, excluded, window, valid_from, valid_until, valid_days, per_customer, stores, status, state, started, created_at, created_by_name, approved_at, approved_by_name, usage, codes, codes_total}`. `items` and `excluded` are `[{id, name}]` of the brand's menu; `window` is `{days, from, to}` as in section 3.32, or null; `stores` is `[{id, name}]`, or null for every store of the brand; `status` is the catalogue's (`draft`, `approved`, `active`, `retired`); `state` is what the page groups by on the tenant's day: `expired` (retired, or past `valid_until`, whatever the status), `draft` (waiting for the owner), `running` (active) or `off` (approved and switched off); `started` is false while a running offer's `valid_from` is ahead. `created_by_name` and `approved_by_name` are the roster's name, else the person's Zalo sign-in's in the tenant (an owner is named too), null when none is known. `usage` is `{issued, available, held, used, used_week, holders}`: vouchers not void, live and available, held by an open order, used, used since Monday 00:00 of the tenant's week, and the customers holding a live or held one. `codes` are the newest 50: `{id, label, starts_at, ends_at, total_limit, per_login_limit, claimed, active, state, created_at}` with `state` `off`, `ended`, `used_up`, `scheduled` or `live` at the instant; never the code nor its hash; `codes_total` counts them all.
+
+A refused write answers `{state: "refused", refusal, field, replayed: false, retry_at, …}`: `field` names the field of the body the form marks (null for a refusal about the whole offer), `retry_at` says when a rate limit ends.
+
+#### `public.manager_offers`
+
+```sql
+public.manager_offers(p_store uuid)
+returns jsonb
+```
+
+- **Status:** built (S13, migration `manager_offers`); called by `apps/counter` (Quản lý → Ưu đãi).
+- **Who may call:** an owner or a manager with every store of the store's tenant (`42501` otherwise, an unknown store too: a manager of some stores, staff, a viewer, another tenant, a customer).
+- **Bad input:** a store of no brand is `22023`.
+- **Notes:** the native offers of the brand that holds the store: `{now, today, brand: {id, name}, may_approve, cap_percent, weekly_cap, counts: {running, draft, off, expired}, stores, menu, offers}`. `may_approve` is true for an owner with every store; `cap_percent` is the legal cap today (50); `weekly_cap` the promotional Zalo messages a customer gets at most in 7 days (2, the channel policy's); `stores` the brand's stores and `menu` its items that are not restricted (`[{id, name, category}]`), the form's choices; `offers` running first, then drafts, off and expired, newest first, at most 200 (the counts cover them all). A loyalty programme's rewards are not listed (the web edits them). A read: it writes nothing.
+
+#### `public.manager_create_offer`
+
+```sql
+public.manager_create_offer(p_store uuid, p_offer jsonb)
+returns jsonb
+```
+
+- **Status:** built (S13 "+ Tạo ưu đãi mới", GA-135); called by the draft form.
+- **Who may call:** an owner or a manager with every store (`42501` otherwise).
+- **Bad input:** a body that is not a JSON object, without a `request_id` (a UUID), or a store of no brand, is `22023`.
+- **Notes:** saves a draft of the store's brand: `{request_id, kind, name, description, percent, max_amount, amount, min_bill, items, excluded, valid_from, valid_until, valid_days, per_customer, window: {days, from, to}, stores}`. Always a draft, whoever saves it (the owner approves it with [`manager_approve_offer`](#publicmanager_approve_offer)). Only the kind's own fields are read: `percent` (1 to 100, at most the legal cap) and an optional `max_amount` for `percent_off`; `amount` for `amount_off`, at most the cap times `min_bill`, which must be above 0; `items` (1 to 50 of the brand's menu; required for `free_item` and `free_upgrade`, none for a discount of the whole order) and, for a discount, `excluded` (up to 100, never one of `items`). Amounts are whole đồng up to 100,000,000; `name` 1 to 120 characters on one line; `description` up to 500 (line breaks allowed); `valid_from` and `valid_until` days (`YYYY-MM-DD`; the last day today or later and not before the first); `valid_days` 1 to 365 (30 when absent); `per_customer` 1 to 100 or null; `window` 1 to 7 distinct ISO days with `from` (`HH:MM`) before `to` (`HH:MM` or `24:00`); `stores` 1 to 50 of the brand's, or null for every store. Answers `{state: "created", refusal: null, field: null, replayed, retry_at: null, offer}`; the same `request_id` again answers the first draft with `replayed: true`. Refusals, the first problem in the form's order: `invalid` (the field's value), `cap` (`percent` or `amount`), `min_bill_required`, `items_required`, `not_in_menu` (`items`, `excluded`), `overlap` (`excluded`), `dates` (`valid_until`), `not_in_brand` (`stores`), `rate_limited` with `retry_at`.
+
+#### `public.manager_switch_offer`
+
+```sql
+public.manager_switch_offer(p_offer uuid, p_on boolean)
+returns jsonb
+```
+
+- **Status:** built (S13's switch); called by the card's switch (switching off asks first on the page).
+- **Who may call:** an owner or a manager with every store of the offer's tenant (`42501` otherwise, an unknown offer too).
+- **Bad input:** a loyalty programme's reward, or `p_on` null, is `22023`.
+- **Notes:** turns an approved native offer on (`running`: customers see it, claim its codes and use their vouchers) or off (`off`: customers keep their vouchers, unusable until it is on again; its codes answer `invalid`). Answers `{state, refusal: null, field: null, replayed, retry_at: null, offer}`; the state it has already is a replay. Refusals: `needs_approval` (a draft), `expired` (past its last day or retired), `rate_limited` with `retry_at`. Switching never records an approval: the owner's stays.
+
+#### `public.manager_approve_offer`
+
+```sql
+public.manager_approve_offer(p_offer uuid)
+returns jsonb
+```
+
+- **Status:** built (S13 "Duyệt"); called by the owner's card of a draft.
+- **Who may call:** an owner with every store of the offer's tenant (`42501` for everyone else, a manager with every store included, and for an unknown offer).
+- **Bad input:** a loyalty programme's reward is `22023`.
+- **Notes:** a draft becomes approved and stays off (`state: "off"`), switched on afterwards with [`manager_switch_offer`](#publicmanager_switch_offer); `app.guard_coupon_terms` records the owner and the time (`approved_by_name`, `approved_at`). An offer already approved answers its state with `replayed: true`. Refusals: `expired`, `rate_limited` with `retry_at`. A manager's later change of an approved offer's terms through the catalogue sends it back to draft, as before.
+
+#### `public.manager_create_promo_code`
+
+```sql
+public.manager_create_promo_code(p_offer uuid, p_code jsonb)
+returns jsonb
+```
+
+- **Status:** built (S13 "Tạo mã", GA-067); called by the codes dialog of a card.
+- **Who may call:** an owner or a manager with every store of the offer's tenant (`42501` otherwise, an unknown offer too).
+- **Bad input:** a loyalty programme's reward, or a body that is not a JSON object, is `22023`.
+- **Notes:** makes a promo code of a native offer that has not expired (a draft's or an offer's that is off works once it runs): `{code, label, starts_at, ends_at, total_limit, per_login_limit}`. `code` is optional: 4 to 32 ASCII letters and digits once spaces and hyphens are taken out and the letters put in upper case, as customers type it (section 3.32); without one the server makes 8 characters drawn uniformly from 31 that cannot be mistaken for one another (A to Z without I, L, O; 2 to 9). `label` 1 to 80 characters on one line (managers only see it); `starts_at` and `ends_at` ISO instants with their offset, the end after now and after the start; `total_limit` 1 to 1,000,000 or null; `per_login_limit` 1 to 100 (1 when absent). Answers `{state: "created", refusal: null, field: null, replayed: false, retry_at: null, code, promo}`: **the only answer that ever holds the code**, kept from then on as its keyed hash (`app.promo_code_create`); `promo` is the code as the list shows it. Refusals `{…, code: null, promo: null}`: `invalid` (`code`, `label`, `starts_at`, `ends_at`, `total_limit`, `per_login_limit`), `dates` (`ends_at`), `duplicate` (`code`: the brand has it, in whatever spelling), `expired` (the offer), `rate_limited` with `retry_at`.
+
+The internal functions are for the server only (no API role): `app.manager_offers(store, at)`, `app.manager_create_offer(store, offer, at)`, `app.manager_switch_offer(offer, on, at)`, `app.manager_approve_offer(offer, at)` and `app.manager_create_promo_code(offer, code, at)` behind the RPCs, with `app.store_offer_brand(store)`, `app.manager_offer_state(coupon, day)`, `app.manager_offer_json(coupon, at)`, `app.manager_promo_code_json(code, at)`, `app.offer_person_name(tenant, user)`, `app.promo_code_generate()`, the refusal builders `app.offer_refused` and `app.promo_code_refused`, and the readers of a body `app.offer_input_whole`, `app.offer_input_date`, `app.offer_input_instant` and `app.offer_input_uuids`.
 
 ## 4. Tables and views
 
@@ -3658,7 +3728,7 @@ Built locally (migration `native_catalogue`, pgTAP `260` and `261`); empty until
 | `e_invoices` | one record per document the provider is asked to make (sale invoice, company replacement, adjustment, cancellation): state, attempts, error class, the provider's reference, number, lookup code and address; no buyer data | owners, managers and viewers, stores in scope | none (the trigger, the request functions and the job) | none |
 | `invoice_requests` | the company invoices asked for (C18, Q01): the buyer's tax code, name, address and email, the status and the email's attempts (ADR-070) | owners and managers, stores in scope | none (`customer_request_invoice`, `counter_request_invoice`) | none |
 | `saved_companies` | the companies a customer saved for their next company invoice | the customer who saved them, nobody else | none (`customer_request_invoice`, `customer_delete_saved_company`) | none |
-| `promo_codes` | the promo codes of a brand's native offers (C13, ADR-074): the code's keyed hash (never the text), label, valid window, total and per-login limits, claims | owners and managers with every store | none (`app.promo_code_create`, `customer_claim_code`) | none |
+| `promo_codes` | the promo codes of a brand's native offers (C13, ADR-074): the code's keyed hash (never the text), label, valid window, total and per-login limits, claims | owners and managers with every store | none (`app.promo_code_create` behind S13's `manager_create_promo_code`, `customer_claim_code`) | none |
 | `offer_vouchers` | a native offer issued to a customer's Zalo login: available, held by one open order, used or void, with its dates and the order (C13) | owners, managers and viewers of the tenant; customers through `customer_offers` | none (the claim and the order functions) | none |
 
 ## 5. Edge Function endpoints

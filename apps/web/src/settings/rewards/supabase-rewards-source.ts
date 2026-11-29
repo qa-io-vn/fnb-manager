@@ -275,6 +275,9 @@ export function createSupabaseRewardsSource(
 							.from("coupons")
 							.select(REWARD_SELECT)
 							.eq("tenant_id", tenantId)
+							// a loyalty programme's rewards only: a native brand's offers (ADR-074) have no programme
+							// and are managed on the counter's Quản lý → Ưu đãi (S13, ADR-075)
+							.not("programme_id", "is", null)
 							.order("created_at")
 							.order("id")
 							.range(from, to),
@@ -360,6 +363,7 @@ export function createSupabaseRewardsSource(
 							.update(columns)
 							.eq("tenant_id", tenantId)
 							.eq("id", change.id)
+							.not("programme_id", "is", null)
 							.select(REWARD_SELECT);
 			const row = onlyRow(await writtenRewards(request));
 			return (await context(tenantId)).recordOf(row);
@@ -372,6 +376,7 @@ export function createSupabaseRewardsSource(
 						.update({ status: change.status })
 						.eq("tenant_id", tenantId)
 						.eq("id", change.id)
+						.not("programme_id", "is", null)
 						.select(REWARD_SELECT),
 				),
 			);
