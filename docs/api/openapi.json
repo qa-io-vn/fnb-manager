@@ -56072,6 +56072,43 @@
 				"tags": ["(rpc) manager_approve_blocked_signin"]
 			}
 		},
+		"/rpc/manager_approve_offer": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for S13 \"Duyệt\" (owners): app.manager_approve_offer at the current time",
+							"properties": {
+								"p_offer": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_offer"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for S13 \"Duyệt\" (owners): app.manager_approve_offer at the current time",
+				"tags": ["(rpc) manager_approve_offer"]
+			}
+		},
 		"/rpc/manager_blocked_signins": {
 			"get": {
 				"parameters": [
@@ -56268,6 +56305,86 @@
 				"tags": ["(rpc) manager_counter_qr"]
 			}
 		},
+		"/rpc/manager_create_offer": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for S13 \"+ Tạo ưu đãi mới\": app.manager_create_offer at the current time",
+							"properties": {
+								"p_offer": {
+									"format": "jsonb"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store", "p_offer"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for S13 \"+ Tạo ưu đãi mới\": app.manager_create_offer at the current time",
+				"tags": ["(rpc) manager_create_offer"]
+			}
+		},
+		"/rpc/manager_create_promo_code": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for S13 \"Tạo mã\": app.manager_create_promo_code at the current time",
+							"properties": {
+								"p_code": {
+									"format": "jsonb"
+								},
+								"p_offer": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_offer", "p_code"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for S13 \"Tạo mã\": app.manager_create_promo_code at the current time",
+				"tags": ["(rpc) manager_create_promo_code"]
+			}
+		},
 		"/rpc/manager_day_reconciliation": {
 			"get": {
 				"parameters": [
@@ -56460,6 +56577,66 @@
 				},
 				"summary": "RPC for owners and managers: app.manager_einvoices",
 				"tags": ["(rpc) manager_einvoices"]
+			}
+		},
+		"/rpc/manager_offers": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Ưu đãi (S13): app.manager_offers at the current time",
+				"tags": ["(rpc) manager_offers"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's Quản lý → Ưu đãi (S13): app.manager_offers at the current time",
+							"properties": {
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Ưu đãi (S13): app.manager_offers at the current time",
+				"tags": ["(rpc) manager_offers"]
 			}
 		},
 		"/rpc/manager_payment_exceptions": {
@@ -56825,6 +57002,47 @@
 				},
 				"summary": "RPC for the manager app: app.manager_shifts at the current time",
 				"tags": ["(rpc) manager_shifts"]
+			}
+		},
+		"/rpc/manager_switch_offer": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for S13's switch: app.manager_switch_offer at the current time",
+							"properties": {
+								"p_offer": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_on": {
+									"format": "boolean",
+									"type": "boolean"
+								}
+							},
+							"required": ["p_offer", "p_on"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for S13's switch: app.manager_switch_offer at the current time",
+				"tags": ["(rpc) manager_switch_offer"]
 			}
 		},
 		"/rpc/manager_worked_days": {

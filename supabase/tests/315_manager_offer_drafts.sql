@@ -197,7 +197,7 @@ select is((select array[c.status::text, c.active::text, coalesce(c.approved_by::
     c.brand_id::text, c.reward_key, c.reward_percent::text, c.reward_max_amount::text, c.min_bill_amount::text, c.window_days::text, c.window_from::text,
     c.window_to::text, c.valid_days::text, c.per_member_limit::text]
   from public.coupons c where c.id = (select (a -> 'offer' ->> 'id')::uuid from saved)),
-  (select array['draft', 'false', '-', '-', manager_u::text, brand_a::text, 'offer-aaaaaaaaaaaa4aaa8aaa000000031599', '20.00', '15000.00', '30000.00',
+  (select array['draft', 'false', '-', '-', manager_u::text, brand_a::text, 'offer-' || replace('aaaaaaaa-aaaa-4aaa-8aaa-000000031599', '-', ''), '20.00', '15000.00', '30000.00',
     '{1,3,5}', '07:00:00', '10:00:00', '7', '1'] from fx),
   'it is stored as a draft of the store''s brand, unapproved, by its writer, the window''s days in order');
 select is((select (a -> 'offer') - 'id' - 'created_at' from saved),
@@ -213,7 +213,7 @@ select is((select pg_temp.draft(pg_temp.base('amount_off') || '{"request_id": "a
   'the same request id again (the owner''s second tap, or a lost answer) is a replay');
 select is((select pg_temp.draft(pg_temp.base('amount_off') || '{"request_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000031599"}', 'owner') -> 'offer' ->> 'id'),
   (select a -> 'offer' ->> 'id' from saved), 'answering the first draft, unchanged');
-select is((select count(*)::integer from public.coupons c cross join fx where c.brand_id = fx.brand_a and c.reward_key = 'offer-aaaaaaaaaaaa4aaa8aaa000000031599'), 1,
+select is((select count(*)::integer from public.coupons c cross join fx where c.brand_id = fx.brand_a and c.reward_key = 'offer-' || replace('aaaaaaaa-aaaa-4aaa-8aaa-000000031599', '-', '')), 1,
   'one request id, one draft');
 select is((select (pg_temp.draft(pg_temp.base('amount_off'), 'owner') -> 'offer' ->> 'status')), 'draft', 'the owner''s own offer is a draft too, until approved');
 
