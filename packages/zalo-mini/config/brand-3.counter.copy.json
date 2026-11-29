@@ -4,6 +4,8 @@
 		"status.accepting": "Mẫu ba đây! Đang nhận đơn",
 		"queue.lane.done": "Trao tay đây",
 		"notice.newOrder": "Đơn mới đây!",
+		"order.action.doneTable": "Xong · báo “Phần của bạn đây!”",
+		"order.action.doneTakeaway": "Xong · báo “Phần của bạn đây!”",
 		"order.preview.lead": "Phần của bạn",
 		"order.preview.answer": "đây!",
 		"order.preview.bodyTable": "{items}. Mẫu ba mang ra {table} ngay.",

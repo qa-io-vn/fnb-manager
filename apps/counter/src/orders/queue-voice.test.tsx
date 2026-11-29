@@ -188,6 +188,29 @@ describe("the queue as it was (regression)", () => {
 		expect(screen.getByTestId("new-counter-order")).toBeInTheDocument();
 	});
 
+	it('words the "done" buttons as the brand does and keeps the other actions\' words', () => {
+		const making = [
+			orderOf("t", "preparing", { display_no: "#A31" }),
+			orderOf("k", "preparing", {
+				display_no: "#A32",
+				type: "takeaway",
+				table: null,
+			}),
+			ORDERS[0] as (typeof ORDERS)[number],
+		];
+		queue(boardOf(making));
+		const words = () =>
+			screen.getAllByTestId("card-done").map((node) => node.textContent);
+		expect(words()).toEqual(["Xong, mang ra", "Xong, chờ khách lấy"]);
+		cleanup();
+		queue(boardOf(making), true);
+		expect(words()).toEqual([
+			"Xong · báo “Phần của bạn đây!”",
+			"Xong · báo “Phần của bạn đây!”",
+		]);
+		expect(screen.getByTestId("card-start")).toHaveTextContent("Bắt đầu pha");
+	});
+
 	it("keeps the banner of a store that does not take orders, in plain words", () => {
 		queue(
 			boardOf(ORDERS, { ordering: { accepting: false, reason: "paused" } }),
