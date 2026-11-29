@@ -1952,6 +1952,7 @@ returns jsonb
   - `legal` is `{"entity_name"`: the tenant's name, `"policy_version"`: the published Vietnamese privacy notice version, `"documents"}`: the published `privacy_notice` and `mini_app_terms` in every language.
   - `stores` are the brand's active stores with their link key, name, address and opening hours; the address and hours are null when unknown.
   - Each store also has `receipt_numbers_reset`: `daily`, `yearly`, `never` or `unknown`. It is the owner's `stores.tran_no_reset_period` when set, else what the POS reports in `stores.receipt_numbers_reset`. For `daily` the claim form warns, without blocking, when a receipt number does not start with the chosen date's day of month.
+  - Since migration `store_customer_info` (C08, ADR-076), a store also carries, only when set, so a store without them answers as before: `contact_phone` (E.164), `wifi` `{name, password}` (the password null for an open network), `seller` `{name, registration_no, address}` (Thông tin người bán; any of them may be null) and `booking` `{answer_minutes}` (a store with ordering settings that takes bookings: the minutes it promises to answer one in). They are written by the store's owners and managers ([`manager_set_store_info`](#publicmanager_set_store_info)); this is the only way a customer reads them, for the stores of their app's brand (section 3.34).
   - `menu` is empty until the highlights have a source. No amount or price is ever returned.
 
 #### `public.customer_wallet`
@@ -2334,7 +2335,7 @@ returns jsonb
 
 - **Status:** built (#252); the export action of Yêu cầu về dữ liệu calls it and hands the JSON over as a private download.
 - **Who may call:** owners and managers with every store of the request's tenant; everyone else, and an unknown or foreign request id, gets `42501` (so ids cannot be probed). `22023` for a request about staff, naming no customer, rejected, or whose customer is gone.
-- **Notes:** every row of the request's customer and of nothing else: `request`, `customer`, `invoices` (the customer fields only), `memberships`, `loyalty_ledger`, `stamps`, `receipt_claims`, `redemptions`, `consent_records`, `messages` (the log row, not the text), `inbox` (the items of the customer's Zalo logins, C12), `offer_vouchers` (the vouchers of those logins, C13) and `counts` equal to the array lengths. The full phone is in the file for an owner and masked for a manager, in the customer and the invoices. A received request moves to `in_progress`, which stamps the first response. Every answer records one `export` action in `data_subject_request_actions` with the caller, the moment, the `counts` and both deadlines (ADR-054); a refused caller or request records nothing. The file is made in the browser and stored nowhere else.
+- **Notes:** every row of the request's customer and of nothing else: `request`, `customer`, `invoices` (the customer fields only), `memberships`, `loyalty_ledger`, `stamps`, `receipt_claims`, `redemptions`, `consent_records`, `messages` (the log row, not the text), `inbox` (the items of the customer's Zalo logins, C12), `offer_vouchers` (the vouchers of those logins, C13), `favourites` and `feedback` (the starred items and the feedback with the store's answer of those logins, C08, section 3.34) and `counts` equal to the array lengths. The full phone is in the file for an owner and masked for a manager, in the customer and the invoices. A received request moves to `in_progress`, which stamps the first response. Every answer records one `export` action in `data_subject_request_actions` with the caller, the moment, the `counts` and both deadlines (ADR-054); a refused caller or request records nothing. The file is made in the browser and stored nowhere else.
 
 Tests: pgTAP `161_data_subject_tooling.sql`, `250_dsr_export_recorded.sql`; vitest `privacy/export-shape.test.ts`; Playwright `e2e/live/privacy-requests.spec.ts`.
 
@@ -3000,7 +3001,7 @@ returns jsonb
 
 - **Status:** built (2026-11-28).
 - **Who may call:** a customer session (`42501` otherwise, also after the deletion, so a replay with the old token does nothing); `p_confirm` must be `true` (`22023` otherwise).
-- **Notes:** "Xóa tài khoản" for a customer who never joined with a phone, at once. Refused while an order of theirs is open (`open_orders`, with `orders`) or a refund is owed to them (`refund_pending`); a joined customer answers `member_request` and uses `customer_request_deletion`, which an owner completes with `dsr_delete`. Otherwise it answers `{state: "deleted", deleted: true, deleted_at, counts}` after, in one transaction: the stamp card with its rewards and ledger, the member codes, the requests (they carry the contact typed), the ordering blocks, the saved companies, the inbox (C12; counted as `inbox_items`), the login and its Auth user with every session are deleted; the company invoice requests stay with their invoices for the legal period without the link; the notes the customer typed on their orders and lines are cleared; their orders, the counter orders attached to their card and their staff calls lose the link; the orders, payments, refunds, order events and the store's invoices stay as the money records the law keeps (the events keep the deleted login's id, which then names nobody). A keyed hash of the Zalo App and user id (HMAC-SHA-256 under the tenant's key) with the time and the counts is kept as the proof (`app.customer_login_erasures`, read by no API role). The same Zalo account signing in again is a new customer with no stamps.
+- **Notes:** "Xóa tài khoản" for a customer who never joined with a phone, at once. Refused while an order of theirs is open (`open_orders`, with `orders`) or a refund is owed to them (`refund_pending`); a joined customer answers `member_request` and uses `customer_request_deletion`, which an owner completes with `dsr_delete`. Otherwise it answers `{state: "deleted", deleted: true, deleted_at, counts}` after, in one transaction: the stamp card with its rewards and ledger, the member codes, the requests (they carry the contact typed), the ordering blocks, the saved companies, the inbox (C12; counted as `inbox_items`), the favourites and the feedback (C08; counted as `favourites` and `feedback`), the login and its Auth user with every session are deleted; the company invoice requests stay with their invoices for the legal period without the link; the notes the customer typed on their orders and lines are cleared; their orders, the counter orders attached to their card and their staff calls lose the link; the orders, payments, refunds, order events and the store's invoices stay as the money records the law keeps (the events keep the deleted login's id, which then names nobody). A keyed hash of the Zalo App and user id (HMAC-SHA-256 under the tenant's key) with the time and the counts is kept as the proof (`app.customer_login_erasures`, read by no API role). The same Zalo account signing in again is a new customer with no stamps.
 
 #### `public.customer_export_data`
 
@@ -3011,7 +3012,7 @@ returns jsonb
 
 - **Status:** built (2026-11-28).
 - **Who may call:** a customer session (`42501` otherwise).
-- **Notes:** "Tải bản sao dữ liệu": one JSON of everything held about the caller's login: `{generated_at, login: {zalo_user_id, brand, created_at, joined}, customer (a joined customer's name, phone and dates, else null), memberships, consents, stamp_card: {stamps, total_earned, created_at, rewards, entries}, orders (each as `customer_order` shows it, with the store's name and the money), attached_orders, requests (with the phone typed), invoice_requests (the company invoices asked for, with the company), saved_companies, staff_calls, order_blocks, inbox (C12: each item's kind, times, facts and the order's number), offers (C13: each voucher's offer, source, state, dates and the order's number), deletion_request, not_kept, counts}`, nothing of anyone else. Each export is recorded with its counts only, never its content (`app.customer_data_exports`, ADR-054).
+- **Notes:** "Tải bản sao dữ liệu": one JSON of everything held about the caller's login: `{generated_at, login: {zalo_user_id, brand, created_at, joined}, customer (a joined customer's name, phone and dates, else null), memberships, consents, stamp_card: {stamps, total_earned, created_at, rewards, entries}, orders (each as `customer_order` shows it, with the store's name and the money), attached_orders, requests (with the phone typed), invoice_requests (the company invoices asked for, with the company), saved_companies, staff_calls, order_blocks, inbox (C12: each item's kind, times, facts and the order's number), offers (C13: each voucher's offer, source, state, dates and the order's number), favourites (C19: each item's name and when it was starred), feedback (C18: the store's name, the text, the rating, the order's number, the state with when it was read, and the store's answer), deletion_request, not_kept, counts}`, nothing of anyone else. Each export is recorded with its counts only, never its content (`app.customer_data_exports`, ADR-054).
 
 Tests: pgTAP `280_customer_account_deletion.sql`, rows in `120` and `47`.
 
@@ -3540,6 +3541,126 @@ returns jsonb
 
 The internal functions are for the server only (no API role): `app.manager_offers(store, at)`, `app.manager_create_offer(store, offer, at)`, `app.manager_switch_offer(offer, on, at)`, `app.manager_approve_offer(offer, at)` and `app.manager_create_promo_code(offer, code, at)` behind the RPCs, with `app.store_offer_brand(store)`, `app.manager_offer_state(coupon, day)`, `app.manager_offer_json(coupon, at)`, `app.manager_promo_code_json(code, at)`, `app.offer_person_name(tenant, user)`, `app.promo_code_generate()`, the refusal builders `app.offer_refused` and `app.promo_code_refused`, and the readers of a body `app.offer_input_whole`, `app.offer_input_date`, `app.offer_input_instant` and `app.offer_input_uuids`.
 
+### 3.34 The customer's Tôi: store information, favourites and feedback (C08, ADR-076)
+
+Migrations `store_customer_info`, `customer_favourites_feedback` and `customer_me_data_rights` (2026-11-29; the owner's plan, phase 2: "Màn Tôi đầy đủ (C08)"; GA-047 to GA-056, GA-060, GA-079; issue #338) add what C08 "Tôi" (`/tai-khoan` in the customer Mini App, ordering build) needs besides the rows that exist (order history, member code, company invoices, requests, notifications, data):
+
+- **The store's information** (`store_customer_info`, one row per store): the phone customers may call (kept as E.164; the app shows it with "Sao chép số", never a call link), the shop's Wi-Fi (name and password, at most 64 characters each; C08's Wi-Fi sheet and C16's offline card) and the seller's information of the Mini App agreement 5.5 (`/thong-tin-nguoi-ban`: legal name, registration or tax number, registered address, each falling back in the app to the tenant's name and the store's address). Owners and managers of the store read and save it on the counter (Quản lý → Cửa hàng, `/quan-ly/cua-hang`) and the web (Cài đặt → Cửa hàng, "Thông tin cho khách trong ứng dụng" per store); customers read it only in [`customer_home`](#publiccustomer_home), for the stores of their app's brand. No API role reads the table.
+- **Favourites** (C19 "Món yêu thích", `/mon-yeu-thich`; the star on C03): at most 50 menu items a Zalo login, of the app's brand, the most recently starred first; prices come from the store's menu (`customer_menu`), never from here.
+- **Feedback** (C18 "Góp ý cho quán", `/gop-y`): a text of 1 to 500 characters (line breaks kept), an optional rating 1 to 5 and an optional order of the customer's at the store; at most 3 a login in any 24 hours; new → read (an owner or manager opened it) → answered (with the answer the customer reads in C18; final). Owners and managers of the store read and answer it on the counter (Quản lý → Góp ý, `/quan-ly/gop-y`); no answer ever names the customer. Kept 180 days (the hourly pg_cron job `customer-feedback-purge`).
+- **Booking a table** (C08 "Đặt bàn trước", `/dat-ban`) uses the requests of section 3.27 with no new table: [`customer_submit_request`](#publiccustomer_submit_request) with `kind` `booking`, listed with [`customer_requests`](#publiccustomer_requests-and-publiccustomer_cancel_request) and answered in the managers' requests inbox (M01) with its proposals and the customer's acceptance; `customer_home` names the minutes the store promises to answer in (`booking.answer_minutes`).
+- **Data rights:** the favourites and the feedback are in the customer's copy (`customer_export_data`: `favourites`, `feedback`), counted by the deletion of the account (`customer_delete_account`: `favourites`, `feedback`) and in the owner's DSR export (`dsr_export`: `favourites`, `feedback`); both go with the login (foreign keys on delete cascade), so `dsr_delete` removes them too.
+
+Every write is rate limited through `app.code_attempts` (every call counts, then 15 minutes locked): `customer_favourite` 60 a login and 10,000 a tenant, `customer_feedback` 20 a login and 2,000 a store, `manager_store_info` 30 a caller and 300 a store, `manager_feedback_answer` 60 a caller and 600 a store, each in 15 minutes. Tests: pgTAP `318_store_customer_info.sql`, `319_customer_favourites.sql`, `320_customer_feedback.sql`, `321_customer_me_data_rights.sql`, rows in `03`, `47`, `120`, `121`, `170` and the export keys of `161`, `250`, `280`.
+
+A feedback as the customer reads it: `{id, store, status, text, rating, order_no, created_at, read_at, answer, answered_at}`: `store` is the store's link key, `status` `new`, `read` or `answered`, `order_no` the order's number (`#007`) or null, `answer` the store's answer once answered. As a manager reads it, it adds `{version, order_id, read_by_name, answered_by_name}` (the names are the roster's, else the person's Zalo sign-in in the tenant); never who the customer is. Text and answers are plain text: every screen shows them as text.
+
+#### `public.customer_favourites`
+
+```sql
+public.customer_favourites()
+returns jsonb
+```
+
+- **Status:** built (C08, migration `customer_favourites_feedback`); called by `apps/zalo-customer` (C19 and the star on C03).
+- **Who may call:** a customer session, a visitor's included (`42501` otherwise).
+- **Notes:** the caller's own favourites: `{items: [{item_id, name, photo_path, shown, added_at}], count, max}`, the most recently starred first; `shown` is false for an item the brand hides or restricts since it was starred (it stays until the customer removes it); `max` is 50. No price. A read: it writes nothing.
+
+#### `public.customer_set_favourite`
+
+```sql
+public.customer_set_favourite(p_item uuid, p_on boolean)
+returns jsonb
+```
+
+- **Status:** built (C08); called by the star on C03 and C19.
+- **Who may call:** a customer session, a visitor's included (`42501` otherwise).
+- **Bad input:** a null item or state is `22023`.
+- **Notes:** stars (`p_on` true) or unstars a menu item for the caller's login. Idempotent: starring a starred item or unstarring one that is not starred changes nothing. Answers `{state: "ok", refusal: null, retry_at: null, on, changed, count, max}`. Refusals `{state: "refused", refusal, retry_at, on: false, changed: false, count, max}`: `unknown_item` for any item the app's brand does not show (another brand's or tenant's, hidden, restricted, in a hidden category, unknown: one answer), `too_many` when the login has 50 already (unstarring makes room), `rate_limited` with `retry_at`. A login's calls are serialised, so two taps never pass the limit.
+
+#### `public.customer_send_feedback`
+
+```sql
+public.customer_send_feedback(p_feedback jsonb)
+returns jsonb
+```
+
+- **Status:** built (C18 "Gửi góp ý", GA-054); called by C18.
+- **Who may call:** a customer session, a visitor's included (`42501` otherwise).
+- **Bad input:** a body that is not `{request_id, store, text, rating, order}` (a UUID request id, a store and a text as strings, a rating as a number or null, an order as a UUID or null, nothing else), or a text over 2,000 characters, is `22023`.
+- **Notes:** sends a store of the app's brand a feedback. In order: the same `request_id` again answers the first feedback with `replayed: true`, or `request_conflict` when its content differs (a login's calls are serialised); `store_unknown` (not a store of the app's brand); `rate_limited` with `retry_at`; `daily_limit` with `retry_at` (3 sent in the last 24 hours: the oldest of them plus 24 hours); `text_invalid` (the text, with CR LF read as LF, the spaces and line breaks around it dropped and composed as NFC, is not 1 to 500 characters or holds a control character other than the line break); `rating_invalid` (not a whole number from 1 to 5); `unknown_order` (another customer's, another store's or an unknown order alike). Answers `{state: "sent", refusal: null, retry_at: null, replayed, feedback}` with the feedback `new`, or `{state: "refused", refusal, retry_at, replayed: false, feedback: null}`.
+
+#### `public.customer_my_feedback`
+
+```sql
+public.customer_my_feedback()
+returns jsonb
+```
+
+- **Status:** built (C18); called by C18.
+- **Who may call:** a customer session, a visitor's included (`42501` otherwise).
+- **Notes:** the caller's own feedback, newest first, at most 20, each with its state and the store's answer: `{feedback, left_today, next_at, max_length}`. `left_today` is how many more may be sent now (of 3 in 24 hours); `next_at` when the next may, once none is left, else null; `max_length` is 500. A read: it writes nothing.
+
+#### `public.manager_store_info`
+
+```sql
+public.manager_store_info(p_store uuid)
+returns jsonb
+```
+
+- **Status:** built (C08); called by `apps/counter` (Quản lý → Cửa hàng) and `apps/web` (Cài đặt → Cửa hàng).
+- **Who may call:** an owner or a manager whose scope holds the store (`42501` otherwise, an unknown store too: staff, viewers, another store's or tenant's members, customers).
+- **Notes:** `{store: {id, code, name, address}, entity_name, info: {contact_phone, wifi_name, wifi_password, seller_name, seller_registration_no, seller_address, updated_at}}`: every field, null when unset (`updated_at` null before the first save); `entity_name` is the tenant's name and `store.address` the store's, which the app shows when the seller's name or address is empty. A read: it writes nothing.
+
+#### `public.manager_set_store_info`
+
+```sql
+public.manager_set_store_info(p_store uuid, p_info jsonb)
+returns jsonb
+```
+
+- **Status:** built (C08 "Lưu"); called by the counter's and the web's store information forms.
+- **Who may call:** an owner or a manager whose scope holds the store (`42501` otherwise, an unknown store too).
+- **Bad input:** a body that is not an object, a key other than the six below, or a value that is not a text or null, is `22023`.
+- **Notes:** saves `{contact_phone, wifi_name, wifi_password, seller_name, seller_registration_no, seller_address}`: a missing key keeps the saved value, an empty text or null clears it; the texts but the password are trimmed (spaces are kept in a password as typed). Answers `{state: "saved", refusal: null, field: null, retry_at: null, info}` (the phone as E.164), or `{state: "refused", refusal, field, retry_at, info: null}`: `invalid` with the field (a phone `app.loyalty_normalize_phone` cannot read or over 30 characters; a Wi-Fi name or password over 64 characters or with a control character; a password without a network name; a seller's name over 120 or an address over 200 characters or on several lines; a registration number that is not 1 to 30 letters, digits, spaces, dots, slashes and hyphens with a digit), `rate_limited` with `retry_at`. The last writer and the time are kept (`updated_by`, `updated_at`).
+
+#### `public.manager_feedback`
+
+```sql
+public.manager_feedback(p_store uuid, p_status text DEFAULT NULL::text, p_limit integer DEFAULT 50)
+returns jsonb
+```
+
+- **Status:** built (C08, GA-054); called by `apps/counter` (Quản lý → Góp ý, and its count on Quản lý).
+- **Who may call:** an owner or a manager whose scope holds the store (`42501` otherwise, an unknown store too).
+- **Bad input:** a status other than `open` or `answered`, or a limit outside 1 to 200, is `22023`.
+- **Notes:** the store's feedback of the last 180 days as managers read it: the new first, then the read, then the answered, each newest first (`open`: new and read; `answered`; null: all), with `{feedback, new, open}` counting the new and the open ones. A read: it writes nothing.
+
+#### `public.manager_read_feedback`
+
+```sql
+public.manager_read_feedback(p_feedback uuid)
+returns jsonb
+```
+
+- **Status:** built (C08); called when a manager opens a feedback.
+- **Who may call:** an owner or a manager whose scope holds the feedback's store (`42501` otherwise, an unknown id alike, so ids cannot be probed).
+- **Notes:** a new feedback becomes `read` with who and when (`{state: "read", changed: true, feedback}`); a read or answered one is left as it is (`changed: false`), its first reader kept.
+
+#### `public.manager_answer_feedback`
+
+```sql
+public.manager_answer_feedback(p_feedback uuid, p_answer text, p_expected_version integer)
+returns jsonb
+```
+
+- **Status:** built (C08 "Gửi trả lời"); called by the counter's answer box.
+- **Who may call:** an owner or a manager whose scope holds the feedback's store (`42501` otherwise, an unknown id alike).
+- **Bad input:** a null version is `22023`.
+- **Notes:** answers a new or read feedback with a text the customer reads in C18 (the feedback's rules: 1 to 500 characters, line breaks kept): it becomes `answered` (final) with who and when, read too when it was not. Answers `{state: "answered", refusal: null, retry_at: null, feedback}`; `{state: "conflict", feedback}` when `p_expected_version` is not the current one (someone read or answered it since; the page reads it again); refusals `{state: "refused", refusal, retry_at, feedback}`: `already_answered`, `answer_invalid`, `rate_limited` with `retry_at`.
+
+The internal functions are for the server only (no API role): `app.manager_store_info(store)`, `app.manager_set_store_info(store, info, at)`, `app.customer_favourites()`, `app.customer_set_favourite(item, on, at)`, `app.customer_send_feedback(feedback, at)`, `app.customer_my_feedback(at)`, `app.manager_feedback(store, status, limit, at)`, `app.manager_read_feedback(feedback, at)` and `app.manager_answer_feedback(feedback, answer, version, at)` behind the RPCs, with `app.store_customer_info_json(store)`, `app.store_info_refused`, the checks `app.store_info_text_valid`, `app.store_wifi_password_valid`, `app.store_registration_no_valid` and `app.feedback_text`, `app.customer_login_brand(login)`, `app.customer_favourites_json(login)`, `app.customer_favourites_max()`, `app.customer_feedback_daily_max()`, `app.customer_feedback_retention()`, `app.feedback_json(feedback, for)`, `app.feedback_refused`, `app.manager_feedback_store(store)` and the purge `app.purge_customer_feedback(at, limit)`.
+
 ## 4. Tables and views
 
 Every table in `public` has RLS enabled, and `anon` holds no privilege on any table or view. `authenticated` reads through the policies below, which [`schema.md`](schema.md#row-level-security) defines exactly. A future table created by a migration starts read-only for `authenticated` and invisible to `anon` (default privileges), but it still needs RLS and its policies: `supabase/tests/03_rls_enabled.sql` fails on a `public` table without RLS and pins the table count and the tables that carry write policies. "Data roles" are `owner`, `manager`, `staff` and `viewer`. "In scope" means a store within the member's store scope.
@@ -3730,6 +3851,9 @@ Built locally (migration `native_catalogue`, pgTAP `260` and `261`); empty until
 | `saved_companies` | the companies a customer saved for their next company invoice | the customer who saved them, nobody else | none (`customer_request_invoice`, `customer_delete_saved_company`) | none |
 | `promo_codes` | the promo codes of a brand's native offers (C13, ADR-074): the code's keyed hash (never the text), label, valid window, total and per-login limits, claims | owners and managers with every store | none (`app.promo_code_create` behind S13's `manager_create_promo_code`, `customer_claim_code`) | none |
 | `offer_vouchers` | a native offer issued to a customer's Zalo login: available, held by one open order, used or void, with its dates and the order (C13) | owners, managers and viewers of the tenant; customers through `customer_offers` | none (the claim and the order functions) | none |
+| `store_customer_info` | what a store tells its customers in the app (C08, ADR-076): the phone (E.164), the Wi-Fi name and password, the seller's name, registration number and address | nobody (no grant): owners and managers of the store through `manager_store_info`, the brand's customers through `customer_home` | none (`manager_set_store_info`) | none |
+| `customer_favourites` | the menu items a customer's Zalo login starred, at most 50 (C19) | nobody (no grant): the customer through `customer_favourites` | none (`customer_set_favourite`) | none |
+| `customer_feedback` | what a customer's Zalo login told a store (C18): the text, an optional rating and order, the state, the store's answer | nobody (no grant): owners and managers of the store through `manager_feedback`, the customer through `customer_my_feedback` | none (`customer_send_feedback`, `manager_read_feedback`, `manager_answer_feedback`) | none |
 
 ## 5. Edge Function endpoints
 
