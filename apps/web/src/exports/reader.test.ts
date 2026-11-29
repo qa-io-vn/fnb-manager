@@ -160,7 +160,9 @@ describe("the keyset reader under a server row cap", () => {
 		const small = await read(97);
 		expect(small.records).toEqual(large.records);
 		expect(small.pages).toBeGreaterThan(large.pages);
-	});
+		// Reading a busy month twice through the fake takes about 1.5 s alone; under the whole suite on a loaded
+		// machine it passed the default 5 s (#341), so this one test gets room.
+	}, 30_000);
 
 	it("refuses a page size that is not a positive integer", async () => {
 		const fake = createFakePostgrest({
