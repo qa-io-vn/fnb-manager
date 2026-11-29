@@ -2,10 +2,14 @@
 // that is not the public anon key, an App secret variable, a private key, an e-mail address or a UUID that is not
 // synthetic. The publishable key is public by design and allowed.
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, relative } from "node:path";
+import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../dist", import.meta.url));
+// the build in dist, or the folder named on the command line (the end-to-end suite checks its own sub-path build)
+const root =
+	process.argv[2] === undefined
+		? fileURLToPath(new URL("../dist", import.meta.url))
+		: resolve(process.argv[2]);
 const TEXT = new Set([
 	".js",
 	".css",
