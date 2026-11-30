@@ -97,12 +97,14 @@ export function relayUrlOf(value: unknown): string | null {
 /**
  * The fetch for Graph calls (ADR-057): with a relay key, the allowed Graph calls go through the relay the database
  * names (asked at most once per request), or straight to the Graph while no relay has announced itself recently;
- * without a key, the given fetch.
+ * without a key, the given fetch. `onNoRelay` hears that the database named no current relay, so the Graph was asked
+ * directly from a server it may refuse (B16).
  */
 export async function graphFetchFor(
 	keyText: string | null,
 	backend: SupabaseBackend,
 	fetch?: ZaloFetch,
+	onNoRelay?: () => void,
 ): Promise<ZaloFetch | undefined> {
 	if (keyText === null) {
 		return fetch;
@@ -115,7 +117,11 @@ export async function graphFetchFor(
 		relayUrl: () => {
 			current ??= backend
 				.rpc("zalo_relay_current", {})
-				.then((value) => relayUrlOf(value));
+				.then((value) => relayUrlOf(value))
+				.then((url) => {
+					if (url === null) onNoRelay?.();
+					return url;
+				});
 			return current;
 		},
 	});

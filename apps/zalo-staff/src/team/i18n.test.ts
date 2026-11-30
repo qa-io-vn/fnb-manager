@@ -77,4 +77,19 @@ describe("the phase 15 texts", () => {
 		expect(catalogs.vi["ask.title"]).toBe("Gửi yêu cầu");
 		expect(catalogs.vi["ask.mine"]).toBe("Yêu cầu của tôi");
 	});
+
+	// S7: the requests sent to a manager and the loyalty card adjustments were both titled "Yêu cầu của tôi", and both are
+	// reached from the home cards
+	it("give the two request lists different titles, in both languages", () => {
+		for (const language of ["vi", "en"] as const) {
+			const titles = [
+				catalogs[language]["ask.mine"],
+				catalogs[language]["requests.title"],
+				catalogs[language]["loyalty.myRequests"],
+			];
+			expect(titles[0]).not.toBe(titles[1]);
+			expect(titles[1]).toBe(titles[2]);
+		}
+		expect(catalogs.vi["requests.title"]).toBe("Yêu cầu điều chỉnh thẻ");
+	});
 });

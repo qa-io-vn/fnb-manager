@@ -1,5 +1,9 @@
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import type { MemberProfile, StaffNotice } from "../session/types";
+import type {
+	MemberProfile,
+	StaffNotice,
+	StaffSessionFailure,
+} from "../session/types";
 import { BINDING_CODE_PATTERN } from "../session/zalo-session-client";
 import { BrandHero } from "./brand-theme";
 import { useI18n } from "./i18n";
@@ -185,15 +189,78 @@ function NoticeRequired({ notice }: { readonly notice: StaffNotice | null }) {
 	);
 }
 
-function Failed() {
+/**
+ * The title and the body of a failed sign-in, worded by its reason (S2): offline, Zalo, refused, 403 or an outage. The
+ * only 403 is app_disabled, the brand's Zalo App switched off, so it names the app, not the person's account; an outage
+ * may be zalo-session's or Auth's, so it names neither.
+ */
+export function sessionFailureKeys(reason: StaffSessionFailure): {
+	readonly title: string;
+	readonly body: string;
+} {
+	switch (reason) {
+		case "network":
+			return { title: "session.failedTitle", body: "session.failedBody" };
+		case "zalo":
+			return {
+				title: "session.failed.zaloTitle",
+				body: "session.failed.zaloBody",
+			};
+		case "refused":
+			return {
+				title: "session.failed.refusedTitle",
+				body: "session.failed.refusedBody",
+			};
+		case "forbidden":
+			return {
+				title: "session.failed.forbiddenTitle",
+				body: "session.failed.forbiddenBody",
+			};
+		case "unavailable":
+			return {
+				title: "session.failed.unavailableTitle",
+				body: "session.failed.unavailableBody",
+			};
+	}
+}
+
+/**
+ * The technical line of a failed sign-in ("session 503 zalo_unavailable"), so a tester's screenshot says what failed:
+ * shown in a Development build only, and only when the client gave one.
+ */
+export function FailureDetail({
+	detail,
+	show = import.meta.env.VITE_MINI_APP_STAGE === "development",
+}: {
+	readonly detail: string | undefined;
+	readonly show?: boolean;
+}) {
+	if (!show || detail === undefined || detail === "") return null;
+	return (
+		<p
+			className="self-start rounded-lg bg-surface-sunken px-2 py-1 font-mono text-sm text-ink"
+			data-testid="failed-detail"
+		>
+			{detail}
+		</p>
+	);
+}
+
+function Failed({
+	reason,
+	detail,
+}: {
+	readonly reason: StaffSessionFailure;
+	readonly detail: string | undefined;
+}) {
 	const { t } = useI18n();
 	const { retry } = useSession();
+	const keys = sessionFailureKeys(reason);
 	return (
 		<Section status="failed">
-			<h1 className="text-xl font-semibold text-ink">
-				{t("session.failedTitle")}
-			</h1>
-			<p className="text-body text-ink">{t("session.failedBody")}</p>
+			<h1 className="text-xl font-semibold text-ink">{t(keys.title)}</h1>
+			<p className="text-body text-ink">{t(keys.body)}</p>
+			<FailureDetail detail={detail} />
 			<button type="button" className={primaryButton} onClick={retry}>
 				{t("session.retry")}
 			</button>
@@ -215,6 +282,6 @@ export function SessionScreen() {
 		case "notice-required":
 			return <NoticeRequired notice={state.notice} />;
 		case "failed":
-			return <Failed />;
+			return <Failed reason={state.reason} detail={state.detail} />;
 	}
 }

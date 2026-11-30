@@ -54,9 +54,10 @@ function LegalBody({
 	const { t, language } = useI18n();
 	const document = pickDocument(legal.documents, kind, language);
 	if (document === null) {
+		// the shop has not published this text: said as such, with no retry (deep dive B20)
 		return (
-			<p role="alert" className="text-body text-ink">
-				{t("legal.unavailable")}
+			<p className="text-body text-ink" data-testid="legal-unpublished">
+				{t("legal.notPublished")}
 			</p>
 		);
 	}
@@ -78,6 +79,42 @@ function LegalBody({
 	);
 }
 
+/** Where the texts are: still loading, read (each one published or not), or not read, which alone offers a retry. */
+export type LegalState =
+	| { readonly status: "loading" }
+	| { readonly status: "ready"; readonly legal: CustomerLegal }
+	| { readonly status: "failed" };
+
+export function LegalContent({
+	state,
+	kind,
+	onRetry,
+}: {
+	readonly state: LegalState;
+	readonly kind: LegalDocumentKind;
+	readonly onRetry: () => void;
+}) {
+	const { t } = useI18n();
+	if (state.status === "ready")
+		return <LegalBody legal={state.legal} kind={kind} />;
+	if (state.status === "loading")
+		return (
+			<p role="status" className="text-body text-ink">
+				{t("customer.loading")}
+			</p>
+		);
+	return (
+		<div className="flex flex-col gap-3">
+			<p role="alert" className="text-body text-ink">
+				{t("legal.unavailable")}
+			</p>
+			<button type="button" className={secondaryButton} onClick={onRetry}>
+				{t("customer.retry")}
+			</button>
+		</div>
+	);
+}
+
 export function LegalPopup({
 	kind,
 	onClose,
@@ -86,33 +123,22 @@ export function LegalPopup({
 	readonly onClose: () => void;
 }) {
 	const { t } = useI18n();
-	const { home, reloadHome } = useCustomerData();
+	const { home, reloadHome, sessionState, retrySession } = useCustomerData();
+	// the texts come with the home, which a failed sign-in cannot load: its retry signs in again, as the home's own does
+	const onRetry = sessionState.status === "failed" ? retrySession : reloadHome;
+	const state: LegalState =
+		home.status === "ready"
+			? { status: "ready", legal: home.data.legal }
+			: home.status === "loading"
+				? { status: "loading" }
+				: { status: "failed" };
 	return (
 		<Popup
 			title={legalTitle(t, kind)}
 			onClose={onClose}
 			testId={`legal-${kind}`}
 		>
-			{home.status === "ready" ? (
-				<LegalBody legal={home.data.legal} kind={kind} />
-			) : home.status === "loading" ? (
-				<p role="status" className="text-body text-ink">
-					{t("customer.loading")}
-				</p>
-			) : (
-				<div className="flex flex-col gap-3">
-					<p role="alert" className="text-body text-ink">
-						{t("legal.unavailable")}
-					</p>
-					<button
-						type="button"
-						className={secondaryButton}
-						onClick={reloadHome}
-					>
-						{t("customer.retry")}
-					</button>
-				</div>
-			)}
+			<LegalContent state={state} kind={kind} onRetry={onRetry} />
 		</Popup>
 	);
 }

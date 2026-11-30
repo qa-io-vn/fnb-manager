@@ -1,4 +1,5 @@
 import type { NativeStorage } from "../storage/native-storage";
+import { answerCodeOf, canRefresh, refreshTokens } from "./refresh";
 import {
 	createSessionStore,
 	isSessionFresh,
@@ -12,6 +13,7 @@ import {
 	type SessionClient,
 	type SessionState,
 	type StaffNotice,
+	type StaffSessionFailure,
 	type StoredSession,
 	UNPAIRED_REASONS,
 	type UnpairedReason,
@@ -166,6 +168,8 @@ export function parseSessionAnswer(value: unknown): SessionAnswer | null {
 
 export interface ZaloSessionClientOptions {
 	readonly endpoint: string;
+	/** Auth's refresh endpoint (refreshEndpointOf): an expired session is renewed there first. Left out, never. */
+	readonly refreshEndpoint?: string;
 	readonly brandKey: string;
 	readonly publishableKey: string;
 	readonly storage: NativeStorage;
@@ -173,6 +177,31 @@ export interface ZaloSessionClientOptions {
 	readonly fetch?: typeof fetch;
 	readonly now?: () => number;
 	readonly onboarding?: boolean;
+}
+
+/** The code of a Zalo SDK error for a Development build's error line (a number or a short word), else "error". */
+export function sdkErrorCode(error: unknown): string {
+	if (typeof error === "object" && error !== null && "code" in error) {
+		const code = error.code;
+		if (typeof code === "number" || typeof code === "string") {
+			return String(code).slice(0, 20);
+		}
+	}
+	return "error";
+}
+
+/** How the staff app words a refused answer of zalo-session, by its status (S2). */
+export function failureOfStatus(status: number): StaffSessionFailure {
+	if (status === 403) return "forbidden";
+	if (status >= 500 || status === 429) return "unavailable";
+	return "refused";
+}
+
+function failed(
+	reason: StaffSessionFailure,
+	detail: string,
+): Extract<SessionState, { status: "failed" }> {
+	return { status: "failed", reason, detail };
 }
 
 interface SessionStep {
@@ -218,8 +247,11 @@ export function createZaloSessionClient(
 		let zaloAccessToken: string;
 		try {
 			zaloAccessToken = await options.getAccessToken();
-		} catch {
-			return { status: "failed", reason: "zalo" };
+		} catch (error) {
+			return failed("zalo", `zalo-sdk ${sdkErrorCode(error)}`);
+		}
+		if (typeof zaloAccessToken !== "string" || zaloAccessToken === "") {
+			return failed("zalo", "zalo-sdk no-token");
 		}
 		let response: Response;
 		try {
@@ -236,19 +268,28 @@ export function createZaloSessionClient(
 				}),
 			});
 		} catch {
-			return { status: "failed", reason: "network" };
+			// no answer at all: the stored session is kept, so a paired person is not sent back to onboarding
+			return failed("network", "session fetch");
+		}
+		if (!response.ok) {
+			const code = await answerCodeOf(response);
+			const reason = failureOfStatus(response.status);
+			// the server or its Zalo relay is out for a while: keep the stored session (and its refresh token)
+			if (reason !== "unavailable") store.clear();
+			return failed(
+				reason,
+				`session ${response.status}${code === null ? "" : ` ${code}`}`,
+			);
 		}
 		let answer: SessionAnswer | null = null;
-		if (response.ok) {
-			try {
-				answer = parseSessionAnswer(await response.json());
-			} catch {
-				answer = null;
-			}
+		try {
+			answer = parseSessionAnswer(await response.json());
+		} catch {
+			answer = null;
 		}
 		if (!answer) {
 			store.clear();
-			return { status: "failed", reason: "refused" };
+			return failed("refused", "session answer");
 		}
 		if (answer.status === "unpaired") {
 			store.clear();
@@ -271,8 +312,38 @@ export function createZaloSessionClient(
 			store.clear();
 			return answer;
 		}
-		store.write(answer.session);
-		return { status: "signed-in", session: answer.session };
+		const session: StoredSession = { ...answer.session, profileAt: now() };
+		store.write(session);
+		return { status: "signed-in", session };
+	}
+
+	/** An expired session: renewed with its refresh token when it may be (B16), else, or when Auth refuses, minted. */
+	async function renew(stored: StoredSession | null): Promise<SessionState> {
+		const endpoint = options.refreshEndpoint;
+		if (
+			stored !== null &&
+			endpoint !== undefined &&
+			canRefresh(stored, now())
+		) {
+			const outcome = await refreshTokens({
+				endpoint,
+				publishableKey: options.publishableKey,
+				refreshToken: stored.refreshToken,
+				send,
+				nowMs: now(),
+			});
+			if (outcome.kind === "renewed") {
+				const session: StoredSession = { ...stored, ...outcome.tokens };
+				store.write(session);
+				return { status: "signed-in", session };
+			}
+			if (outcome.kind === "unreachable") {
+				return failed(outcome.reason, outcome.detail);
+			}
+			// refused: the refresh token is spent; the session stays stored (a paired person skips onboarding) without it
+			store.write({ ...stored, refreshToken: "" });
+		}
+		return mint({});
 	}
 
 	let connecting: Promise<SessionState> | null = null;
@@ -285,7 +356,7 @@ export function createZaloSessionClient(
 		}
 		if (stored === null && !started) return { status: "new" };
 		if (connecting === null) {
-			connecting = mint({}).finally(() => {
+			connecting = renew(stored).finally(() => {
 				connecting = null;
 			});
 		}

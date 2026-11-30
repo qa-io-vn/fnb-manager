@@ -28,6 +28,22 @@ export interface CustomerSessionProviderProps {
 	readonly children: ReactNode;
 }
 
+/** The state a step of the customer session client ends in: one that throws or rejects is a failure (B15). */
+export function settledCustomerSession(
+	step: () => Promise<CustomerSessionState>,
+): Promise<CustomerSessionState> {
+	const thrown = (): CustomerSessionState => ({
+		status: "failed",
+		reason: "network",
+		detail: "session threw",
+	});
+	try {
+		return step().catch(thrown);
+	} catch {
+		return Promise.resolve(thrown());
+	}
+}
+
 export function CustomerSessionProvider({
 	client,
 	children,
@@ -38,7 +54,7 @@ export function CustomerSessionProvider({
 
 	useEffect(() => {
 		let active = true;
-		client.connect().then((next) => {
+		settledCustomerSession(() => client.connect()).then((next) => {
 			if (active) setState(next);
 		});
 		return () => {
@@ -48,12 +64,12 @@ export function CustomerSessionProvider({
 
 	const retry = useCallback(() => {
 		setState({ status: "connecting" });
-		client.connect().then(setState);
+		settledCustomerSession(() => client.connect()).then(setState);
 	}, [client]);
 
 	const renew = useCallback(() => {
 		setState({ status: "connecting" });
-		client.refresh().then(setState);
+		settledCustomerSession(() => client.refresh()).then(setState);
 	}, [client]);
 
 	const join = useCallback(

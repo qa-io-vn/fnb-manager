@@ -51,9 +51,28 @@ describe("the staff app's entry states", () => {
 			entryScreen({ status: "connecting" }, initialEntryUi, done).kind,
 		).toBe("connecting");
 		expect(
-			entryScreen({ status: "failed", reason: "network" }, initialEntryUi, done)
-				.kind,
-		).toBe("failed");
+			entryScreen(
+				{ status: "failed", reason: "network" },
+				initialEntryUi,
+				done,
+			),
+		).toEqual({ kind: "failed", reason: "network" });
+		// S2: the reason and the technical detail reach the failed screen
+		expect(
+			entryScreen(
+				{
+					status: "failed",
+					reason: "unavailable",
+					detail: "session 503 zalo_unavailable",
+				},
+				initialEntryUi,
+				done,
+			),
+		).toEqual({
+			kind: "failed",
+			reason: "unavailable",
+			detail: "session 503 zalo_unavailable",
+		});
 	});
 
 	it("notice: the published notice first, and no pairing without one", () => {
@@ -68,8 +87,23 @@ describe("the staff app's entry states", () => {
 				{ status: "unpaired", codeRejected: false },
 				initialEntryUi,
 				done,
-			).kind,
-		).toBe("no-notice");
+			),
+		).toEqual({ kind: "no-notice", contact: null });
+		// B20: the shop's contact instructions travel to the no-notice screen, from either answer
+		expect(
+			entryScreen(
+				{ status: "unpaired", codeRejected: false, contact: "Hỏi quản lý" },
+				initialEntryUi,
+				done,
+			),
+		).toEqual({ kind: "no-notice", contact: "Hỏi quản lý" });
+		expect(
+			entryScreen(
+				{ status: "notice-required", notice: null, contact: "Hỏi quản lý" },
+				initialEntryUi,
+				done,
+			),
+		).toEqual({ kind: "no-notice", contact: "Hỏi quản lý" });
 	});
 
 	it("pairing: after the person agrees, with the notice they agreed to", () => {

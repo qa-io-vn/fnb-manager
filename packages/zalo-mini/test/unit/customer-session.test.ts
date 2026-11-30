@@ -113,6 +113,7 @@ describe("the customer session client", () => {
 					customerId: null,
 					displayName: "Khách thử",
 				},
+				profileAt: NOW_MS,
 			},
 		});
 		expect(requests).toEqual([

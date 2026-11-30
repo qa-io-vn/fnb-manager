@@ -1,4 +1,11 @@
-import { importRelayKey, newRelayKey, sealAnnouncement } from "@fnb/zalo";
+import {
+	CUSTOMER_SESSION_KIND,
+	GRAPH_OUTSIDE_VIETNAM,
+	importRelayKey,
+	newRelayKey,
+	sealAnnouncement,
+	ZALO_GRAPH_ORIGIN,
+} from "@fnb/zalo";
 import {
 	createFakeBackend,
 	createMockZalo,
@@ -13,6 +20,9 @@ import { handleZaloSession } from "./handler.ts";
 
 // ADR-057: the Zalo Graph refuses servers outside Vietnam, so with a relay key the function sends its Graph calls
 // through the relay its database names, and accepts the relay's sealed address announcements.
+// B16: a token the Graph never checked is an outage (503 zalo_unavailable), never a refused token (401), because the
+// apps drop the stored session on a 401. Decision table: relay key (set, unset) x relay current (yes, no) x the
+// Graph's answer (accepts; -501, the refusal of a server outside Vietnam; refuses the token) -> the status.
 
 function assert(condition: unknown, message: string): asserts condition {
 	if (!condition) {
@@ -42,6 +52,10 @@ interface Harness {
 	readonly token: string;
 	readonly key: CryptoKey;
 	readonly keyText: string;
+	/** Direct Graph calls answer -501, as they do from every Supabase region; relayed calls are untouched. */
+	refuseOutsideVietnam(): void;
+	/** how many direct Graph calls were refused as from outside Vietnam */
+	refusedDirect(): number;
 	send(
 		body: unknown,
 		environment?: FunctionEnvironment,
@@ -74,6 +88,23 @@ async function harness(): Promise<Harness> {
 	const network = createRelayNetwork(key, zalo.fetch);
 	const lines: string[] = [];
 	const token = zalo.issueAccessToken(APP_SECRET, { id: ZALO_USER });
+	let outsideVietnam = false;
+	let refused = 0;
+	const fetch: typeof network.fetch = (url, init) => {
+		if (outsideVietnam && url.startsWith(`${ZALO_GRAPH_ORIGIN}/`)) {
+			refused += 1;
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({
+						error: GRAPH_OUTSIDE_VIETNAM,
+						message: "synthetic: the server is outside Vietnam",
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } },
+				),
+			);
+		}
+		return network.fetch(url, init);
+	};
 	return {
 		zalo,
 		backend,
@@ -82,6 +113,10 @@ async function harness(): Promise<Harness> {
 		token,
 		key,
 		keyText,
+		refuseOutsideVietnam() {
+			outsideVietnam = true;
+		},
+		refusedDirect: () => refused,
 		send(body, environment, now) {
 			return handleZaloSession(
 				new Request(FUNCTION_URL, {
@@ -97,7 +132,7 @@ async function harness(): Promise<Harness> {
 					ZALO_RELAY_KEY: keyText,
 				},
 				{
-					fetch: network.fetch,
+					fetch,
 					backend,
 					log: (line) => lines.push(line),
 					requestId: () => "request-1",
@@ -152,6 +187,106 @@ Deno.test("with a relay key but no relay announced, the Graph is asked directly"
 	assertEquals(response.status, 200, "status");
 	assertEquals(test.network.relayed(), 0, "nothing relayed");
 	assert(test.network.direct() >= 1, "asked directly");
+});
+
+Deno.test("with a relay key but no relay announced, a Graph that refuses the server (-501) answers 503 zalo_unavailable", async () => {
+	const test = await harness();
+	test.refuseOutsideVietnam();
+	const response = await test.send({
+		access_token: test.token,
+		brand: "brand-1",
+	});
+	assertEquals(response.status, 503, "status");
+	assertEquals(
+		await response.json(),
+		{ error: "zalo_unavailable", request_id: "request-1" },
+		"answer",
+	);
+	assert(test.refusedDirect() >= 1, "the Graph was asked directly");
+	assertEquals(test.network.relayed(), 0, "nothing relayed");
+	assertEquals(
+		test.backend.calls().filter((call) => call.includes("zalo_session_")),
+		["rpc zalo_session_app"],
+		"no sign-in was attempted",
+	);
+	assertEquals(
+		test.lines,
+		[
+			"zalo-session request-1: no Zalo relay is current and the Graph asked directly answered error -501",
+		],
+		"the log names the cause and nothing personal",
+	);
+});
+
+Deno.test("with a relay key but no relay announced, any refusal of the Graph asked directly is an outage, not a refused token", async () => {
+	const test = await harness();
+	const foreign = test.zalo.issueAccessToken("synthetic-other-secret", {
+		id: ZALO_USER,
+	});
+	const response = await test.send({ access_token: foreign, brand: "brand-1" });
+	assertEquals(response.status, 503, "status");
+	assertEquals((await response.json()).error, "zalo_unavailable", "error");
+	assertEquals(test.network.relayed(), 0, "nothing relayed");
+});
+
+Deno.test("the customer sign-in shares the outage answer (503) when no relay is current", async () => {
+	const test = await harness();
+	test.refuseOutsideVietnam();
+	const response = await test.send({
+		kind: CUSTOMER_SESSION_KIND,
+		access_token: test.token,
+		brand: "brand-1",
+	});
+	assertEquals(response.status, 503, "status");
+	assertEquals((await response.json()).error, "zalo_unavailable", "error");
+});
+
+Deno.test("without a relay key, -501 from the Graph answers 503 zalo_unavailable, and another Graph error stays 401", async () => {
+	const test = await harness();
+	const environment = { ZALO_APP_SECRET_BRAND_1: APP_SECRET };
+	const foreign = test.zalo.issueAccessToken("synthetic-other-secret", {
+		id: ZALO_USER,
+	});
+	const wrongProof = await test.send(
+		{ access_token: foreign, brand: "brand-1" },
+		environment,
+	);
+	assertEquals(wrongProof.status, 401, "a refused token: status");
+	assertEquals(
+		(await wrongProof.json()).error,
+		"zalo_token_refused",
+		"a refused token: error",
+	);
+	test.refuseOutsideVietnam();
+	const outside = await test.send(
+		{ access_token: test.token, brand: "brand-1" },
+		environment,
+	);
+	assertEquals(outside.status, 503, "-501: status");
+	assertEquals((await outside.json()).error, "zalo_unavailable", "-501: error");
+	assert(
+		!test.backend.calls().includes("rpc zalo_relay_current"),
+		"the database was not asked for a relay",
+	);
+	assertEquals(
+		test.lines.at(-1),
+		"zalo-session request-1: the Zalo graph refused this server (error -501)",
+		"log",
+	);
+});
+
+Deno.test("a token the relay's Graph refuses stays 401 zalo_token_refused", async () => {
+	const test = await harness();
+	test.backend.setRelay(SYNTHETIC_RELAY_URL);
+	test.refuseOutsideVietnam();
+	const foreign = test.zalo.issueAccessToken("synthetic-other-secret", {
+		id: ZALO_USER,
+	});
+	const response = await test.send({ access_token: foreign, brand: "brand-1" });
+	assertEquals(response.status, 401, "status");
+	assertEquals((await response.json()).error, "zalo_token_refused", "error");
+	assert(test.network.relayed() >= 1, "asked through the relay");
+	assertEquals(test.refusedDirect(), 0, "never asked directly");
 });
 
 Deno.test("without a relay key the relay is never consulted", async () => {

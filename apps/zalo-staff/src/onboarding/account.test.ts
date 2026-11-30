@@ -1,6 +1,5 @@
 import {
 	RestError,
-	STAND_IN_LEGAL_DOCUMENTS,
 	STAND_IN_NEW_NOTICE,
 	type StoredSession,
 } from "@fnb/zalo-mini";
@@ -176,41 +175,6 @@ describe("the member's staff notice and consent through the Data API", () => {
 		expect(requests).toHaveLength(1);
 	});
 
-	it("reads the published Privacy and Terms of the member's tenant under RLS", async () => {
-		const { restAccount, requests } = account([
-			[
-				{
-					kind: "privacy_notice",
-					language: "vi",
-					version: "privacy-1",
-					title: "Chính sách quyền riêng tư",
-					body_markdown: "Văn bản thử.",
-					published_at: "2026-11-01T00:00:00+00:00",
-				},
-				{ kind: "privacy_notice", language: "vi" },
-			],
-		]);
-		expect(await restAccount.legalDocuments()).toEqual([
-			{
-				kind: "privacy_notice",
-				language: "vi",
-				version: "privacy-1",
-				title: "Chính sách quyền riêng tư",
-				bodyMarkdown: "Văn bản thử.",
-				publishedAt: "2026-11-01T00:00:00+00:00",
-			},
-		]);
-		const url = new URL(requests[0]?.url ?? "");
-		expect(url.pathname).toBe("/rest/v1/legal_documents");
-		expect(Object.fromEntries(url.searchParams)).toEqual({
-			select: "kind,language,version,title,body_markdown,published_at",
-			tenant_id: `eq.${TENANT}`,
-			status: "eq.published",
-			kind: "in.(privacy_notice,mini_app_terms)",
-			order: "kind.asc,language.asc",
-		});
-	});
-
 	it("needs the member's tenant and refuses unreadable answers", async () => {
 		const withoutTenant = createRestStaffAccount({
 			url: "https://project.example.com",
@@ -274,7 +238,6 @@ describe("the stand-in account", () => {
 			shownAt: 0,
 		});
 		expect((await standIn.noticeCheck()).consent).toBe("current");
-		expect(await standIn.legalDocuments()).toBe(STAND_IN_LEGAL_DOCUMENTS);
 		expect(await standIn.linkPhone("token")).toBe("…789");
 		expect((await standIn.noticeCheck()).phoneHint).toBe("…789");
 	});

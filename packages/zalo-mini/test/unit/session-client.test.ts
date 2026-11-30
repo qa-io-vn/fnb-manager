@@ -109,6 +109,7 @@ describe("session client", () => {
 				role: "manager",
 				stores: ["Cửa hàng Mẫu 1"],
 			},
+			profileAt: NOW_MS,
 		});
 	});
 
@@ -191,16 +192,21 @@ describe("session client", () => {
 	it("maps a network error, a refusal and a malformed answer to failures", async () => {
 		expect(
 			await client([new TypeError("offline")]).sessionClient.connect(),
-		).toEqual({ status: "failed", reason: "network" });
+		).toEqual({ status: "failed", reason: "network", detail: "session fetch" });
 		expect(await client([401]).sessionClient.connect()).toEqual({
 			status: "failed",
 			reason: "refused",
+			detail: "session 401",
 		});
 		expect(
 			await client([
 				{ status: "bound", access_token: "x" },
 			]).sessionClient.connect(),
-		).toEqual({ status: "failed", reason: "refused" });
+		).toEqual({
+			status: "failed",
+			reason: "refused",
+			detail: "session answer",
+		});
 	});
 
 	it("maps a failing Zalo access token to a failure", async () => {
@@ -216,6 +222,7 @@ describe("session client", () => {
 		expect(await sessionClient.connect()).toEqual({
 			status: "failed",
 			reason: "zalo",
+			detail: "zalo-sdk error",
 		});
 	});
 
@@ -377,6 +384,7 @@ describe("stand-in session", () => {
 		expect(await standIn.connect()).toEqual({
 			status: "failed",
 			reason: "network",
+			detail: "session fetch",
 		});
 	});
 });

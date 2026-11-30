@@ -59,6 +59,36 @@ test("a failed connection shows one retry action", async ({ page }) => {
 	await checkMiniAppScreen(page);
 });
 
+// S2: the stand-in's 503 zalo_unavailable reads as a short outage, not as a network to check; a Testing build prints
+// no code. The stand-in only: that zalo-session answers this 503 for a quiet Zalo relay is zalo-session:relay.test.ts
+// (B16), and that the client keeps the stored session on it is zalo-mini:unit/session-renewal.
+test("the stand-in's 503 (a quiet Zalo relay) reads as a short outage, with one retry and no technical code", async ({
+	page,
+}) => {
+	await page.goto("./?session=outage");
+	await expect(
+		page.getByRole("heading", { name: "Hệ thống đang tạm gián đoạn" }),
+	).toBeVisible();
+	await expect(page.getByTestId("entry")).toContainText(
+		"Hệ thống đang tạm gián đoạn, thường chỉ vài phút.",
+	);
+	await expect(page.getByTestId("failed-detail")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Thử lại" })).toHaveCount(1);
+	await checkMiniAppScreen(page);
+});
+
+// B15: a phone that refused the storage permission, or a Zalo client that cannot say its language, still signs in
+test("Native Storage and getSystemInfo that throw still reach the signed-in home", async ({
+	page,
+}) => {
+	await page.goto("./?storage=refused&system=refused");
+	await expect(
+		page.getByRole("heading", { name: "Xin chào, Thành viên thử" }),
+	).toBeVisible();
+	await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+	await checkMiniAppScreen(page);
+});
+
 test("the first of four tabs opens first, Ca làm shows the shift and Thông báo the notices", async ({
 	page,
 }) => {

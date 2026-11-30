@@ -1,7 +1,5 @@
-import { STAND_IN_LEGAL_DOCUMENTS } from "@fnb/zalo-mini";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { pickDocument } from "./legal";
 import { MarkdownText, markdownBlocks } from "./markdown";
 
 const LEGAL = [
@@ -52,18 +50,5 @@ describe("the published texts as plain blocks", () => {
 		).toBeInTheDocument();
 		expect(screen.getByText("một").tagName).toBe("STRONG");
 		expect(screen.getAllByRole("list")).toHaveLength(2);
-	});
-
-	it("picks the document in the app's language, else the Vietnamese one", () => {
-		expect(
-			pickDocument(STAND_IN_LEGAL_DOCUMENTS, "privacy_notice", "en")?.title,
-		).toBe("Privacy notice (stand-in)");
-		const vietnameseOnly = STAND_IN_LEGAL_DOCUMENTS.filter(
-			(document) => document.language === "vi",
-		);
-		expect(pickDocument(vietnameseOnly, "mini_app_terms", "en")?.title).toBe(
-			"Điều khoản sử dụng (bản thử)",
-		);
-		expect(pickDocument([], "mini_app_terms", "vi")).toBeNull();
 	});
 });

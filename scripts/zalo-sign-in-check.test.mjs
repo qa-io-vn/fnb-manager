@@ -116,6 +116,22 @@ test("a relay the cloud cannot reach (502 zalo_unavailable) says to check the re
 	assertNothingPersonal(text);
 });
 
+test("a token the cloud could not have Zalo check (503 zalo_unavailable, B16) says to start the relay, and exits 1", async () => {
+	const net = network({
+		session: () => json({ error: "zalo_unavailable", request_id: "r" }, 503),
+	});
+	const { code, out, text } = await run(["--token-file", "t"], ENV, net);
+	assert.equal(code, 1);
+	assert.equal(out[1], "sign-in: 503 zalo_unavailable");
+	assert.match(
+		out.at(-1),
+		/no relay has announced itself in the last 15 minutes/,
+	);
+	assert.match(out.at(-1), /pnpm zalo:relay/);
+	assert.ok(!out.join("\n").includes("App secret"));
+	assertNothingPersonal(text);
+});
+
 test("a token Zalo refuses asks for a fresh one and says nothing about the secret", async () => {
 	const net = network({
 		zalo: 452,

@@ -2,27 +2,15 @@ import { useI18n } from "@fnb/zalo-mini/react";
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { cartCount } from "./cart";
-import { openOrders } from "./order-view";
+import { openOrderLines, openOrders } from "./order-view";
 import { useOrdering } from "./ordering-data";
 
 // The active-order strip above the tabs (design spec 6.1): while an order is open it reads "Đơn #012 · Đang pha ·
-// Xem" on every tab route and opens C06. It hides on the order's own screen, and on the menu while the basket bar
-// shows (at most two bars at the bottom). It asks for the orders again every 20 seconds while one is open.
+// Xem" on every tab route and opens C06, in the basket bar's words (an unpaid order without a number reads "Đơn đang
+// chờ thanh toán"). It hides on the order's own screen, and on the menu while the basket bar shows (at most two bars
+// at the bottom). It asks for the orders again every 20 seconds while one is open.
 
 const STRIP_REFRESH_MS = 20_000;
-
-function statusKey(
-	type: string,
-	status: string,
-	paymentStatus: string,
-): string {
-	// a delivery is paid to the shipper: accepted and ready read as a delivery's
-	if (type === "delivery" && (status === "accepted" || status === "ready"))
-		return `strip.status.delivery_${status}`;
-	if (status === "accepted" && paymentStatus === "unpaid")
-		return "strip.status.pay_at_counter";
-	return `strip.status.${status}`;
-}
 
 export function ActiveOrderStrip() {
 	const { t } = useI18n();
@@ -49,7 +37,7 @@ export function ActiveOrderStrip() {
 		cartCount(cart) > 0
 	)
 		return null;
-	const status = t(statusKey(latest.type, latest.status, latest.paymentStatus));
+	const [first, second] = openOrderLines(latest, t);
 	return (
 		<div className="border-t border-line bg-surface-raised px-3 py-1.5">
 			<button
@@ -59,8 +47,9 @@ export function ActiveOrderStrip() {
 				data-testid="active-order-strip"
 				data-order-id={latest.id}
 			>
-				<span className="truncate">
-					<span className="font-bold">{latest.displayNo ?? ""}</span> · {status}
+				<span className="truncate" data-testid="active-order-line">
+					<span className="font-bold">{first}</span>
+					{second === null ? null : ` · ${second}`}
 				</span>
 				<span className="font-bold text-ink">{t("strip.open")} ›</span>
 			</button>

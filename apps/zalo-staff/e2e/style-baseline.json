@@ -790,29 +790,6 @@
 			"12": 2,
 			"13": 4
 		},
-		"phone-light > loyalty-queue.spec.ts > a staff adjustment above the threshold waits for a manager and shows in Yêu cầu của tôi > #1": {
-			"0": 2,
-			"1": 1,
-			"2": 5,
-			"6": 1,
-			"7": 1,
-			"9": 4,
-			"12": 2,
-			"13": 4,
-			"20": 4,
-			"27": 2
-		},
-		"phone-light > loyalty-queue.spec.ts > a staff adjustment above the threshold waits for a manager and shows in Yêu cầu của tôi > #2": {
-			"0": 13,
-			"1": 1,
-			"2": 4,
-			"3": 3,
-			"5": 3,
-			"6": 1,
-			"9": 4,
-			"12": 2,
-			"13": 4
-		},
 		"phone-light > network.spec.ts > offline at load: the banner shows on the screen, nothing is sent, the entry is kept and recording works once online > #1": {
 			"0": 2,
 			"1": 1,
@@ -1128,31 +1105,6 @@
 			"13": 4,
 			"21": 1
 		},
-		"phone-light > onboarding.spec.ts > first open: onboarding before any Zalo call, with Privacy and Terms as popups > #1": {
-			"0": 7,
-			"1": 1,
-			"12": 3
-		},
-		"phone-light > onboarding.spec.ts > first open: onboarding before any Zalo call, with Privacy and Terms as popups > #2": {
-			"0": 8,
-			"1": 1,
-			"2": 1,
-			"6": 1,
-			"11": 1,
-			"12": 3,
-			"22": 1,
-			"23": 1
-		},
-		"phone-light > onboarding.spec.ts > first open: onboarding before any Zalo call, with Privacy and Terms as popups > #3": {
-			"0": 8,
-			"1": 1,
-			"2": 1,
-			"6": 1,
-			"11": 1,
-			"12": 3,
-			"22": 1,
-			"23": 1
-		},
 		"phone-light > onboarding.spec.ts > notice and từ chối: declining leaves a usable screen with the contact, and leads back > #1": {
 			"0": 3,
 			"1": 1,
@@ -1263,7 +1215,7 @@
 			"13": 4
 		},
 		"phone-light > onboarding.spec.ts > Cá nhân: Privacy and Terms popups, and withdrawal back to the notice > #2": {
-			"0": 9,
+			"0": 10,
 			"1": 1,
 			"2": 2,
 			"5": 4,
@@ -1993,6 +1945,113 @@
 			"13": 4,
 			"17": 1,
 			"20": 1
+		},
+		"phone-light > loyalty-queue.spec.ts > a staff adjustment above the threshold waits for a manager and shows in Yêu cầu điều chỉnh thẻ > #1": {
+			"0": 2,
+			"1": 1,
+			"2": 5,
+			"6": 1,
+			"7": 1,
+			"9": 4,
+			"12": 2,
+			"13": 4,
+			"20": 4,
+			"27": 2
+		},
+		"phone-light > loyalty-queue.spec.ts > a staff adjustment above the threshold waits for a manager and shows in Yêu cầu điều chỉnh thẻ > #2": {
+			"0": 13,
+			"1": 1,
+			"2": 4,
+			"3": 3,
+			"5": 3,
+			"6": 1,
+			"9": 4,
+			"12": 2,
+			"13": 4
+		},
+		"phone-light > onboarding.spec.ts > first open: onboarding before any Zalo call, with Privacy and Terms as popups about the staff notice > #1": {
+			"0": 7,
+			"1": 1,
+			"12": 3
+		},
+		"phone-light > onboarding.spec.ts > first open: onboarding before any Zalo call, with Privacy and Terms as popups about the staff notice > #2": {
+			"0": 8,
+			"1": 1,
+			"6": 1,
+			"11": 1,
+			"12": 3,
+			"22": 1,
+			"23": 1
+		},
+		"phone-light > onboarding.spec.ts > first open: onboarding before any Zalo call, with Privacy and Terms as popups about the staff notice > #3": {
+			"0": 8,
+			"1": 1,
+			"6": 1,
+			"7": 1,
+			"11": 1,
+			"12": 3,
+			"22": 1,
+			"23": 1
+		},
+		"phone-light > onboarding.spec.ts > no staff notice published: who publishes it and where, the contact, and no pairing field > #1": {
+			"0": 4,
+			"1": 1,
+			"12": 1,
+			"15": 1
+		},
+		"phone-light > session.spec.ts > the stand-in's 503 (a quiet Zalo relay) reads as a short outage, with one retry and no technical code > #1": {
+			"0": 2,
+			"1": 1,
+			"12": 1
+		},
+		"phone-light > session.spec.ts > Native Storage and getSystemInfo that throw still reach the signed-in home > #1": {
+			"0": 11,
+			"1": 2,
+			"2": 11,
+			"3": 8,
+			"4": 2,
+			"5": 9,
+			"6": 1,
+			"7": 9,
+			"8": 1,
+			"9": 5,
+			"10": 1,
+			"11": 1,
+			"12": 3,
+			"13": 4,
+			"19": 1,
+			"22": 1
+		},
+		"phone-light > sticky-bars.spec.ts > the checklist's Hoàn tất bar sits on the tab bar and never hides a control from the keyboard > #1": {
+			"0": 6,
+			"1": 1,
+			"2": 5,
+			"3": 2,
+			"4": 2,
+			"5": 4,
+			"6": 5,
+			"7": 3,
+			"9": 4,
+			"12": 1,
+			"13": 4,
+			"16": 4,
+			"19": 1,
+			"21": 4
+		},
+		"phone-light > sticky-bars.spec.ts > Đóng ca's count bar sits on the tab bar and never hides a control from the keyboard > #1": {
+			"0": 12,
+			"1": 2,
+			"2": 3,
+			"5": 1,
+			"6": 1,
+			"7": 12,
+			"9": 4,
+			"12": 1,
+			"13": 4,
+			"19": 1,
+			"20": 20,
+			"22": 9,
+			"29": 1
 		}
 	}
 }

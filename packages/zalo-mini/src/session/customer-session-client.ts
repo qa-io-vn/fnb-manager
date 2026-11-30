@@ -13,8 +13,10 @@ import {
 	STORE_CODE_PATTERN,
 } from "../loyalty/contract";
 import type { NativeStorage } from "../storage/native-storage";
+import { canRefresh, refreshTokens } from "./refresh";
 import { SESSION_EXPIRY_SKEW_MS } from "./session-store";
 import type { SessionFailure } from "./types";
+import { sdkErrorCode } from "./zalo-session-client";
 
 export const CUSTOMER_SESSION_STORAGE_KEY = "fnb.customer-session";
 
@@ -103,6 +105,8 @@ export function joinRequestProblems(request: JoinRequest): string[] {
 
 export interface ZaloCustomerSessionClientOptions {
 	readonly endpoint: string;
+	/** Auth's refresh endpoint (refreshEndpointOf): an expired session is renewed there first. Left out, never. */
+	readonly refreshEndpoint?: string;
 	readonly brandKey: string;
 	readonly publishableKey: string;
 	readonly storage: NativeStorage;
@@ -122,16 +126,6 @@ type MintResult =
 			readonly failure: JoinFailure;
 			readonly detail?: string;
 	  };
-
-function sdkErrorCode(error: unknown): string {
-	if (typeof error === "object" && error !== null && "code" in error) {
-		const code = error.code;
-		if (typeof code === "number" || typeof code === "string") {
-			return String(code).slice(0, 20);
-		}
-	}
-	return "error";
-}
 
 async function errorCodeOf(response: Response): Promise<unknown> {
 	try {
@@ -205,8 +199,59 @@ export function createZaloCustomerSessionClient(
 		if (answer === null) {
 			return { ok: false, failure: "refused", detail: "session answer" };
 		}
-		store.write(answer.session);
-		return { ok: true, session: answer.session, joined: answer.joined };
+		const session: CustomerSession = { ...answer.session, profileAt: now() };
+		store.write(session);
+		return { ok: true, session, joined: answer.joined };
+	}
+
+	async function signIn(): Promise<CustomerSessionState> {
+		const result = await mint(null);
+		return result.ok
+			? { status: "ready", session: result.session }
+			: {
+					status: "failed",
+					reason:
+						result.failure === "network" || result.failure === "zalo"
+							? result.failure
+							: "refused",
+					...(result.detail === undefined ? {} : { detail: result.detail }),
+				};
+	}
+
+	/** An expired session: renewed with its refresh token when it may be (B16), else, or when Auth refuses, minted. */
+	async function renew(
+		stored: CustomerSession | null,
+	): Promise<CustomerSessionState> {
+		const endpoint = options.refreshEndpoint;
+		if (
+			stored !== null &&
+			endpoint !== undefined &&
+			canRefresh(stored, now())
+		) {
+			const outcome = await refreshTokens({
+				endpoint,
+				publishableKey: options.publishableKey,
+				refreshToken: stored.refreshToken,
+				send,
+				nowMs: now(),
+			});
+			if (outcome.kind === "renewed") {
+				const session: CustomerSession = { ...stored, ...outcome.tokens };
+				store.write(session);
+				return { status: "ready", session };
+			}
+			if (outcome.kind === "unreachable") {
+				// the customer app words a server that is out like a refusal, as it does for zalo-session's own 5xx
+				return {
+					status: "failed",
+					reason: outcome.reason === "network" ? "network" : "refused",
+					detail: outcome.detail,
+				};
+			}
+			// refused: the refresh token is spent, so the next renewal signs in through Zalo straight away
+			store.write({ ...stored, refreshToken: "" });
+		}
+		return signIn();
 	}
 
 	let connecting: Promise<CustomerSessionState> | null = null;
@@ -217,25 +262,9 @@ export function createZaloCustomerSessionClient(
 			return Promise.resolve({ status: "ready", session: stored });
 		}
 		if (connecting === null) {
-			connecting = mint(null)
-				.then(
-					(result): CustomerSessionState =>
-						result.ok
-							? { status: "ready", session: result.session }
-							: {
-									status: "failed",
-									reason:
-										result.failure === "network" || result.failure === "zalo"
-											? result.failure
-											: "refused",
-									...(result.detail === undefined
-										? {}
-										: { detail: result.detail }),
-								},
-				)
-				.finally(() => {
-					connecting = null;
-				});
+			connecting = renew(stored).finally(() => {
+				connecting = null;
+			});
 		}
 		return connecting;
 	}
@@ -243,7 +272,11 @@ export function createZaloCustomerSessionClient(
 	return {
 		connect,
 		refresh() {
-			store.clear();
+			// a session that has expired is renewed (its refresh token first); one the server refused while still fresh,
+			// or that no longer names the customer's membership, is dropped and signed in through Zalo again
+			const stored = store.read();
+			if (stored === null || isCustomerSessionFresh(stored, now()))
+				store.clear();
 			return connect();
 		},
 		async join(request) {

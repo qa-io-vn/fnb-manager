@@ -53,6 +53,7 @@
 	"legal.privacy": "Privacy policy",
 	"legal.terms": "Terms of use",
 	"legal.unavailable": "The text could not be loaded. Try again later.",
+	"legal.notPublished": "The shop has not published this text yet.",
 	"legal.entity": "Responsible business: {entity}",
 	"legal.version": "Version {version}, published on {date}",
 	"join.purpose.title": "Become a member",

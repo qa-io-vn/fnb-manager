@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	fromBase64,
 	graphCallOf,
+	graphFetchFor,
 	importRelayKey,
 	newRelayKey,
 	openAnnouncement,
@@ -24,6 +25,7 @@ import {
 	validateRelayRequest,
 	type ZaloRequestInit,
 } from "../../src/index.js";
+import { createFakeBackend } from "../../src/testing/fake-backend.js";
 
 const NOW = Date.parse("2026-11-25T04:00:00Z");
 const ID = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -499,5 +501,64 @@ describe("relayFetch", () => {
 		await expect(
 			fetcher("https://graph.zalo.me/v2.0/me", meInit),
 		).rejects.toMatchObject({ failure: "invalid_answer" });
+	});
+});
+
+// B16: zalo-session words a Graph refusal as an outage when it asked the Graph directly although a relay key is set,
+// so graphFetchFor says when the database named no current relay. Partitions: no key, a key with a relay, a key without.
+describe("graphFetchFor's onNoRelay", () => {
+	const direct = async (): Promise<Response> =>
+		new Response('{"error":0,"id":"z1"}', { status: 200 });
+	const meInit: ZaloRequestInit = {
+		method: "GET",
+		headers: { access_token: TOKEN, appsecret_proof: PROOF },
+	};
+
+	it("is told once per request when no relay is current, however many Graph calls follow", async () => {
+		const backend = createFakeBackend();
+		let told = 0;
+		const fetcher = await graphFetchFor(newRelayKey(), backend, direct, () => {
+			told += 1;
+		});
+		await fetcher?.("https://graph.zalo.me/v2.0/me?fields=id,name", meInit);
+		await fetcher?.("https://graph.zalo.me/v2.0/me?fields=id", meInit);
+		expect(told).toBe(1);
+		expect(
+			backend.calls().filter((call) => call === "rpc zalo_relay_current"),
+		).toHaveLength(1);
+	});
+
+	it("is not told while a relay is current, nor without a relay key, nor for a call that is not the Graph's", async () => {
+		const withRelay = createFakeBackend();
+		withRelay.setRelay("https://quiet-river-1234.trycloudflare.com");
+		let told = 0;
+		const onNoRelay = () => {
+			told += 1;
+		};
+		const relayed = await graphFetchFor(
+			newRelayKey(),
+			withRelay,
+			async () => new Response("down", { status: 502 }),
+			onNoRelay,
+		);
+		await expect(
+			relayed?.("https://graph.zalo.me/v2.0/me?fields=id", meInit),
+		).rejects.toBeInstanceOf(UpstreamError);
+		const keyless = createFakeBackend();
+		const plain = await graphFetchFor(null, keyless, direct, onNoRelay);
+		expect(plain).toBe(direct);
+		const other = await graphFetchFor(
+			newRelayKey(),
+			createFakeBackend(),
+			direct,
+			onNoRelay,
+		);
+		await other?.("https://example.supabase.co/rest/v1/rpc/x", {
+			method: "POST",
+			headers: {},
+			body: "{}",
+		});
+		expect(told).toBe(0);
+		expect(keyless.calls()).toEqual([]);
 	});
 });

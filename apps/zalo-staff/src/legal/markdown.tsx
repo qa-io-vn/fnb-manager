@@ -109,7 +109,7 @@ export function MarkdownText({
 	headingLevel = 2,
 }: {
 	readonly markdown: string;
-	readonly headingLevel?: 2 | 3;
+	readonly headingLevel?: 2 | 3 | 4;
 }) {
 	return (
 		<div

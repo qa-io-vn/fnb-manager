@@ -198,7 +198,7 @@ export function ProfileScreen({
 }) {
 	const { t } = useI18n();
 	const { state } = useSession();
-	const { check, loadLegal, showResult } = useEntry();
+	const { check, loadNotice, showResult } = useEntry();
 	const navigate = useNavigate();
 	const headingId = useId();
 	const [view, setView] = useState<"tab" | "phone">("tab");
@@ -266,7 +266,7 @@ export function ProfileScreen({
 				</button>
 			</Section>
 			<Section title={t("profile.legal.title")} testId="profile-legal">
-				<LegalButtons load={loadLegal} />
+				<LegalButtons load={loadNotice} />
 			</Section>
 			{onRoster ? (
 				<Section title={t("profile.consent.title")} testId="profile-consent">

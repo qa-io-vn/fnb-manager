@@ -120,7 +120,7 @@ test("staff get no queue and see the outcome of their own requests", async ({
 	await expect(card.getByRole("button", { name: "Mở hàng chờ" })).toHaveCount(
 		0,
 	);
-	await card.getByRole("button", { name: "Yêu cầu của tôi" }).click();
+	await card.getByRole("button", { name: "Yêu cầu điều chỉnh thẻ" }).click();
 	const requests = page.getByTestId("my-request");
 	await expect(requests).toHaveCount(2);
 	await expect(requests.first()).toContainText("Đã duyệt");
@@ -131,7 +131,7 @@ test("staff get no queue and see the outcome of their own requests", async ({
 	await checkMiniAppScreen(page);
 });
 
-test("a staff adjustment above the threshold waits for a manager and shows in Yêu cầu của tôi", async ({
+test("a staff adjustment above the threshold waits for a manager and shows in Yêu cầu điều chỉnh thẻ", async ({
 	page,
 }) => {
 	await page.goto("./?role=staff");
@@ -158,7 +158,7 @@ test("a staff adjustment above the threshold waits for a manager and shows in Y�
 	await page.getByRole("button", { name: "Quay lại" }).click();
 	await page
 		.getByTestId("home-loyalty")
-		.getByRole("button", { name: "Yêu cầu của tôi" })
+		.getByRole("button", { name: "Yêu cầu điều chỉnh thẻ" })
 		.click();
 	const latest = page.getByTestId("my-request").first();
 	await expect(latest).toHaveAttribute("data-state", "pending");

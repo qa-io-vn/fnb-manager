@@ -438,6 +438,8 @@ export interface CustomerSession {
 	readonly refreshToken: string;
 	readonly expiresAt: number;
 	readonly customer: CustomerProfile;
+	/** When zalo-session last read the customer (ms since the epoch); see StoredSession.profileAt. */
+	readonly profileAt?: number;
 }
 
 export interface JoinRequest {
@@ -1479,7 +1481,11 @@ export function readCustomerSession(value: unknown): CustomerSession | null {
 	if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) return null;
 	const customer = readCustomerProfile(value.customer);
 	if (customer === null) return null;
-	return { accessToken, refreshToken, expiresAt, customer };
+	const { profileAt } = value;
+	// a profile time that cannot be read is left out: the next renewal then signs in through Zalo
+	return typeof profileAt === "number" && Number.isFinite(profileAt)
+		? { accessToken, refreshToken, expiresAt, customer, profileAt }
+		: { accessToken, refreshToken, expiresAt, customer };
 }
 
 function readJoinOutcome(value: unknown): JoinOutcome | null | undefined {

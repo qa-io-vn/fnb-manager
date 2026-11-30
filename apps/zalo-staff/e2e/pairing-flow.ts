@@ -180,18 +180,28 @@ export async function pairOnTheLocalStack(
 		.click();
 	await expect(page.getByTestId("profile")).toBeVisible();
 	await checkEntryScreen(page);
-	for (const [button, title] of [
-		["Quyền riêng tư", fixture.privacy.title],
-		["Điều khoản sử dụng", fixture.terms.title],
-	] as const) {
-		await page.getByRole("button", { name: button }).click();
-		const dialog = page.getByRole("dialog", { name: title });
-		await expect(dialog).toBeVisible();
-		await expect(dialog).toContainText("Văn bản kiểm thử");
-		await checkMiniAppScreen(page);
-		await dialog.getByRole("button", { name: "Đóng" }).click();
-		await expect(dialog).toHaveCount(0);
-	}
+	// the staff app's Quyền riêng tư is the published staff notice, never the customer privacy notice, and no terms
+	// apply to staff yet (the critic's finding). The notice published is the new one the flow published above, which
+	// retired the first: its title exactly, and its version
+	await page.getByRole("button", { name: "Quyền riêng tư" }).click();
+	const privacy = page.getByRole("dialog", { name: "Quyền riêng tư" });
+	await expect(
+		privacy.getByRole("heading", { name: newNotice.title, exact: true }),
+	).toBeVisible();
+	await expect(privacy.getByTestId("legal-version")).toContainText(
+		newNotice.version,
+	);
+	await expect(privacy).toContainText("Văn bản kiểm thử");
+	await expect(privacy).not.toContainText(fixture.privacy.title);
+	await checkMiniAppScreen(page);
+	await privacy.getByRole("button", { name: "Đóng" }).click();
+	await expect(privacy).toHaveCount(0);
+	await page.getByRole("button", { name: "Điều khoản sử dụng" }).click();
+	const terms = page.getByRole("dialog", { name: "Điều khoản sử dụng" });
+	await expect(terms.getByTestId("legal-terms-none")).toBeVisible();
+	await expect(terms).not.toContainText(fixture.terms.title);
+	await terms.getByRole("button", { name: "Đóng" }).click();
+	await expect(terms).toHaveCount(0);
 
 	await page.getByRole("button", { name: "Rút lại đồng ý" }).click();
 	const confirm = page.getByRole("dialog", { name: "Rút lại đồng ý?" });

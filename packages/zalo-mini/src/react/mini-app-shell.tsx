@@ -31,6 +31,7 @@ import {
 import { type ColorScheme, useColorScheme } from "./color-scheme";
 import { CustomerSessionProvider } from "./customer-session";
 import { DataEndpointProvider } from "./data-endpoint";
+import { ErrorBoundary } from "./error-boundary";
 import { I18nProvider, useI18n } from "./i18n";
 import { SessionProvider } from "./session";
 
@@ -234,28 +235,36 @@ function Frame({
 	const showTabs = tabs.length > 0 && chrome === "tabs";
 	const showStrip = showTabs && aboveTabs !== null && aboveTabs !== undefined;
 	const stripRef = useRef<HTMLDivElement>(null);
-	const stripHeight = useElementHeight(stripRef, showStrip);
 	const registry = useBarRegistry();
+	// The shell owns the swap (design spec 6.1, at most two bars): while a screen shows a bar of its own (the basket bar,
+	// a sticky action bar) the strip is hidden, takes no room and is not counted, from the very render the bar registers
+	// in, rather than once a ResizeObserver reports the strip's new height. It stays mounted, so what it draws keeps
+	// reading the orders.
+	const stripHidden = registry.count > 0;
+	const stripShown = showStrip && !stripHidden;
+	const measuredStrip = useElementHeight(stripRef, stripShown);
+	const stripHeight = stripShown ? measuredStrip : 0;
 	// the bars the shell owns, then every bar a screen registered: the page leaves room for all of them
 	const shellBottom = `calc(${showTabs ? TAB_BAR_CSS : "0px"} + ${stripHeight}px)`;
 	const barsBottom = `calc(${shellBottom} + ${registry.padding}px)`;
 	const clearBottom = `calc(${shellBottom} + ${registry.all}px)`;
+	// the safe area under a sticky action bar: the tab bar covers it on a tab route
+	const safeBottom = showTabs ? "0px" : SAFE_BOTTOM;
 	// a strip whose content draws nothing (no order in progress) takes no room and is not counted
-	const bars =
-		(showTabs ? 1 : 0) +
-		(showStrip && stripHeight > 0 ? 1 : 0) +
-		registry.count;
+	const bars = (showTabs ? 1 : 0) + (stripHeight > 0 ? 1 : 0) + registry.count;
 	useLayoutEffect(() => {
 		const root = document.documentElement;
 		root.style.setProperty("--shell-bottom", shellBottom);
+		root.style.setProperty("--shell-safe-bottom", safeBottom);
 		root.style.setProperty("--bottom-bars", barsBottom);
 		root.style.setProperty("--bottom-clear", clearBottom);
 		return () => {
 			root.style.removeProperty("--shell-bottom");
+			root.style.removeProperty("--shell-safe-bottom");
 			root.style.removeProperty("--bottom-bars");
 			root.style.removeProperty("--bottom-clear");
 		};
-	}, [shellBottom, barsBottom, clearBottom]);
+	}, [shellBottom, safeBottom, barsBottom, clearBottom]);
 	// a focused control that a bar covers is scrolled clear of it (the browser does not, for an element in the viewport)
 	useEffect(() => {
 		const onFocus = (event: FocusEvent) => {
@@ -300,6 +309,7 @@ function Frame({
 					ref={stripRef}
 					data-bottom-bar="strip"
 					data-testid="above-tabs"
+					hidden={stripHidden}
 					className="fixed inset-x-0 z-40"
 					style={{ bottom: TAB_BAR_CSS }}
 				>
@@ -357,6 +367,8 @@ export interface MiniAppProps {
 	readonly gate?: MiniAppGate;
 	/** A strip that floats above the tab bar on tab routes (an order in progress); a flow route never shows it. */
 	readonly aboveTabs?: ReactNode;
+	/** Whether the error screen prints the error's code; a Development build's by default. */
+	readonly showCrashCode?: boolean;
 }
 
 function Sessions({
@@ -395,6 +407,7 @@ export function MiniApp({
 	dataEndpoint = STAND_IN_DATA,
 	gate,
 	aboveTabs = null,
+	showCrashCode = import.meta.env.VITE_MINI_APP_STAGE === "development",
 }: MiniAppProps) {
 	const scheme = useColorScheme();
 	useEffect(() => {
@@ -404,25 +417,27 @@ export function MiniApp({
 	if (problems.length > 0) throw new Error(problems.join("; "));
 	return (
 		<I18nProvider language={language} catalogs={catalogs} copy={copy}>
-			<DataEndpointProvider endpoint={dataEndpoint}>
-				<Sessions
-					sessionClient={sessionClient}
-					customerSessionClient={customerSessionClient}
-				>
-					<App theme={scheme}>
-						<ZMPRouter memoryRouter>
-							<Frame
-								routes={routes}
-								tabs={tabs}
-								aboveTabs={aboveTabs}
-								standInHeader={standInHeader}
-								scheme={scheme}
-								gate={gate}
-							/>
-						</ZMPRouter>
-					</App>
-				</Sessions>
-			</DataEndpointProvider>
+			<ErrorBoundary showCode={showCrashCode}>
+				<DataEndpointProvider endpoint={dataEndpoint}>
+					<Sessions
+						sessionClient={sessionClient}
+						customerSessionClient={customerSessionClient}
+					>
+						<App theme={scheme}>
+							<ZMPRouter memoryRouter>
+								<Frame
+									routes={routes}
+									tabs={tabs}
+									aboveTabs={aboveTabs}
+									standInHeader={standInHeader}
+									scheme={scheme}
+									gate={gate}
+								/>
+							</ZMPRouter>
+						</App>
+					</Sessions>
+				</DataEndpointProvider>
+			</ErrorBoundary>
 		</I18nProvider>
 	);
 }

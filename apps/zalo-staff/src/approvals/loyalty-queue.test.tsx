@@ -318,7 +318,7 @@ describe("the home's member card", () => {
 			"Ghi nhận khách",
 			"Kiểm tra ưu đãi",
 			"Tra cứu thành viên",
-			"Yêu cầu của tôi",
+			"Yêu cầu điều chỉnh thẻ",
 		]);
 		fireEvent.click(
 			within(home).getByRole("button", { name: "Ghi nhận khách" }),

@@ -45,7 +45,9 @@ async function openProfile(page: Page): Promise<void> {
 	await expect(page.getByTestId("profile")).toBeVisible();
 }
 
-test("first open: onboarding before any Zalo call, with Privacy and Terms as popups", async ({
+// the critic's finding: these popups showed the customer privacy notice and the ordering terms. Before a sign-in the
+// staff notice cannot be read yet, so Quyền riêng tư says it comes in the next step; no terms apply to staff yet
+test("first open: onboarding before any Zalo call, with Privacy and Terms as popups about the staff notice", async ({
 	page,
 }) => {
 	await page.goto("./?session=unpaired");
@@ -57,22 +59,49 @@ test("first open: onboarding before any Zalo call, with Privacy and Terms as pop
 	expect(await mockSdkApis(page)).toEqual([]);
 	await checkEntryScreen(page);
 
-	for (const [button, title] of [
-		["Quyền riêng tư", "Chính sách quyền riêng tư (bản thử)"],
-		["Điều khoản sử dụng", "Điều khoản sử dụng (bản thử)"],
+	for (const [button, testId, text] of [
+		[
+			"Quyền riêng tư",
+			"legal-next-step",
+			"Bạn đọc và đồng ý với thông báo này ở bước tiếp theo, trước khi ghép nối.",
+		],
+		[
+			"Điều khoản sử dụng",
+			"legal-terms-none",
+			"Ứng dụng nội bộ này chưa có điều khoản sử dụng riêng cho nhân viên.",
+		],
 	] as const) {
 		await page.getByRole("button", { name: button }).click();
-		const dialog = page.getByRole("dialog", { name: title });
+		const dialog = page.getByRole("dialog", { name: button });
 		await expect(dialog).toBeVisible();
-		await expect(dialog.getByTestId("legal-version")).toContainText(
-			"Phiên bản stand-in-",
-		);
+		await expect(dialog.getByTestId(testId)).toContainText(text);
+		await expect(dialog).not.toContainText("Chính sách quyền riêng tư");
 		await expect(dialog.locator("a")).toHaveCount(0);
 		await checkMiniAppScreen(page);
 		await dialog.getByRole("button", { name: "Đóng" }).click();
 		await expect(dialog).toHaveCount(0);
 	}
 	expect(await mockSdkApis(page)).toEqual([]);
+});
+
+// B20 and S8: a shop that has published no staff notice is not a failure to retry
+test("no staff notice published: who publishes it and where, the contact, and no pairing field", async ({
+	page,
+}) => {
+	await page.goto("./?session=no-notice");
+	await expectFeedbackWithin(page, () =>
+		page.getByRole("button", { name: "Tiếp tục" }).click(),
+	);
+	await expect(heading(page, "Chưa có thông báo cho nhân viên")).toBeVisible();
+	await expect(page.getByTestId("entry")).toContainText("Cài đặt → Pháp lý");
+	await expect(page.getByTestId("no-notice-contact")).toHaveText(CONTACT);
+	await expect(page.getByLabel("Mã ghép nối")).toHaveCount(0);
+	await expect(page.getByRole("textbox")).toHaveCount(0);
+	await expect(page.getByRole("alert")).toHaveCount(0);
+	await expect(page.getByRole("navigation")).toHaveCount(0);
+	await checkEntryScreen(page);
+	await page.getByRole("button", { name: "Kiểm tra lại" }).click();
+	await expect(heading(page, "Chưa có thông báo cho nhân viên")).toBeVisible();
 });
 
 test("notice and từ chối: declining leaves a usable screen with the contact, and leads back", async ({
@@ -203,14 +232,23 @@ test("Cá nhân: Privacy and Terms popups, and withdrawal back to the notice", a
 	await openProfile(page);
 	await checkEntryScreen(page);
 	await page.getByRole("button", { name: "Quyền riêng tư" }).click();
-	await expect(
-		page.getByRole("dialog", { name: "Chính sách quyền riêng tư (bản thử)" }),
-	).toBeVisible();
+	const privacy = page.getByRole("dialog", { name: "Quyền riêng tư" });
+	await expect(privacy.getByRole("heading", { name: NOTICE })).toBeVisible();
+	await expect(privacy.getByTestId("legal-version")).toContainText(
+		"Phiên bản stand-in-notice-1",
+	);
 	await checkMiniAppScreen(page);
 	await page.getByRole("button", { name: "Đóng" }).click();
 	await page.getByRole("button", { name: "Điều khoản sử dụng" }).click();
+	const terms = page.getByRole("dialog", { name: "Điều khoản sử dụng" });
+	await expect(terms.getByTestId("legal-terms-none")).toBeVisible();
+	await terms
+		.getByRole("button", { name: "Xem thông báo cho nhân viên" })
+		.click();
 	await expect(
-		page.getByRole("dialog", { name: "Điều khoản sử dụng (bản thử)" }),
+		page
+			.getByRole("dialog", { name: "Quyền riêng tư" })
+			.getByRole("heading", { name: NOTICE }),
 	).toBeVisible();
 	await page.keyboard.press("Escape");
 
