@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEMO_ITEMS } from "../demo/ordering-fixtures";
+import { ZALO_CODE_PATH } from "../loyalty-paths";
 import { renderOrderingApp } from "../test/render-ordering";
 
 // Component integration of the customer app's phase-1 screens on the demo world (native-till.md 16.4 to 16.8):
@@ -65,7 +66,7 @@ afterEach(() => {
 
 describe("C20 the member code of the stamp card", () => {
 	it("shows a visitor the QR and an 8-digit number with its check digit, makes a new one on refresh, and keeps it out of attributes and the address", async () => {
-		const { till } = renderOrderingApp({ search: "?route=/ma-thanh-vien" });
+		const { till } = renderOrderingApp({ search: `?route=${ZALO_CODE_PATH}` });
 		const number = await screen.findByTestId("stamp-number");
 		expect(number.textContent).toMatch(/^\d{4} \d{4}$/);
 		expect(luhnOk(number.textContent ?? "")).toBe(true);
@@ -101,7 +102,7 @@ describe("C20 the member code of the stamp card", () => {
 	});
 
 	it("announces an order the counter attached to the card, with the stamps it will earn", async () => {
-		const { till } = renderOrderingApp({ search: "?route=/ma-thanh-vien" });
+		const { till } = renderOrderingApp({ search: `?route=${ZALO_CODE_PATH}` });
 		await screen.findByTestId("stamp-number");
 		till.attachToCard(3);
 		fireEvent.click(screen.getByTestId("code-refresh"));

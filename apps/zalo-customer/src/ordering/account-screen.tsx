@@ -6,6 +6,7 @@ import { useCustomerData, useLoad } from "../data/customer-data";
 import { useNow } from "../data/use-now";
 import { JoinActions } from "../home/join-actions";
 import { storeByCode } from "../home/model";
+import { CODE_PATH } from "../loyalty-paths";
 import { FindUsCard } from "./find-us-card";
 import { useInboxUnread } from "./inbox-bell";
 import { initialOf, openState, sinceText, storeRows } from "./me";
@@ -32,7 +33,7 @@ import { AddressSheet, PhoneSheet, WifiSheet } from "./store-sheets";
 // C08 Tôi of the ordering build (design v2 and ADR-076): the customer's card, the "find us" card of the store, then
 // three groups of rows. "Của bạn": the order history (C14), the favourites, the bookings. "Quán": the Wi-Fi, the
 // phone, the feedback, the customer's data (C19); a row about the store shows only when the store has that
-// information. "Khác": the member code (C20), the offers (C13), the notifications (C12), the company invoices, the
+// information. "Khác": the programme's member code (B6), the offers (C13), the notifications (C12), the company invoices, the
 // seller's information and the settings (the marketing consent, the deletion request and the legal texts, on a screen
 // of their own). Directions, the phone and the Wi-Fi open sheets with a copy action; nothing opens a map or a call.
 
@@ -255,7 +256,7 @@ export function OrderingAccountScreen() {
 					icon={<ScanIcon />}
 					title={t("me.code")}
 					row="code"
-					onOpen={() => navigate("/ma-thanh-vien")}
+					onOpen={() => navigate(CODE_PATH)}
 				/>
 				<Row
 					icon={<GiftIcon />}

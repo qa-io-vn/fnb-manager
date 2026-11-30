@@ -471,6 +471,23 @@ describe("the seller's information and the settings", () => {
 		expect(field("address")).toBe("12 Đường Số 1, Phường Mẫu, Thành phố Mẫu");
 		expect(field("phone")).toBe("0900 000 321");
 		expect(page).toHaveTextContent("Hỗ trợ và khiếu nại");
+		// the critic item: the goods line names the ways this store sells, and the Mini App's version is shown
+		expect(screen.getByTestId("seller-goods")).toHaveTextContent(
+			"Đồ uống và món ăn pha chế tại quán, phục vụ tại bàn.",
+		);
+		expect(field("version")).toMatch(/^\d+\.\d+\.\d+(\+[0-9a-f]{4,40})?$/);
+	});
+
+	it("names delivery in the goods line of a store that delivers (critic item)", async () => {
+		await meWith(["phone", "seller"], { delivery: "free", tables: false });
+		fireEvent.click(row("seller"));
+		await screen.findByTestId("seller");
+		await waitFor(() =>
+			expect(screen.getByTestId("seller-goods")).toHaveTextContent(
+				"Đồ uống và món ăn pha chế tại quán, giao tận nơi.",
+			),
+		);
+		expect(screen.getByTestId("seller-goods")).not.toHaveTextContent("tại bàn");
 	});
 
 	it("falls back to the tenant's name and the store's address, and says what the store did not publish", async () => {
@@ -533,8 +550,11 @@ describe("the v2 home and the ready moment, with and without a copy pack", () =>
 		renderOrderingApp();
 		await screen.findByTestId("greeting");
 		expect(screen.queryByTestId("table-pin")).toBeNull();
-		expect(screen.getByTestId("hero-line")).toHaveTextContent(
-			"Quét mã trên bàn để gọi món tại bàn.",
+		// the line waits for the store's order types (C9): a store that takes table orders asks to scan
+		await waitFor(() =>
+			expect(screen.getByTestId("hero-line")).toHaveTextContent(
+				"Quét mã trên bàn để gọi món tại bàn.",
+			),
 		);
 	});
 

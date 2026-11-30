@@ -19,6 +19,7 @@ import {
 	TicketIcon,
 } from "../icons";
 import { LegalButtons } from "../legal/legal-popups";
+import { CARD_PATH, CODE_PATH } from "../loyalty-paths";
 import {
 	Card,
 	Failed,
@@ -35,7 +36,7 @@ import { BillsPrompt } from "./bills-prompt";
 import { CupRow, stampsProgress } from "./cup-row";
 import { JoinActions } from "./join-actions";
 import { hoursOn, spansText } from "./model";
-import { programmeTexts } from "./programme";
+import { programmeKey, programmeTexts } from "./programme";
 
 export type DeclineReason = "purpose" | "phone" | "consent";
 
@@ -211,7 +212,7 @@ function ProgrammeCard({ home }: { readonly home: CustomerHome }) {
 					<button
 						type="button"
 						className={primaryButton}
-						onClick={() => navigate("/the-thanh-vien")}
+						onClick={() => navigate(CARD_PATH)}
 					>
 						{t("home.openCard")}
 					</button>
@@ -221,7 +222,7 @@ function ProgrammeCard({ home }: { readonly home: CustomerHome }) {
 						onClick={() => navigate("/nhan-diem")}
 					>
 						<ReceiptIcon />
-						{t("home.claim")}
+						{t(programmeKey("home.claim", programme))}
 					</button>
 				</div>
 			) : (
@@ -236,7 +237,7 @@ function Shortcuts() {
 	const { t } = useI18n();
 	const navigate = useNavigate();
 	const tiles = [
-		{ to: "/ma-thanh-vien", label: t("wallet.showCode"), icon: <QrIcon /> },
+		{ to: CODE_PATH, label: t("wallet.showCode"), icon: <QrIcon /> },
 		{ to: "/doi-qua", label: t("reward.open"), icon: <GiftIcon /> },
 		{ to: "/vi-voucher", label: t("voucher.wallet"), icon: <TicketIcon /> },
 	];

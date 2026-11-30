@@ -13,6 +13,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
 import { useNow } from "../data/use-now";
 import { Failed, Loading } from "../ui";
+import { CallShopButton } from "./call-shop";
 import { failureKey } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { InvoiceEntryCard } from "./invoice-entry";
@@ -45,7 +46,8 @@ import { pickupWords } from "./takeaway";
 // customer's order answers as an unknown one, and the screen says only that it was not found. A delivery (ADR-078)
 // headlines its own states (accepted, on its way "Đang giao", delivered "Đã giao", failed "Giao không thành công" with
 // the reason in words), the estimate of its arrival, the zone and the fee, and the customer's own address, receiver,
-// phone and note, written as text; once blanked (30 days after the order ended) it says so.
+// phone and note, written as text; once blanked (30 days after the order ended) it says so. A delivery offers "Gọi cho
+// quán" (C11) beside "Gọi thêm", the shop's number in a sheet to copy, where the store set one.
 
 type OrderLoad =
 	| { readonly status: "loading" }
@@ -584,6 +586,7 @@ function Actions({
 		);
 	};
 	const tableOrder = order.type === "table";
+	const deliveryOrder = order.type === "delivery";
 	return (
 		<div className="flex flex-col gap-2">
 			{call.state === "sent" ? (
@@ -622,6 +625,13 @@ function Actions({
 							? t("order.callWait", { time: clock(call.at) })
 							: t("order.call")}
 					</button>
+				) : null}
+				{deliveryOrder ? (
+					<CallShopButton
+						orderId={order.id}
+						className="flex-1"
+						testId="order-call-shop"
+					/>
 				) : null}
 				<button
 					type="button"

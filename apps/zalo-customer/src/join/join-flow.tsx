@@ -14,8 +14,9 @@ import {
 	joinBlock,
 	storeByCode,
 } from "../home/model";
-import { retentionText } from "../home/programme";
+import { programmeKey, retentionText } from "../home/programme";
 import { useLegalPopup } from "../legal/legal-popups";
+import { CARD_PATH } from "../loyalty-paths";
 import {
 	BackButton,
 	Card,
@@ -63,10 +64,16 @@ function PurposeScreen({
 		<Screen testId="join-purpose">
 			<BackButton to="/" />
 			<h1 className="text-xl font-semibold text-ink">
-				{t(next === "claim" ? "join.purpose.titleClaim" : "join.purpose.title")}
+				{t(
+					next === "claim"
+						? programmeKey("join.purpose.titleClaim", home.programme)
+						: "join.purpose.title",
+				)}
 			</h1>
 			<p className="text-body text-ink">
-				{t("join.purpose.intro", { programme: home.programme.name })}
+				{t(programmeKey("join.purpose.intro", home.programme), {
+					programme: home.programme.name,
+				})}
 			</p>
 			<dl className="flex flex-col gap-3 rounded-card-2xl bg-surface-raised p-4">
 				<div className="flex flex-col gap-0.5">
@@ -79,7 +86,9 @@ function PurposeScreen({
 					<dt className="text-sm text-ink-muted">
 						{t("join.purpose.whyLabel")}
 					</dt>
-					<dd className="text-body text-ink">{t("join.purpose.why")}</dd>
+					<dd className="text-body text-ink">
+						{t(programmeKey("join.purpose.why", home.programme))}
+					</dd>
 				</div>
 				<div className="flex flex-col gap-0.5">
 					<dt className="text-sm text-ink-muted">
@@ -270,7 +279,9 @@ function JoinedScreen({
 					<h2 className="text-lg font-semibold text-ink">
 						{t("join.follow.title")}
 					</h2>
-					<p className="text-body text-ink">{t("join.follow.body")}</p>
+					<p className="text-body text-ink">
+						{t(programmeKey("join.follow.body", home.programme))}
+					</p>
 					{followed ? (
 						<p className="text-body text-positive" data-testid="follow-done">
 							{t("join.follow.done")}
@@ -324,7 +335,7 @@ export function JoinFlow({
 
 	useEffect(() => {
 		if (member && state.step === "purpose") {
-			navigate(next === "claim" ? "/nhan-diem" : "/the-thanh-vien", {
+			navigate(next === "claim" ? "/nhan-diem" : CARD_PATH, {
 				replace: true,
 			});
 		}
@@ -429,7 +440,7 @@ export function JoinFlow({
 					state={state}
 					onFollow={follow}
 					onDone={() =>
-						navigate(next === "claim" ? "/nhan-diem" : "/the-thanh-vien", {
+						navigate(next === "claim" ? "/nhan-diem" : CARD_PATH, {
 							replace: true,
 						})
 					}

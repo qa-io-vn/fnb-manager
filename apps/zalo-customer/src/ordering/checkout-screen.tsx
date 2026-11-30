@@ -7,6 +7,7 @@ import {
 	firstProblemField,
 	isVoucherRefusal,
 	ORDERING_REASONS,
+	type OrderingState,
 	type PaymentMethod,
 	type PlaceAnswer,
 	type VoucherDetail,
@@ -24,14 +25,17 @@ import { isoDateIn, shownDate } from "../data/dates";
 import { useOnline } from "../data/offline";
 import { useLegalPopup } from "../legal/legal-popups";
 import { Loading } from "../ui";
+import { CallShopButton } from "./call-shop";
 import { requestLines } from "./cart";
 import {
+	asksToContactShop,
 	chosenZone,
 	deliveryAvailable,
 	deliveryHoldKey,
 	latestOnly,
 	orderingFor,
 	refusalField,
+	refusalLifted,
 } from "./delivery";
 import { DeliveryForm, WithPrice } from "./delivery-form";
 import { rememberDelivery } from "./delivery-memory";
@@ -43,7 +47,7 @@ import {
 	refusalBacksToCart,
 	refusalKey,
 } from "./order-view";
-import { basketSignature, useOrdering } from "./ordering-data";
+import { basketSignature, useMenuPoll, useOrdering } from "./ordering-data";
 import {
 	ClockIcon,
 	clock,
@@ -66,11 +70,12 @@ import {
 } from "./takeaway";
 
 // C05 Xác nhận đơn (design spec 6.2). The server prices the basket first (customer_check_cart) and the button shows
-// its total; "Đặt món" sends customer_place_order with a request_id made once for this basket, this total and this way
-// to pay, so a double tap or a retry after a lost answer gives one order (criterion 3). Paying at the counter always
-// works; "Ví ZaloPay" and "Chuyển khoản QR" can be chosen only in a build with VITE_ONLINE_PAYMENT=on and where the
-// store offers them (its ordering state's payment_methods), otherwise they are shown disabled with a note. An order
-// paid online waits for its payment (awaiting_payment) and goes to the payment step; the app sends no price.
+// its total; "Đặt món" sends customer_place_order with a request_id made once for this basket and this way to pay (not
+// for the total or the menu's version the poll may move meanwhile), so a double tap or a retry after a lost answer gives
+// one order (criterion 3). Paying at the counter always works; "Ví ZaloPay" and "Chuyển khoản QR" can be chosen only in
+// a build with VITE_ONLINE_PAYMENT=on and where the store offers them (its ordering state's payment_methods), otherwise
+// they are shown disabled with a note. An order paid online waits for its payment (awaiting_payment) and goes to the
+// payment step; the app sends no price.
 // Delivery (ADR-078) is offered away from a table: "Giao hàng" with the zone, the address, the receiver, the phone and a
 // note (delivery-form), checked field by field before anything is sent, the fee and the zone's minimum from the cart
 // check, paid to the shipper ("Trả khi nhận hàng", the counter method), and the published privacy notice's version
@@ -82,7 +87,12 @@ type Check =
 	| { readonly status: "failed" };
 
 type CheckoutProblem =
-	| { readonly kind: "refused"; readonly answer: PlaceAnswer }
+	| {
+			readonly kind: "refused";
+			readonly answer: PlaceAnswer;
+			/** the way the refused order was to be paid (payment_not_allowed lifts once the store takes it) */
+			readonly payment: PaymentMethod;
+	  }
 	| { readonly kind: "check"; readonly refusal: string | null }
 	/** C13: the basket's offer did not apply (at the check or at placement); "Bỏ ưu đãi" takes it off */
 	| {
@@ -92,6 +102,16 @@ type CheckoutProblem =
 	  }
 	| { readonly kind: "network" }
 	| { readonly kind: "unknown" };
+
+/** What of a polled ordering state decides an order (C14): a change of it checks the basket again. */
+export function orderingStateKey(state: OrderingState): string {
+	return [
+		state.accepting,
+		state.reason ?? "",
+		state.orderTypes.join(","),
+		state.paymentMethods.join(","),
+	].join("|");
+}
 
 /** A refusal of the basket's offer: a voucher's, or the stamp reward's. */
 function offerRefused(refusal: string | null): refusal is string {
@@ -213,6 +233,9 @@ export function CheckoutScreen() {
 		setDeliverySave,
 		login,
 	} = useOrdering();
+	// C14: the menu's version poll runs on C05 too, so a store that opens, pauses or stops delivering while the customer
+	// confirms is seen within seconds (and the basket checked again, below)
+	useMenuPoll();
 	const forTakeaway = fulfilment === "takeaway";
 	const forDelivery = fulfilment === "delivery";
 	const zones = menu.status === "ready" ? menu.data.delivery.zones : [];
@@ -284,6 +307,20 @@ export function CheckoutScreen() {
 					}
 					// a zone switched off since the menu was read: the menu is read again with the zones left
 					if (answer.delivery?.state === "zone_not_served") reloadMenu();
+					// the store takes this order again (it opened, a pause ended, the way to pay is back, C14): a refusal it
+					// gave for its state no longer holds, so its words and "Gọi cho quán" leave as "Đặt món" turns on
+					setProblem((previous) =>
+						(previous?.kind === "refused" &&
+							refusalLifted(
+								previous.answer.refusal,
+								answer.ordering,
+								previous.payment,
+							)) ||
+						(previous?.kind === "check" &&
+							refusalLifted(previous.refusal, answer.ordering, null))
+							? null
+							: previous,
+					);
 					const asked =
 						offer === null
 							? null
@@ -318,6 +355,18 @@ export function CheckoutScreen() {
 	useEffect(() => {
 		runCheck();
 	}, [runCheck]);
+
+	// the store's state as the poll last read it: when it changes (opened, paused, delivery or the counter method taken
+	// off), the basket is checked again, so the check's state, which decides "Đặt món", is never older than the poll's
+	const polledState =
+		menu.status === "ready" ? orderingStateKey(menu.data.ordering) : null;
+	const seenState = useRef(polledState);
+	useEffect(() => {
+		const before = seenState.current;
+		if (before === polledState) return;
+		seenState.current = polledState;
+		if (before !== null && polledState !== null) runCheck();
+	}, [polledState, runCheck]);
 
 	// a refusal about one delivery field moves the focus to that field; any other to the problem
 	useEffect(() => {
@@ -450,14 +499,17 @@ export function CheckoutScreen() {
 				: null;
 		const pickupAt =
 			forTakeaway && pickup?.kind === "slot" ? pickup.at : undefined;
+		// The basket's identity: what the customer chose, never what the server read for it. The total and the menu's
+		// version move with the poll (a sold-out toggle or a pause elsewhere on the menu moves the version); with them in
+		// it, a tap after a lost answer would make a new request_id and a second order. The request made before is sent
+		// again as it was (its expected_total and menu_version too): the server replays the order it made, or answers
+		// price_changed when the total is stale, and the tap after that makes a new request.
 		const request = placement(
 			basketSignature(cart, {
 				store,
 				type: fulfilment,
 				table: fulfilment === "table" ? tableToken : null,
 				pickup: pickupAt ?? null,
-				total,
-				menuVersion,
 				payment: method,
 				offer:
 					offer === null
@@ -533,7 +585,7 @@ export function CheckoutScreen() {
 					});
 					return;
 				}
-				setProblem({ kind: "refused", answer });
+				setProblem({ kind: "refused", answer, payment: method });
 				// a refusal about one field marks that field with the refusal's words (and takes the focus)
 				const field = refusalField(answer.refusal);
 				if (forDelivery && field !== null)
@@ -656,6 +708,12 @@ export function CheckoutScreen() {
 									{t("checkout.newTotal")}:{" "}
 									<PriceText amount={problem.answer.total} tone="inherit" />
 								</span>
+							) : null}
+							{forDelivery && asksToContactShop(refusal) ? (
+								<CallShopButton
+									className="mt-3 w-full"
+									testId="checkout-call-shop"
+								/>
 							) : null}
 							{refusalBacksToCart(refusal) ||
 							refusal === "table_unknown" ||

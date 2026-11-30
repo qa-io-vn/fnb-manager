@@ -3,14 +3,17 @@ import { kitButton, useI18n } from "@fnb/zalo-mini/react";
 import { useNavigate } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
 import { isoDateIn, shownDate } from "../data/dates";
+import { programmeKey } from "../home/programme";
+import { CARD_PATH, ZALO_CODE_PATH } from "../loyalty-paths";
 import { Failed, Loading } from "../ui";
 import { ChevronRight, kicker } from "./parts";
 import { StampSlots, useStampCard } from "./stamp-card";
 
-// C07 Tích điểm (design spec 6.2; native-till.md 10): the stamp card of the customer's Zalo account, no phone needed:
-// one stamp per drink of a completed order, a gift for every full card. The slots are drawn and stated in words; a
-// gift is used on an order in the app from C13 "Ưu đãi" (D9: "Dùng ngay" puts it on the basket), which "Xem tất cả ưu
-// đãi" opens. The member code and the receipt claim of the points programme stay reachable from here.
+// C07 (design spec 6.2; native-till.md 10): the stamp card of the customer's Zalo account, no phone needed: one stamp
+// per drink of a completed order, a gift for every full card. The slots are drawn and stated in words; a gift is used
+// on an order in the app from C13 "Ưu đãi" (D9: "Dùng ngay" puts it on the basket), which "Xem tất cả ưu đãi" opens.
+// Since B6 it is no longer the Tích điểm tab (the phone programme's card is): it is reached from a row under that card
+// while the brand has it on, its code (C20) is its own, and switched off it says so with a way to the programme's card.
 
 function entryKey(kind: string): string {
 	return [
@@ -77,7 +80,7 @@ function CardView({ card }: { readonly card: NativeStampCard }) {
 				<button
 					type="button"
 					className={kitButton.secondary}
-					onClick={() => navigate("/ma-thanh-vien")}
+					onClick={() => navigate(ZALO_CODE_PATH)}
 					data-testid="wallet-code"
 				>
 					{t("stamps.code")}
@@ -89,7 +92,7 @@ function CardView({ card }: { readonly card: NativeStampCard }) {
 						onClick={() => navigate("/nhan-diem")}
 						data-testid="wallet-claim"
 					>
-						{t("stamps.claim")}
+						{t(programmeKey("home.claim", programme))}
 					</button>
 				)}
 			</div>
@@ -182,7 +185,7 @@ function CardView({ card }: { readonly card: NativeStampCard }) {
 				<button
 					type="button"
 					className="flex min-h-14 items-center gap-3 rounded-card-2xl border-card border-line/60 bg-surface-raised px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-					onClick={() => navigate("/the-thanh-vien/diem")}
+					onClick={() => navigate(CARD_PATH)}
 					data-testid="programme-card-link"
 				>
 					<span className="flex min-w-0 flex-1 flex-col">
@@ -200,17 +203,34 @@ function CardView({ card }: { readonly card: NativeStampCard }) {
 	);
 }
 
-export function StampCardScreen() {
+/** The brand switched this card off: it says so and opens the programme's card instead (B6). */
+function CardOff() {
 	const { t } = useI18n();
+	const navigate = useNavigate();
+	return (
+		<section
+			className="flex flex-col gap-3 px-4 py-5"
+			data-testid="stamp-screen"
+			data-enabled="false"
+		>
+			<p className="text-body text-ink">{t("stamps.off")}</p>
+			<button
+				type="button"
+				className={`${kitButton.primary} w-full`}
+				onClick={() => navigate(CARD_PATH)}
+				data-testid="stamps-off-card"
+			>
+				{t("home.openCard")}
+			</button>
+		</section>
+	);
+}
+
+export function StampCardScreen() {
 	const { load, reload } = useStampCard();
 	if (load.status === "loading") return <Loading />;
 	if (load.status === "failed")
 		return <Failed failure="network" onRetry={reload} />;
-	if (!load.card.enabled)
-		return (
-			<section className="px-4 py-5" data-testid="stamp-screen">
-				<p className="text-body text-ink">{t("stamps.off")}</p>
-			</section>
-		);
+	if (!load.card.enabled) return <CardOff />;
 	return <CardView card={load.card} />;
 }

@@ -224,6 +224,21 @@ describe("the counter claims of the wallet", () => {
 		);
 	});
 
+	it("words a confirmed claim in stamps for a stamps-only programme, and the other states as they are (C5)", async () => {
+		const claims = COUNTER_CLAIM_RECORD_STATES.map(claim);
+		renderCustomerApp({
+			settings: { member: true, points: false },
+			routes: [{ path: "/", element: <CounterClaimsCard claims={claims} /> }],
+		});
+		const card = await screen.findByTestId("counter-claims");
+		const confirmed = within(card)
+			.getAllByTestId("counter-claim-item")
+			.find((item) => item.getAttribute("data-state") === "confirmed");
+		await waitFor(() => expect(confirmed).toHaveTextContent("Đã cộng dấu"));
+		expect(card).not.toHaveTextContent(/điểm/);
+		expect(card).toHaveTextContent("Chờ nhân viên đối chiếu");
+	});
+
 	it("shows nothing when there is no claim", async () => {
 		renderCustomerApp({
 			settings: { member: true },

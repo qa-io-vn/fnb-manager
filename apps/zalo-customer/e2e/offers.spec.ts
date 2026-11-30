@@ -166,6 +166,7 @@ test.describe("in the morning window", () => {
 			.getByRole("navigation")
 			.getByText("Tích điểm", { exact: true })
 			.click();
+		await page.getByTestId("zalo-card-link").click();
 		await page.getByTestId("offers-all").click();
 		await expect(page.getByTestId("offers-empty")).toHaveText(
 			"Bạn chưa có ưu đãi nào. Tích đủ dấu là có quà.",

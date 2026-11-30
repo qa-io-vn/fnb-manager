@@ -86,8 +86,19 @@ describe("demo settings", () => {
 			offers: true,
 			reward: false,
 			delivery: "off",
+			tables: true,
+			stampCard: true,
+			points: true,
 			storeInfo: ["phone", "wifi", "seller", "booking"],
 		});
+		// C5: a stamps-only programme with points=off
+		expect(demoSettingsFrom("?points=off").points).toBe(false);
+		expect(demoSettingsFrom("?points=0").points).toBe(true);
+		// C9: a store without table orders with tables=none; B6: the Zalo account's stamp card off with stampcard=off
+		expect(demoSettingsFrom("?tables=none").tables).toBe(false);
+		expect(demoSettingsFrom("?tables=0").tables).toBe(true);
+		expect(demoSettingsFrom("?stampcard=off").stampCard).toBe(false);
+		expect(demoSettingsFrom("?stampcard=no").stampCard).toBe(true);
 		// delivery: three zones with delivery=on, one free zone with delivery=free, none otherwise
 		expect(demoSettingsFrom("?delivery=on").delivery).toBe("zones");
 		expect(demoSettingsFrom("?delivery=free").delivery).toBe("free");

@@ -1,7 +1,12 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nativeStorage } from "zmp-sdk";
-import { DEMO_ITEMS, DEMO_ZONE_IDS } from "../demo/ordering-fixtures";
+import type { DemoTill } from "../demo/ordering-world";
+import {
+	DEMO_ITEMS,
+	DEMO_SIZES,
+	DEMO_ZONE_IDS,
+} from "../demo/ordering-fixtures";
 import type { DemoSettings } from "../demo/world";
 import { renderOrderingApp } from "../test/render-ordering";
 import { DELIVERY_MEMORY_KEY } from "./delivery-memory";
@@ -24,7 +29,15 @@ const VN = "+84";
 //   then shown "Chưa nhận giao hàng");
 // - the owner's single free zone: a fixed line, "Miễn phí giao", no free-from hint and no minimum;
 // - security: markup typed into the address and the note is shown as text and makes no element (XSS);
-// - the last details are kept on this phone and fill the next delivery.
+// - the last details are kept on this phone and fill the next delivery;
+// - C14, state transitions on C05: the version poll runs while the customer confirms; the store pausing disables "Đặt
+//   món" in delivery's words without a tap, and its end enables it again; a placement refused for the store's state
+//   (paused, closed_now, payment_not_allowed: decision table of the hold and its release) leaves with its words and
+//   "Gọi cho quán" once the poll sees the store take the order again, and the next tap orders;
+// - C11: "Gọi cho quán" under a delivery refusal that leaves nothing to change, and on C06 for a delivery, opening the
+//   store's number to copy; no button where the store set no phone (equivalence partitions of the store's info);
+//   security: C06 offers the number of the order's own store, never the linked store's for another store's order, and
+//   nothing where the order's store is not one the app lists.
 
 const ZONES: Partial<DemoSettings> = { delivery: "zones" };
 const FREE: Partial<DemoSettings> = { delivery: "free" };
@@ -161,14 +174,14 @@ describe("C05 delivery with three zones", () => {
 		await waitFor(() => expect(submit).toBeEnabled());
 		fireEvent.click(submit);
 		expect(await screen.findByTestId("delivery-zone-error")).toHaveTextContent(
-			"Bạn chọn khu vực giao giúp em.",
+			"Bạn chọn khu vực giao.",
 		);
 		expect(screen.getByTestId("delivery-address-error")).toHaveTextContent(
-			"Bạn nhập địa chỉ nhận hàng giúp em.",
+			"Bạn nhập địa chỉ nhận hàng.",
 		);
 		expect(
 			screen.getByTestId("delivery-receiverPhone-error"),
-		).toHaveTextContent("Bạn nhập số điện thoại người nhận giúp em.");
+		).toHaveTextContent("Bạn nhập số điện thoại người nhận.");
 		expect(screen.queryByTestId("delivery-receiverName-error")).toBeNull();
 		await waitFor(() =>
 			expect(document.activeElement).toBe(
@@ -219,7 +232,7 @@ describe("C05 delivery with three zones", () => {
 		expect(order).toHaveAttribute("data-status", "accepted");
 		expect(order).toHaveAttribute("data-payment", "unpaid");
 		expect(screen.getByTestId("order-headline")).toHaveTextContent(
-			"Các em đã nhận đơn giao hàng",
+			"Quán đã nhận đơn giao hàng",
 		);
 		expect(screen.getByTestId("order-delivery-pay")).toHaveTextContent(
 			"Trả khi nhận hàng: tiền mặt hoặc chuyển khoản cho người giao.",
@@ -347,7 +360,7 @@ describe("C05 delivery with three zones", () => {
 		const problem = await screen.findByTestId("checkout-problem");
 		expect(problem).toHaveAttribute("data-problem", "zone_not_served");
 		expect(problem).toHaveTextContent(
-			"Khu vực này hiện chưa được giao. Bạn chọn khu vực khác giúp em.",
+			"Khu vực này hiện chưa được giao. Mời bạn chọn khu vực khác.",
 		);
 		await waitFor(() =>
 			expect(screen.getAllByTestId("delivery-zone")).toHaveLength(2),
@@ -371,13 +384,13 @@ describe("C05 delivery with three zones", () => {
 		const problem = await screen.findByTestId("checkout-problem");
 		expect(problem).toHaveAttribute("data-problem", "paused");
 		expect(problem).toHaveTextContent(
-			"Các em tạm dừng nhận đơn giao hàng, bạn thử lại sau ít phút.",
+			"Quán tạm dừng nhận đơn giao hàng, bạn thử lại sau ít phút.",
 		);
 		expect(problem).not.toHaveTextContent("tại quầy");
 		expect(
 			await screen.findByTestId("fulfilment-delivery-off"),
 		).toHaveTextContent(
-			"Chưa nhận giao hàng · Các em tạm dừng nhận đơn giao hàng",
+			"Chưa nhận giao hàng · Quán tạm dừng nhận đơn giao hàng",
 		);
 		await waitFor(() =>
 			expect(screen.getByTestId("checkout-submit")).toBeDisabled(),
@@ -528,7 +541,127 @@ describe("C05 delivery and the store's settings", () => {
 		);
 		expect(problem).not.toHaveTextContent("bấm Đặt món");
 		expect(till.placements()).toBe(0);
+		// C11: the customer can do nothing about it in the app: "Gọi cho quán" opens the store's number to copy
+		fireEvent.click(within(problem).getByTestId("checkout-call-shop"));
+		expect(await screen.findByTestId("sheet-phone-number")).toHaveTextContent(
+			"0900 000 321",
+		);
 	});
+
+	it("offers no Gọi cho quán under a refusal where the store set no phone (C11)", async () => {
+		const { till } = await toCheckout({ ...ZONES, storeInfo: [] });
+		chooseZone(DEMO_ZONE_IDS.near);
+		fill("delivery-address", "Tòa Mẫu A, căn 12.05");
+		fill("delivery-phone", "0912345678");
+		await waitFor(() =>
+			expect(screen.getByTestId("checkout-submit")).toBeEnabled(),
+		);
+		till.setCounterPayment(false);
+		fireEvent.click(screen.getByTestId("checkout-submit"));
+		const problem = await screen.findByTestId("checkout-problem");
+		expect(problem).toHaveAttribute("data-problem", "payment_not_allowed");
+		expect(within(problem).queryByTestId("checkout-call-shop")).toBeNull();
+	});
+
+	it("polls the store's state on C05: a pause disables Đặt món without a tap, its end enables it again (C14)", async () => {
+		const { till } = await toCheckout(FREE);
+		fill("delivery-address", "Tòa Mẫu A, căn 12.05");
+		fill("delivery-phone", "0912345678");
+		const submit = screen.getByTestId("checkout-submit");
+		await waitFor(() => expect(submit).toBeEnabled());
+		till.setOrdering("paused");
+		await waitFor(
+			() =>
+				expect(screen.getByTestId("fulfilment-delivery-off")).toHaveTextContent(
+					"Chưa nhận giao hàng · Quán tạm dừng nhận đơn giao hàng",
+				),
+			{ timeout: 8000 },
+		);
+		expect(screen.getByTestId("checkout-submit")).toBeDisabled();
+		expect(till.placements()).toBe(0);
+		till.setOrdering(null);
+		await waitFor(
+			() => expect(screen.getByTestId("checkout-submit")).toBeEnabled(),
+			{ timeout: 8000 },
+		);
+		expect(screen.queryByTestId("fulfilment-delivery-off")).toBeNull();
+	}, 30_000);
+
+	it.each([
+		// the refusal, the hold the poll has not seen yet, its release
+		[
+			"paused",
+			(till: DemoTill) => till.setOrdering("paused"),
+			(till: DemoTill) => till.setOrdering(null),
+		],
+		[
+			"closed_now",
+			(till: DemoTill) => till.setOrdering("closed_now"),
+			(till: DemoTill) => till.setOrdering(null),
+		],
+		[
+			"payment_not_allowed",
+			(till: DemoTill) => till.setCounterPayment(false),
+			(till: DemoTill) => till.setCounterPayment(true),
+		],
+	] as const)(
+		"drops a refusal for the store's state (%s) once the poll sees the store take the order again, and the next tap orders (C14)",
+		async (refusal, hold, release) => {
+			const { till } = await toCheckout(FREE);
+			fill("delivery-address", "Tòa Mẫu A, căn 12.05");
+			fill("delivery-phone", "0912345678");
+			await waitFor(() =>
+				expect(screen.getByTestId("checkout-submit")).toBeEnabled(),
+			);
+			// the store stops taking the order before the poll has seen it: the tap is refused
+			hold(till);
+			fireEvent.click(screen.getByTestId("checkout-submit"));
+			const problem = await screen.findByTestId("checkout-problem");
+			expect(problem).toHaveAttribute("data-problem", refusal);
+			// "Đặt món" turns off once a check or the poll reads the hold
+			await waitFor(
+				() => expect(screen.getByTestId("checkout-submit")).toBeDisabled(),
+				{ timeout: 8000 },
+			);
+			expect(till.placements()).toBe(0);
+			release(till);
+			await waitFor(
+				() => expect(screen.queryByTestId("checkout-problem")).toBeNull(),
+				{ timeout: 8000 },
+			);
+			expect(screen.getByTestId("checkout-submit")).toBeEnabled();
+			expect(screen.queryByTestId("checkout-call-shop")).toBeNull();
+			fireEvent.click(screen.getByTestId("checkout-submit"));
+			await screen.findByTestId("order");
+			expect(till.placements()).toBe(1);
+		},
+		30_000,
+	);
+
+	it("keeps a refusal about the basket while the store's state does not change it", async () => {
+		const { till } = await toCheckout();
+		chooseZone(DEMO_ZONE_IDS.far);
+		fill("delivery-address", "Tòa Mẫu A, căn 12.05");
+		fill("delivery-phone", "0912345678");
+		await screen.findByTestId("checkout-below-minimum");
+		// the store pauses and opens again: the zone's minimum still holds
+		till.setOrdering("paused");
+		await waitFor(
+			() =>
+				expect(
+					screen.getByTestId("fulfilment-delivery-off"),
+				).toBeInTheDocument(),
+			{ timeout: 8000 },
+		);
+		till.setOrdering(null);
+		await waitFor(
+			() => expect(screen.queryByTestId("fulfilment-delivery-off")).toBeNull(),
+			{ timeout: 8000 },
+		);
+		expect(screen.getByTestId("checkout-below-minimum")).toBeInTheDocument();
+		expect(screen.getByTestId("checkout-submit")).toBeDisabled();
+		expect(till.placements()).toBe(0);
+	}, 30_000);
 
 	it("shows a refused table link's problem and its scan, never delivery, with delivery on", async () => {
 		renderOrderingApp({
@@ -587,6 +720,85 @@ describe("C05 delivery with one free zone", () => {
 });
 
 describe("C06, C14 and C12 for a delivery", () => {
+	it("offers Gọi cho quán on C06 for a delivery, with the store's number to copy (C11)", async () => {
+		await toCheckout(FREE);
+		fill("delivery-address", "Tòa Mẫu A, căn 12.05");
+		fill("delivery-phone", "0912345678");
+		fireEvent.click(screen.getByTestId("checkout-submit"));
+		await screen.findByTestId("order");
+		// the order's store is known once the orders are read again after the placement
+		fireEvent.click(await screen.findByTestId("order-call-shop"));
+		const sheet = await screen.findByTestId("sheet-phone");
+		expect(within(sheet).getByTestId("sheet-phone-number")).toHaveTextContent(
+			"0900 000 321",
+		);
+		expect(within(sheet).getByTestId("copy-action")).toHaveTextContent(
+			"Sao chép số",
+		);
+		// nothing leaves the app: no tel: link
+		expect(document.querySelector('a[href^="tel:"]')).toBeNull();
+	});
+
+	it("offers on C06 the number of the order's own store only: never the linked store's for another store's order (C11)", async () => {
+		const { till } = renderOrderingApp({ settings: FREE });
+		// orders of the customer the app reads at start: a delivery of the brand's other store (which set no phone), one of
+		// a store the app does not list, and one of the linked store
+		const line = [{ size: DEMO_SIZES.bananaCake }];
+		const other = till.pastOrder({
+			type: "delivery",
+			status: "accepted",
+			storeName: "Cửa hàng Mẫu 2",
+			lines: line,
+		});
+		const unknown = till.pastOrder({
+			type: "delivery",
+			status: "accepted",
+			storeName: "Cửa hàng Khác",
+			lines: line,
+		});
+		const own = till.pastOrder({
+			type: "delivery",
+			status: "accepted",
+			lines: line,
+		});
+		await screen.findByTestId("home-tile-delivery");
+		const open = async (id: string) => {
+			fireEvent.click(
+				within(screen.getByRole("navigation")).getByText("Tôi", {
+					exact: true,
+				}),
+			);
+			fireEvent.click(
+				(await screen.findAllByTestId("account-row")).find(
+					(row) => row.getAttribute("data-row") === "orders",
+				) as HTMLElement,
+			);
+			const row = await waitFor(() => {
+				const found = screen
+					.getAllByTestId("order-row")
+					.find((element) => element.getAttribute("data-order-id") === id);
+				if (found === undefined) throw new Error("no row");
+				return found;
+			});
+			fireEvent.click(row);
+			const order = await screen.findByTestId("order");
+			// a delivery: its fee line is on show, so the screen has settled
+			await screen.findByTestId("order-delivery-fee");
+			return order;
+		};
+		await open(own);
+		fireEvent.click(await screen.findByTestId("order-call-shop"));
+		expect(await screen.findByTestId("sheet-phone-number")).toHaveTextContent(
+			"0900 000 321",
+		);
+		for (const id of [other, unknown]) {
+			await open(id);
+			// no number is offered: the other store set none, and a store the app does not list is no store to call
+			expect(screen.queryByTestId("order-call-shop")).toBeNull();
+			expect(document.body).not.toHaveTextContent("0900 000 321");
+		}
+	});
+
 	async function placeFree() {
 		const rendered = await toCheckout(FREE);
 		fill("delivery-address", "Tòa Mẫu A, căn 12.05");

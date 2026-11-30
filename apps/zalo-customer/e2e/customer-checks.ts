@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import {
 	MOCK_CALLS_GLOBAL,
 	MOCK_STORAGE_KEYS_GLOBAL,
@@ -7,7 +9,7 @@ import {
 	expectPricesOnlyWhereAllowed,
 	watchMiniAppPage,
 } from "@fnb/zalo-mini/testing/design-checks";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 export const SHOP_NOW = new Date("2026-11-19T10:00:00+07:00");
 export const PROGRAMME = "Thành viên Quán Mẫu Một";
@@ -89,4 +91,42 @@ export async function openHome(page: Page, search = ""): Promise<void> {
 
 export async function openTab(page: Page, name: string): Promise<void> {
 	await page.getByRole("navigation").getByText(name, { exact: true }).click();
+}
+
+/** The width review screens are taken at: a common phone (the owner's screens are reviewed at 390). */
+const REVIEW_WIDTH = 390;
+
+/**
+ * Saves a screen for review when REVIEW_SCREENS_DIR is set: customer-<name>-<light|dark>.png at 390 px wide, the phone
+ * made as tall as the screen's content so the whole screen is in one picture, then given its size back. Only from a
+ * Chromium project (WebKit repeats the same screens), and once per colour scheme. Nothing happens without the folder.
+ */
+export async function keepReviewScreen(
+	page: Page,
+	name: string,
+): Promise<void> {
+	const folder = process.env.REVIEW_SCREENS_DIR;
+	const size = page.viewportSize();
+	const project = test.info().project;
+	if (!folder || size === null || project.name.includes("webkit")) return;
+	const scheme = project.use.colorScheme === "dark" ? "dark" : "light";
+	mkdirSync(folder, { recursive: true });
+	await page.setViewportSize({ width: REVIEW_WIDTH, height: size.height });
+	const height = await page.evaluate(() =>
+		Math.max(
+			...[...document.querySelectorAll("*")].map(
+				(element) => element.scrollHeight,
+			),
+		),
+	);
+	await page.setViewportSize({
+		width: REVIEW_WIDTH,
+		height: Math.min(Math.max(height + 120, size.height), 4000),
+	});
+	await page.evaluate(() => window.scrollTo(0, 0));
+	await page.screenshot({
+		path: join(folder, `customer-${name}-${scheme}.png`),
+		animations: "disabled",
+	});
+	await page.setViewportSize(size);
 }

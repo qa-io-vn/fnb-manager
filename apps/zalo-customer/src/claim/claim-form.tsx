@@ -22,6 +22,12 @@ import type { Failure } from "../data/source";
 import { useStoreLink } from "../data/store-link";
 import { storeOrOnly } from "../home/model";
 import {
+	programmeKey,
+	programmeStateKey,
+	useKnownProgramme,
+} from "../home/programme";
+import { CARD_PATH } from "../loyalty-paths";
+import {
 	BackButton,
 	Badge,
 	Failed,
@@ -346,6 +352,7 @@ export function ClaimResultView({
 }) {
 	const { t } = useI18n();
 	const navigate = useNavigate();
+	const programme = useKnownProgramme();
 	const tone =
 		result.state === "matched"
 			? "positive"
@@ -360,9 +367,13 @@ export function ClaimResultView({
 		>
 			<div role="status" className="flex flex-col gap-2">
 				<h2 className="text-lg font-semibold text-ink">
-					{t(`claim.result.${result.state}.title`)}
+					{t(
+						programmeStateKey(`claim.result.${result.state}.title`, programme),
+					)}
 				</h2>
-				<Badge tone={tone}>{t(`claim.state.${result.state}`)}</Badge>
+				<Badge tone={tone}>
+					{t(programmeStateKey(`claim.state.${result.state}`, programme))}
+				</Badge>
 				<p className="text-body text-ink">
 					{result.reason === null
 						? t(`claim.result.${result.state}.body`)
@@ -377,7 +388,7 @@ export function ClaimResultView({
 			<button
 				type="button"
 				className={primaryButton}
-				onClick={() => navigate("/the-thanh-vien")}
+				onClick={() => navigate(CARD_PATH)}
 			>
 				{t("home.openCard")}
 			</button>
@@ -474,7 +485,14 @@ function ClaimView() {
 	return (
 		<Screen testId="claim">
 			<BackButton />
-			<h1 className="text-xl font-semibold text-ink">{t("claim.title")}</h1>
+			<h1 className="text-xl font-semibold text-ink">
+				{t(
+					programmeKey(
+						"claim.title",
+						home.status === "ready" ? home.data.programme : null,
+					),
+				)}
+			</h1>
 			{result === null && stores.length === 0 ? (
 				<NoStores />
 			) : result === null ? (

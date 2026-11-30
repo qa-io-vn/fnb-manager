@@ -116,7 +116,7 @@
 	"wallet.history": "Lịch sử",
 	"wallet.noHistory": "Chưa có giao dịch nào.",
 	"wallet.notMemberTitle": "Bạn chưa là thành viên",
-	"wallet.notMemberBody": "Tham gia để tích dấu và điểm mỗi lần mua.",
+	"wallet.notMemberBody": "Tham gia để tích dấu mỗi lần mua.",
 	"wallet.kind.welcome": "Dấu chào mừng",
 	"wallet.kind.earn": "Mua hàng",
 	"wallet.kind.earnAt": "Mua tại {store}",
@@ -378,5 +378,17 @@
 	"counterClaims.state.rejected": "Không nhận",
 	"counterClaims.state.expired": "Hết thời gian chờ",
 	"counterClaims.state.reversed": "Đã hủy",
-	"counter.another": "Quét mã khác"
+	"counter.another": "Quét mã khác",
+	"join.purpose.introStamps": "Để tích dấu trong chương trình {programme}, bạn cần tham gia bằng số điện thoại Zalo.",
+	"join.purpose.whyStamps": "Nhận ra bạn tại quầy để cộng dấu, và để bạn nhận dấu từ hóa đơn.",
+	"join.purpose.titleClaimStamps": "Nhận dấu từ hóa đơn",
+	"home.claimStamps": "Nhận dấu từ hóa đơn",
+	"join.follow.bodyStamps": "Quan tâm Official Account của cửa hàng để biết khi nào dấu được cộng.",
+	"claim.titleStamps": "Nhận dấu từ hóa đơn",
+	"claim.state.matchedStamps": "Đã cộng dấu",
+	"claim.result.matched.titleStamps": "Đã cộng dấu",
+	"counter.result.confirmed.titleStamps": "Đã cộng dấu",
+	"counterClaims.state.confirmedStamps": "Đã cộng dấu",
+	"join.closed.no-programmeStamps": "Quán chưa mở chương trình thành viên nên chưa tham gia hay nhận dấu từ hóa đơn được. Bạn vẫn xem được cửa hàng và thực đơn.",
+	"join.closed.no-privacyStamps": "Quán chưa công bố Chính sách bảo mật nên chưa tham gia hay nhận dấu từ hóa đơn được. Bạn vẫn xem được cửa hàng và thực đơn."
 }

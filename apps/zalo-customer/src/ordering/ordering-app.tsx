@@ -5,6 +5,12 @@ import { OfflineNotice } from "../data/offline";
 import { StoreLinkProvider } from "../data/store-link";
 import { AccountIcon, HomeIcon } from "../icons";
 import { lazyScreen } from "../lazy";
+import {
+	CARD_PATH,
+	CODE_PATH,
+	ZALO_CARD_PATH,
+	ZALO_CODE_PATH,
+} from "../loyalty-paths";
 import { ActiveOrderStrip } from "./active-order-strip";
 import { OrderingHomeScreen } from "./home-screen";
 import { OrderingProvider, useOrdering } from "./ordering-data";
@@ -13,7 +19,9 @@ import { tableLinkFromEvent } from "./table-link";
 
 // The shell of the ordering build (VITE_ORDERING=on; design spec 6.1): four tabs, Trang chủ · Thực đơn · Tích điểm ·
 // Tôi, the ordering routes (flow routes hide the tabs), the loyalty routes that stay reachable, the table link opening
-// the menu, and the active-order strip above the tabs. The build without the flag never loads this module.
+// the menu, and the active-order strip above the tabs. The build without the flag never loads this module. Tích điểm
+// and "Mã thành viên" are the phone programme's card and code, at the paths the loyalty build uses (B6,
+// loyalty-paths.ts); the Zalo account's stamp card and its code have paths of their own.
 
 const MenuScreen = lazyScreen(
 	() => import("./menu-screen"),
@@ -67,9 +75,17 @@ const MyRequestsScreen = lazyScreen(
 	() => import("./requests-screen"),
 	(m) => m.MyRequestsScreen,
 );
-const MemberCodeScreen = lazyScreen(
+const StampCodeScreen = lazyScreen(
 	() => import("./member-code-screen"),
 	(m) => m.OrderingMemberCodeScreen,
+);
+const MemberCodeScreen = lazyScreen(
+	() => import("../wallet/member-code-screen"),
+	(m) => m.MemberCodeScreen,
+);
+const CardScreen = lazyScreen(
+	() => import("./card-tab"),
+	(m) => m.OrderingCardScreen,
 );
 const CompanyInvoiceScreen = lazyScreen(
 	() => import("./company-invoice-screen"),
@@ -109,10 +125,6 @@ function SettingsRoute() {
 	const { forgetDeliveryDetails } = useOrdering();
 	return <SettingsScreen onDeletionRequested={forgetDeliveryDetails} />;
 }
-const WalletScreen = lazyScreen(
-	() => import("../wallet/wallet-screen"),
-	(m) => m.WalletScreen,
-);
 const StoreScreen = lazyScreen(
 	() => import("../home/store-screen"),
 	(m) => m.StoreScreen,
@@ -146,7 +158,7 @@ const VoucherScreen = lazyScreen(
 export const orderingRoutes: readonly MiniAppRoute[] = [
 	{ path: "/", element: <OrderingHomeScreen /> },
 	{ path: "/thuc-don", element: <MenuScreen /> },
-	{ path: "/the-thanh-vien", element: <StampCardScreen /> },
+	{ path: CARD_PATH, element: <CardScreen /> },
 	{ path: "/tai-khoan", element: <AccountScreen /> },
 	{ path: "/mon/:id", chrome: "flow", element: <ItemScreen /> },
 	{ path: "/gio-hang", chrome: "flow", element: <CartScreen /> },
@@ -169,9 +181,11 @@ export const orderingRoutes: readonly MiniAppRoute[] = [
 		element: <CompanyInvoiceScreen />,
 	},
 	{ path: "/hoa-don-cong-ty", activeTab: null, element: <CompanyHubScreen /> },
-	{ path: "/ma-thanh-vien", activeTab: null, element: <MemberCodeScreen /> },
+	{ path: CODE_PATH, activeTab: null, element: <MemberCodeScreen /> },
+	// the Zalo account's stamp card (C07) and its code (C20), reached while the brand has that card on
+	{ path: ZALO_CARD_PATH, activeTab: null, element: <StampCardScreen /> },
+	{ path: ZALO_CODE_PATH, activeTab: null, element: <StampCodeScreen /> },
 	{ path: "/yeu-cau-cua-ban", activeTab: null, element: <MyRequestsScreen /> },
-	{ path: "/the-thanh-vien/diem", activeTab: null, element: <WalletScreen /> },
 	// C08: the favourites, the feedback, the seller's information and the settings, each reached from Tôi
 	{ path: "/mon-yeu-thich", activeTab: null, element: <FavouritesScreen /> },
 	{ path: "/gop-y", chrome: "flow", element: <FeedbackScreen /> },
@@ -194,7 +208,7 @@ export const orderingRoutes: readonly MiniAppRoute[] = [
 export const orderingTabs: readonly MiniAppTab[] = [
 	{ path: "/", labelKey: "tab.home", icon: <HomeIcon /> },
 	{ path: "/thuc-don", labelKey: "tab.menu", icon: <MenuIcon /> },
-	{ path: "/the-thanh-vien", labelKey: "tab.stamps", icon: <StarIcon /> },
+	{ path: CARD_PATH, labelKey: "tab.stamps", icon: <StarIcon /> },
 	{ path: "/tai-khoan", labelKey: "tab.me", icon: <AccountIcon /> },
 ];
 

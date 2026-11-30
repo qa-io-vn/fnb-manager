@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
 	checkCustomerScreen,
+	keepReviewScreen,
 	nativeStorageKeys,
 	openHome,
 	openTab,
@@ -143,5 +144,35 @@ test("a visitor who wants to earn from a receipt joins first, then reaches the f
 	await page.getByRole("button", { name: "Bỏ qua" }).click();
 	await expect(page.getByTestId("claim-form")).toBeVisible();
 	await expect(page.getByTestId("claim-store")).toHaveValue("mau-2");
+	await checkCustomerScreen(page);
+});
+
+// C5: the purpose screen is the consent statement, so a stamps-only programme (points_per_unit 0; `points=off`)
+// names only stamps there, on its claim title and on the follow step (equivalence partition beside the default
+// programme with points, which the tests above read).
+test("C5: a stamps-only programme's purpose, claim title and follow step never speak of points", async ({
+	page,
+}) => {
+	await openHome(page, "?points=off");
+	await page.getByRole("button", { name: "Nhận dấu từ hóa đơn" }).click();
+	await expect(
+		page.getByRole("heading", { name: "Nhận dấu từ hóa đơn" }),
+	).toBeVisible();
+	const purpose = page.getByTestId("join-purpose");
+	await expect(purpose).toContainText(
+		`Để tích dấu trong chương trình ${PROGRAMME}, bạn cần tham gia bằng số điện thoại Zalo.`,
+	);
+	await expect(purpose).toContainText(
+		"Nhận ra bạn tại quầy để cộng dấu, và để bạn nhận dấu từ hóa đơn.",
+	);
+	await expect(purpose).not.toContainText("điểm");
+	await checkCustomerScreen(page);
+	await keepReviewScreen(page, "join-purpose-stamps");
+	await page.getByRole("button", { name: "Tiếp tục" }).click();
+	await page.getByRole("checkbox").check();
+	await page.getByRole("button", { name: "Tham gia" }).click();
+	const follow = page.getByTestId("follow-oa");
+	await expect(follow).toContainText("để biết khi nào dấu được cộng");
+	await expect(follow).not.toContainText("điểm");
 	await checkCustomerScreen(page);
 });

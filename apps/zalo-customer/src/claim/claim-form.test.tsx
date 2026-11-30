@@ -185,6 +185,41 @@ describe("claiming a receipt", () => {
 		expect(refused).toHaveTextContent("Hóa đơn này đã được gửi trước đó.");
 	});
 
+	it("words the claim in stamps for a stamps-only programme: the title its button names, the matched result and the wallet's list (C5)", async () => {
+		renderCustomerApp({
+			settings: { member: true, points: false },
+			search: "?store=mau-1",
+		});
+		await screen.findByRole("heading", { name: /Cửa hàng Mẫu/ });
+		fireEvent.click(
+			screen.getByRole("button", { name: "Nhận dấu từ hóa đơn" }),
+		);
+		const form = await screen.findByTestId("claim-form");
+		// the screen is titled as the button that opened it
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Nhận dấu từ hóa đơn" }),
+		).toBeInTheDocument();
+		fireEvent.change(within(form).getByTestId("claim-receipt"), {
+			target: { value: "1001" },
+		});
+		fireEvent.change(within(form).getByTestId("claim-amount"), {
+			target: { value: "85000" },
+		});
+		fireEvent.click(within(form).getByRole("button", { name: "Gửi hóa đơn" }));
+		const result = await screen.findByTestId("claim-result");
+		expect(result).toHaveAttribute("data-state", "matched");
+		expect(
+			within(result).getByRole("heading", { name: "Đã cộng dấu" }),
+		).toBeInTheDocument();
+		expect(within(result).getAllByText("Đã cộng dấu")).toHaveLength(2);
+		expect(result.textContent).not.toMatch(/điểm/);
+		fireEvent.click(screen.getByRole("button", { name: "Xem thẻ thành viên" }));
+		const claim = await screen.findByTestId("claim-item");
+		expect(claim).toHaveAttribute("data-state", "matched");
+		expect(claim).toHaveTextContent("Đã cộng dấu");
+		expect(claim.textContent).not.toMatch(/điểm/);
+	});
+
 	it("warns gently when a daily-numbering store's receipt does not start with the chosen day", async () => {
 		renderCustomerApp({ settings: { member: true }, search: "?store=mau-2" });
 		const form = within(await openForm());

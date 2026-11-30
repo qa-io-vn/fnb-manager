@@ -62,6 +62,38 @@ export function sellerOf(
 	};
 }
 
+/** The ways the store sells through this app, in the order the goods line names them. */
+export type SellingWay = "table" | "takeaway" | "delivery";
+
+/**
+ * The goods line of "Thông tin người bán" follows what the store offers this build (critic, agreement 5.5(a)): table
+ * orders where the store takes them (its ordering state's order types) or a table was named, takeaway where it is
+ * offered to this build, delivery where the store delivers; none while the menu is unknown.
+ */
+export function sellingWays(offered: {
+	readonly orderTypes: readonly string[] | null;
+	readonly seated: boolean;
+	readonly takeaway: boolean;
+	readonly delivery: boolean;
+}): readonly SellingWay[] {
+	return [
+		...(offered.seated || (offered.orderTypes ?? []).includes("table")
+			? (["table"] as const)
+			: []),
+		...(offered.takeaway ? (["takeaway"] as const) : []),
+		...(offered.delivery ? (["delivery"] as const) : []),
+	];
+}
+
+/** "a", "a và b", "a, b và c": the last two joined by the catalogue's word, the others by commas. */
+export function waysText(
+	words: readonly string[],
+	last: (ways: string, final: string) => string,
+): string {
+	if (words.length <= 1) return words[0] ?? "";
+	return last(words.slice(0, -1).join(", "), words[words.length - 1] ?? "");
+}
+
 /** A phone as people read it: a Vietnamese number as 0912 345 678, any other as the server keeps it. */
 export function shownPhone(e164: string): string {
 	const national = /^\+84(\d{9,10})$/.exec(e164)?.[1];

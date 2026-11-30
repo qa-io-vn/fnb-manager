@@ -1,6 +1,7 @@
 import { createTranslator } from "@fnb/zalo-mini/i18n/translate";
 import type { InboxItem } from "@fnb/zalo-mini/ordering";
 import { describe, expect, it } from "vitest";
+import { ZALO_CARD_PATH } from "../loyalty-paths";
 import { orderingCatalogs } from "./i18n/catalog";
 import {
 	inboxAgo,
@@ -278,7 +279,7 @@ describe("where an item leads, and the badge", () => {
 		);
 		expect(
 			inboxPath(item({ kind: "stamp", target: "stamps", orderId: null })),
-		).toBe("/the-thanh-vien");
+		).toBe(ZALO_CARD_PATH);
 		expect(
 			inboxPath(item({ kind: "offer", target: "offers", orderId: null })),
 		).toBe("/uu-dai");

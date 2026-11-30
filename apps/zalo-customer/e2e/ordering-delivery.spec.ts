@@ -20,7 +20,11 @@ import {
 	expectTargetsAtLeast44,
 } from "@fnb/zalo-mini/testing/design-checks";
 import { expect, type Page, test } from "@playwright/test";
-import { nativeStorageKeys, watchCustomerPage } from "./customer-checks";
+import {
+	keepReviewScreen,
+	nativeStorageKeys,
+	watchCustomerPage,
+} from "./customer-checks";
 
 const TILL = "__FNB_DEMO_TILL__";
 const ZONES = "?delivery=on";
@@ -153,13 +157,13 @@ test.describe("delivery, paid at the door", () => {
 		await expect(submit).toBeEnabled();
 		await submit.click();
 		await expect(page.getByTestId("delivery-zone-error")).toHaveText(
-			"Bạn chọn khu vực giao giúp em.",
+			"Bạn chọn khu vực giao.",
 		);
 		await expect(page.getByTestId("delivery-address-error")).toHaveText(
-			"Bạn nhập địa chỉ nhận hàng giúp em.",
+			"Bạn nhập địa chỉ nhận hàng.",
 		);
 		await expect(page.getByTestId("delivery-receiverPhone-error")).toHaveText(
-			"Bạn nhập số điện thoại người nhận giúp em.",
+			"Bạn nhập số điện thoại người nhận.",
 		);
 		await expect(zone(page, NEAR).getByRole("radio")).toBeFocused();
 		await checkOrderingScreen(page);
@@ -196,7 +200,7 @@ test.describe("delivery, paid at the door", () => {
 		await expect(order).toHaveAttribute("data-status", "accepted");
 		await expect(order).toHaveAttribute("data-payment", "unpaid");
 		await expect(page.getByTestId("order-headline")).toHaveText(
-			"Các em đã nhận đơn giao hàng",
+			"Quán đã nhận đơn giao hàng",
 		);
 		await expect(page.getByTestId("order-delivery-zone")).toHaveText(
 			"Giao hàng · Khu gần",
@@ -313,7 +317,7 @@ test.describe("delivery, paid at the door", () => {
 		// the zone changes: the basket is checked again, with delivery's state now
 		await zone(page, MIDDLE).click();
 		await expect(page.getByTestId("fulfilment-delivery-off")).toHaveText(
-			"Chưa nhận giao hàng · Các em tạm dừng nhận đơn giao hàng, bạn thử lại sau ít phút.",
+			"Chưa nhận giao hàng · Quán tạm dừng nhận đơn giao hàng, bạn thử lại sau ít phút.",
 		);
 		await expect(page.getByTestId("checkout-submit")).toBeDisabled();
 		await checkOrderingScreen(page);
@@ -386,5 +390,157 @@ test.describe("delivery, paid at the door", () => {
 			"25000",
 		);
 		await checkOrderingScreen(page);
+	});
+});
+
+// Phase 1 of the owner's plan (2026-11-30), on the delivery projects: C9 the home of a store that delivers, C14 delivery
+// following the store's polled state (the menu and C05), C11 "Gọi cho quán" where a delivery needs the shop. With
+// REVIEW_SCREENS_DIR set, the light and dark projects also save these screens at 390 px for review.
+test.describe("the owner's delivery, phase 1", () => {
+	test.beforeEach(async ({ page }) => {
+		await watchCustomerPage(page, NOW);
+		// the clipboard of the test browser: what the app copies is kept on the page
+		await page.addInitScript(() => {
+			const kept: string[] = [];
+			Object.assign(window, { __COPIED__: kept });
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: {
+					writeText: (text: string) => {
+						kept.push(text);
+						return Promise.resolve();
+					},
+				},
+			});
+		});
+	});
+
+	test("C9: a store that delivers and has no tables: Giao tận nơi first, no table promise, the tile opens the menu with delivery", async ({
+		page,
+	}) => {
+		await page.goto("./?delivery=free&tables=none");
+		const tile = page.getByTestId("home-tile-delivery");
+		await expect(tile).toContainText("Giao tận nơi");
+		await expect(tile).toContainText("Trong khu · Miễn phí giao");
+		await expect(page.getByTestId("home-tile-table")).toHaveCount(0);
+		await expect(page.getByTestId("hero-line")).toHaveText(
+			"Đặt món trong ứng dụng, quán giao tận nơi.",
+		);
+		await expect(page.getByTestId("home")).not.toContainText("Quét mã");
+		await checkOrderingScreen(page);
+		await keepReviewScreen(page, "home-delivery");
+		await tile.click();
+		await expect(page.getByTestId("delivery-banner")).toHaveText(
+			"Giao hàng tận nơi",
+		);
+		await checkOrderingScreen(page);
+	});
+
+	test("C9: beside the table's tile where the store takes table orders; a pause shows on the delivery tile", async ({
+		page,
+	}) => {
+		await page.goto(`./${ZONES}&ordering=paused`);
+		const tiles = page.getByTestId("home-tiles").getByRole("button");
+		await expect(tiles).toHaveCount(3);
+		await expect(tiles.nth(0)).toHaveAttribute(
+			"data-testid",
+			"home-tile-delivery",
+		);
+		await expect(tiles.nth(1)).toHaveAttribute(
+			"data-testid",
+			"home-tile-table",
+		);
+		await expect(page.getByTestId("home-tile-delivery")).toContainText(
+			"3 khu vực · Có phí giao",
+		);
+		await expect(page.getByTestId("home-tile-delivery-hold")).toHaveText(
+			"Tạm dừng nhận đơn giao",
+		);
+		await checkOrderingScreen(page);
+		await keepReviewScreen(page, "home-delivery-tables-paused");
+	});
+
+	test("C14: opened before the store opened, deliveries open with the store; on C05 a pause disables Đặt món and its end enables it", async ({
+		page,
+	}) => {
+		await page.goto("./?delivery=free&tables=none&ordering=closed_now");
+		await page.getByTestId("closed-menu").click();
+		await expect(page.getByTestId("ordering-closed")).toBeVisible();
+		await expect(page.getByTestId("menu-item-add")).toHaveCount(0);
+		// the store opens at 07:00: the version poll says so, no new read of the menu
+		await till(page, "setOrdering", null);
+		await expect(page.getByTestId("ordering-closed")).toHaveCount(0, POLLED);
+		await expect(page.getByTestId("delivery-banner")).toBeVisible();
+		await addCake(page);
+		await page.getByTestId("cart-bar").getByRole("button").click();
+		await page.getByTestId("cart-continue").click();
+		await fillDelivery(page, "Tòa Mẫu A, căn 12.05");
+		const submit = page.getByTestId("checkout-submit");
+		await expect(submit).toBeEnabled();
+		// the store pauses while the customer confirms: seen by the poll, without a tap
+		await till(page, "setOrdering", "paused");
+		await expect(page.getByTestId("fulfilment-delivery-off")).toHaveText(
+			"Chưa nhận giao hàng · Quán tạm dừng nhận đơn giao hàng, bạn thử lại sau ít phút.",
+			POLLED,
+		);
+		await expect(submit).toBeDisabled();
+		await checkOrderingScreen(page);
+		await keepReviewScreen(page, "checkout-delivery-paused");
+		await till(page, "setOrdering", null);
+		await expect(submit).toBeEnabled(POLLED);
+		expect(await till(page, "placements")).toBe(0);
+	});
+
+	test("C11: Gọi cho quán on C06 for a delivery and under a refusal on C05 copies the shop's number; nothing opens a call", async ({
+		page,
+	}) => {
+		await toCheckout(page, FREE);
+		await fillDelivery(page, "Tòa Mẫu A, căn 12.05");
+		await expect(page.getByTestId("checkout-submit")).toBeEnabled();
+		// the shop switched paying at the door off: nothing to change in the app, so the shop's number is offered
+		await till(page, "setCounterPayment", false);
+		await page.getByTestId("checkout-submit").click();
+		const problem = page.getByTestId("checkout-problem");
+		await expect(problem).toHaveAttribute(
+			"data-problem",
+			"payment_not_allowed",
+		);
+		await expect(problem.getByTestId("checkout-call-shop")).toHaveText(
+			"Gọi cho quán",
+		);
+		await checkOrderingScreen(page);
+		await keepReviewScreen(page, "checkout-call-shop");
+		await problem.getByTestId("checkout-call-shop").click();
+		await expect(page.getByTestId("sheet-phone-number")).toHaveText(
+			"0900 000 321",
+		);
+		await page
+			.getByTestId("sheet-phone")
+			.getByRole("button", { name: /Đóng/ })
+			.click();
+		// the shop switches it on again: the poll on C05 sees it and the basket is checked again
+		await till(page, "setCounterPayment", true);
+		await expect(page.getByTestId("checkout-submit")).toBeEnabled(POLLED);
+		await page.getByTestId("checkout-submit").click();
+		await expect(page.getByTestId("order")).toBeVisible();
+		await expect(page.getByTestId("order-call-shop")).toHaveText(
+			"Gọi cho quán",
+		);
+		await keepReviewScreen(page, "order-delivery-actions");
+		await page.getByTestId("order-call-shop").click();
+		const sheet = page.getByTestId("sheet-phone");
+		await expect(sheet.getByTestId("sheet-phone-number")).toHaveText(
+			"0900 000 321",
+		);
+		await sheet.getByTestId("copy-action").click();
+		await expect(sheet.getByTestId("copy-result")).toHaveText("Đã sao chép");
+		expect(
+			await page.evaluate(
+				() => (window as unknown as { __COPIED__: string[] }).__COPIED__,
+			),
+		).toEqual(["0900000321"]);
+		await expect(page.locator('a[href^="tel:"]')).toHaveCount(0);
+		await checkOrderingScreen(page);
+		await keepReviewScreen(page, "order-call-shop");
 	});
 });

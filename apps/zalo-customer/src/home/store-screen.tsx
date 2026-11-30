@@ -5,6 +5,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
 import { isoDateIn } from "../data/dates";
 import { useStoreLink } from "../data/store-link";
+import { CODE_PATH } from "../loyalty-paths";
 import {
 	BackButton,
 	Card,
@@ -17,6 +18,7 @@ import {
 import { MenuList } from "./home-screen";
 import { JoinActions } from "./join-actions";
 import { hoursKnown, menuAt, spansText, storeByCode, weekRows } from "./model";
+import { programmeKey } from "./programme";
 
 function StoreDetails({
 	home,
@@ -78,7 +80,7 @@ function StoreDetails({
 						<button
 							type="button"
 							className={primaryButton}
-							onClick={() => navigate("/ma-thanh-vien")}
+							onClick={() => navigate(CODE_PATH)}
 						>
 							{t("store.showCode")}
 						</button>
@@ -87,7 +89,7 @@ function StoreDetails({
 							className={secondaryButton}
 							onClick={() => navigate("/nhan-diem")}
 						>
-							{t("home.claim")}
+							{t(programmeKey("home.claim", home.programme))}
 						</button>
 					</>
 				) : (

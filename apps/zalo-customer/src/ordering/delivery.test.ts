@@ -13,6 +13,7 @@ import {
 	chosenZone,
 	deliveryAvailable,
 	deliveryHoldKey,
+	deliveryOpen,
 	failureKey,
 	feeWords,
 	fieldProblemKey,
@@ -21,6 +22,7 @@ import {
 	minimumOf,
 	orderingFor,
 	refusalField,
+	refusalLifted,
 	zoneFee,
 } from "./delivery";
 import {
@@ -57,6 +59,9 @@ const VN = "+84";
 // - decision table of the fulfilment: chosen (none, table, takeaway, delivery) x a table's link (none, at the table,
 //   refused or failed) x takeaway offered x delivery offered; delivery offered only with the counter method;
 // - a check asked again answers out of order: only the last question counts (latestOnly);
+// - decision table of a refusal lifted by a newer check (C14): the refusal (a hold of the store, ordering_off,
+//   payment_not_allowed, one about the basket, none) x the store accepting x the refused way to pay offered → whether
+//   C05 drops its words;
 // - the details kept on the phone: none by default, kept for a login and read back, a token that names another login
 //   (the old one found deleted), and a session token that is no JWT;
 // - state transitions of a delivery order (accepted, preparing, ready, on its way, delivered, failed, cancelled)
@@ -215,8 +220,7 @@ describe("the zone an order goes to", () => {
 });
 
 describe("the ordering state a fulfilment follows", () => {
-	it("is delivery's own for a delivery, off where the store does not deliver, and held by the store's own hold", () => {
-		expect(orderingFor(menu({ ordering: PAUSED }), "delivery")).toBe(PAUSED);
+	it("is the store's polled state for a delivery, off where the store does not deliver, and held by the store's own hold", () => {
 		expect(orderingFor(menu({ ordering: PAUSED }), "table")).toBe(OPEN);
 		expect(
 			orderingFor(menu({ offered: false, zones: [] }), "delivery"),
@@ -224,6 +228,45 @@ describe("the ordering state a fulfilment follows", () => {
 		// the store paused since delivery's state was read with the menu (the version poll's state)
 		const busy = { ...OPEN, accepting: false, reason: "busy" };
 		expect(orderingFor({ ...menu(), ordering: busy }, "delivery")).toBe(busy);
+	});
+
+	// C14, decision table: delivery's state read with the menu (a snapshot) x the store's state the version poll keeps
+	// fresh (open, a hold) x delivery and the counter method still among the store's types and ways. The server's
+	// app.ordering_state for 'delivery' differs from the store's only by the type, so the polled state decides.
+	const CLOSED: OrderingState = {
+		...OPEN,
+		accepting: false,
+		reason: "closed_now",
+		opensAt: "2026-12-01T00:00:00.000Z",
+	};
+	it.each([
+		["read at 06:55, the store opened at 07:00", CLOSED, OPEN, OPEN],
+		["read during a pause, the pause ended", PAUSED, OPEN, OPEN],
+		["read open, the store paused since", OPEN, PAUSED, PAUSED],
+		["read open, the store closed since", OPEN, CLOSED, CLOSED],
+		["read closed, still closed", CLOSED, CLOSED, CLOSED],
+	] as const)("%s", (_case, snapshot, polled, expected) => {
+		const read = { ...menu({ ordering: snapshot }), ordering: polled };
+		expect(orderingFor(read, "delivery")).toEqual(expected);
+		expect(deliveryOpen(read)).toBe(expected.accepting);
+	});
+
+	it("reads delivery as off once the store took delivery or the counter method off its types (the polled state)", () => {
+		const noDelivery = { ...OPEN, orderTypes: ["table" as const] };
+		expect(
+			orderingFor({ ...menu(), ordering: noDelivery }, "delivery"),
+		).toMatchObject({ accepting: false, reason: "ordering_off" });
+		const noCounter = {
+			...OPEN,
+			paymentMethods: ["zalo_checkout" as const],
+		};
+		expect(
+			orderingFor({ ...menu(), ordering: noCounter }, "delivery"),
+		).toMatchObject({ accepting: false, reason: "ordering_off" });
+		// the other types follow the store's state as before
+		expect(orderingFor({ ...menu(), ordering: noDelivery }, "table")).toBe(
+			noDelivery,
+		);
 	});
 
 	it("words why no delivery is taken now, and nothing where none is offered", () => {
@@ -285,6 +328,79 @@ describe("a check asked again", () => {
 		const third = checks.next();
 		expect(checks.latest(second)).toBe(false);
 		expect(checks.latest(third)).toBe(true);
+	});
+});
+
+describe("a refusal lifted by the store's newer state (C14)", () => {
+	const BACK: OrderingState = { ...OPEN, paymentMethods: ["counter"] };
+	const NO_COUNTER: OrderingState = { ...OPEN, paymentMethods: ["vietqr"] };
+	it.each([
+		// refusal, the check's state, the refused way to pay → lifted
+		["paused, the store takes orders again", "paused", BACK, "counter", true],
+		["closed_now, the store opened", "closed_now", BACK, "counter", true],
+		[
+			"ordering_off, the store switched it on",
+			"ordering_off",
+			BACK,
+			null,
+			true,
+		],
+		["busy, still held", "busy", PAUSED, "counter", false],
+		["closed_now, still paused", "closed_now", PAUSED, "counter", false],
+		[
+			"payment_not_allowed, the way is back",
+			"payment_not_allowed",
+			BACK,
+			"counter",
+			true,
+		],
+		[
+			"payment_not_allowed, the way is still off",
+			"payment_not_allowed",
+			NO_COUNTER,
+			"counter",
+			false,
+		],
+		[
+			"payment_not_allowed, the way unknown (a check's refusal)",
+			"payment_not_allowed",
+			BACK,
+			null,
+			false,
+		],
+		[
+			"payment_not_allowed while the store is held",
+			"payment_not_allowed",
+			PAUSED,
+			"counter",
+			false,
+		],
+		[
+			"a zone switched off (about the basket)",
+			"zone_not_served",
+			BACK,
+			"counter",
+			false,
+		],
+		[
+			"below the minimum (about the basket)",
+			"below_minimum",
+			BACK,
+			"counter",
+			false,
+		],
+		["a field refused", "receiver_phone_invalid", BACK, "counter", false],
+		["a price that changed", "price_changed", BACK, "counter", false],
+		["no refusal", null, BACK, "counter", false],
+		[
+			"a refusal named like an object's property",
+			"constructor",
+			BACK,
+			"counter",
+			false,
+		],
+	] as const)("%s", (_case, refusal, ordering, payment, lifted) => {
+		expect(refusalLifted(refusal, ordering, payment)).toBe(lifted);
 	});
 });
 

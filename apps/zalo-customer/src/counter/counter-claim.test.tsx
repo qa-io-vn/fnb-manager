@@ -139,6 +139,22 @@ describe("claiming with the counter QR", () => {
 		);
 	});
 
+	it("words a confirmed bill in stamps for a stamps-only programme (C5)", async () => {
+		const { scan } = scanning(content(DEMO_COUNTER_QR));
+		renderCustomerApp({
+			settings: { member: true, staffMode: true, points: false },
+			routes: [{ path: "/", element: <CounterClaimView scan={scan} /> }],
+		});
+		await scanOnce();
+		const result = await send("HD0601", "45000");
+		expect(result).toHaveAttribute("data-state", "confirmed");
+		expect(
+			within(result).getByRole("heading", { name: "Đã cộng dấu" }),
+		).toBeInTheDocument();
+		expect(within(result).getAllByText("Đã cộng dấu")).toHaveLength(2);
+		expect(result).not.toHaveTextContent("Đã cộng điểm");
+	});
+
 	it("leaves a larger bill to the staff with the deadline", async () => {
 		const { scan } = scanning(content(DEMO_COUNTER_QR));
 		renderCounter(scan);

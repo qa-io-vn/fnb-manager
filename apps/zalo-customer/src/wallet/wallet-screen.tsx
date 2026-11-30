@@ -17,7 +17,13 @@ import { useCustomerData, useLoad } from "../data/customer-data";
 import { shownDate, shownInstant } from "../data/dates";
 import { useNow } from "../data/use-now";
 import { JoinActions } from "../home/join-actions";
-import { programmeTexts } from "../home/programme";
+import {
+	programmeKey,
+	programmeStateKey,
+	programmeTexts,
+	useKnownProgramme,
+} from "../home/programme";
+import { CODE_PATH } from "../loyalty-paths";
 import {
 	Badge,
 	Card,
@@ -150,6 +156,7 @@ function HistoryItem({ entry }: { readonly entry: LedgerEntry }) {
 
 function ClaimItem({ claim }: { readonly claim: ClaimRecord }) {
 	const { t } = useI18n();
+	const programme = useKnownProgramme();
 	return (
 		<li
 			className="flex flex-col gap-1 rounded-card-xl bg-surface-raised px-4 py-3"
@@ -161,7 +168,7 @@ function ClaimItem({ claim }: { readonly claim: ClaimRecord }) {
 					{t("wallet.receipt", { receipt: claim.receiptNo })}
 				</span>
 				<Badge tone={CLAIM_TONES[claim.state]}>
-					{t(`claim.state.${claim.state}`)}
+					{t(programmeStateKey(`claim.state.${claim.state}`, programme))}
 				</Badge>
 			</div>
 			<span className="text-sm text-ink-muted">
@@ -190,6 +197,7 @@ export function CounterClaimsCard({
 }) {
 	const { t } = useI18n();
 	const titleId = useId();
+	const programme = useKnownProgramme();
 	if (claims.length === 0) return null;
 	return (
 		<section
@@ -213,7 +221,12 @@ export function CounterClaimsCard({
 								{t("bill.number", { bill: claim.billNo })}
 							</span>
 							<Badge tone={COUNTER_CLAIM_TONES[claim.state]}>
-								{t(`counterClaims.state.${claim.state}`)}
+								{t(
+									programmeStateKey(
+										`counterClaims.state.${claim.state}`,
+										programme,
+									),
+								)}
 							</Badge>
 						</div>
 						<span className="text-sm text-ink-muted">
@@ -278,6 +291,8 @@ function WalletView({
 }) {
 	const { t } = useI18n();
 	const navigate = useNavigate();
+	const { home } = useCustomerData();
+	const programme = home.status === "ready" ? home.data.programme : null;
 	const historyId = useId();
 	const claimsId = useId();
 	const rewardsId = useId();
@@ -382,7 +397,7 @@ function WalletView({
 				<button
 					type="button"
 					className={primaryButton}
-					onClick={() => navigate("/ma-thanh-vien")}
+					onClick={() => navigate(CODE_PATH)}
 				>
 					{t("wallet.showCode")}
 				</button>
@@ -391,7 +406,7 @@ function WalletView({
 					className={secondaryButton}
 					onClick={() => navigate("/nhan-diem")}
 				>
-					{t("home.claim")}
+					{t(programmeKey("home.claim", programme))}
 				</button>
 			</div>
 			<section
@@ -456,9 +471,10 @@ export function JoinPrompt({ next }: { readonly next: "card" | "claim" }) {
 			<h1 className="text-xl font-semibold text-ink">
 				{t("wallet.notMemberTitle")}
 			</h1>
-			<p className="text-body text-ink">
+			<p className="text-body text-ink" data-testid="join-prompt-body">
 				{programme === null
-					? t("wallet.notMemberBody")
+					? // no programme known: words that hold for any programme (stamps, never points)
+						t("wallet.notMemberBody")
 					: programmeTexts(programme, t).summary}
 			</p>
 			<JoinActions next={next} claim={false} />

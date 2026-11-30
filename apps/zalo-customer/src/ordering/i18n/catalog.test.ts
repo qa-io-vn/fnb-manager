@@ -41,6 +41,21 @@ describe("the ordering catalogues", () => {
 		).toEqual([]);
 	});
 
+	// C10: the shop's voice ("em", "các em", "giúp em") belongs to a brand's private copy pack; the tracked catalogues
+	// speak as "quán" and "nhân viên". Equivalence classes: "em" alone, at the start, after punctuation, in "các em";
+	// words that only hold the letters (kem, emoji, them) are not the pronoun.
+	it("speak neutrally: no em or các em in any generic Vietnamese message (C10)", () => {
+		const pronoun = /(^|[^\p{L}])(các\s+)?em(?![\p{L}])/iu;
+		expect(pronoun.test("Bạn nhập địa chỉ giúp em.")).toBe(true);
+		expect(pronoun.test("Các em đã nhận đơn")).toBe(true);
+		expect(pronoun.test("Em đây!")).toBe(true);
+		expect(pronoun.test("Kem dừa, thêm emoji")).toBe(false);
+		const voiced = Object.entries(orderingCatalogs.vi).filter(([, message]) =>
+			pronoun.test(message),
+		);
+		expect(voiced).toEqual([]);
+	});
+
 	it("name the owner's actions and the three ways to pay", () => {
 		expect(orderingAppCatalogs.vi["order.call"]).toBe("Gọi nhân viên");
 		expect(orderingAppCatalogs.vi["order.again"]).toBe("Gọi thêm");
