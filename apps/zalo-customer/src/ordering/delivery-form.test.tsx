@@ -12,7 +12,7 @@ import { orderingCatalogs } from "./i18n/catalog";
 // two zones as a choice, the counters at the limits (200/200 and 201/200), and the field problems it is given.
 
 const NEAR: DeliveryZone = {
-	id: "abababab-0000-4000-8000-0000000000d1",
+	id: "dddddddd-0000-4000-8000-0000000000d1",
 	name: "Khu gần",
 	areaNames: ["Đường Số 1", "Tòa Mẫu A"],
 	fee: 15000,
@@ -22,7 +22,7 @@ const NEAR: DeliveryZone = {
 };
 const FAR: DeliveryZone = {
 	...NEAR,
-	id: "abababab-0000-4000-8000-0000000000d3",
+	id: "dddddddd-0000-4000-8000-0000000000d3",
 	name: "Khu xa",
 	fee: 25000,
 	freeFrom: null,

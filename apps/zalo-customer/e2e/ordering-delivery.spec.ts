@@ -24,9 +24,9 @@ import { watchCustomerPage } from "./customer-checks";
 const TILL = "__FNB_DEMO_TILL__";
 const ZONES = "?delivery=on";
 const FREE = "?delivery=free";
-const NEAR = "abababab-0000-4000-8000-0000000000d1";
-const MIDDLE = "abababab-0000-4000-8000-0000000000d2";
-const FAR = "abababab-0000-4000-8000-0000000000d3";
+const NEAR = "dddddddd-0000-4000-8000-0000000000d1";
+const MIDDLE = "dddddddd-0000-4000-8000-0000000000d2";
+const FAR = "dddddddd-0000-4000-8000-0000000000d3";
 const NOW = new Date("2026-11-30T10:00:00+07:00");
 /** a poll of the order is every 3 seconds: a change is seen within two */
 const POLLED = { timeout: 8000 };

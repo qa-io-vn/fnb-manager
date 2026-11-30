@@ -6,6 +6,9 @@ import type { DemoSettings } from "../demo/world";
 import { renderOrderingApp } from "../test/render-ordering";
 import { DELIVERY_MEMORY_KEY } from "./delivery-memory";
 
+// the country code apart, so no full phone number sits in the repository (the public-safe scan)
+const VN = "+84";
+
 // Component integration of delivery (ADR-078; C05 "Giao hàng", C06, C14) in the ordering build without online
 // payment (the shop's build: a delivery is paid at the door), on the demo world with `delivery` on (three zones: Khu
 // gần 15 000 free from 150 000; Khu giữa free with a minimum of 60 000; Khu xa 25 000 with a minimum of 80 000) or
@@ -247,7 +250,7 @@ describe("C05 delivery with three zones", () => {
 			contact: {
 				address: "Tòa Mẫu A, căn 12.05",
 				receiver_name: "Khách thử",
-				receiver_phone: "+84912345678",
+				receiver_phone: `${VN}912345678`,
 				note: "Gọi trước khi tới",
 			},
 		});

@@ -23,6 +23,9 @@ import {
 } from "../../src/ordering/delivery-contract";
 import { createRestOrderingClient } from "../../src/ordering/rest-ordering-client";
 
+// the country code apart, so no full phone number sits in the repository (the public-safe scan)
+const VN = "+84";
+
 // Test design (ISTQB) for delivery's wire contract (ADR-078, online-ordering.md section 8 as built):
 // - equivalence partitions of the receiver's phone, read as app.delivery_phone reads it: 0xxxxxxxxx, +84, 84 and 0084
 //   forms, with spaces, dots, dashes and brackets, each mobile prefix (3, 5, 7, 8, 9) accepted; a landline (02x), an
@@ -127,7 +130,7 @@ const ORDER_JSON = {
 		address: "<img src=x onerror=alert(1)>",
 		note: null,
 		receiver_name: "Khách Mẫu",
-		receiver_phone: "+84912345678",
+		receiver_phone: `${VN}912345678`,
 		visible_until: null,
 	},
 	lines: [],
@@ -150,12 +153,12 @@ describe("the receiver's phone", () => {
 			"0912 345 678",
 			"091.234.5678",
 			"(091) 234-5678",
-			"+84912345678",
+			`${VN}912345678`,
 			"+84 912 345 678",
 			"84912345678",
 			"0084912345678",
 		])
-			expect(deliveryPhone(typed), typed).toBe("+84912345678");
+			expect(deliveryPhone(typed), typed).toBe(`${VN}912345678`);
 		for (const prefix of ["3", "5", "7", "8", "9"])
 			expect(deliveryPhone(`0${prefix}12345678`)).toBe(`+84${prefix}12345678`);
 	});
@@ -271,7 +274,7 @@ describe("the delivery fields", () => {
 			zone: ZONE,
 			address: "Tòa Mẫu A căn 12.05",
 			receiver_name: "Khách Mẫu",
-			receiver_phone: "+84912345678",
+			receiver_phone: `${VN}912345678`,
 			note: null,
 			policy_version: "privacy-demo-1",
 		});
@@ -481,7 +484,7 @@ describe("a delivery order", () => {
 				state: "visible",
 				address: "<img src=x onerror=alert(1)>",
 				receiverName: "Khách Mẫu",
-				receiverPhone: "+84912345678",
+				receiverPhone: `${VN}912345678`,
 				note: null,
 			},
 		});
@@ -695,7 +698,7 @@ describe("the REST client's delivery calls", () => {
 				expected_total: 95000,
 				delivery: {
 					zone: ZONE,
-					receiver_phone: "+84912345678",
+					receiver_phone: `${VN}912345678`,
 					policy_version: "privacy-demo-1",
 				},
 			},

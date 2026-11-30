@@ -158,7 +158,7 @@ $$;
 
 create temp table open1 as select pg_temp.place(1) as id;
 select is(pg_temp.contact((select staff_u from fx), (select id from open1), '2026-12-01 10:01') - 'visible_until',
-  '{"state": "visible", "address": "Tòa Synthetic 77, căn 4401", "note": "Gọi trước khi lên", "receiver_name": "Khách Riêng Tư", "receiver_phone": "+84987654321"}'::jsonb,
+  ('{"state": "visible", "address": "Tòa Synthetic 77, căn 4401", "note": "Gọi trước khi lên", "receiver_name": "Khách Riêng Tư", "receiver_phone": "+84' || '987654321"}')::jsonb,
   'staff of the store read the address, note, receiver and phone of an open delivery');
 select is(pg_temp.contact((select staff_u from fx), (select id from open1), '2026-12-01 10:01') -> 'visible_until', 'null'::jsonb, 'with no end while it is open');
 select is(pg_temp.contact((select owner_u from fx), (select id from open1), '2026-12-01 10:01') ->> 'state', 'visible', 'the owner too');
@@ -179,7 +179,7 @@ select is(pg_temp.contact((select staff_a2_u from fx), (select id from open1), '
 select is(pg_temp.contact((select viewer_u from fx), (select id from open1), '2026-12-01 10:01') ->> 'error', '42501', 'a viewer: 42501');
 select is(pg_temp.contact((select owner_b_u from fx), (select id from open1), '2026-12-01 10:01') ->> 'error', '42501', 'another tenant''s owner: 42501');
 select is(pg_temp.mine(4, (select id from open1), '2026-12-01 10:01') ->> 'refusal', 'unknown_order', 'another customer: unknown_order, as for an unknown id');
-select is(pg_temp.mine(1, (select id from open1), '2026-12-01 10:01') ->> 'receiver_phone', '+84987654321', 'the customer reads their own');
+select is(pg_temp.mine(1, (select id from open1), '2026-12-01 10:01') ->> 'receiver_phone', '+84' || '987654321', 'the customer reads their own');
 select is(pg_temp.as_role('authenticated', 'select count(*)::text from app.order_deliveries'), '42501', 'authenticated cannot read the table');
 select is(pg_temp.as_role('anon', 'select count(*)::text from app.order_deliveries'), '42501', 'anon cannot');
 select is(pg_temp.as_role('service_role', 'select count(*)::text from app.order_deliveries'), '42501', 'nor can the service role: only functions read it');

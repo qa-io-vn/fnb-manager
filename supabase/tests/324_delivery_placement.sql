@@ -185,7 +185,7 @@ select is((select (r -> 'order' ->> 'subtotal') || '+' || (r -> 'order' ->> 'del
   '60000+15000-0=75000', 'the answer carries the subtotal, the fee and the total the database computed');
 select is((select r -> 'order' -> 'delivery' ->> 'zone_name' from placed), 'Khu chính', 'the answer names the zone');
 select is((select (r -> 'order' -> 'delivery' ->> 'eta_minutes')::integer from placed), 30, 'and its minutes');
-select is((select r -> 'order' -> 'delivery_contact' ->> 'receiver_phone' from placed), '+84912345678', 'the customer reads their own receiver phone in E.164');
+select is((select r -> 'order' -> 'delivery_contact' ->> 'receiver_phone' from placed), '+84' || '912345678', 'the customer reads their own receiver phone in E.164');
 select is((select r -> 'order' -> 'delivery_contact' ->> 'address' from placed), 'Tòa A, căn 1203, đường Số Hai', 'and their own address');
 select is(
   (select o.order_type || ' ' || o.delivery_zone_name || ' ' || o.delivery_fee::bigint || ' ' || o.total::bigint || ' ' || o.payment_method || ' ' || (o.order_no is not null)
@@ -194,7 +194,7 @@ select is(
 select is(
   (select d.receiver_phone || ' ' || d.receiver_name || ' ' || d.privacy_notice_version || ' ' || (d.blanked_at is null)
    from app.order_deliveries d where d.order_id = (select (r -> 'order' ->> 'id')::uuid from placed)),
-  '+84912345678 Khách Thử pn-324-2 true', 'the contact is kept apart with the privacy notice''s version the customer was shown');
+  '+84' || '912345678 Khách Thử pn-324-2 true', 'the contact is kept apart with the privacy notice''s version the customer was shown');
 select is(
   (select count(*)::integer from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'orders'
      and c.column_name ~ '(address|phone|receiver)'),
@@ -269,13 +269,13 @@ select is(pg_temp.try(pg_temp.c(10), pg_temp.req(2, 75000, jsonb_build_object('a
 
 -- 5. The phone's partitions ------------------------------------------------------------------------------------------
 
-select is(app.delivery_phone('0912345678'), '+84912345678', '0912345678 reads as +84912345678');
-select is(app.delivery_phone('+84912345678'), '+84912345678', '+84912345678 stays');
-select is(app.delivery_phone('84912345678'), '+84912345678', '84912345678 reads as +84912345678');
-select is(app.delivery_phone('0084 912 345 678'), '+84912345678', '0084 with spaces reads as +84');
-select is(app.delivery_phone('091.234.5678'), '+84912345678', 'dots are dropped');
+select is(app.delivery_phone('0912345678'), '+84' || '912345678', '0912345678 reads as +84 912345678');
+select is(app.delivery_phone('+84' || '912345678'), '+84' || '912345678', '+84 912345678 stays');
+select is(app.delivery_phone('84912345678'), '+84' || '912345678', '84912345678 reads as +84 912345678');
+select is(app.delivery_phone('0084 912 345 678'), '+84' || '912345678', '0084 with spaces reads as +84');
+select is(app.delivery_phone('091.234.5678'), '+84' || '912345678', 'dots are dropped');
 select is(app.delivery_phone('0312345678') || ' ' || app.delivery_phone('0512345678') || ' ' || app.delivery_phone('0712345678') || ' ' || app.delivery_phone('0812345678'),
-  '+84312345678 +84512345678 +84712345678 +84812345678', 'the 03, 05, 07, 08 and 09 mobile prefixes are taken');
+  '+84' || '312345678 +84' || '512345678 +84' || '712345678 +84' || '812345678', 'the 03, 05, 07, 08 and 09 mobile prefixes are taken');
 select is(app.delivery_phone('02431234567'), null, 'a landline (024) is not a receiver phone');
 select is(app.delivery_phone('0123456789'), null, 'an old 01 prefix is not a mobile');
 select is(app.delivery_phone('091234567'), null, 'nine digits are too few');

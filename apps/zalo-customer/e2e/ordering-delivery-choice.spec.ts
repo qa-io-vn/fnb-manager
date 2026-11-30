@@ -12,7 +12,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { watchCustomerPage } from "./customer-checks";
 
 const TILL = "__FNB_DEMO_TILL__";
-const NEAR = "abababab-0000-4000-8000-0000000000d1";
+const NEAR = "dddddddd-0000-4000-8000-0000000000d1";
 const NOW = new Date("2026-11-30T10:00:00+07:00");
 
 async function till(

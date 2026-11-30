@@ -312,10 +312,10 @@ export const DEMO_PAYMENT_WINDOW_MS = 15 * 60_000;
 export type DemoDeliveryMode = "off" | "zones" | "free";
 
 export const DEMO_ZONE_IDS = {
-	near: "abababab-0000-4000-8000-0000000000d1",
-	middle: "abababab-0000-4000-8000-0000000000d2",
-	far: "abababab-0000-4000-8000-0000000000d3",
-	whole: "abababab-0000-4000-8000-0000000000d4",
+	near: "dddddddd-0000-4000-8000-0000000000d1",
+	middle: "dddddddd-0000-4000-8000-0000000000d2",
+	far: "dddddddd-0000-4000-8000-0000000000d3",
+	whole: "dddddddd-0000-4000-8000-0000000000d4",
 } as const;
 
 export interface DemoZone {
