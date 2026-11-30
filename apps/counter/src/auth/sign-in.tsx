@@ -101,6 +101,7 @@ export function SignInScreen({
 /**
  * The person Zalo verified is not on the list (acceptance criterion 5): no session. They may type the pairing code a
  * manager gave them and accept the staff notice; a person on the roster whose consent is missing accepts the notice.
+ * While the shop has published no staff notice, nobody can pair: the screen says so, and where the owner publishes it.
  */
 export function BlockedScreen({
 	answer,
@@ -116,23 +117,25 @@ export function BlockedScreen({
 	const [busy, setBusy] = useState(false);
 	const [shownAt] = useState(() => new Date().toISOString());
 	const notice = answer.notice;
-	const needsCode = answer.status === "unpaired";
+	// B20: an answer without a notice means the shop has published none, and nobody can pair until it does: say who
+	// publishes it and where, rather than a code field that ends in "the notice was just updated"
+	const noNotice = notice === undefined;
+	const needsCode = answer.status === "unpaired" && !noNotice;
 	const codeValid = /^[0-9]{6}$/.test(code);
 	const canSubmit =
-		!busy &&
-		(needsCode ? codeValid : true) &&
-		(notice === undefined || accepted);
+		!busy && !noNotice && (needsCode ? codeValid : true) && accepted;
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
 		if (!canSubmit) return;
 		setBusy(true);
 		pair({
 			pairingCode: needsCode ? code : null,
-			noticeShownAt: notice !== undefined && accepted ? shownAt : null,
+			noticeShownAt: accepted ? shownAt : null,
 		}).finally(() => setBusy(false));
 	};
-	const reason =
-		answer.status === "unpaired" && answer.reason === "code_refused"
+	const reason = noNotice
+		? null
+		: answer.status === "unpaired" && answer.reason === "code_refused"
 			? t("blocked.codeRefused")
 			: answer.status === "unpaired" && answer.reason === "wait"
 				? t("blocked.wait", {
@@ -150,7 +153,19 @@ export function BlockedScreen({
 				data-testid="blocked"
 			>
 				<Brand />
-				{needsCode ? (
+				{noNotice ? (
+					<div
+						className="flex gap-3 rounded-card-xl bg-warning-soft p-4"
+						role="status"
+						data-testid="blocked-no-notice"
+					>
+						<AlertIcon />
+						<div>
+							<p className="font-extrabold">{t("blocked.noNoticeTitle")}</p>
+							<p className="text-body">{t("blocked.noNoticeBody")}</p>
+						</div>
+					</div>
+				) : needsCode ? (
 					<div
 						className="flex gap-3 rounded-card-xl bg-negative-soft p-4"
 						role="alert"
@@ -215,14 +230,16 @@ export function BlockedScreen({
 						</label>
 					</section>
 				)}
-				<button
-					type="submit"
-					className={`${button.primary} w-full`}
-					disabled={!canSubmit}
-					data-testid="pair-submit"
-				>
-					{needsCode ? t("blocked.pair") : t("blocked.continue")}
-				</button>
+				{noNotice ? null : (
+					<button
+						type="submit"
+						className={`${button.primary} w-full`}
+						disabled={!canSubmit}
+						data-testid="pair-submit"
+					>
+						{needsCode ? t("blocked.pair") : t("blocked.continue")}
+					</button>
+				)}
 				<button
 					type="button"
 					className={`${button.secondary} w-full`}

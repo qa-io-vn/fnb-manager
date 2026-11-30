@@ -40,6 +40,7 @@ sequenceDiagram
 - Only owners, managers and staff get a session; a viewer or a publisher bound to the brand's app is refused (`role_not_allowed`).
 - The session is a normal Supabase session (the `memberships` claim, RLS); the app keeps it in the browser's storage and refreshes it. Signing out ends it on the device.
 - A manager adds a blocked person from Quản lý → Nhân sự ("Thêm vào danh sách"): the roster row and a six-digit pairing code valid ten minutes; the person signs in again with Zalo, types the code and accepts the staff notice.
+- While the shop has published no staff notice (an unpaired or notice_required answer without one), nobody can pair: the blocked screen says so and that the owner publishes it on the management site under Cài đặt → Pháp lý, with the contact instructions when there are any, no code field and no submit, only "Quay lại" (deep dive B20, 2026-12-01; before, it asked for a code and then answered "Thông báo vừa được cập nhật", a dead end). Tests: `src/auth/sign-in.test.tsx` (the decision table of the answer, the notice and the reason).
 
 ## 2. The app
 

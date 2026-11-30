@@ -31,6 +31,8 @@
 	"blocked.title": "This account has no access yet",
 	"blocked.body": "Ask a manager to add you under Staff. They will give you a 6-digit pairing code.",
 	"blocked.noticeLead": "Read the staff notice and agree to continue.",
+	"blocked.noNoticeTitle": "The shop has not published its staff notice yet",
+	"blocked.noNoticeBody": "No account can be paired until it does. The owner publishes it under Settings → Legal on the management site; then sign in again.",
 	"blocked.codeLabel": "6-digit pairing code",
 	"blocked.codeHint": "Made by a manager, valid for 10 minutes.",
 	"blocked.codeRefused": "The code is wrong or expired. Ask a manager for a new one.",

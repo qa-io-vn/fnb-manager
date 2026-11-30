@@ -31,6 +31,8 @@
 	"blocked.title": "Tài khoản chưa được cấp quyền",
 	"blocked.body": "Nhờ quản lý thêm bạn trong mục Nhân sự. Quản lý sẽ đưa bạn mã ghép 6 số.",
 	"blocked.noticeLead": "Đọc thông báo cho nhân viên và đồng ý để tiếp tục.",
+	"blocked.noNoticeTitle": "Cửa hàng chưa công bố thông báo cho nhân viên",
+	"blocked.noNoticeBody": "Chưa ghép được tài khoản nào cho đến khi có thông báo này. Chủ quán công bố thông báo trong Cài đặt → Pháp lý trên trang quản lý, rồi bạn đăng nhập lại.",
 	"blocked.codeLabel": "Mã ghép 6 số",
 	"blocked.codeHint": "Mã do quản lý tạo, dùng được 10 phút.",
 	"blocked.codeRefused": "Mã không đúng hoặc đã hết hạn. Nhờ quản lý tạo mã mới.",

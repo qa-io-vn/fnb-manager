@@ -1,6 +1,6 @@
 import { I18nProvider } from "@fnb/zalo-mini/i18n";
 import type { Language } from "@fnb/zalo-mini/i18n/translate";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { catalogs } from "../i18n/catalog";
 import type { Blocked } from "../lib/session";
@@ -153,5 +153,95 @@ describe("the heading of a build without a title (the neutral build)", () => {
 			"Quầy · Nội bộ",
 		);
 		expect(document.body).not.toHaveTextContent("Quán Mẫu");
+	});
+});
+
+// counter:component/blocked (deep dive B20): decision table of the answer (unpaired or notice_required) x a published
+// notice or none x the reason given. Without a notice nobody can pair: the screen says the shop has published none and
+// that the owner publishes it in Cài đặt → Pháp lý, and shows no code field and no submit (the old screen asked for a
+// code, then answered "the notice was just updated", a dead end). With a notice the pairing works as before.
+const NOTICE = {
+	version: "notice-1",
+	title: "Thông báo cho nhân viên (bản thử)",
+	body_markdown: "Văn bản thử.",
+	published_at: "2026-11-01T00:00:00+00:00",
+};
+
+describe("the blocked screen without a published staff notice", () => {
+	it.each([
+		["unpaired", undefined],
+		["unpaired", "notice_outdated"],
+		["unpaired", "code_refused"],
+		["notice_required", undefined],
+	] as const)(
+		"%s (%s): says who publishes it and where, with no code field and no submit",
+		(status, reason) => {
+			show(
+				<BlockedScreen
+					answer={
+						{
+							status,
+							ticket: "synthetic-ticket",
+							...(reason === undefined ? {} : { reason }),
+							contact: "Hỏi quản lý tại quầy.",
+						} as Blocked
+					}
+				/>,
+			);
+			const box = screen.getByTestId("blocked-no-notice");
+			expect(box).toHaveTextContent(
+				"Cửa hàng chưa công bố thông báo cho nhân viên",
+			);
+			expect(box).toHaveTextContent("Cài đặt → Pháp lý");
+			expect(screen.queryByTestId("pairing-code")).not.toBeInTheDocument();
+			expect(screen.queryByTestId("pair-submit")).not.toBeInTheDocument();
+			expect(screen.queryByTestId("blocked-reason")).not.toBeInTheDocument();
+			expect(document.body).not.toHaveTextContent(
+				"Thông báo vừa được cập nhật",
+			);
+			expect(screen.getByText("Hỏi quản lý tại quầy.")).toBeInTheDocument();
+			expect(screen.getByTestId("blocked-back")).toBeInTheDocument();
+		},
+	);
+
+	it("speaks English too", () => {
+		show(<BlockedScreen answer={BLOCKED} />, "en");
+		expect(screen.getByTestId("blocked-no-notice")).toHaveTextContent(
+			"Settings → Legal",
+		);
+	});
+});
+
+describe("the blocked screen with a published staff notice (regression)", () => {
+	it("asks for the code and the agreement before pairing", () => {
+		show(<BlockedScreen answer={{ ...BLOCKED, notice: NOTICE } as Blocked} />);
+		expect(screen.queryByTestId("blocked-no-notice")).not.toBeInTheDocument();
+		const submit = screen.getByTestId("pair-submit");
+		expect(submit).toBeDisabled();
+		fireEvent.change(screen.getByTestId("pairing-code"), {
+			target: { value: "48a2913" },
+		});
+		expect(screen.getByTestId("pairing-code")).toHaveValue("482913");
+		expect(submit).toBeDisabled();
+		fireEvent.click(screen.getByTestId("notice-accept"));
+		expect(submit).toBeEnabled();
+	});
+
+	it("asks a person on the roster only for the agreement", () => {
+		show(
+			<BlockedScreen
+				answer={
+					{
+						status: "notice_required",
+						ticket: "synthetic-ticket",
+						notice: NOTICE,
+					} as Blocked
+				}
+			/>,
+		);
+		expect(screen.queryByTestId("pairing-code")).not.toBeInTheDocument();
+		expect(screen.getByTestId("pair-submit")).toBeDisabled();
+		fireEvent.click(screen.getByTestId("notice-accept"));
+		expect(screen.getByTestId("pair-submit")).toBeEnabled();
 	});
 });
