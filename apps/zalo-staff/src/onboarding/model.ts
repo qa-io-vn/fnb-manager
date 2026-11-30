@@ -2,6 +2,7 @@ import type {
 	NoticeAcceptance,
 	SessionState,
 	StaffNotice,
+	StaffSessionFailure,
 } from "@fnb/zalo-mini";
 
 export const CONSENT_STATES = [
@@ -136,8 +137,12 @@ export type NoticeVia = "pairing" | "session" | "member";
 export type EntryScreen =
 	| { readonly kind: "onboarding" }
 	| { readonly kind: "connecting" }
-	| { readonly kind: "failed" }
-	| { readonly kind: "no-notice" }
+	| {
+			readonly kind: "failed";
+			readonly reason: StaffSessionFailure;
+			readonly detail?: string;
+	  }
+	| { readonly kind: "no-notice"; readonly contact: string | null }
 	| {
 			readonly kind: "notice";
 			readonly notice: StaffNotice;
@@ -174,10 +179,15 @@ export function entryScreen(
 		case "connecting":
 			return { kind: "connecting" };
 		case "failed":
-			return { kind: "failed" };
+			return {
+				kind: "failed",
+				reason: state.reason,
+				...(state.detail === undefined ? {} : { detail: state.detail }),
+			};
 		case "unpaired": {
 			const notice = state.notice;
-			if (notice === undefined) return { kind: "no-notice" };
+			if (notice === undefined)
+				return { kind: "no-notice", contact: state.contact ?? null };
 			if (ui.step === "refused")
 				return { kind: "refused", contact: state.contact ?? null };
 			if (ui.step === "pairing" && ui.accepted?.version === notice.version) {
@@ -196,7 +206,8 @@ export function entryScreen(
 			};
 		}
 		case "notice-required": {
-			if (state.notice === null) return { kind: "no-notice" };
+			if (state.notice === null)
+				return { kind: "no-notice", contact: state.contact ?? null };
 			if (ui.step === "refused")
 				return { kind: "refused", contact: state.contact ?? null };
 			return {

@@ -53,13 +53,14 @@ export default defineConfig({
 			},
 		},
 		{
+			// the Development build also prints the code of a failed sign-in (deep dive S2)
 			name: "b3-360-light",
-			testMatch: /design-brand3\.spec\.ts/,
+			testMatch: /(design-brand3|session-detail)\.spec\.ts/,
 			use: { ...phone, ...brand3, colorScheme: "light" },
 		},
 		{
 			name: "b3-360-dark",
-			testMatch: /design-brand3\.spec\.ts/,
+			testMatch: /(design-brand3|session-detail)\.spec\.ts/,
 			use: { ...phone, ...brand3, colorScheme: "dark" },
 		},
 		{
@@ -74,25 +75,27 @@ export default defineConfig({
 		},
 		{
 			name: "b3-webkit",
-			testMatch: /design-brand3\.spec\.ts/,
+			testMatch: /(design-brand3|session-detail)\.spec\.ts/,
 			use: { ...devices["iPhone 14"], ...brand3, colorScheme: "light" },
 		},
 		{
 			name: "phone-light",
 			testMatch:
-				/(session|home|onboarding|checklists|shift-close|incidents|check-in|redemption|loyalty-queue|staff-bills|announcements|requests|notification-settings|network|lazy-screens)\.spec\.ts/,
+				/(session|home|onboarding|checklists|shift-close|sticky-bars|incidents|check-in|redemption|loyalty-queue|staff-bills|announcements|requests|notification-settings|network|lazy-screens)\.spec\.ts/,
 			use: { ...phone, colorScheme: "light" },
 		},
 		{
 			name: "phone-dark",
 			testMatch:
-				/(session|home|onboarding|checklists|shift-close|incidents|check-in|redemption|loyalty-queue|staff-bills|announcements|requests|notification-settings|network|lazy-screens)\.spec\.ts/,
+				/(session|home|onboarding|checklists|shift-close|sticky-bars|incidents|check-in|redemption|loyalty-queue|staff-bills|announcements|requests|notification-settings|network|lazy-screens)\.spec\.ts/,
 			use: { ...phone, colorScheme: "dark" },
 		},
 		{
-			// WebKit as an iPhone, light mode only to keep CI time down (test-gaps G-35)
+			// WebKit as an iPhone, light mode only to keep CI time down (test-gaps G-35); since deep dive S8 also pairing,
+			// the session, Mã quầy and Ghi hóa đơn, Đóng ca, the checklists and the action bars (at 360 px)
 			name: "phone-webkit",
-			testMatch: /(home|check-in|redemption|network).spec.ts/,
+			testMatch:
+				/(home|check-in|redemption|network|onboarding|session|staff-bills|shift-close|checklists|sticky-bars)\.spec\.ts/,
 			use: { ...devices["iPhone 14"], colorScheme: "light" },
 		},
 		{

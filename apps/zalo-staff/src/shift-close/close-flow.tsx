@@ -3,7 +3,7 @@ import type {
 	CashCountRecord,
 	CashCountRow,
 } from "@fnb/zalo-mini";
-import { ResultModal, useI18n } from "@fnb/zalo-mini/react";
+import { ResultModal, StickyActionBar, useI18n } from "@fnb/zalo-mini/react";
 import { useEffect, useId, useState } from "react";
 import { failureKey, useAction, useShiftEnv } from "../shift/env";
 import { isoDateShift, seesDifference } from "../shift/model";
@@ -379,27 +379,30 @@ export function CloseFlow({ onBack }: { readonly onBack: () => void }) {
 				{problem !== null ? (
 					<Alert testId="count-problem">{t(problem)}</Alert>
 				) : null}
-				<div className="sticky bottom-[calc(48px+var(--zaui-safe-area-inset-bottom,0px))] -mx-4 flex flex-col gap-2 border-t border-line bg-surface px-4 pt-3 pb-3">
-					<p
-						className="flex items-baseline justify-between text-body text-ink"
-						aria-live="polite"
-						data-testid="running-total"
-						data-amount={amount ?? ""}
-					>
-						<span>{t("close.total")}</span>
-						<span className="text-xl font-semibold tabular-nums">
-							{shownAmount}
-						</span>
-					</p>
-					<button
-						type="button"
-						className={primaryButton}
-						data-action="primary"
-						onClick={toConfirm}
-					>
-						{t("close.next")}
-					</button>
-				</div>
+				{/* the kit's bar sits on the tab bar and tells the shell its height, so focus scrolls clear of it (S8) */}
+				<StickyActionBar className="-mx-4" testId="count-bar">
+					<div className="flex w-full flex-col gap-2">
+						<p
+							className="flex items-baseline justify-between text-body text-ink"
+							aria-live="polite"
+							data-testid="running-total"
+							data-amount={amount ?? ""}
+						>
+							<span>{t("close.total")}</span>
+							<span className="text-xl font-semibold tabular-nums">
+								{shownAmount}
+							</span>
+						</p>
+						<button
+							type="button"
+							className={primaryButton}
+							data-action="primary"
+							onClick={toConfirm}
+						>
+							{t("close.next")}
+						</button>
+					</div>
+				</StickyActionBar>
 			</SubScreen>
 		);
 	}

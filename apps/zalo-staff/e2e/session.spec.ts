@@ -59,6 +59,34 @@ test("a failed connection shows one retry action", async ({ page }) => {
 	await checkMiniAppScreen(page);
 });
 
+// S2: a Zalo relay that is out reads as a short outage, not as a network to check; a Testing build prints no code
+test("a quiet Zalo relay reads as a short outage, with one retry and no technical code", async ({
+	page,
+}) => {
+	await page.goto("./?session=outage");
+	await expect(
+		page.getByRole("heading", { name: "Hệ thống đang tạm gián đoạn" }),
+	).toBeVisible();
+	await expect(page.getByTestId("entry")).toContainText(
+		"Kết nối với Zalo đang tạm gián đoạn, thường chỉ vài phút.",
+	);
+	await expect(page.getByTestId("failed-detail")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Thử lại" })).toHaveCount(1);
+	await checkMiniAppScreen(page);
+});
+
+// B15: a phone that refused the storage permission, or a Zalo client that cannot say its language, still signs in
+test("Native Storage and getSystemInfo that throw still reach the signed-in home", async ({
+	page,
+}) => {
+	await page.goto("./?storage=refused&system=refused");
+	await expect(
+		page.getByRole("heading", { name: "Xin chào, Thành viên thử" }),
+	).toBeVisible();
+	await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+	await checkMiniAppScreen(page);
+});
+
 test("the first of four tabs opens first, Ca làm shows the shift and Thông báo the notices", async ({
 	page,
 }) => {

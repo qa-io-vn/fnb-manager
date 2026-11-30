@@ -1,5 +1,13 @@
-import type { NoticeAcceptance, StaffNotice } from "@fnb/zalo-mini";
-import { useI18n } from "@fnb/zalo-mini/react";
+import type {
+	NoticeAcceptance,
+	StaffNotice,
+	StaffSessionFailure,
+} from "@fnb/zalo-mini";
+import {
+	FailureDetail,
+	sessionFailureKeys,
+	useI18n,
+} from "@fnb/zalo-mini/react";
 import {
 	type FormEvent,
 	type ReactNode,
@@ -8,7 +16,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { LegalButtons, type LegalLoader } from "../legal/legal";
+import { LegalButtons, type StaffNoticeLoader } from "../legal/legal";
 import { MarkdownText } from "../legal/markdown";
 import { primaryButton, Spinner, secondaryButton, shownDate } from "../ui";
 import {
@@ -80,11 +88,11 @@ function PrimaryButton({
 export function OnboardingScreen({
 	appName,
 	onContinue,
-	loadLegal,
+	loadNotice,
 }: {
 	readonly appName: string;
 	readonly onContinue: () => void;
-	readonly loadLegal: LegalLoader;
+	readonly loadNotice: StaffNoticeLoader | null;
 }) {
 	const { t } = useI18n();
 	return (
@@ -108,7 +116,7 @@ export function OnboardingScreen({
 				</ul>
 			</div>
 			<PrimaryButton onClick={onContinue}>{t("entry.continue")}</PrimaryButton>
-			<LegalButtons load={loadLegal} />
+			<LegalButtons load={loadNotice} />
 		</Screen>
 	);
 }
@@ -136,22 +144,63 @@ export function ConnectingScreen() {
 	);
 }
 
-export function FailedScreen({ onRetry }: { readonly onRetry: () => void }) {
+/**
+ * A sign-in that failed, worded by its reason (S2): no network, Zalo, a refusal, a 403 or an outage. A Development build
+ * also prints the client's short code ("session 503 zalo_unavailable"), so a tester's screenshot says what failed.
+ */
+export function FailedScreen({
+	reason,
+	detail,
+	onRetry,
+}: {
+	readonly reason: StaffSessionFailure;
+	readonly detail: string | undefined;
+	readonly onRetry: () => void;
+}) {
 	const { t } = useI18n();
+	const keys = sessionFailureKeys(reason);
 	return (
-		<Screen name="failed" title={t("entry.failed.title")}>
-			<p className="text-body text-ink">{t("entry.failed.body")}</p>
+		<Screen name="failed" title={t(keys.title)}>
+			<p className="text-body text-ink" data-reason={reason}>
+				{t(keys.body)}
+			</p>
+			<FailureDetail detail={detail} />
 			<PrimaryButton onClick={onRetry}>{t("entry.retry")}</PrimaryButton>
 		</Screen>
 	);
 }
 
-export function NoNoticeScreen({ onRetry }: { readonly onRetry: () => void }) {
+/**
+ * The shop has published no staff notice, so nobody can pair (B20): who publishes it and where, the shop's contact
+ * instructions, and no code field. "Kiểm tra lại" asks again, for when the owner publishes it meanwhile.
+ */
+export function NoNoticeScreen({
+	contact,
+	onRecheck,
+}: {
+	readonly contact: string | null;
+	readonly onRecheck: () => void;
+}) {
 	const { t } = useI18n();
 	return (
 		<Screen name="no-notice" title={t("entry.noNotice.title")}>
 			<p className="text-body text-ink">{t("entry.noNotice.body")}</p>
-			<PrimaryButton onClick={onRetry}>{t("entry.retry")}</PrimaryButton>
+			{contact === null ? null : (
+				<div className="flex flex-col gap-1 rounded-card-xl border-card border-line bg-surface-raised p-4">
+					<h2 className="text-body font-semibold text-ink">
+						{t("entry.refused.contactTitle")}
+					</h2>
+					<p
+						className="whitespace-pre-line text-body text-ink"
+						data-testid="no-notice-contact"
+					>
+						{contact}
+					</p>
+				</div>
+			)}
+			<PrimaryButton onClick={onRecheck}>
+				{t("entry.noNotice.recheck")}
+			</PrimaryButton>
 		</Screen>
 	);
 }

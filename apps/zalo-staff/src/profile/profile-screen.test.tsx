@@ -1,4 +1,8 @@
-import { STAND_IN_LEGAL_DOCUMENTS, STAND_IN_NOTICE } from "@fnb/zalo-mini";
+import {
+	REST_NETWORK_FAILURE,
+	RestError,
+	STAND_IN_NOTICE,
+} from "@fnb/zalo-mini";
 import type { MiniAppRoute } from "@fnb/zalo-mini/react";
 import { mockSdkCalls, resetMockSdk } from "@fnb/zalo-mini/testing/mock-sdk";
 import { fireEvent, screen, within } from "@testing-library/react";
@@ -30,10 +34,6 @@ function account(overrides: Partial<StaffAccount> = {}) {
 		linkPhone: async (token) => {
 			calls.push(`linkPhone ${token}`);
 			return "…789";
-		},
-		legalDocuments: async () => {
-			calls.push("legalDocuments");
-			return STAND_IN_LEGAL_DOCUMENTS;
 		},
 		...overrides,
 	};
@@ -203,8 +203,16 @@ describe("the Cá nhân tab", () => {
 		expect(mockSdkCalls().map((call) => call.api)).toContain("getPhoneNumber");
 	});
 
-	it("opens Privacy and Terms as popups from the member's published texts", async () => {
-		const { factory, calls } = account();
+	// the critic's finding: Quyền riêng tư showed the customer privacy notice and Điều khoản the ordering terms. It is the
+	// shop's staff notice now, read afresh each time, and no terms apply to staff until a staff terms document exists
+	it("opens the staff notice under Quyền riêng tư and says no terms apply under Điều khoản sử dụng", async () => {
+		const calls: string[] = [];
+		const { factory } = account({
+			noticeCheck: async () => {
+				calls.push("noticeCheck");
+				return { consent: "current", notice: STAND_IN_NOTICE };
+			},
+		});
 		renderStaffApp({
 			accountFor: factory,
 			dataEndpoint: {
@@ -214,50 +222,80 @@ describe("the Cá nhân tab", () => {
 			},
 		});
 		await openProfile();
+		const before = calls.length;
 		fireEvent.click(screen.getByRole("button", { name: "Quyền riêng tư" }));
+		const privacy = await screen.findByRole("dialog", {
+			name: "Quyền riêng tư",
+		});
 		expect(
-			await screen.findByRole("dialog", {
-				name: "Chính sách quyền riêng tư (bản thử)",
+			await within(privacy).findByRole("heading", {
+				name: STAND_IN_NOTICE.title,
 			}),
 		).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "Đóng" }));
+		expect(within(privacy).getByTestId("legal-version")).toHaveTextContent(
+			"Phiên bản stand-in-notice-1 · công bố ngày",
+		);
+		expect(privacy).toHaveTextContent(STAND_IN_NOTICE.bodyMarkdown);
+		fireEvent.click(within(privacy).getByRole("button", { name: "Đóng" }));
 		fireEvent.click(screen.getByRole("button", { name: "Điều khoản sử dụng" }));
-		expect(
-			await screen.findByRole("dialog", {
-				name: "Điều khoản sử dụng (bản thử)",
+		const terms = await screen.findByRole("dialog", {
+			name: "Điều khoản sử dụng",
+		});
+		expect(within(terms).getByTestId("legal-terms-none")).toBeInTheDocument();
+		fireEvent.click(
+			within(terms).getByRole("button", {
+				name: "Xem thông báo cho nhân viên",
 			}),
+		);
+		expect(
+			await screen.findByRole("heading", { name: STAND_IN_NOTICE.title }),
 		).toBeInTheDocument();
-		expect(calls).toEqual(["legalDocuments", "legalDocuments"]);
+		// each opening of the notice reads it again; the terms read nothing
+		expect(calls.slice(before)).toEqual(["noticeCheck", "noticeCheck"]);
 	});
 
-	it("says when a text cannot be read and tries again", async () => {
-		let attempts = 0;
+	it("says the shop has published no staff notice, without an error or a retry", async () => {
 		const { factory } = account({
-			legalDocuments: async () => {
-				attempts += 1;
-				return attempts === 1 ? null : STAND_IN_LEGAL_DOCUMENTS;
-			},
+			noticeCheck: async () => ({ consent: "not_required", notice: null }),
 		});
-		renderStaffApp({
-			accountFor: factory,
-			dataEndpoint: {
-				kind: "supabase",
-				url: "https://project.example.com",
-				publishableKey: "publishable-test",
-			},
-		});
+		renderStaffApp({ accountFor: factory });
 		await openProfile();
 		fireEvent.click(screen.getByRole("button", { name: "Quyền riêng tư" }));
 		const dialog = await screen.findByRole("dialog", {
 			name: "Quyền riêng tư",
 		});
-		expect(within(dialog).getByRole("alert")).toHaveTextContent(
+		expect(
+			await within(dialog).findByTestId("legal-unpublished"),
+		).toHaveTextContent("Cửa hàng chưa công bố thông báo cho nhân viên.");
+		expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+		expect(
+			within(dialog).queryByRole("button", { name: "Thử lại" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("says when the notice cannot be read and tries again", async () => {
+		let attempts = 0;
+		const { factory } = account({
+			noticeCheck: async () => {
+				attempts += 1;
+				// the second reading is the popup's: it fails once
+				if (attempts === 2) throw new RestError(REST_NETWORK_FAILURE);
+				return { consent: "current", notice: STAND_IN_NOTICE };
+			},
+		});
+		renderStaffApp({ accountFor: factory });
+		await openProfile();
+		fireEvent.click(screen.getByRole("button", { name: "Quyền riêng tư" }));
+		const dialog = await screen.findByRole("dialog", {
+			name: "Quyền riêng tư",
+		});
+		expect(await within(dialog).findByRole("alert")).toHaveTextContent(
 			"Chưa tải được văn bản. Hãy thử lại sau.",
 		);
 		fireEvent.click(within(dialog).getByRole("button", { name: "Thử lại" }));
 		expect(
-			await screen.findByRole("dialog", {
-				name: "Chính sách quyền riêng tư (bản thử)",
+			await within(dialog).findByRole("heading", {
+				name: STAND_IN_NOTICE.title,
 			}),
 		).toBeInTheDocument();
 	});

@@ -1,46 +1,28 @@
-import type { LegalDocument, LegalDocumentKind } from "@fnb/zalo-mini";
+import type { StaffNotice } from "@fnb/zalo-mini";
 import { Popup, useI18n } from "@fnb/zalo-mini/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { quietButton, secondaryButton, shownDate } from "../ui";
 import { MarkdownText } from "./markdown";
 
-export type LegalLoader = () => Promise<readonly LegalDocument[] | null>;
+// The staff app's legal texts. Its "Quyền riêng tư" is the staff notice the shop published (what the app keeps about a
+// staff member and why), never the customer privacy notice; and until the shop has terms written for staff, its
+// "Điều khoản sử dụng" says that none apply and points to the staff notice. A notice the shop has not published is
+// said as such, with no retry; only a notice that failed to load offers one (deep dive B20).
 
-export const LEGAL_LABEL_KEYS: Readonly<Record<LegalDocumentKind, string>> = {
-	privacy_notice: "legal.privacy",
-	mini_app_terms: "legal.terms",
-};
+/** Reads the published staff notice: null when the shop has published none, a rejection when it could not be read. */
+export type StaffNoticeLoader = () => Promise<StaffNotice | null>;
 
-export function pickDocument(
-	documents: readonly LegalDocument[],
-	kind: LegalDocumentKind,
-	language: "vi" | "en",
-): LegalDocument | null {
-	const ofKind = documents.filter((document) => document.kind === kind);
-	return (
-		ofKind.find((document) => document.language === language) ??
-		ofKind.find((document) => document.language === "vi") ??
-		ofKind[0] ??
-		null
-	);
-}
+export type StaffLegalKind = "notice" | "terms";
 
-type LegalLoad =
+type NoticeLoad =
 	| { readonly status: "loading" }
-	| { readonly status: "ready"; readonly document: LegalDocument }
-	| { readonly status: "unavailable" };
+	| { readonly status: "ready"; readonly notice: StaffNotice }
+	| { readonly status: "unpublished" }
+	| { readonly status: "failed" };
 
-export function LegalPopup({
-	kind,
-	load,
-	onClose,
-}: {
-	readonly kind: LegalDocumentKind;
-	readonly load: LegalLoader;
-	readonly onClose: () => void;
-}) {
-	const { t, language } = useI18n();
-	const [state, setState] = useState<LegalLoad>({ status: "loading" });
+function NoticeBody({ load }: { readonly load: StaffNoticeLoader }) {
+	const { t } = useI18n();
+	const [state, setState] = useState<NoticeLoad>({ status: "loading" });
 	const mounted = useRef(true);
 	useEffect(() => {
 		mounted.current = true;
@@ -48,29 +30,28 @@ export function LegalPopup({
 			mounted.current = false;
 		};
 	}, []);
-	const fetchDocument = useCallback(() => {
+	const fetchNotice = useCallback(() => {
 		setState({ status: "loading" });
-		load()
-			.catch(() => null)
-			.then((documents) => {
+		load().then(
+			(notice) => {
 				if (!mounted.current) return;
-				const document =
-					documents === null ? null : pickDocument(documents, kind, language);
 				setState(
-					document === null
-						? { status: "unavailable" }
-						: { status: "ready", document },
+					notice === null
+						? { status: "unpublished" }
+						: { status: "ready", notice },
 				);
-			});
-	}, [load, kind, language]);
+			},
+			() => {
+				if (mounted.current) setState({ status: "failed" });
+			},
+		);
+	}, [load]);
 	useEffect(() => {
-		fetchDocument();
-	}, [fetchDocument]);
-	const title =
-		state.status === "ready" ? state.document.title : t(LEGAL_LABEL_KEYS[kind]);
-	return (
-		<Popup title={title} onClose={onClose} testId={`legal-${kind}`}>
-			{state.status === "loading" ? (
+		fetchNotice();
+	}, [fetchNotice]);
+	switch (state.status) {
+		case "loading":
+			return (
 				<p
 					role="status"
 					aria-live="polite"
@@ -82,7 +63,15 @@ export function LegalPopup({
 					/>
 					{t("legal.loading")}
 				</p>
-			) : state.status === "unavailable" ? (
+			);
+		case "unpublished":
+			return (
+				<p className="text-body text-ink" data-testid="legal-unpublished">
+					{t("legal.notice.unpublished")}
+				</p>
+			);
+		case "failed":
+			return (
 				<div className="flex flex-col gap-3">
 					<p role="alert" className="text-body text-ink">
 						{t("legal.unavailable")}
@@ -90,32 +79,85 @@ export function LegalPopup({
 					<button
 						type="button"
 						className={secondaryButton}
-						onClick={fetchDocument}
+						onClick={fetchNotice}
 					>
 						{t("entry.retry")}
 					</button>
 				</div>
-			) : (
+			);
+		case "ready":
+			return (
 				<div className="flex flex-col gap-3" data-testid="legal-document">
+					<h3 className="text-body font-semibold text-ink">
+						{state.notice.title}
+					</h3>
 					<p className="text-sm text-ink-muted" data-testid="legal-version">
 						{t("legal.version", {
-							version: state.document.version,
-							date: shownDate(state.document.publishedAt),
+							version: state.notice.version,
+							date: shownDate(state.notice.publishedAt),
 						})}
 					</p>
-					<MarkdownText
-						markdown={state.document.bodyMarkdown}
-						headingLevel={3}
-					/>
+					<MarkdownText markdown={state.notice.bodyMarkdown} headingLevel={4} />
 				</div>
+			);
+	}
+}
+
+export function LegalPopup({
+	kind,
+	load,
+	onClose,
+	onOpen,
+}: {
+	readonly kind: StaffLegalKind;
+	/** Null before the person is signed in: the notice is then read in the next step, before pairing. */
+	readonly load: StaffNoticeLoader | null;
+	readonly onClose: () => void;
+	readonly onOpen: (kind: StaffLegalKind) => void;
+}) {
+	const { t } = useI18n();
+	if (kind === "terms") {
+		return (
+			<Popup title={t("legal.terms")} onClose={onClose} testId="legal-terms">
+				<div className="flex flex-col gap-3">
+					<p className="text-body text-ink" data-testid="legal-terms-none">
+						{t("legal.terms.none")}
+					</p>
+					<button
+						type="button"
+						className={secondaryButton}
+						onClick={() => onOpen("notice")}
+					>
+						{t("legal.terms.openNotice")}
+					</button>
+				</div>
+			</Popup>
+		);
+	}
+	return (
+		<Popup
+			title={t("legal.privacy")}
+			onClose={onClose}
+			testId="legal-staff-notice"
+		>
+			{load === null ? (
+				<p className="text-body text-ink" data-testid="legal-next-step">
+					{t("legal.notice.nextStep")}
+				</p>
+			) : (
+				<NoticeBody load={load} />
 			)}
 		</Popup>
 	);
 }
 
-export function LegalButtons({ load }: { readonly load: LegalLoader }) {
+export function LegalButtons({
+	load,
+}: {
+	readonly load: StaffNoticeLoader | null;
+}) {
 	const { t } = useI18n();
-	const [open, setOpen] = useState<LegalDocumentKind | null>(null);
+	const [open, setOpen] = useState<StaffLegalKind | null>(null);
 	const close = useCallback(() => setOpen(null), []);
 	return (
 		<>
@@ -123,20 +165,26 @@ export function LegalButtons({ load }: { readonly load: LegalLoader }) {
 				<button
 					type="button"
 					className={quietButton}
-					onClick={() => setOpen("privacy_notice")}
+					onClick={() => setOpen("notice")}
 				>
 					{t("legal.privacy")}
 				</button>
 				<button
 					type="button"
 					className={quietButton}
-					onClick={() => setOpen("mini_app_terms")}
+					onClick={() => setOpen("terms")}
 				>
 					{t("legal.terms")}
 				</button>
 			</div>
 			{open === null ? null : (
-				<LegalPopup kind={open} load={load} onClose={close} />
+				<LegalPopup
+					key={open}
+					kind={open}
+					load={load}
+					onClose={close}
+					onOpen={setOpen}
+				/>
 			)}
 		</>
 	);

@@ -2,13 +2,10 @@ import config from "virtual:mini-app-config";
 import {
 	createRestClient,
 	type DataEndpoint,
-	type LegalDocument,
 	type NoticeAcceptance,
 	REST_NETWORK_FAILURE,
 	RestError,
-	readLegalDocument,
 	readStaffNotice,
-	STAND_IN_LEGAL_DOCUMENTS,
 	STAND_IN_NEW_NOTICE,
 	STAND_IN_NOTICE,
 	type StoredSession,
@@ -24,7 +21,6 @@ export interface StaffAccount {
 	acceptNotice(acceptance: NoticeAcceptance): Promise<void>;
 	withdraw(): Promise<void>;
 	linkPhone(phoneToken: string): Promise<string | null>;
-	legalDocuments(): Promise<readonly LegalDocument[] | null>;
 }
 
 export type StaffAccountFactory = (
@@ -146,19 +142,6 @@ export function createRestStaffAccount(
 			});
 			return typeof hint === "string" ? hint : null;
 		},
-		async legalDocuments() {
-			const rows = await rest.select("legal_documents", {
-				select: "kind,language,version,title,body_markdown,published_at",
-				tenant_id: `eq.${tenant()}`,
-				status: "eq.published",
-				kind: "in.(privacy_notice,mini_app_terms)",
-				order: "kind.asc,language.asc",
-			});
-			return rows.flatMap((row) => {
-				const document = readLegalDocument(row);
-				return document === null ? [] : [document];
-			});
-		},
 	};
 }
 
@@ -218,10 +201,6 @@ export function createStandInStaffAccount(
 			await pause();
 			phoneLinked = true;
 			return STAND_IN_PHONE_HINT;
-		},
-		async legalDocuments() {
-			await pause();
-			return STAND_IN_LEGAL_DOCUMENTS;
 		},
 	};
 }

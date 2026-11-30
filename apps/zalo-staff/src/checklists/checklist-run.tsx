@@ -4,7 +4,12 @@ import type {
 	OpsClient,
 	ResizedPhoto,
 } from "@fnb/zalo-mini";
-import { Popup, ResultModal, useI18n } from "@fnb/zalo-mini/react";
+import {
+	Popup,
+	ResultModal,
+	StickyActionBar,
+	useI18n,
+} from "@fnb/zalo-mini/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { failureKey, useAction, useShiftEnv } from "../shift/env";
 import { type Failure, failureOf } from "../shift/model";
@@ -665,7 +670,8 @@ export function ChecklistRunScreen({
 				<Alert testId="finish-failed">{t(failureKey(finish.failure))}</Alert>
 			) : null}
 			{editable ? (
-				<div className="sticky bottom-[calc(56px+var(--zaui-safe-area-inset-bottom,0px))] -mx-4 border-t border-line bg-surface px-4 pt-3 pb-3">
+				// the kit's bar sits on the tab bar and tells the shell its height, so focus scrolls clear of it (S8)
+				<StickyActionBar className="-mx-4" testId="finish-bar">
 					<button
 						type="button"
 						className={primaryButton}
@@ -681,7 +687,7 @@ export function ChecklistRunScreen({
 							{t("checklist.finish")}
 						</BusyLabel>
 					</button>
-				</div>
+				</StickyActionBar>
 			) : (
 				<button
 					type="button"

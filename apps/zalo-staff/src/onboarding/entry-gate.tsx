@@ -21,7 +21,7 @@ import {
 	useState,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import type { LegalLoader } from "../legal/legal";
+import type { StaffNoticeLoader } from "../legal/legal";
 import {
 	type StaffAccount,
 	type StaffAccountFactory,
@@ -50,14 +50,15 @@ import {
 export interface EntryValue {
 	readonly account: StaffAccount | null;
 	readonly check: NoticeCheck | null;
-	readonly loadLegal: LegalLoader;
+	/** Reads the published staff notice for the legal popups; null before the person is signed in. */
+	readonly loadNotice: StaffNoticeLoader | null;
 	showResult(result: EntryResult): void;
 }
 
 const EntryContext = createContext<EntryValue>({
 	account: null,
 	check: null,
-	loadLegal: async () => null,
+	loadNotice: null,
 	showResult: () => undefined,
 });
 
@@ -116,7 +117,7 @@ export function EntryGate({
 }) {
 	const { t } = useI18n();
 	const session = useSession();
-	const { state, expire, texts } = session;
+	const { state, expire } = session;
 	const endpoint = useDataEndpoint();
 	const navigate = useNavigate();
 	const [ui, dispatch] = useReducer(entryReducer, initialEntryUi);
@@ -146,21 +147,22 @@ export function EntryGate({
 		[],
 	);
 	const resultShown = useCallback(() => dispatch({ type: "resultShown" }), []);
-	const loadLegal = useCallback<LegalLoader>(
+	// the staff app's "Quyền riêng tư" is the shop's staff notice, read afresh each time it is opened (null: none published)
+	const loadNotice = useMemo<StaffNoticeLoader | null>(
 		() =>
-			account !== null && endpoint.kind === "supabase"
-				? account.legalDocuments()
-				: texts().then((found) => found?.documents ?? null),
-		[account, endpoint, texts],
+			account === null
+				? null
+				: () => account.noticeCheck().then((check) => check.notice),
+		[account],
 	);
 	const value = useMemo<EntryValue>(
 		() => ({
 			account,
 			check: member.status === "done" ? member.check : null,
-			loadLegal,
+			loadNotice,
 			showResult,
 		}),
-		[account, member, loadLegal, showResult],
+		[account, member, loadNotice, showResult],
 	);
 
 	const agree = (acceptance: NoticeAcceptance) => {
@@ -201,15 +203,23 @@ export function EntryGate({
 					<OnboardingScreen
 						appName={config.app.title}
 						onContinue={session.start}
-						loadLegal={loadLegal}
+						loadNotice={loadNotice}
 					/>
 				);
 			case "connecting":
 				return <ConnectingScreen />;
 			case "failed":
-				return <FailedScreen onRetry={session.retry} />;
+				return (
+					<FailedScreen
+						reason={screen.reason}
+						detail={screen.detail}
+						onRetry={session.retry}
+					/>
+				);
 			case "no-notice":
-				return <NoNoticeScreen onRetry={session.retry} />;
+				return (
+					<NoNoticeScreen contact={screen.contact} onRecheck={session.retry} />
+				);
 			case "notice":
 				return (
 					<NoticeScreen
