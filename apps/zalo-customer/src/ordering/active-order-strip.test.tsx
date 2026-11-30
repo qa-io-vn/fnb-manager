@@ -17,7 +17,10 @@ const ordering = vi.hoisted(() => ({ orders: [] as OrderSummary[] }));
 
 vi.mock("./ordering-data", () => ({
 	useOrdering: (): Partial<OrderingValue> => ({
-		orders: { status: "ready", data: { orders: ordering.orders } },
+		orders: {
+			status: "ready",
+			data: { orders: ordering.orders, nextBefore: null },
+		},
 		reloadOrders: () => undefined,
 		cart: EMPTY_CART,
 		store: "mau-1",
