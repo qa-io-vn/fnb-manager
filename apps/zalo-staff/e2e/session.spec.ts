@@ -59,8 +59,10 @@ test("a failed connection shows one retry action", async ({ page }) => {
 	await checkMiniAppScreen(page);
 });
 
-// S2: a Zalo relay that is out reads as a short outage, not as a network to check; a Testing build prints no code
-test("a quiet Zalo relay reads as a short outage, with one retry and no technical code", async ({
+// S2: the stand-in's 503 zalo_unavailable reads as a short outage, not as a network to check; a Testing build prints
+// no code. The stand-in only: that zalo-session answers this 503 for a quiet Zalo relay is zalo-session:relay.test.ts
+// (B16), and that the client keeps the stored session on it is zalo-mini:unit/session-renewal.
+test("the stand-in's 503 (a quiet Zalo relay) reads as a short outage, with one retry and no technical code", async ({
 	page,
 }) => {
 	await page.goto("./?session=outage");
@@ -68,7 +70,7 @@ test("a quiet Zalo relay reads as a short outage, with one retry and no technica
 		page.getByRole("heading", { name: "Hệ thống đang tạm gián đoạn" }),
 	).toBeVisible();
 	await expect(page.getByTestId("entry")).toContainText(
-		"Kết nối với Zalo đang tạm gián đoạn, thường chỉ vài phút.",
+		"Hệ thống đang tạm gián đoạn, thường chỉ vài phút.",
 	);
 	await expect(page.getByTestId("failed-detail")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Thử lại" })).toHaveCount(1);

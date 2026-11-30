@@ -6,6 +6,7 @@ import {
 	fetchZaloUser,
 	functionBackend,
 	functionSettings,
+	GRAPH_OUTSIDE_VIETNAM,
 	graphFetchFor,
 	legalTextAnswer,
 	NOTICE_VERSION_PATTERN,
@@ -331,10 +332,14 @@ async function identify(
 		functionBackend(context.environment, dependencies.fetch);
 	const app = await requireBrandApp(backend, settings, brand);
 	const appSecret = context.secret(app.secretName);
+	const relay = { quiet: false };
 	const graphFetch = await graphFetchFor(
 		relayKeyText(context.environment, (name) => context.secret(name)),
 		backend,
 		dependencies.fetch,
+		() => {
+			relay.quiet = true;
+		},
 	);
 	const me = await fetchZaloUser(
 		{ baseUrl: settings.graphBaseUrl, fetch: graphFetch },
@@ -342,6 +347,17 @@ async function identify(
 		appSecret,
 	);
 	if (!me.ok) {
+		// B16: -501 is the Graph refusing this server, not the token; and with a relay key but no relay current the Graph
+		// was asked directly from a server it refuses. Either way the token went unchecked: an outage (503, the apps keep
+		// the stored session and say so), never a refused token that wipes it.
+		if (me.error === GRAPH_OUTSIDE_VIETNAM || relay.quiet) {
+			context.log(
+				relay.quiet
+					? `no Zalo relay is current and the Graph asked directly answered error ${me.error}`
+					: `the Zalo graph refused this server (error ${me.error})`,
+			);
+			throw new HttpError(503, "zalo_unavailable");
+		}
 		context.log(`the Zalo graph refused the access token (error ${me.error})`);
 		throw new HttpError(401, "zalo_token_refused");
 	}

@@ -123,7 +123,9 @@ export function LegalPopup({
 	readonly onClose: () => void;
 }) {
 	const { t } = useI18n();
-	const { home, reloadHome } = useCustomerData();
+	const { home, reloadHome, sessionState, retrySession } = useCustomerData();
+	// the texts come with the home, which a failed sign-in cannot load: its retry signs in again, as the home's own does
+	const onRetry = sessionState.status === "failed" ? retrySession : reloadHome;
 	const state: LegalState =
 		home.status === "ready"
 			? { status: "ready", legal: home.data.legal }
@@ -136,7 +138,7 @@ export function LegalPopup({
 			onClose={onClose}
 			testId={`legal-${kind}`}
 		>
-			<LegalContent state={state} kind={kind} onRetry={reloadHome} />
+			<LegalContent state={state} kind={kind} onRetry={onRetry} />
 		</Popup>
 	);
 }

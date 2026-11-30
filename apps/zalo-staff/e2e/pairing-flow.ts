@@ -181,12 +181,16 @@ export async function pairOnTheLocalStack(
 	await expect(page.getByTestId("profile")).toBeVisible();
 	await checkEntryScreen(page);
 	// the staff app's Quyền riêng tư is the published staff notice, never the customer privacy notice, and no terms
-	// apply to staff yet (the critic's finding)
+	// apply to staff yet (the critic's finding). The notice published is the new one the flow published above, which
+	// retired the first: its title exactly, and its version
 	await page.getByRole("button", { name: "Quyền riêng tư" }).click();
 	const privacy = page.getByRole("dialog", { name: "Quyền riêng tư" });
 	await expect(
-		privacy.getByRole("heading", { name: fixture.notice.title }),
+		privacy.getByRole("heading", { name: newNotice.title, exact: true }),
 	).toBeVisible();
+	await expect(privacy.getByTestId("legal-version")).toContainText(
+		newNotice.version,
+	);
 	await expect(privacy).toContainText("Văn bản kiểm thử");
 	await expect(privacy).not.toContainText(fixture.privacy.title);
 	await checkMiniAppScreen(page);

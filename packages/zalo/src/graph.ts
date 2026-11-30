@@ -11,6 +11,8 @@ export const ZALO_GRAPH_BASE_URL = "https://graph.zalo.me";
 export const GRAPH_ME_PATH = "/v2.0/me";
 export const GRAPH_ME_INFO_PATH = "/v2.0/me/info";
 export const PHONE_TOKEN_USED = 119;
+/** The Graph's error for any server outside Vietnam, so for every Supabase region (ADR-057): no token was checked. */
+export const GRAPH_OUTSIDE_VIETNAM = -501;
 export const ZALO_USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const DISPLAY_NAME_MAX_LENGTH = 100;
 

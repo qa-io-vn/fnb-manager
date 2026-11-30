@@ -117,6 +117,13 @@ export function diagnose(result) {
 			lines.push(
 				"The cloud could not reach Zalo through the relay: check that pnpm zalo:relay is running and says it announced itself (ADR-057).",
 			);
+		} else if (
+			result.session.status === 503 &&
+			result.session.code === "zalo_unavailable"
+		) {
+			lines.push(
+				"Zalo did not check the token: no relay has announced itself in the last 15 minutes, or Zalo refused the cloud server (-501). Start pnpm zalo:relay and wait until it says it announced itself (ADR-057, B16).",
+			);
 		} else if (result.session.code === "unknown_brand") {
 			lines.push(
 				"The cloud has no Zalo App for this brand key: check the zalo_apps row.",

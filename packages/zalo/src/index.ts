@@ -21,6 +21,7 @@ export {
 	fetchZaloUser,
 	GRAPH_ME_INFO_PATH,
 	GRAPH_ME_PATH,
+	GRAPH_OUTSIDE_VIETNAM,
 	type GraphOutcome,
 	PHONE_TOKEN_USED,
 	toInternationalPhone,

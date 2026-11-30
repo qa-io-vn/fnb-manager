@@ -189,7 +189,11 @@ function NoticeRequired({ notice }: { readonly notice: StaffNotice | null }) {
 	);
 }
 
-/** The title and the body of a failed sign-in, worded by its reason (S2): offline, Zalo, refused, 403 or an outage. */
+/**
+ * The title and the body of a failed sign-in, worded by its reason (S2): offline, Zalo, refused, 403 or an outage. The
+ * only 403 is app_disabled, the brand's Zalo App switched off, so it names the app, not the person's account; an outage
+ * may be zalo-session's or Auth's, so it names neither.
+ */
 export function sessionFailureKeys(reason: StaffSessionFailure): {
 	readonly title: string;
 	readonly body: string;

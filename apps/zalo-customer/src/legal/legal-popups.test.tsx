@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { catalogs } from "../i18n/catalog";
 import { renderCustomerApp } from "../test/render-app";
+import { renderOrderingApp } from "../test/render-ordering";
 import {
 	LegalContent,
 	type LegalState,
@@ -149,4 +150,24 @@ describe("a text that is not published, or not read", () => {
 		expect(screen.getByRole("status")).toBeInTheDocument();
 		expect(screen.queryByRole("button")).not.toBeInTheDocument();
 	});
+});
+
+// The texts come with the home, and a failed sign-in loads no home: the popup's Thử lại must sign in again, as the
+// home's own Thử lại does, or it does nothing. State transition on the ordering home, which shows the legal buttons
+// whatever the session: sign-in refused -> the popup's retry -> signed in -> the text in the same popup.
+describe("the legal popup after a failed sign-in", () => {
+	it("signs in again from the popup's Thử lại, then shows the text", async () => {
+		renderOrderingApp({ settings: { sessionRefused: "once" } });
+		await screen.findByTestId("failed");
+		fireEvent.click(screen.getByRole("button", { name: "Chính sách bảo mật" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).getByRole("alert")).toHaveTextContent(
+			"Chưa tải được văn bản. Hãy thử lại sau.",
+		);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Thử lại" }));
+		expect(await within(dialog).findByTestId("legal-document")).toBeVisible();
+		expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+		// the home behind it loaded too: the retry was the sign-in's, not a reload of a home it could not ask for
+		expect(screen.queryByTestId("failed")).not.toBeInTheDocument();
+	}, 30_000);
 });

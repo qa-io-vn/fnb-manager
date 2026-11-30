@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 for (const [scenario, title, detail] of [
 	["failed", "Chưa kết nối được", "session fetch"],
 	["refused", "Chưa đăng nhập được", "session 401 zalo_token_refused"],
-	["forbidden", "Tài khoản chưa được phép", "session 403 app_disabled"],
+	["forbidden", "Ứng dụng đang tạm tắt", "session 403 app_disabled"],
 	["outage", "Hệ thống đang tạm gián đoạn", "session 503 zalo_unavailable"],
 ] as const) {
 	test(`a Development build prints the code of the ${scenario} sign-in`, async ({

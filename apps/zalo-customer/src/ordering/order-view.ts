@@ -1,3 +1,4 @@
+import type { Translate } from "@fnb/zalo-mini";
 import {
 	isOpenStatus,
 	ORDERING_REASONS,
@@ -251,6 +252,35 @@ export function openOrders(
 	orders: readonly OrderSummary[],
 ): readonly OrderSummary[] {
 	return orders.filter((order) => isOpenStatus(order.status));
+}
+
+/** The short status of an open order, in the words of the strip above the tabs and of the basket bar. */
+function openOrderStatusKey(order: OrderSummary): string {
+	// a delivery is paid to the shipper: accepted and ready read as a delivery's
+	if (
+		order.type === "delivery" &&
+		(order.status === "accepted" || order.status === "ready")
+	)
+		return `strip.status.delivery_${order.status}`;
+	if (order.status === "accepted" && order.paymentStatus === "unpaid")
+		return "strip.status.pay_at_counter";
+	return `strip.status.${order.status}`;
+}
+
+/**
+ * The open order's two lines on the basket bar: "Đơn #012" and its status, or one line for an unpaid order without a
+ * number. The strip above the tabs joins them with " · ", so it never reads " · Chờ thanh toán" (deep dive C12).
+ */
+export function openOrderLines(
+	order: OrderSummary,
+	t: Translate,
+): readonly [string, string | null] {
+	const status = t(openOrderStatusKey(order));
+	if (order.displayNo !== null)
+		return [t("order.kicker", { number: order.displayNo }), status];
+	if (order.status === "awaiting_payment")
+		return [t("order.stage.awaiting_payment"), null];
+	return [t("order.title"), status];
 }
 
 /** The i18n key of a refusal of the ordering functions; an unknown one is worded generally. */

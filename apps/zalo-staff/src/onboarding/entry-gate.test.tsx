@@ -386,13 +386,13 @@ describe("the staff app's entry", () => {
 		],
 		[
 			"forbidden",
-			"Tài khoản chưa được phép",
-			"Tài khoản Zalo này chưa được phép dùng ứng dụng của cửa hàng.",
+			"Ứng dụng đang tạm tắt",
+			"Ứng dụng của cửa hàng đang tạm tắt. Hãy báo chủ cửa hàng.",
 		],
 		[
 			"outage",
 			"Hệ thống đang tạm gián đoạn",
-			"Kết nối với Zalo đang tạm gián đoạn, thường chỉ vài phút.",
+			"Hệ thống đang tạm gián đoạn, thường chỉ vài phút.",
 		],
 	] as const)(
 		"words the %s failure apart, with one retry and no technical code in a Testing build",

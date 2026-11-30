@@ -1,4 +1,3 @@
-import type { Translate } from "@fnb/zalo-mini";
 import type { Menu, MenuItem, OrderSummary } from "@fnb/zalo-mini/ordering";
 import {
 	ChipGroup,
@@ -21,7 +20,7 @@ import {
 } from "./cart";
 import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { closedKind, openOrders } from "./order-view";
+import { closedKind, openOrderLines, openOrders } from "./order-view";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import { MenuIcon, PlusIcon, SearchIcon } from "./parts";
 import { searchMenu } from "./search";
@@ -117,32 +116,6 @@ function ItemRow({
 			) : null}
 		</li>
 	);
-}
-
-/** The short status of an open order, in the strip's words (active-order-strip.tsx words it the same way). */
-function openOrderStatusKey(order: OrderSummary): string {
-	// a delivery is paid to the shipper: accepted and ready read as a delivery's
-	if (
-		order.type === "delivery" &&
-		(order.status === "accepted" || order.status === "ready")
-	)
-		return `strip.status.delivery_${order.status}`;
-	if (order.status === "accepted" && order.paymentStatus === "unpaid")
-		return "strip.status.pay_at_counter";
-	return `strip.status.${order.status}`;
-}
-
-/** The open order's two lines on the basket bar: "Đơn #012" and its status, or one line for an unpaid order without a number. */
-export function openOrderLines(
-	order: OrderSummary,
-	t: Translate,
-): readonly [string, string | null] {
-	const status = t(openOrderStatusKey(order));
-	if (order.displayNo !== null)
-		return [t("order.kicker", { number: order.displayNo }), status];
-	if (order.status === "awaiting_payment")
-		return [t("order.stage.awaiting_payment"), null];
-	return [t("order.title"), status];
 }
 
 /**

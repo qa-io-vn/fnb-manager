@@ -306,6 +306,35 @@ describe("the shared failed screen (S2)", () => {
 		);
 	});
 
+	// Error guessing on the cause each failure names: the only 403 is app_disabled (the brand's Zalo App switched off),
+	// never the person's account; an outage may be zalo-session's, its relay's or Auth's refresh, so it blames no one
+	it("blames the switched-off app for a 403, and no service for an outage, in both languages", () => {
+		expect(sharedCatalogs.vi["session.failed.forbiddenBody"]).toBe(
+			"Ứng dụng của cửa hàng đang tạm tắt. Hãy báo chủ cửa hàng.",
+		);
+		expect(sharedCatalogs.en["session.failed.forbiddenBody"]).toBe(
+			"The store's app is switched off for now. Tell the store owner.",
+		);
+		for (const language of ["vi", "en"] as const) {
+			const catalog = sharedCatalogs[language];
+			for (const key of [
+				"session.failed.forbiddenTitle",
+				"session.failed.forbiddenBody",
+			]) {
+				expect(catalog[key]).not.toMatch(/tài khoản|account/i);
+			}
+			for (const key of [
+				"session.failed.unavailableTitle",
+				"session.failed.unavailableBody",
+			]) {
+				expect(catalog[key]).not.toMatch(/zalo/i);
+			}
+		}
+		expect(sharedCatalogs.vi["session.failed.unavailableBody"]).toBe(
+			"Hệ thống đang tạm gián đoạn, thường chỉ vài phút. Hãy thử lại sau ít phút.",
+		);
+	});
+
 	it("prints the detail only in a Development build", async () => {
 		const state: SessionState = {
 			status: "failed",
