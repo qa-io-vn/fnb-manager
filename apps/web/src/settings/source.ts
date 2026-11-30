@@ -214,6 +214,71 @@ export interface HolidayRow extends HolidayChange {
 	readonly audit: AuditEntry | null;
 }
 
+/**
+ * Where a brand's native menu stands (ADR-060), as the owner's one-time import needs it: never imported and without an
+ * item (the import is offered), imported once (when and from which store's POS catalogue), or holding items that were
+ * added by hand (no import any more).
+ */
+export type BrandMenuState =
+	| { readonly kind: "empty" }
+	| {
+			readonly kind: "imported";
+			readonly storeId: string;
+			readonly importedAt: string;
+	  }
+	| { readonly kind: "hasItems" };
+
+/** A brand of the tenant as Cài đặt → Thương hiệu lists it (`brands`, readable by owners and managers). */
+export interface BrandEntry {
+	readonly brandId: string;
+	/** the neutral key (brand-1), never a name */
+	readonly brandKey: string;
+	/** what the counter's top bar, the customer preview and the ticket show (counter_brand) */
+	readonly displayName: string;
+	readonly storeIds: readonly string[];
+	readonly menu: BrandMenuState;
+	readonly audit: AuditEntry | null;
+}
+
+/** The brand's name after a save. */
+export interface BrandNameSaved {
+	readonly brandId: string;
+	readonly displayName: string;
+	readonly audit: AuditEntry | null;
+}
+
+/** What import_menu_from_pos made, as it counts it (ADR-060). */
+export interface MenuImportCounts {
+	readonly categories: number;
+	readonly items: number;
+	readonly sizes: number;
+	/** items kept hidden because they look like alcohol or beer */
+	readonly restricted: number;
+	readonly optionGroups: number;
+	readonly options: number;
+}
+
+/** The refusals import_menu_from_pos answers as data (42501 and 22023 come as a SettingsWriteError instead). */
+export type MenuImportRefusal = "already_imported" | "menu_not_empty";
+
+export type MenuImportAnswer =
+	| { readonly state: "imported"; readonly counts: MenuImportCounts }
+	| { readonly state: "refused"; readonly refusal: MenuImportRefusal };
+
+/**
+ * What the POS catalogue of a store would bring into an empty menu, counted the way the import picks its rows
+ * (app.native_import_size_rows): categories, items (base names) and sizes. Zero sizes means the one import would make
+ * nothing and still be used up.
+ */
+export interface MenuImportPreview {
+	readonly categories: number;
+	readonly items: number;
+	readonly sizes: number;
+}
+
+/** The constraint a SettingsWriteError names when import_menu_from_pos answers 22023 (a store not of the brand). */
+export const MENU_IMPORT_STORE_NOT_IN_BRAND = "menu_import.store_not_in_brand";
+
 export interface SettingsSource {
 	readonly kind: "supabase" | "demo";
 	membership(tenantId: string): Promise<Membership | null>;
@@ -265,6 +330,25 @@ export interface SettingsSource {
 	): Promise<void>;
 	catchUpStatus(tenantId: string): Promise<CatchUpStatus>;
 	refreshChunk(tenantId: string): Promise<CatchUpStatus>;
+	/** The tenant's brands with their menu state; owners and managers only (anyone else reads none). */
+	brands(tenantId: string): Promise<BrandEntry[]>;
+	/** Renames a brand (owners with every store; anyone else is refused as forbidden). */
+	updateBrandName(
+		tenantId: string,
+		brandId: string,
+		displayName: string,
+	): Promise<BrandNameSaved>;
+	/** What the store's POS catalogue would bring into an empty menu (read under the catalogue's RLS). */
+	menuImportPreview(
+		tenantId: string,
+		storeId: string,
+	): Promise<MenuImportPreview>;
+	/** The one call of import_menu_from_pos; a malformed answer is an error, never numbers. */
+	importBrandMenu(
+		tenantId: string,
+		brandId: string,
+		storeId: string,
+	): Promise<MenuImportAnswer>;
 }
 
 export type SettingsWriteCode =

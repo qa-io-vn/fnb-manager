@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseSync } from "vite";
 import { describe, expect, it } from "vitest";
+import { brandMessageFiles } from "../settings/brands/messages";
 import { notifyMessageFiles } from "../settings/notify/messages";
 import { messageFiles as eagerMessageFiles } from "./catalog";
 import { interpolate, isMessageKey, messages, translate } from "./index";
@@ -151,7 +152,11 @@ function literalsBypassingTranslation(
 	return findings;
 }
 
-const messageFiles = [...eagerMessageFiles, ...notifyMessageFiles];
+const messageFiles = [
+	...eagerMessageFiles,
+	...notifyMessageFiles,
+	...brandMessageFiles,
+];
 
 describe("translations", () => {
 	const placeholders = (message: string) =>

@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 
 export type SettingsPageId =
 	| "store"
+	| "brands"
 	| "manualData"
 	| "classification"
 	| "holidays"
@@ -32,6 +33,16 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
 		phase: "10b",
 		status: "built",
 		load: () => import("../pages/settings/cua-hang-page"),
+	},
+	{
+		// the brand's display name on the counter and the one-time menu import from the POS (track E, the native till)
+		id: "brands",
+		slug: "thuong-hieu",
+		titleKey: "settings.page.brands",
+		phase: "E1",
+		status: "built",
+		load: () => import("../pages/settings/thuong-hieu-page"),
+		managersOnly: true,
 	},
 	{
 		id: "manualData",

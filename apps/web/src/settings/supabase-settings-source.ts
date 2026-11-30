@@ -16,9 +16,17 @@ import { z } from "zod";
 import { fetchAllPages, fetchOnce } from "../data/paginate";
 import type { Language } from "../i18n";
 import {
+	callMenuImport,
+	readBrands,
+	readMenuImportPreview,
+	saveBrandName,
+} from "./brands/supabase-brands";
+import {
 	type AuditAuthor,
 	type AuditEntry,
 	auditAuthorOf,
+	type BrandEntry,
+	type BrandNameSaved,
 	type CatchUpStatus,
 	type CategoryOverrideChange,
 	type FeeRateRow,
@@ -29,6 +37,8 @@ import {
 	type KindOverrideChange,
 	LEGAL_FORMS,
 	type Membership,
+	type MenuImportAnswer,
+	type MenuImportPreview,
 	NO_CATCH_UP,
 	type PaymentMethodEntry,
 	type ReportSettingsState,
@@ -1005,6 +1015,36 @@ export function createSupabaseSettingsSource(
 				}),
 			);
 			return catchUpStatus(tenantId);
+		},
+
+		async brands(tenantId): Promise<BrandEntry[]> {
+			return readBrands(client, tenantId, audits.auditsFor);
+		},
+
+		async updateBrandName(
+			tenantId,
+			brandId,
+			displayName,
+		): Promise<BrandNameSaved> {
+			return saveBrandName(
+				client,
+				tenantId,
+				brandId,
+				displayName,
+				audits.auditsFor,
+			);
+		},
+
+		async menuImportPreview(tenantId, storeId): Promise<MenuImportPreview> {
+			return readMenuImportPreview(client, tenantId, storeId);
+		},
+
+		async importBrandMenu(
+			_tenantId,
+			brandId,
+			storeId,
+		): Promise<MenuImportAnswer> {
+			return callMenuImport(client, brandId, storeId);
 		},
 	};
 }

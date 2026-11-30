@@ -38,7 +38,9 @@ export type SettingsRead =
 	| "loyaltyBillAnomalies"
 	| "rewards"
 	| "rewardRails"
-	| "rewardDiscountDays";
+	| "rewardDiscountDays"
+	| "brands"
+	| "menuImportPreview";
 
 export function settingsQueryKey(
 	sourceKind: SettingsSource["kind"],
@@ -152,6 +154,22 @@ export function useStoreCustomerInfo(storeId: string, enabled: boolean) {
 		(source, tenantId) => source.storeCustomerInfo(tenantId, storeId),
 		undefined,
 		enabled,
+	);
+}
+
+export function useBrands() {
+	return useSettingsRead("brands", (source, tenantId) =>
+		source.brands(tenantId),
+	);
+}
+
+/** What a store's POS catalogue would bring into an empty menu; read only for an owner who may import. */
+export function useMenuImportPreview(storeId: string, enabled: boolean) {
+	return useSettingsRead(
+		["menuImportPreview", storeId],
+		(source, tenantId) => source.menuImportPreview(tenantId, storeId),
+		undefined,
+		enabled && storeId !== "",
 	);
 }
 

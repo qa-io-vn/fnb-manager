@@ -48,8 +48,23 @@ describe("SETTINGS_PAGES", () => {
 			SETTINGS_PAGES.filter((page) => page.managersOnly).map(
 				(page) => page.slug,
 			),
-		).toEqual(["nhan-vien", "checklist"]);
+		).toEqual(["thuong-hieu", "nhan-vien", "checklist"]);
 		expect(inSharedSettingsFile("settings.staff.title")).toBe(false);
+	});
+
+	it("builds Thương hiệu as a lazy page right after Cửa hàng, listed for owners and managers only, titled from the shared settings file", () => {
+		const brands = settingsPageOf("thuong-hieu");
+		expect(brands).toMatchObject({
+			id: "brands",
+			status: "built",
+			titleKey: "settings.page.brands",
+			managersOnly: true,
+		});
+		expect(brands?.load).toBeTypeOf("function");
+		expect(brands?.slotKey).toBeUndefined();
+		const slugs = SETTINGS_PAGES.map((page) => page.slug);
+		expect(slugs.indexOf("thuong-hieu")).toBe(slugs.indexOf("cua-hang") + 1);
+		expect(inSharedSettingsFile("settings.page.brands")).toBe(true);
 	});
 
 	it("builds Checklist as a lazy page of 14b after Nhân viên, listed for owners and managers only, with its keys in its own file", () => {

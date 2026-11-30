@@ -19,7 +19,8 @@ export type SettingsArea =
 	| "loyalty"
 	| "rewards"
 	| "rewardApproval"
-	| "loyaltyConfirmation";
+	| "loyaltyConfirmation"
+	| "brandName";
 
 export type ReadOnlyReason =
 	| "notMember"
@@ -126,6 +127,8 @@ const AREA_ACCESS: Readonly<
 	rewards: rolesAccess,
 	rewardApproval: unlimitedOwnerAccess,
 	loyaltyConfirmation: storeOwnerAccess,
+	// brands_update_for_owners: an owner with every store of the tenant
+	brandName: unlimitedOwnerAccess,
 };
 
 export function settingsAccess(
@@ -159,6 +162,32 @@ export function staffRowAccess(
 		if (!store.canWrite) return store;
 	}
 	return ALLOWED;
+}
+
+/** Cài đặt → Thương hiệu: brands_select_for_managers lets owners and managers read the brands, so they see the page. */
+export function brandsPageAccess(
+	membership: Membership | null | undefined,
+): SettingsAccess {
+	return staffPageAccess(membership);
+}
+
+/**
+ * The one-time menu import of a brand (import_menu_from_pos, app.brand_in_scope with the owner's role): an owner whose
+ * scope holds every store of the brand, so an owner limited to the brand's own stores may import it too.
+ */
+export function brandImportAccess(
+	membership: Membership | null | undefined,
+	brandStoreIds: readonly string[],
+): SettingsAccess {
+	if (membership === undefined) return denied("unknown");
+	if (membership === null) return denied("notMember");
+	if (membership.role !== "owner") return denied("ownerOnly");
+	const scope = membership.storeIds;
+	if (scope === null) return ALLOWED;
+	return brandStoreIds.length > 0 &&
+		brandStoreIds.every((storeId) => scope.includes(storeId))
+		? ALLOWED
+		: denied("scope");
 }
 
 export function seesLoyaltyStaffPhones(

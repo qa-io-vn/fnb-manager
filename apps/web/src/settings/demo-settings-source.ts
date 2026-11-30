@@ -16,6 +16,12 @@ import {
 import { isDefaultReportSettings } from "@fnb/reports";
 import type { Language } from "../i18n";
 import {
+	demoMenuImportPreview,
+	importDemoBrandMenu,
+	listDemoBrands,
+	saveDemoBrandName,
+} from "./brands/demo-brands";
+import {
 	byKeys,
 	demoAuditOf,
 	demoRowId,
@@ -25,6 +31,8 @@ import {
 	requireUniqueKeys,
 } from "./demo-writes";
 import {
+	type BrandEntry,
+	type BrandNameSaved,
 	type CatchUpStatus,
 	type CategoryOverrideChange,
 	type FeeRateChange,
@@ -34,6 +42,8 @@ import {
 	type ItemTypeEntry,
 	type KindOverrideChange,
 	type Membership,
+	type MenuImportAnswer,
+	type MenuImportPreview,
 	NO_CATCH_UP,
 	type PaymentMethodEntry,
 	type ReportSettingsState,
@@ -628,6 +638,30 @@ export function createDemoSettingsSource(
 
 		async refreshChunk(): Promise<CatchUpStatus> {
 			return NO_CATCH_UP;
+		},
+
+		async brands(): Promise<BrandEntry[]> {
+			return listDemoBrands(store);
+		},
+
+		async updateBrandName(
+			_tenantId,
+			brandId,
+			displayName,
+		): Promise<BrandNameSaved> {
+			return saveDemoBrandName(store, brandId, displayName);
+		},
+
+		async menuImportPreview(_tenantId, storeId): Promise<MenuImportPreview> {
+			return demoMenuImportPreview(store, storeId);
+		},
+
+		async importBrandMenu(
+			_tenantId,
+			brandId,
+			storeId,
+		): Promise<MenuImportAnswer> {
+			return importDemoBrandMenu(store, brandId, storeId);
 		},
 	};
 }

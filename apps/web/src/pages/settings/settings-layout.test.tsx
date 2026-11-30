@@ -130,6 +130,42 @@ describe("SettingsLayout", () => {
 		expect(nav.querySelector('a[href$="/cai-dat/phap-ly"]')).not.toBeNull();
 	});
 
+	// Decision table: Thương hiệu is listed for the roles that may read the brands (brands_select_for_managers).
+	it.each([
+		["owner", null, true],
+		["owner", ["store-1"], true],
+		["manager", null, true],
+		["manager", ["store-1"], true],
+		["staff", null, false],
+		["viewer", null, false],
+		["publisher", null, false],
+	])(
+		"lists Thương hiệu for the %s (stores %j): %s",
+		(role, storeIds, listed) => {
+			current.membership = { status: "success", data: { role, storeIds } };
+			renderSettings("/cai-dat/cua-hang");
+			const nav = screen.getByTestId("settings-nav");
+			expect(
+				nav.querySelector('a[href$="/cai-dat/thuong-hieu"]') !== null,
+			).toBe(listed);
+		},
+	);
+
+	it("opens Thương hiệu inside the settings layout, right after Cửa hàng in the sub-navigation", () => {
+		renderSettings("/cai-dat/thuong-hieu");
+		expect(
+			screen.getByRole("heading", { level: 2, name: "Thương hiệu" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Thương hiệu" })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+		const links = [
+			...screen.getByTestId("settings-nav").querySelectorAll("a"),
+		].map((link) => link.textContent);
+		expect(links.slice(0, 2)).toEqual(["Cửa hàng", "Thương hiệu"]);
+	});
+
 	it("leaves Nhân viên out of the sub-navigation while the membership loads or could not be read, and for a login that is not a member", () => {
 		for (const membership of [
 			{ status: "pending", data: undefined },

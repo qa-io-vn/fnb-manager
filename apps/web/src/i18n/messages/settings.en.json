@@ -43,6 +43,7 @@
 	"settings.hours.remove": "Remove",
 	"settings.hours.removeSpan": "Remove span {n} of {day}",
 	"settings.nav": "Settings pages",
+	"settings.page.brands": "Brands",
 	"settings.page.classification": "Classification",
 	"settings.page.holidays": "Holidays",
 	"settings.page.legal": "Legal",
