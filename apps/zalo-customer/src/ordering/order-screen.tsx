@@ -39,6 +39,7 @@ import {
 	Problem,
 } from "./parts";
 import { pickupWords } from "./takeaway";
+import { StampsCard } from "./till-stamps";
 
 // C06 Đơn của bạn (design spec 6.2; the ready moment of design v2): the order's state from the server, asked every 3 seconds while the screen is on
 // show and the order is not finished, the timeline with the time of each step, the lines and the total, "Gọi nhân
@@ -47,7 +48,9 @@ import { pickupWords } from "./takeaway";
 // headlines its own states (accepted, on its way "Đang giao", delivered "Đã giao", failed "Giao không thành công" with
 // the reason in words), the estimate of its arrival, the zone and the fee, and the customer's own address, receiver,
 // phone and note, written as text; once blanked (30 days after the order ended) it says so. A delivery offers "Gọi cho
-// quán" (C11) beside "Gọi thêm", the shop's number in a sheet to copy, where the store set one.
+// quán" (C11) beside "Gọi thêm", the shop's number in a sheet to copy, where the store set one. At a store whose till is
+// iPOS (ADR-079) the order says where its stamps are on the one card, "Thẻ tích dấu": they come once it is delivered
+// (or collected) and the shop's bill matches; the bill itself is never shown.
 
 type OrderLoad =
 	| { readonly status: "loading" }
@@ -788,6 +791,7 @@ export function OrderScreen() {
 			) : null}
 			<CancelControl order={order} onCancelled={replace} />
 			<Steps order={order} />
+			<StampsCard order={order} />
 			<DeliveryCard order={order} />
 			<Lines order={order} />
 			<InvoiceEntryCard order={order} />

@@ -226,6 +226,21 @@ export interface DemoTill extends DemoInvoiceTill, DemoMeTill {
 	settleRefund(orderId?: string): string;
 	/** the store takes "Trả tại quầy" (on) or not; without it no delivery is offered (app.delivery_offered) */
 	setCounterPayment(on: boolean): void;
+	/**
+	 * ADR-079: the store's till becomes iPOS with the bill step (true) or native again; orders keep the step they were
+	 * placed under
+	 */
+	setTillBill(on: boolean): void;
+	/**
+	 * ADR-079: the counter saves the order's iPOS bill (the latest order's when no id is given), its total the order's
+	 * unless another is given; "ship" and "complete" wait for it. Answers whether it was saved
+	 */
+	saveBill(billNo?: string, total?: number, orderId?: string): boolean;
+	/**
+	 * ADR-079: the nightly match or a manager decides the order's stamps on the phone programme (the latest order's
+	 * when no id is given): credited, held for a manager, or reversed
+	 */
+	matchBill(outcome: "credited" | "held" | "reversed", orderId?: string): void;
 	/** Delivery: what an order holds (the latest order's when no id is given), or null for another type */
 	deliveryOf(orderId?: string): {
 		readonly zone: string | null;
@@ -318,6 +333,16 @@ interface DemoOrder {
 		failedReason: string | null;
 		contact: DemoDeliveryContact | null;
 		readonly policyVersion: string;
+	} | null;
+	/**
+	 * ADR-079: the order of a store whose till is iPOS (null otherwise): the bill the counter saved and where the order's
+	 * stamps are on the phone programme
+	 */
+	tillBill?: {
+		billNo: string | null;
+		billTotal: number | null;
+		stamps: "waiting" | "pending" | "held" | "credited" | "reversed";
+		count: number;
 	} | null;
 	/** a refund opened on the order (a failed paid delivery) and when the counter settled it */
 	refundAt?: string | null;
@@ -608,7 +633,11 @@ export function createOrderingWorld(
 	tablesOn = true,
 	/** B6: the stamp card of the Zalo account is on (`?stampcard=off`: stamp_card_settings.enabled false) */
 	stampCardOn = true,
+	/** ADR-079: the store's till is iPOS with the bill step (`?till=ipos`) */
+	tillBillOn = false,
 ): OrderingWorld {
+	// ADR-079: whether the store's app orders are rung up on iPOS (the till switches it with setTillBill)
+	let tillBill = tillBillOn;
 	const items = demoMenuItems();
 	// this world's own option groups: the till takes options off and makes a group required
 	const groups: DemoGroup[] = DEMO_OPTION_GROUPS.map((group) => ({
@@ -894,9 +923,13 @@ export function createOrderingWorld(
 				: type !== null && !types.includes(type)
 					? "ordering_off"
 					: null,
-			till_mode: "native",
+			till_mode: tillBill ? "ipos" : "native",
+			till_bill: tillBill ? "required" : "off",
 			order_types: types,
-			payment_methods: methods,
+			// a store of the step is paid at the counter or the door only: its money belongs to iPOS
+			payment_methods: tillBill
+				? methods.filter((method) => method === "counter")
+				: methods,
 			opens_at: opensAt,
 			closes_at: null,
 			last_order_at: null,
@@ -1248,6 +1281,25 @@ export function createOrderingWorld(
 			: new Date(Date.parse(from) + minutes).toISOString();
 	};
 
+	/** app.till_bill_stamps_json for the customer: null for an order without the step */
+	const tillStampsJson = (order: DemoOrder) => {
+		const step = order.tillBill;
+		if (step == null) return null;
+		const member = consent.joined();
+		const unsold =
+			order.status === "cancelled" || order.status === "delivery_failed";
+		return {
+			card: "phone",
+			member,
+			state: !member
+				? "not_member"
+				: unsold && step.stamps === "waiting"
+					? "none"
+					: step.stamps,
+			stamps: step.count,
+		};
+	};
+
 	const orderJson = (order: DemoOrder, withTimeline: boolean) => ({
 		id: order.id,
 		order_no: order.orderNo,
@@ -1313,6 +1365,9 @@ export function createOrderingWorld(
 							visible_until: null,
 						},
 		late: false,
+		// ADR-079: the step and the stamps on the one card; the customer never reads the bill itself
+		till_bill_required: order.tillBill != null,
+		stamps: tillStampsJson(order),
 		lines: order.lines,
 		...(withTimeline
 			? {
@@ -1488,7 +1543,9 @@ export function createOrderingWorld(
 		const payment = String(request.payment);
 		if (
 			!methods.includes(payment) ||
-			(request.type === "takeaway" && payment === "counter") ||
+			// a store of the step takes every type at the counter or the door, takeaway included (paid at pick-up)
+			(tillBill && payment !== "counter") ||
+			(!tillBill && request.type === "takeaway" && payment === "counter") ||
 			(forDelivery && payment !== "counter")
 		)
 			return refused("payment_not_allowed");
@@ -1616,6 +1673,9 @@ export function createOrderingWorld(
 					: []),
 			],
 			stampsCounted: false,
+			tillBill: tillBill
+				? { billNo: null, billTotal: null, stamps: "waiting", count: 0 }
+				: null,
 		};
 		orders.push(order);
 		if (discounted.voucherId !== null)
@@ -1779,6 +1839,18 @@ export function createOrderingWorld(
 	const earnStamps = (order: DemoOrder) => {
 		if (order.stampsCounted) return;
 		order.stampsCounted = true;
+		const step = order.tillBill;
+		if (step != null) {
+			// one capture for the order's membership: within 1.000đ of the bill confirmed at once, else a manager decides
+			step.count = order.lines
+				.filter((line) => line.counts_for_stamps)
+				.reduce((sum, line) => sum + line.quantity, 0);
+			step.stamps =
+				Math.abs((step.billTotal ?? order.total) - order.total) <= 1000
+					? "credited"
+					: "pending";
+			return;
+		}
 		// the drink the stamp reward gave earns no stamp, as app.stamps_on_completion counts
 		const earned =
 			order.lines
@@ -2216,6 +2288,27 @@ export function createOrderingWorld(
 				? [...methods.filter((method) => method !== "counter"), "counter"]
 				: methods.filter((method) => method !== "counter");
 		},
+		setTillBill(on) {
+			tillBill = on;
+			version += 1;
+		},
+		saveBill(billNo = "001234", total, orderId) {
+			const order = target(orderId);
+			if (
+				order?.tillBill == null ||
+				order.status === "cancelled" ||
+				order.status === "delivery_failed"
+			)
+				return false;
+			order.tillBill.billNo = billNo;
+			order.tillBill.billTotal = total ?? order.total;
+			return true;
+		},
+		matchBill(outcome, orderId) {
+			const order = target(orderId);
+			if (order?.tillBill == null) return;
+			order.tillBill.stamps = outcome;
+		},
 		deliveryOf(orderId) {
 			const order = target(orderId);
 			if (order === undefined || order.delivery == null) return null;
@@ -2276,7 +2369,9 @@ export function createOrderingWorld(
 					if (
 						(order.status !== "serving" && order.status !== "ready") ||
 						order.paymentStatus !== "paid" ||
-						order.type === "delivery"
+						order.type === "delivery" ||
+						// ADR-079: "Hoàn thành" waits for the iPOS bill
+						(order.tillBill != null && order.tillBill.billNo === null)
 					)
 						break;
 					order.completedAt = move(order, "completed", "complete");
@@ -2284,6 +2379,8 @@ export function createOrderingWorld(
 					break;
 				case "ship":
 					if (order.status !== "ready" || order.delivery == null) break;
+					// ADR-079: "Bắt đầu giao" waits for the iPOS bill
+					if (order.tillBill != null && order.tillBill.billNo === null) break;
 					order.delivery.outAt = move(
 						order,
 						"out_for_delivery",

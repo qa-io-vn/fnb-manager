@@ -43,6 +43,8 @@ import {
 	useNow,
 } from "./order-bits";
 import { PaymentDialog } from "./payment-dialog";
+import { TillBillChip, TillGate } from "./till-bill-ui";
+import { gateOf, payableNow } from "./till-bill-view";
 import type { Order } from "./types";
 
 const LANES: readonly Lane[] = ["new", "making", "done"];
@@ -71,6 +73,12 @@ function OrderCard({
 	const late = order.late === true && !booked;
 	const start = booked ? pickupWords(order, now, t)?.start : null;
 	const eta = order.type === "delivery" ? etaWords(order, now, t) : null;
+	// the iPOS bill step (ADR-079): "Bắt đầu giao" and "Hoàn thành" wait for the saved bill; the line says why
+	const gate = gateOf(order);
+	const gated =
+		(gate === "delivery" && step === "out_for_delivery") ||
+		(gate === "takeaway" && next === "complete");
+	const gateId = `card-gate-${order.id}`;
 	const quick = async () => {
 		if (next === null && step === null) return;
 		// "Hoàn thành" and "Đã giao" need the money first: the tap opens "Thu tiền"
@@ -162,6 +170,7 @@ function OrderCard({
 				{order.payment_status === "unpaid" ? (
 					<PaymentLabel order={order} />
 				) : null}
+				<TillBillChip order={order} />
 				{eta === null ? null : (
 					<span className="text-sm font-bold" data-testid="card-eta">
 						{eta}
@@ -172,7 +181,7 @@ function OrderCard({
 				)}
 			</div>
 			<div className="flex flex-wrap gap-2">
-				{payable(order) ? (
+				{payable(order) && payableNow(order) ? (
 					<button
 						type="button"
 						className={`${button.inverse} min-h-12 flex-1`}
@@ -186,8 +195,9 @@ function OrderCard({
 					<button
 						type="button"
 						className={`${next === "start" ? button.warning : next === "done" ? button.positive : button.primary} min-h-12 flex-1`}
-						disabled={busy}
+						disabled={busy || gated}
 						onClick={() => void quick()}
+						aria-describedby={gated ? gateId : undefined}
 						data-testid={`card-${next}`}
 					>
 						{next === "done" ? t(doneKey(order)) : t(`order.action.${next}`)}
@@ -200,11 +210,13 @@ function OrderCard({
 						// an unpaid delivery opens "Thu tiền" first; one with a refund still open waits for it
 						disabled={
 							busy ||
+							gated ||
 							(step === "delivered" &&
 								order.payment_status !== "unpaid" &&
 								!deliverable(order))
 						}
 						onClick={() => void quick()}
+						aria-describedby={gated ? gateId : undefined}
 						data-testid={`card-${step}`}
 					>
 						{step === "out_for_delivery" ? <ScooterIcon /> : null}
@@ -215,6 +227,15 @@ function OrderCard({
 						)}
 					</button>
 				)}
+				{gated && gate !== null ? (
+					<TillGate
+						order={order}
+						kind={gate}
+						id={gateId}
+						onChanged={(next) => update(next)}
+						compact
+					/>
+				) : null}
 			</div>
 		</li>
 	);

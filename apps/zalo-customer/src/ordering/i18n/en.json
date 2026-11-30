@@ -1057,5 +1057,16 @@
 	"ordering.tileDeliveryPaused": "Deliveries paused",
 	"ordering.tileDeliveryHeld": "No deliveries right now",
 	"stamps.zaloCard": "Stamp card of your Zalo account",
-	"stamps.zaloCardSub": "Stamps from orders in the app, no phone number needed"
+	"stamps.zaloCardSub": "Stamps from orders in the app, no phone number needed",
+	"order.stamps.title": "Stamps",
+	"order.stamps.card": "the stamp card",
+	"order.stamps.waiting.delivery": "This order's stamps go on {card} once it is delivered and the shop matches its bill.",
+	"order.stamps.waiting.takeaway": "This order's stamps go on {card} once you collect it and the shop matches its bill.",
+	"order.stamps.waitingSub.delivery": "Usually a few minutes after delivery, by the next morning at the latest. You do not need to give your phone number.",
+	"order.stamps.waitingSub.takeaway": "Usually a few minutes after you collect it, by the next morning at the latest. You do not need to give your phone number.",
+	"order.stamps.checking": "The shop is checking this order's bill. The stamps go on {card} once the shop confirms it.",
+	"order.stamps.credited": "{count} stamps added to {card}.",
+	"order.stamps.creditedNone": "This order has nothing that counts for {card}.",
+	"order.stamps.reversed": "This order's stamps are not counted on {card} after the shop checked its bill.",
+	"order.stamps.notMember": "You have not joined {card}, so this order earns no stamps."
 }

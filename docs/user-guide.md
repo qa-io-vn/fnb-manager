@@ -1018,7 +1018,35 @@ A delivery order arrives in the queue like any other, with the chip "Giao hàng 
 5. If it could not be delivered, **Giao không thành công** with the reason: the receiver could not be reached, refused the order, the address was wrong, or another reason in one short line (do not write a phone number or the address). The order ends there; nothing is charged and the customer's offer comes back to them. If money was already taken (cash, or a transfer at the door), the order then shows the refund owed: hand it back with the refund button, as for a cancelled paid order (cash needs your shift to be open; for a transfer, first transfer the amount back to the customer from the shop's account, then confirm).
 6. Before it is started, a delivery may be cancelled like any order; "Ngoài khu vực giao" is one of the reasons.
 
+At a store whose till is iPOS, a delivery also needs its iPOS bill before it leaves and its money belongs to iPOS: see [Hóa đơn iPOS cho đơn ứng dụng](#hóa-đơn-ipos-cho-đơn-ứng-dụng-app-orders-at-a-store-whose-till-is-ipos) below.
+
 The address and phone stay visible on the counter while the order is open and for 24 hours after it ends; after that the counter shows only the receiver's initial and the phone's last three digits, and 30 days after the order ended they are deleted. The customer sees their own address on their order in the app until then.
+
+## Hóa đơn iPOS cho đơn ứng dụng (app orders at a store whose till is iPOS)
+
+At a store that keeps iPOS as its till, an order a customer places in the Mini App (takeaway, or delivery to a typed address) is made at the counter as usual, but it is also rung up on iPOS, and its iPOS bill number is typed into the counter app before the order leaves. The customer pays the total the app showed them; the money goes to iPOS, never to the app's drawer; iPOS issues the e-invoice; the customer's stamps go to the stamp card "Thẻ tích dấu" once the bill matches. The owner switches a store to this step; until then nothing below appears. The steps for staff, as they read on the counter:
+
+### Cho nhân viên: làm một đơn ứng dụng
+
+1. **Đơn mới vào hàng đợi** như mọi đơn. Bấm **Bắt đầu pha**. Từ lúc này thẻ đơn có nhãn **"Chưa nhập iPOS"** cho tới khi bạn lưu số hóa đơn.
+2. **Bấm đơn trên iPOS.** Mở đơn trong ứng dụng: thẻ **Hóa đơn iPOS** nằm ngay dưới các món. Trên iPOS, bấm đúng các món của đơn, chọn nguồn đơn **"Mini App"**, rồi **thanh toán bill ngay** bằng cách trả **"Thu khi giao"** (với đơn mang đi: cách khách trả tại quầy), để tối nay iPOS gửi bill này về. In bill.
+3. **Nhập số hóa đơn.** Gõ số in trên bill vào ô **Số hóa đơn trên iPOS**, giữ cả số 0 ở đầu (ví dụ 001234). Ô **Tổng trên bill** đã điền sẵn tổng đơn: chỉ sửa nếu bill in số khác.
+4. **Chụp bill (không bắt buộc).** Bấm **Chụp bill**, chụp sao cho thấy số hóa đơn và tổng. Đừng chụp số điện thoại hay địa chỉ của khách. Chỉ quản lý xem lại ảnh; ảnh tự xóa sau 30 ngày.
+5. Bấm **Lưu hóa đơn**. Thẻ đổi thành **"HĐ iPOS #001234 · 75.000đ"** và nhãn trên hàng đợi thành **"HĐ #001234"**.
+6. **Nếu tổng trên bill khác tổng đơn hơn 1.000đ:** khách vẫn trả đúng số tiền ứng dụng đã báo. Tốt nhất là sửa bill trên iPOS cho đúng. Nếu không sửa được, chọn lý do (giá trên iPOS chưa đổi theo app, bấm thiếu hoặc nhầm món, hoặc lý do khác), ghi một dòng ngắn vì sao (không ghi số điện thoại), đánh dấu **"Bill in đúng …"** rồi bấm **Lưu với tổng …**. Đơn này sẽ vào danh sách để quản lý xem. Chênh từ 1.000đ trở xuống thì không cần lý do.
+7. **Xong, chờ giao** (hoặc **Xong, chờ khách lấy**) bấm lúc nào cũng được, không cần chờ bill.
+8. **Bắt đầu giao** (đơn giao hàng) và **Hoàn thành** (đơn mang đi) chỉ bấm được sau khi đã lưu hóa đơn. Nếu chưa lưu, nút mờ đi và có dòng **"Nhập hóa đơn iPOS trước khi đi giao."**
+9. **Thu tiền khi giao.** Ở cửa nhà khách, mở đơn, bấm **Thu tiền**: chọn **Tiền mặt** hoặc **Chuyển khoản** (vào tài khoản của quán), rồi bấm **Đã thu tiền mặt** hoặc **Đã nhận chuyển khoản**. Không cần vào ca: tiền này **thuộc bill iPOS**, không cộng vào két của ca trong ứng dụng. Về quán, đưa tiền cho thu ngân để thanh toán bill đó trên iPOS bằng đúng cách khách đã trả. Sau đó bấm **Đã giao**.
+   Đơn mang đi: khi khách tới lấy, bấm **Thu tiền** (tiền mặt, thẻ hoặc chuyển khoản, cũng không cần vào ca), thanh toán bill trên iPOS bằng đúng cách đó, rồi bấm **Hoàn thành**. Nếu chưa lưu hóa đơn, dòng nhắc là **"Nhập hóa đơn iPOS trước khi giao đơn cho khách."**
+10. **Sửa số đã lưu.** Gõ nhầm thì bấm **Sửa** trên thẻ hóa đơn, sửa rồi lưu lại. Nhân viên sửa được tới hết ngày làm việc; sau đó chỉ quản lý sửa.
+
+### Cho quản lý: "Nhập sau" và "Hóa đơn cần đối chiếu"
+
+- **Nhập sau.** Khi iPOS đang lỗi hoặc quầy quá đông, quản lý hoặc chủ quán có nút **Nhập sau** dưới dòng nhắc: ghi lý do (một dòng, không ghi số điện thoại) rồi bấm **Cho đi, nhập sau**. Đơn được đi giao hoặc giao cho khách, nhưng vẫn giữ nhãn **"Chưa nhập iPOS"**; ai có bill thì nhập số ngay trên thẻ của đơn, cả khi đơn đang giao hay đã xong.
+- **Quản lý → Hóa đơn cần đối chiếu.** Sau mỗi lần dữ liệu iPOS đồng bộ về, ứng dụng so số hóa đơn đã nhập với bill trên iPOS, không gọi iPOS thêm lần nào. Những đơn không khớp hiện ở **Cần xem** và được đếm trên nút Quản lý: **Không thấy trên iPOS** (số gõ nhầm hoặc bill chưa thanh toán), **Tổng khác**, **Bill đã hủy trên iPOS**, **Chưa có số hóa đơn** (đơn đi trước bằng Nhập sau mà chưa ai nhập số) hoặc **Đơn hủy, bill còn trên iPOS**.
+  - **Sửa số hóa đơn**: xem ảnh bill (nếu có), chọn một bill gợi ý từ dữ liệu iPOS (cùng tổng, nguồn Mini App, gần giờ của đơn, chưa gắn đơn nào) hoặc gõ số đúng, rồi bấm **Lưu số mới**. Đơn được khớp lại ngay; nhật ký ghi tên bạn, giờ, số cũ và số mới.
+  - **Đã kiểm tra**: khi đã xem và không cần sửa, ghi chú ngắn điều đã kiểm tra. Với khách thành viên, chọn để nguyên, cộng dấu, hoặc không cộng và thu hồi dấu. Người đã nhập chính hóa đơn đó không tự cộng dấu được: nhờ quản lý khác hoặc chủ quán.
+- **Tích dấu.** Khách là thành viên được tích dấu vào **Thẻ tích dấu** sau khi đơn giao xong (hoặc khách nhận đơn) và hóa đơn khớp; quán không cần hỏi số điện thoại. Trong ứng dụng, khách thấy dòng "Dấu của đơn này vào Thẻ tích dấu sau khi giao xong và quán khớp hóa đơn."
 
 ## What is coming next
 

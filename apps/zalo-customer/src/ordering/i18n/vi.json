@@ -1057,5 +1057,16 @@
 	"ordering.tileDeliveryPaused": "Tạm dừng nhận đơn giao",
 	"ordering.tileDeliveryHeld": "Chưa nhận đơn giao lúc này",
 	"stamps.zaloCard": "Thẻ tích dấu theo tài khoản Zalo",
-	"stamps.zaloCardSub": "Dấu từ các đơn gọi trong ứng dụng, không cần số điện thoại"
+	"stamps.zaloCardSub": "Dấu từ các đơn gọi trong ứng dụng, không cần số điện thoại",
+	"order.stamps.title": "Tích dấu",
+	"order.stamps.card": "Thẻ tích dấu",
+	"order.stamps.waiting.delivery": "Dấu của đơn này vào {card} sau khi giao xong và quán khớp hóa đơn.",
+	"order.stamps.waiting.takeaway": "Dấu của đơn này vào {card} sau khi bạn nhận đơn và quán khớp hóa đơn.",
+	"order.stamps.waitingSub.delivery": "Thường vài phút sau khi giao, chậm nhất sáng hôm sau. Bạn không cần đọc số điện thoại.",
+	"order.stamps.waitingSub.takeaway": "Thường vài phút sau khi bạn nhận đơn, chậm nhất sáng hôm sau. Bạn không cần đọc số điện thoại.",
+	"order.stamps.checking": "Quán đang đối chiếu hóa đơn của đơn này. Dấu vào {card} khi quán xác nhận.",
+	"order.stamps.credited": "Đã cộng {count} dấu vào {card}.",
+	"order.stamps.creditedNone": "Đơn này không có món được tính dấu vào {card}.",
+	"order.stamps.reversed": "Dấu của đơn này không được tính vào {card} sau khi quán đối chiếu hóa đơn.",
+	"order.stamps.notMember": "Bạn chưa tham gia {card}, nên đơn này chưa được tích dấu."
 }

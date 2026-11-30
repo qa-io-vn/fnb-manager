@@ -622,7 +622,7 @@ The design of 2026-11-26 follows, kept for the record.
 - **After the sync.** `app.reconcile_order_bills(tenant, date)` runs first in `app.reconcile_loyalty` after every sync, with no iPOS call: it links the invoice of the store, date and bill key and compares its net with the order's total (`matched`, `amount_differs`, `voided`, `not_voided` for a cancelled or failed order whose bill is still a sale), and once the day is over and synced flags `not_found` and `missing`. A linked invoice cannot earn on the phone paths; an agreeing invoice confirms pending stamps, a problem holds them.
 - **The managers' list.** Quản lý → "Hóa đơn cần đối chiếu": `manager_till_bill_queue` (Cần xem, Đã kiểm tra, Khớp), `manager_till_bill_candidates` (same total, the app's iPOS source, near the order's time, not linked), `manager_fix_till_bill` (re-runs the match on the data already synced), `manager_check_till_bill` (a note; stamps confirmed or reversed), `manager_till_bill_photo`.
 
-Not built yet: the counter's screens (the bill card, the chip, "Thu tiền" for the step, the managers' list), a screen for the switch, and a camera reader of the bill.
+The counter's screens were built on the same branch on 2026-12-01 ([counter-app.md](counter-app.md#12-the-ipos-bill-step-adr-079-screens-built-2026-12-01) section 12): the bill card with its photo, the chips, the gate with "Nhập sau", the door money for iPOS and Quản lý → "Hóa đơn cần đối chiếu"; the customer's order says where its stamps are. Not built yet: a screen for the switch, and a camera reader of the bill.
 
 ## 9. Customer notifications
 
