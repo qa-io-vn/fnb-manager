@@ -33,13 +33,29 @@ export interface SessionProviderProps {
 	readonly children: ReactNode;
 }
 
+/** The state a step of the session client ends in: a step that throws or rejects is a failure, never a blank screen (B15). */
+export function settledSession(
+	step: () => Promise<SessionState>,
+): Promise<SessionState> {
+	const thrown = (): SessionState => ({
+		status: "failed",
+		reason: "network",
+		detail: "session threw",
+	});
+	try {
+		return step().catch(thrown);
+	} catch {
+		return Promise.resolve(thrown());
+	}
+}
+
 export function SessionProvider({ client, children }: SessionProviderProps) {
 	const [state, setState] = useState<SessionState>({ status: "connecting" });
 	const [busy, setBusy] = useState(false);
 
 	useEffect(() => {
 		let active = true;
-		client.connect().then((next) => {
+		settledSession(() => client.connect()).then((next) => {
 			if (active) setState(next);
 		});
 		return () => {
@@ -49,41 +65,44 @@ export function SessionProvider({ client, children }: SessionProviderProps) {
 
 	const retry = useCallback(() => {
 		setState({ status: "connecting" });
-		client.connect().then(setState);
+		settledSession(() => client.connect()).then(setState);
 	}, [client]);
 
 	const start = useCallback(() => {
 		setState({ status: "connecting" });
-		client.start().then(setState);
+		settledSession(() => client.start()).then(setState);
 	}, [client]);
 
 	const expire = useCallback(() => {
-		client.forget();
 		setState({ status: "connecting" });
-		client.start().then(setState);
+		settledSession(() => {
+			client.forget();
+			return client.start();
+		}).then(setState);
 	}, [client]);
 
-	const run = useCallback((step: Promise<SessionState>) => {
+	const run = useCallback((step: () => Promise<SessionState>) => {
 		setBusy(true);
-		step.then((next) => {
+		settledSession(step).then((next) => {
 			setBusy(false);
 			setState(next);
 		});
 	}, []);
 
 	const bind = useCallback(
-		(code: string) => run(client.bind(code)),
+		(code: string) => run(() => client.bind(code)),
 		[client, run],
 	);
 
 	const pair = useCallback(
 		(code: string, acceptance: NoticeAcceptance) =>
-			run(client.pair(code, acceptance)),
+			run(() => client.pair(code, acceptance)),
 		[client, run],
 	);
 
 	const acceptNotice = useCallback(
-		(acceptance: NoticeAcceptance) => run(client.acceptNotice(acceptance)),
+		(acceptance: NoticeAcceptance) =>
+			run(() => client.acceptNotice(acceptance)),
 		[client, run],
 	);
 

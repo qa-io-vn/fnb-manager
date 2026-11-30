@@ -7,14 +7,38 @@ import type {
 } from "./types";
 import { createZaloSessionClient } from "./zalo-session-client";
 
+/**
+ * The stand-in's answers, chosen with ?session=: a paired member (bound), a person to pair (unpaired), a paired person
+ * who has not accepted the notice (notice), a shop with no staff notice published (no-notice), and the failures the
+ * failed screen words apart (S2): no network (failed), a refused Zalo token (refused, 401), a disabled app (forbidden,
+ * 403) and a Zalo relay that is out (outage, 503).
+ */
 export const STAND_IN_SCENARIOS = [
 	"bound",
 	"unpaired",
 	"notice",
+	"no-notice",
 	"failed",
+	"refused",
+	"forbidden",
+	"outage",
 ] as const;
 
 export type StandInScenario = (typeof STAND_IN_SCENARIOS)[number];
+
+/** The refused answers of the stand-in's failure scenarios: the HTTP status and zalo-session's error code. */
+export const STAND_IN_REFUSALS: Readonly<
+	Partial<
+		Record<StandInScenario, { readonly status: number; readonly error: string }>
+	>
+> = {
+	refused: { status: 401, error: "zalo_token_refused" },
+	forbidden: { status: 403, error: "app_disabled" },
+	outage: { status: 503, error: "zalo_unavailable" },
+};
+
+/** Where the stand-in answers a refresh of its session, as Auth would (B16). */
+export const STAND_IN_REFRESH_ENDPOINT = "stand-in:auth-refresh";
 
 export const STAND_IN_REJECTED_CODE = "000000";
 export const STAND_IN_WAIT_CODE = "999999";
@@ -205,7 +229,8 @@ export function createStandInSessionClient(
 			status: "unpaired",
 			...(reason === undefined ? {} : { reason }),
 			...(retryAfter === undefined ? {} : { retry_after: retryAfter }),
-			notice: noticeAnswer(notice),
+			// a shop that has published no staff notice answers without one: nobody can pair until it does
+			...(scenario === "no-notice" ? {} : { notice: noticeAnswer(notice) }),
 			contact: STAND_IN_CONTACT,
 		};
 	}
@@ -267,25 +292,53 @@ export function createStandInSessionClient(
 		return unpaired();
 	}
 
-	const standInFetch: typeof fetch = async (_input, init) => {
+	const answer = (status: number, body: unknown): Response =>
+		new Response(JSON.stringify(body), {
+			status,
+			headers: { "content-type": "application/json" },
+		});
+
+	/** Auth's side of a refresh: new tokens for a paired person, a refusal once the pairing is gone (B16). */
+	function refreshAnswer(): Response {
+		if (!bound) return answer(400, { error_code: "refresh_token_not_found" });
+		const expiresAt = Math.floor(now() / 1000) + STAND_IN_SESSION_SECONDS;
+		return answer(200, {
+			access_token: "stand-in-session",
+			token_type: "bearer",
+			expires_in: STAND_IN_SESSION_SECONDS,
+			expires_at: expiresAt,
+			refresh_token: "stand-in-refresh",
+		});
+	}
+
+	const standInFetch: typeof fetch = async (input, init) => {
 		if (options.settings.delayMs > 0) await wait(options.settings.delayMs);
 		if (scenario === "failed") {
 			throw new TypeError("stand-in network failure");
 		}
-		return new Response(JSON.stringify(answerTo(requestOf(init))), {
-			status: 200,
-			headers: { "content-type": "application/json" },
-		});
+		if (String(input) === STAND_IN_REFRESH_ENDPOINT) return refreshAnswer();
+		const request = requestOf(init);
+		const refusal = STAND_IN_REFUSALS[scenario];
+		if (refusal !== undefined && !request.texts) {
+			return answer(refusal.status, {
+				error: refusal.error,
+				request_id: "stand-in",
+			});
+		}
+		return answer(200, answerTo(request));
 	};
 	const client = createZaloSessionClient({
 		endpoint: "stand-in:zalo-session",
+		refreshEndpoint: STAND_IN_REFRESH_ENDPOINT,
 		brandKey: "stand-in",
 		publishableKey: "stand-in",
 		storage: options.storage,
 		getAccessToken: options.getAccessToken,
 		fetch: standInFetch,
 		now,
-		onboarding: options.onboarding === true && scenario === "unpaired",
+		onboarding:
+			options.onboarding === true &&
+			(scenario === "unpaired" || scenario === "no-notice"),
 	});
 	return {
 		...client,

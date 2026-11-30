@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { getAccessToken, getSystemInfo, nativeStorage } from "zmp-sdk";
 import type { MiniAppBuildConfig } from "../app-config/index";
 import { type DataEndpoint, dataEndpointFrom } from "../data/endpoint";
-import { type Catalog, type Language, languageFrom } from "../i18n/translate";
+import type { Catalog, Language } from "../i18n/translate";
 import {
 	type CustomerSessionClient,
 	createZaloCustomerSessionClient,
@@ -13,7 +13,7 @@ import {
 	fromZmpNativeStorage,
 	type NativeStorage,
 } from "../storage/native-storage";
-import { MINI_APP_ROOT_ID } from "./boot";
+import { MINI_APP_ROOT_ID, refreshEndpointFor, zaloLanguageOf } from "./boot";
 import { applyBrandTheme } from "./brand-theme";
 import {
 	MiniApp,
@@ -36,7 +36,7 @@ export function customerMiniAppEnvironment(
 	standIn: CustomerStandIn,
 ): CustomerEnvironment {
 	const storage = fromZmpNativeStorage(nativeStorage);
-	const language = languageFrom(getSystemInfo().zaloLanguage);
+	const language = zaloLanguageOf(getSystemInfo);
 	const publishableKey = String(
 		import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "",
 	);
@@ -59,6 +59,7 @@ export function customerMiniAppEnvironment(
 					runtime === "zalo"
 						? `${supabaseUrl.replace(/\/$/, "")}${ZALO_SESSION_PATH}`
 						: ZALO_SESSION_PATH,
+				...refreshEndpointFor(dataEndpoint),
 				brandKey: config.brand,
 				publishableKey,
 				storage,

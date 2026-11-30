@@ -81,13 +81,26 @@ function publishStorageKeys(): void {
 	});
 }
 
+/** ?storage=refused: every Native Storage call throws, as on a phone that refused the storage permission (B15). */
+function refuseStorage(): void {
+	if (searchParam("storage") === "refused") {
+		record("nativeStorage refused");
+		throw new Error("mock: Native Storage refused");
+	}
+}
+
 export const nativeStorage: typeof Sdk.nativeStorage = {
-	getItem: (key) => storage.get(key) ?? "",
+	getItem: (key) => {
+		refuseStorage();
+		return storage.get(key) ?? "";
+	},
 	setItem: (key, value) => {
+		refuseStorage();
 		storage.set(key, value);
 		publishStorageKeys();
 	},
 	removeItem: (key) => {
+		refuseStorage();
 		storage.delete(key);
 		publishStorageKeys();
 	},
@@ -116,6 +129,9 @@ export const getAccessToken: typeof Sdk.getAccessToken = async (args) => {
 };
 
 export const getSystemInfo: typeof Sdk.getSystemInfo = () => {
+	// ?system=refused: the SDK cannot say, as on an old Zalo client (B15)
+	if (searchParam("system") === "refused")
+		throw new Error("mock: getSystemInfo refused");
 	const language =
 		searchParam("lang") ??
 		(typeof navigator === "undefined" ? "vi" : navigator.language);

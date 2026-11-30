@@ -129,6 +129,16 @@ export {
 } from "./session/customer-session-client";
 export { ZALO_SESSION_PATH } from "./session/endpoint";
 export {
+	AUTH_REFRESH_PATH,
+	canRefresh,
+	PROFILE_MAX_AGE_MS,
+	type RefreshOutcome,
+	type RenewedTokens,
+	readRenewedTokens,
+	refreshEndpointOf,
+	refreshTokens,
+} from "./session/refresh";
+export {
 	authorizationHeaders,
 	createSessionStore,
 	isSessionFresh,
@@ -167,6 +177,7 @@ export {
 	type SessionFailure,
 	type SessionState,
 	type StaffNotice,
+	type StaffSessionFailure,
 	type StoredSession,
 	UNPAIRED_REASONS,
 	type UnpairedReason,
@@ -175,6 +186,7 @@ export {
 	BINDING_CODE_PATTERN,
 	CONTACT_MAX_LENGTH,
 	createZaloSessionClient,
+	failureOfStatus,
 	NOTICE_VERSION_PATTERN,
 	PAIRING_CODE_PATTERN,
 	parseSessionAnswer,
@@ -182,6 +194,7 @@ export {
 	readLegalDocument,
 	readStaffNotice,
 	type SessionAnswer,
+	sdkErrorCode,
 	type ZaloSessionClientOptions,
 } from "./session/zalo-session-client";
 export {

@@ -51,7 +51,11 @@ export function readStoredSession(value: unknown): StoredSession | null {
 	if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) return null;
 	const member = readMember(value.member);
 	if (!member) return null;
-	return { accessToken, refreshToken, expiresAt, member };
+	const { profileAt } = value;
+	// a profile time that cannot be read is left out: the next renewal then signs in through Zalo
+	return typeof profileAt === "number" && Number.isFinite(profileAt)
+		? { accessToken, refreshToken, expiresAt, member, profileAt }
+		: { accessToken, refreshToken, expiresAt, member };
 }
 
 export function isSessionFresh(

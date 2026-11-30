@@ -9,6 +9,8 @@ export {
 	MINI_APP_ROOT_ID,
 	type MiniAppEnvironment,
 	miniAppEnvironment,
+	refreshEndpointFor,
+	zaloLanguageOf,
 } from "./boot";
 export {
 	BAR_SELECTOR,
@@ -40,6 +42,7 @@ export {
 	CustomerSessionProvider,
 	type CustomerSessionProviderProps,
 	type CustomerSessionValue,
+	settledCustomerSession,
 	useCustomerSession,
 } from "./customer-session";
 export {
@@ -47,6 +50,13 @@ export {
 	type DataEndpointProviderProps,
 	useDataEndpoint,
 } from "./data-endpoint";
+export {
+	CrashScreen,
+	type CrashScreenProps,
+	crashCodeOf,
+	ErrorBoundary,
+	type ErrorBoundaryProps,
+} from "./error-boundary";
 export { I18nProvider, type I18nProviderProps, useI18n } from "./i18n";
 export {
 	MAX_BADGE,
@@ -72,9 +82,14 @@ export {
 export {
 	SessionProvider,
 	type SessionProviderProps,
+	settledSession,
 	useSession,
 } from "./session";
-export { SessionScreen } from "./session-screen";
+export {
+	FailureDetail,
+	SessionScreen,
+	sessionFailureKeys,
+} from "./session-screen";
 
 export const sharedCatalogs: Readonly<Record<Language, Catalog>> = {
 	vi: sharedVi,

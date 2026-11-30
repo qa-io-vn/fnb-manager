@@ -331,7 +331,12 @@ describe("StatusPill, StickyActionBar and the button classes", () => {
 		const bar = screen.getByTestId("bar");
 		expect(bar.getAttribute("data-bottom-bar")).toBe("action");
 		expect(bar.className).toContain("sticky");
-		expect(bar.className).toContain("bottom-0");
+		// above the shell's bars on a tab route, on the safe area of a flow route (S8)
+		expect(bar.style.bottom).toBe("var(--shell-bottom, 0px)");
+		expect(bar.style.paddingBottom).toContain("var(--shell-safe-bottom");
+		expect(bar.style.paddingBottom).toContain(
+			"var(--zaui-safe-area-inset-bottom, 0px)",
+		);
 	});
 
 	it("draws every button variant without an opacity, and every disabled one in the sunken fill and the muted ink", () => {

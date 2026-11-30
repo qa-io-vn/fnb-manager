@@ -5,6 +5,7 @@ import type { MiniAppBuildConfig } from "../app-config/index";
 import { type DataEndpoint, dataEndpointFrom } from "../data/endpoint";
 import { type Catalog, type Language, languageFrom } from "../i18n/translate";
 import { ZALO_SESSION_PATH } from "../session/endpoint";
+import { refreshEndpointOf } from "../session/refresh";
 import {
 	createStandInSessionClient,
 	standInSettingsFrom,
@@ -29,13 +30,36 @@ export interface MiniAppEnvironment {
 	readonly dataEndpoint: DataEndpoint;
 }
 
+/**
+ * Zalo's language, or Vietnamese when the SDK cannot say: getSystemInfo throws on an old client or without the bridge,
+ * and a throw at boot would leave a blank screen (deep dive B15).
+ */
+export function zaloLanguageOf(
+	readSystemInfo: () => { readonly zaloLanguage?: string | null },
+): Language {
+	try {
+		return languageFrom(readSystemInfo().zaloLanguage);
+	} catch {
+		return "vi";
+	}
+}
+
+/** Auth's refresh endpoint for a session client that talks to Supabase (B16), or none for the stand-in. */
+export function refreshEndpointFor(dataEndpoint: DataEndpoint): {
+	readonly refreshEndpoint?: string;
+} {
+	return dataEndpoint.kind === "supabase" && dataEndpoint.url !== ""
+		? { refreshEndpoint: refreshEndpointOf(dataEndpoint.url) }
+		: {};
+}
+
 export function miniAppEnvironment(
 	config: MiniAppBuildConfig,
 	standInMember: MemberProfile,
 	onboarding = false,
 ): MiniAppEnvironment {
 	const storage = fromZmpNativeStorage(nativeStorage);
-	const language = languageFrom(getSystemInfo().zaloLanguage);
+	const language = zaloLanguageOf(getSystemInfo);
 	const publishableKey = String(
 		import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "",
 	);
@@ -53,6 +77,7 @@ export function miniAppEnvironment(
 			dataEndpoint,
 			sessionClient: createZaloSessionClient({
 				endpoint: `${supabaseUrl.replace(/\/$/, "")}${ZALO_SESSION_PATH}`,
+				...refreshEndpointFor(dataEndpoint),
 				brandKey: config.brand,
 				publishableKey,
 				storage,
@@ -68,6 +93,7 @@ export function miniAppEnvironment(
 			dataEndpoint,
 			sessionClient: createZaloSessionClient({
 				endpoint: ZALO_SESSION_PATH,
+				...refreshEndpointFor(dataEndpoint),
 				brandKey: config.brand,
 				publishableKey,
 				storage,

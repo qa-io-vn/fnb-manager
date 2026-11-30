@@ -279,13 +279,70 @@ describe("a bar of the screen", () => {
 		expect(root().getPropertyValue("--bottom-bars")).not.toContain("56px");
 	});
 
-	it("reports a screen with more than two bars", () => {
+	// C12: the strip's content used to say how tall it was only through a ResizeObserver, so the first item put in the
+	// basket briefly showed three bars and logged an error; the shell now owns the swap
+	it("hides the strip while a screen's bar shows: it takes no room, is not counted and nothing is reported", () => {
 		giveHeights({ cart: 56, strip: 40 });
 		const error = vi
 			.spyOn(console, "error")
 			.mockImplementation(() => undefined);
 		show({ start: "/b", routes: withCart(), strip: true });
-		// the tab bar, the strip and the cart bar
+		const strip = screen.getByTestId("above-tabs");
+		// still mounted (what it draws keeps reading the orders), but hidden
+		expect(screen.getByTestId("strip-content")).toBeTruthy();
+		expect(strip.hidden).toBe(true);
+		expect(shell().getAttribute("data-bottom-bars")).toBe("2");
+		expect(root().getPropertyValue("--shell-bottom")).not.toContain("40px");
+		expect(root().getPropertyValue("--shell-bottom")).toContain("+ 0px)");
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it("shows the strip again, measured, once the screen's bar goes away", () => {
+		giveHeights({ cart: 56, strip: 40 });
+		const { rerender } = show({ start: "/b", routes: withCart(), strip: true });
+		expect(screen.getByTestId("above-tabs").hidden).toBe(true);
+		rerender(
+			<MiniApp
+				language="vi"
+				catalogs={sharedCatalogs}
+				sessionClient={idleClient}
+				routes={[
+					{ path: "/", element: <p>home</p> },
+					{ path: "/b", element: <p>b without the bar</p> },
+				]}
+				tabs={TABS}
+				standInHeader={null}
+				aboveTabs={<p data-testid="strip-content">Đơn #A12 · Đang làm</p>}
+			/>,
+		);
+		expect(screen.getByTestId("above-tabs").hidden).toBe(false);
+		expect(shell().getAttribute("data-bottom-bars")).toBe("2");
+		expect(root().getPropertyValue("--shell-bottom")).toContain("40px");
+	});
+
+	it("reports a screen with more than two bars", () => {
+		giveHeights({ cart: 56, floating: 48 });
+		const error = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => undefined);
+		show({
+			start: "/b",
+			routes: [
+				{ path: "/", element: <p>home</p> },
+				{
+					path: "/b",
+					element: (
+						<>
+							<FloatingBar kind="cart" testId="cart">
+								2 món · Xem giỏ
+							</FloatingBar>
+							<FloatingBar testId="other">Một thanh nữa</FloatingBar>
+						</>
+					),
+				},
+			],
+		});
+		// the tab bar and two bars of the screen
 		expect(shell().getAttribute("data-bottom-bars")).toBe("3");
 		expect(error).toHaveBeenCalledWith(
 			"a screen shows at most 2 bars at the bottom, found 3",

@@ -62,9 +62,22 @@ export interface StoredSession {
 	readonly refreshToken: string;
 	readonly expiresAt: number;
 	readonly member: MemberProfile;
+	/**
+	 * When zalo-session last read the member (ms since the epoch). A session renewed with its refresh token keeps the
+	 * member and this time; once it is PROFILE_MAX_AGE_MS old the app signs in through Zalo again, which reads the role
+	 * and the stores afresh. Left out by older builds, which then sign in through Zalo at the next renewal.
+	 */
+	readonly profileAt?: number;
 }
 
 export type SessionFailure = "zalo" | "network" | "refused";
+
+/**
+ * Why the staff app could not sign in, worded apart on the failed screen: Zalo's SDK (zalo), no network (network), a
+ * refusal (refused: a 401, any other 4xx or an answer the app cannot read), a 403 (forbidden), or the server or its
+ * Zalo relay out for a while (unavailable: a 5xx or a 429). The stored session is kept on network and unavailable.
+ */
+export type StaffSessionFailure = SessionFailure | "forbidden" | "unavailable";
 
 export type SessionState =
 	| { readonly status: "new" }
@@ -83,7 +96,12 @@ export type SessionState =
 			readonly notice: StaffNotice | null;
 			readonly contact?: string;
 	  }
-	| { readonly status: "failed"; readonly reason: SessionFailure };
+	| {
+			readonly status: "failed";
+			readonly reason: StaffSessionFailure;
+			/** A short technical code for a Development build's error line ("session 503 zalo_unavailable", "zalo-sdk -1401"): never a token or personal data. */
+			readonly detail?: string;
+	  };
 
 export interface SessionClient {
 	connect(): Promise<SessionState>;
