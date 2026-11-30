@@ -109,7 +109,11 @@ test("B6: Tích điểm → Tham gia → the programme's card → a receipt and 
 	expect(await page.content()).not.toContain("fnb-stamp:");
 	await checkScreen(page);
 	await keepReviewScreen(page, "member-code");
-	expect(await nativeStorageKeys(page)).toEqual(["fnb.customer-session"]);
+	// the session, and the Wi-Fi the store publishes kept for the offline state (C13); nothing of the customer's own
+	expect(await nativeStorageKeys(page)).toEqual([
+		"fnb.customer-session",
+		"fnb.store-wifi",
+	]);
 });
 
 test("B6: the Zalo account's card switched off says so on its own path and offers the programme's card", async ({

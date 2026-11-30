@@ -30,6 +30,8 @@ export interface OrderingRenderOptions {
 	readonly now?: () => number;
 	/** a brand's copy pack, as the build would embed it */
 	readonly copy?: BrandCopy;
+	/** what the phone's Native Storage already holds when the app starts (an earlier visit), written after the reset */
+	readonly storage?: Readonly<Record<string, string>>;
 }
 
 export interface RenderedOrderingApp {
@@ -44,6 +46,8 @@ export function renderOrderingApp(
 	setSearch(options.search ?? "");
 	resetMockSdk();
 	nativeStorage.clear();
+	for (const [key, value] of Object.entries(options.storage ?? {}))
+		nativeStorage.setItem(key, value);
 	const world = resetDemoWorld(
 		{ ...DEMO_DEFAULTS, ...options.settings },
 		options.now,

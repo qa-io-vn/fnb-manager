@@ -1,9 +1,10 @@
 import type { MiniAppRoute, MiniAppTab } from "@fnb/zalo-mini/react";
-import type { ReactNode } from "react";
-import { CustomerDataProvider } from "../data/customer-data";
+import { type ReactNode, useEffect } from "react";
+import { CustomerDataProvider, useCustomerData } from "../data/customer-data";
 import { OfflineNotice } from "../data/offline";
 import { StoreLinkProvider } from "../data/store-link";
 import { AccountIcon, HomeIcon } from "../icons";
+import { storeByCode } from "../home/model";
 import { lazyScreen } from "../lazy";
 import {
 	CARD_PATH,
@@ -16,6 +17,7 @@ import { OrderingHomeScreen } from "./home-screen";
 import { OrderingProvider, useOrdering } from "./ordering-data";
 import { MenuIcon, StarIcon } from "./parts";
 import { tableLinkFromEvent } from "./table-link";
+import { rememberStoreWifi } from "./wifi-memory";
 
 // The shell of the ordering build (VITE_ORDERING=on; design spec 6.1): four tabs, Trang chủ · Thực đơn · Tích điểm ·
 // Tôi, the ordering routes (flow routes hide the tabs), the loyalty routes that stay reachable, the table link opening
@@ -217,11 +219,27 @@ function pathForLink(_link: unknown, data: unknown): string | null {
 	return tableLinkFromEvent(data) === null ? null : "/thuc-don";
 }
 
+/**
+ * Keeps the Wi-Fi of the store the app orders from (as Tôi picks it) on the phone each time the home is read, so the
+ * offline state (C16) can show it later; a store that publishes none makes the phone forget it.
+ */
+function RememberStoreWifi() {
+	const { home } = useCustomerData();
+	const { store } = useOrdering();
+	useEffect(() => {
+		if (home.status !== "ready") return;
+		const stores = home.data.stores;
+		rememberStoreWifi(storeByCode(stores, store) ?? stores[0] ?? null);
+	}, [home, store]);
+	return null;
+}
+
 export function OrderingGate({ children }: { readonly children: ReactNode }) {
 	return (
 		<CustomerDataProvider>
 			<StoreLinkProvider pathFor={pathForLink}>
 				<OrderingProvider>
+					<RememberStoreWifi />
 					<OfflineNotice />
 					{children}
 				</OrderingProvider>

@@ -26,8 +26,8 @@ import { MenuIcon, PlusIcon, SearchIcon } from "./parts";
 import { searchMenu } from "./search";
 import {
 	ClosedState,
-	OfflineState,
 	OrderingHeld,
+	OrderingOfflineState,
 	TableContextNote,
 } from "./states";
 import { orderingOpen, preOrderOpen } from "./takeaway";
@@ -390,7 +390,7 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 
 export function MenuScreen() {
 	const { t } = useI18n();
-	const { menu, reloadMenu, cart } = useOrdering();
+	const { menu, reloadMenu } = useOrdering();
 	const online = useOnline();
 	useMenuPoll();
 	return (
@@ -401,7 +401,7 @@ export function MenuScreen() {
 			{menu.status === "ready" ? (
 				<ReadyMenu menu={menu.data} />
 			) : !online ? (
-				<OfflineState hasCart={cart.lines.length > 0} onRetry={reloadMenu} />
+				<OrderingOfflineState onRetry={reloadMenu} />
 			) : menu.status === "failed" ? (
 				<Failed failure={menu.failure} onRetry={reloadMenu} />
 			) : (

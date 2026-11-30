@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
 import { isoDateIn, shownDate } from "../data/dates";
+import { useOnline } from "../data/offline";
 import { useNow } from "../data/use-now";
 import { Failed, Loading } from "../ui";
 import { cartCount } from "./cart";
@@ -34,6 +35,7 @@ import {
 	sameStore,
 } from "./reorder";
 import { ReorderReportNotice } from "./reorder-report";
+import { OrderingOfflineState } from "./states";
 
 // C14 Đơn đã đặt (design spec 6.2), reached from Tôi → Lịch sử đơn: the customer's orders, newest first, 20 a page,
 // filtered by how they were served; each card opens C06 and offers "Đặt lại" (GA-073): the order's lines are read
@@ -229,6 +231,7 @@ export function OrdersScreen() {
 		};
 	}, []);
 	const now = useNow(30_000);
+	const online = useOnline();
 	useEffect(() => {
 		reloadOrders();
 	}, [reloadOrders]);
@@ -350,6 +353,18 @@ export function OrdersScreen() {
 		[client, store, t, recover, finish],
 	);
 
+	// C16: offline with no list read yet, the screen is the offline state; a list read before stays with the banner
+	if (!online && orders.status !== "ready")
+		return (
+			<section
+				className="flex flex-col gap-3 py-4"
+				data-testid="orders"
+				data-offline="true"
+			>
+				<h1 className="px-4 text-xl font-bold text-ink">{t("orders.title")}</h1>
+				<OrderingOfflineState onRetry={reloadOrders} />
+			</section>
+		);
 	if (orders.status === "loading") return <Loading />;
 	if (orders.status === "failed")
 		return <Failed failure={orders.failure} onRetry={reloadOrders} />;

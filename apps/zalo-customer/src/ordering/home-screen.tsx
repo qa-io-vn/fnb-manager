@@ -2,6 +2,7 @@ import { kitButton, PinBadge, StatusPill, useI18n } from "@fnb/zalo-mini/react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
+import { useOnline } from "../data/offline";
 import { LegalButtons } from "../legal/legal-popups";
 import { ZALO_CARD_PATH } from "../loyalty-paths";
 import { Failed } from "../ui";
@@ -21,7 +22,7 @@ import { closedKind } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import { ChevronRight, ScooterIcon } from "./parts";
 import { useStampCard } from "./stamp-card";
-import { ClosedState, useTableScan } from "./states";
+import { ClosedState, OrderingOfflineState, useTableScan } from "./states";
 import { preOrderOpen } from "./takeaway";
 
 // C01 Trang chủ of the ordering build (design v2): the greeting card (the hello line, the brand's answer line, which a
@@ -362,9 +363,17 @@ export function OrderingHomeScreen() {
 	const { menu, setFulfilment } = useOrdering();
 	const navigate = useNavigate();
 	const { t } = useI18n();
+	const online = useOnline();
 	const preOrder =
 		menu.status === "ready" &&
 		preOrderOpen(menu.data.ordering, ONLINE_PAYMENT_ENABLED);
+	// C16: offline before the home was ever read, the whole tab is the offline state (with the shop's Wi-Fi if kept)
+	if (!online && home.status !== "ready")
+		return (
+			<section className="flex flex-col" data-testid="home" data-offline="true">
+				<OrderingOfflineState onRetry={reloadHome} />
+			</section>
+		);
 	return (
 		<section className="flex flex-col gap-4 px-4 pt-1 pb-5" data-testid="home">
 			<PageActions />
