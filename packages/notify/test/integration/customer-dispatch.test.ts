@@ -454,6 +454,11 @@ describe.skipIf(!ENABLED)("customer messages on the local stack", () => {
 				returning id::text as id
 			`;
 			const orderId = order?.id ?? "";
+			// a paid order always has its succeeded payment record: the cancel owes back what the records hold
+			await sql`
+				insert into public.order_payments (tenant_id, store_id, order_id, method, amount, status, provider, provider_ref, requested_at, settled_at)
+				values (${tenant}::uuid, ${store}::uuid, ${orderId}::uuid, 'vietqr', 40000, 'succeeded', 'mock', ${`syn-it-${orderId.slice(0, 8)}`}, now(), now())
+			`;
 			await sql`
 				select app.order_move(o, 'cancelled', 'cancel', 'staff', null, 'store_busy', null, now())
 				from public.orders o where o.id = ${orderId}::uuid
