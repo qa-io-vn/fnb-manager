@@ -13,10 +13,13 @@ import { useToast } from "../ui/toast";
 import {
 	brandToImport,
 	byCategory,
+	type CounterMenuItem,
 	counterMenu,
 	matches,
+	type SoldOutState,
 	setPause,
 	setSoldOut,
+	soldOutState,
 } from "./menu-api";
 import {
 	EmptyMenu,
@@ -107,8 +110,62 @@ function PausePanel() {
 	);
 }
 
+// a mark that cannot be in a translation: the hint is cut where the button's word goes, which is drawn bold
+const ACTION_AT = "\uE000";
+
+/** "Bấm Hết hôm nay: ứng dụng ẩn món trong vài giây, sáng mai tự bán lại.", with the button's word in bold. */
+function SoldOutHint() {
+	const { t } = useI18n();
+	const [before = "", after = ""] = t("soldOut.hint", {
+		action: ACTION_AT,
+	}).split(ACTION_AT);
+	return (
+		<p
+			className="rounded-card-xl bg-surface-sunken px-4 py-3 text-sm text-ink"
+			data-testid="sold-out-hint"
+		>
+			{before}
+			<span className="font-bold">{t("soldOut.offToday")}</span>
+			{after}
+		</p>
+	);
+}
+
+/** The line under an item's name: its price on sale, else why and until when it is not. */
+function SoldOutLine({
+	item,
+	state,
+	price,
+}: {
+	readonly item: CounterMenuItem;
+	readonly state: SoldOutState;
+	readonly price: number;
+}) {
+	const { t } = useI18n();
+	if (state === "available")
+		return (
+			<p className="text-sm text-ink-muted">
+				<PriceText amount={price} tone="muted" />
+			</p>
+		);
+	if (state === "today")
+		return (
+			<p className="text-sm font-bold text-ink" data-testid="sold-out-today">
+				{t("soldOut.today")}
+			</p>
+		);
+	return (
+		<p className="text-sm text-ink-muted">
+			{state === "not_offered" || item.sold_out_until === null
+				? t("soldOut.notOffered")
+				: t("soldOut.until", { time: clockOf(item.sold_out_until) })}
+		</p>
+	);
+}
+
 /**
- * Món: switch an item sold out (S05) so the customer app hides it within seconds, and pause new app orders. An empty
+ * Món: "Hết hôm nay" takes an item off sale until the business day ends (S05), so the customer app hides it within
+ * seconds and it is on sale again the next day; "Bán lại" puts it back now. New app orders can be paused. An empty
  * menu says so: the owner brings it in from the POS catalogue once (ADR-060), anyone else is told who can.
  */
 export function SoldOutPage() {
@@ -146,6 +203,7 @@ export function SoldOutPage() {
 	const items = (menu.data?.items ?? []).filter((item) =>
 		matches(item, search),
 	);
+	const dayEndsAt = menu.data?.day_ends_at ?? "";
 	const menuEmpty = menu.data !== undefined && menu.data.items.length === 0;
 	const brandId = menu.data === undefined ? null : brandToImport(menu.data);
 	const importing = useMenuImport(brandId);
@@ -172,6 +230,7 @@ export function SoldOutPage() {
 							/>
 						</label>
 					)}
+					{menuEmpty || items.length === 0 ? null : <SoldOutHint />}
 					{menu.data === undefined ? (
 						<Loading label={t("app.loading")} />
 					) : menuEmpty && importing.done === null ? (
@@ -192,60 +251,48 @@ export function SoldOutPage() {
 											item.sizes.find((size) => size.is_default)?.price ??
 											item.sizes[0]?.price ??
 											0;
+										const state = soldOutState(item, dayEndsAt);
+										const onSale = state === "available";
 										return (
 											<li
 												key={item.id}
 												className="flex min-h-16 items-center gap-3 py-2"
 												data-testid="menu-row"
 												data-item={item.name}
+												data-state={state}
 											>
 												<div className="min-w-0 flex-1">
 													<p
-														className={`font-bold ${item.available ? "" : "text-ink-muted line-through"}`}
+														className={`font-bold ${onSale ? "" : "text-ink-muted line-through"}`}
 													>
 														{item.name}
 													</p>
-													<p className="text-sm text-ink-muted">
-														{item.available ? (
-															<PriceText amount={price} tone="muted" />
-														) : item.sold_out_until === null ? (
-															t("soldOut.notOffered")
-														) : (
-															t("soldOut.until", {
-																time: clockOf(item.sold_out_until),
-															})
-														)}
-													</p>
-												</div>
-												<label className="flex min-h-11 items-center gap-2 font-bold">
-													<span>
-														{item.available
-															? t("soldOut.available")
-															: t("soldOut.soldOut")}
-													</span>
-													<input
-														type="checkbox"
-														role="switch"
-														aria-checked={item.available}
-														className="size-7 accent-[var(--positive)]"
-														checked={item.available}
-														disabled={
-															busy === item.id ||
-															(!item.available && item.sold_out_until === null)
-														}
-														aria-label={t("soldOut.switch", {
-															name: item.name,
-														})}
-														onChange={(event) =>
-															void toggle(
-																item.id,
-																!event.target.checked,
-																item.name,
-															)
-														}
-														data-testid="sold-out-switch"
+													<SoldOutLine
+														item={item}
+														state={state}
+														price={price}
 													/>
-												</label>
+												</div>
+												{state === "not_offered" ? null : (
+													<button
+														type="button"
+														className={`${button.secondary} min-h-12 shrink-0 px-4`}
+														disabled={busy === item.id}
+														aria-label={t(
+															onSale
+																? "soldOut.offTodayFor"
+																: "soldOut.backOnFor",
+															{ name: item.name },
+														)}
+														onClick={() =>
+															void toggle(item.id, onSale, item.name)
+														}
+														data-testid="sold-out-action"
+														data-action={onSale ? "off" : "on"}
+													>
+														{t(onSale ? "soldOut.offToday" : "soldOut.backOn")}
+													</button>
+												)}
 											</li>
 										);
 									})}

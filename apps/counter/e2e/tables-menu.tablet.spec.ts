@@ -77,7 +77,10 @@ test("criterion 2: an item switched sold out disappears from the customer app wi
 	await signIn(page, seeded.people.staff);
 	await nav(page, "menu").click();
 	const row = page.locator('[data-testid="menu-row"][data-item="Trà đào"]');
-	await row.getByTestId("sold-out-switch").click();
+	// the design's words (screen 27 of 2026-11-30): "Hết hôm nay" takes it off until the business day ends
+	const action = row.getByRole("button", { name: "Hết hôm nay: Trà đào" });
+	await expect(action).toHaveText("Hết hôm nay");
+	await action.click();
 	const switched = Date.now();
 	await expect(page.getByTestId("toast")).toContainText("Đã báo hết Trà đào");
 	await expect
@@ -86,7 +89,9 @@ test("criterion 2: an item switched sold out disappears from the customer app wi
 		})
 		.toContain(seeded.items.tea);
 	expect(Date.now() - switched).toBeLessThan(5_000);
-	await expect(row).toContainText("Tạm hết đến");
+	await expect(row.getByTestId("sold-out-today")).toHaveText(
+		"Hết hôm nay · sáng mai tự bán lại",
+	);
 	// the customer app refuses a basket with the sold-out item
 	const refused = await placeCustomerOrder(db, seeded, customer, {
 		table: seeded.tables.t1,
@@ -94,12 +99,14 @@ test("criterion 2: an item switched sold out disappears from the customer app wi
 		expectedTotal: 39_000,
 	}).catch(() => ({ state: "error", order: null }));
 	expect(refused.state).toBe("refused");
-	await row.getByTestId("sold-out-switch").click();
+	await row.getByRole("button", { name: "Bán lại: Trà đào" }).click();
+	await expect(page.getByTestId("toast")).toContainText("Trà đào bán lại.");
 	await expect
 		.poll(() => customerUnavailableItems(db, seeded, customer), {
 			timeout: 5_000,
 		})
 		.not.toContain(seeded.items.tea);
+	await expect(row.getByTestId("sold-out-action")).toHaveText("Hết hôm nay");
 });
 
 test("pausing app orders refuses new ones until the counter resumes", async ({

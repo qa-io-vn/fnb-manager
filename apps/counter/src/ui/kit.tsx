@@ -11,9 +11,13 @@ export const button = {
 	/** a filled positive action ("Xong, mang ra") */
 	positive:
 		"inline-flex min-h-14 items-center justify-center gap-2 rounded-control bg-positive px-5 text-body font-bold text-surface-raised shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:bg-surface-sunken disabled:text-ink-muted disabled:shadow-none",
-	/** a filled warning action ("Bắt đầu pha") */
+	/**
+	 * a filled warning action ("Bắt đầu pha"): its label is the page's surface colour, which every theme holds at 4.5:1
+	 * or more against `warning` (light text on the dark amber, dark text on the light amber of the dark palette); ink
+	 * on the light palette's amber was 2.8:1
+	 */
 	warning:
-		"inline-flex min-h-14 items-center justify-center gap-2 rounded-control bg-warning px-5 text-body font-bold text-ink shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:bg-surface-sunken disabled:text-ink-muted disabled:shadow-none",
+		"inline-flex min-h-14 items-center justify-center gap-2 rounded-control bg-warning px-5 text-body font-bold text-surface shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:bg-surface-sunken disabled:text-ink-muted disabled:shadow-none",
 	/** a filled destructive confirmation (red with white text) */
 	destructive:
 		"inline-flex min-h-14 items-center justify-center gap-2 rounded-control bg-negative px-5 text-body font-bold text-surface-raised shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:bg-surface-sunken disabled:text-ink-muted disabled:shadow-none",

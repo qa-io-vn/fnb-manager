@@ -253,7 +253,7 @@ function MenuGrid({
 							</span>
 							{count === 0 ? null : (
 								<span
-									className="absolute -top-2 -right-2 rounded-full bg-warning px-2 py-0.5 text-sm font-extrabold text-ink"
+									className="absolute -top-2 -right-2 rounded-full bg-warning px-2 py-0.5 text-sm font-extrabold text-surface"
 									data-testid="tile-count"
 								>
 									×{count}

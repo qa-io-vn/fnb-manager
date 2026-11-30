@@ -1020,6 +1020,10 @@ A delivery order arrives in the queue like any other, with the chip "Giao hàng 
 
 The address and phone stay visible on the counter while the order is open and for 24 hours after it ends; after that the counter shows only the receiver's initial and the phone's last three digits, and 30 days after the order ended they are deleted. The customer sees their own address on their order in the app until then.
 
+## Hết hôm nay (Sold out today, in the counter app)
+
+In the counter app, **Món** lists the store's items with one button each. **Hết hôm nay** takes an item off sale for the rest of the business day: the customer app hides it within a few seconds, and it is on sale again by itself when the next business day starts; the item then reads "Hết hôm nay · sáng mai tự bán lại". **Bán lại** puts it back on sale at once. An item the store does not offer at all reads "Quán không bán món này" and has no button. Anyone on the store's staff can use them.
+
 ## What is coming next
 
 No dates are promised here; [roadmap.md](roadmap.md) holds the plan and [status.md](status.md) the progress. A page that is not built yet looks like this:

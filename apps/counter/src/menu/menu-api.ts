@@ -92,6 +92,27 @@ export const setPause = (
 		},
 	);
 
+/**
+ * Where an item stands on the Món tab (the design's "Hết hôm nay" / "Bán lại"): on sale; sold out for the rest of the
+ * business day (counter_set_sold_out's default, so it is on sale again when the next day starts); sold out until a later
+ * time set elsewhere (the server allows up to 7 days); or not offered at the store at all (no time to come back), which
+ * the counter cannot switch back on.
+ */
+export type SoldOutState = "available" | "today" | "until" | "not_offered";
+
+export function soldOutState(
+	item: Pick<CounterMenuItem, "available" | "sold_out_until">,
+	dayEndsAt: string,
+): SoldOutState {
+	if (item.available) return "available";
+	if (item.sold_out_until === null) return "not_offered";
+	const until = Date.parse(item.sold_out_until);
+	const dayEnd = Date.parse(dayEndsAt);
+	// an unreadable time is shown as it is ("until"), never as today
+	if (Number.isNaN(until) || Number.isNaN(dayEnd)) return "until";
+	return until <= dayEnd ? "today" : "until";
+}
+
 /** The items grouped by category, in the order the menu answered them. */
 export function byCategory(
 	items: readonly CounterMenuItem[],
