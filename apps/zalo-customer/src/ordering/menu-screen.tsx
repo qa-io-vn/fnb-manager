@@ -18,6 +18,7 @@ import {
 	groupsOf,
 	selectionProblem,
 } from "./cart";
+import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { closedKind } from "./order-view";
 import { useMenuPoll, useOrdering } from "./ordering-data";
@@ -138,14 +139,12 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 	);
 	const shown = useMemo(() => searchMenu(visible, query), [visible, query]);
 	const [selected, setSelected] = useState(visible[0]?.id ?? "");
-	const kind = closedKind(menu.ordering);
+	// a delivery follows the store's ordering state for delivery; the other ways follow the store's
+	const ordering = orderingFor(menu, fulfilment);
+	const kind = closedKind(ordering);
 	// a closed store that books the next morning takes a takeaway's items (C15 with D7, C17)
 	const preOrder = preOrderOpen(menu.ordering, ONLINE_PAYMENT_ENABLED);
-	const canAdd = orderingOpen(
-		menu.ordering,
-		fulfilment,
-		ONLINE_PAYMENT_ENABLED,
-	);
+	const canAdd = orderingOpen(ordering, fulfilment, ONLINE_PAYMENT_ENABLED);
 	const inCart = cart.store === store ? cartCount(cart) : 0;
 
 	const onAdd = (item: MenuItem) => {
@@ -228,7 +227,10 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 						}
 					/>
 				) : null}
-				<OrderingHeld ordering={menu.ordering} />
+				<OrderingHeld
+					ordering={ordering}
+					delivery={fulfilment === "delivery"}
+				/>
 				<label htmlFor={searchId} className="sr-only">
 					{t("menu.searchLabel")}
 				</label>

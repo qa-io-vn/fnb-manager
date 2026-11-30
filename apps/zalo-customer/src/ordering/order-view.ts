@@ -11,7 +11,7 @@ import {
 // are apart on the server: a table order paid at the counter is accepted at once and unpaid ("Chưa thu tiền"), so the
 // screen reads both. Nothing here moves an order: the counter does, and the screen only follows.
 
-/** What the order screen headlines, one per row of its state table. */
+/** What the order screen headlines, one per row of its state table (a delivery's own rows, ADR-078). */
 export type OrderStage =
 	| "awaiting_payment"
 	| "pay_at_counter"
@@ -20,9 +20,37 @@ export type OrderStage =
 	| "serving"
 	| "ready"
 	| "completed"
-	| "cancelled";
+	| "cancelled"
+	| "delivery_accepted"
+	| "delivery_ready"
+	| "out_for_delivery"
+	| "delivered"
+	| "delivery_failed";
+
+/** A delivery: accepted (paid to the shipper later), preparing, ready to go, on its way, delivered or failed. */
+function deliveryStage(order: Order): OrderStage {
+	switch (order.status) {
+		case "accepted":
+			return "delivery_accepted";
+		case "preparing":
+			return "preparing";
+		case "ready":
+			return "delivery_ready";
+		case "out_for_delivery":
+			return "out_for_delivery";
+		case "completed":
+			return "delivered";
+		case "delivery_failed":
+			return "delivery_failed";
+		case "awaiting_payment":
+			return "awaiting_payment";
+		default:
+			return "cancelled";
+	}
+}
 
 export function orderStage(order: Order): OrderStage {
+	if (order.type === "delivery") return deliveryStage(order);
 	switch (order.status) {
 		case "awaiting_payment":
 			return "awaiting_payment";
@@ -45,7 +73,11 @@ export function orderStage(order: Order): OrderStage {
 }
 
 export function isTerminal(order: Pick<Order, "status">): boolean {
-	return order.status === "completed" || order.status === "cancelled";
+	return (
+		order.status === "completed" ||
+		order.status === "cancelled" ||
+		order.status === "delivery_failed"
+	);
 }
 
 export type StepKey =
@@ -54,12 +86,16 @@ export type StepKey =
 	| "preparing"
 	| "serving"
 	| "ready"
-	| "completed";
+	| "completed"
+	| "out_for_delivery"
+	| "delivered"
+	| "delivery_failed";
 
 export interface TimelineStep {
 	readonly key: StepKey;
 	readonly at: string | null;
-	readonly state: "done" | "current" | "todo";
+	/** failed: the delivery's last step, which did not go as planned */
+	readonly state: "done" | "current" | "todo" | "failed";
 }
 
 /**
@@ -68,6 +104,7 @@ export interface TimelineStep {
  * done when its time is known; the first step not done is the current one, unless the order was cancelled.
  */
 export function timelineSteps(order: Order): readonly TimelineStep[] {
+	if (order.type === "delivery") return deliverySteps(order);
 	const table = order.type === "table";
 	const raw: readonly { key: StepKey; at: string | null }[] = table
 		? [
@@ -98,6 +135,63 @@ export function timelineSteps(order: Order): readonly TimelineStep[] {
 		}
 		return { ...step, state: "todo" };
 	});
+}
+
+/**
+ * A delivery's steps: placed, preparing, ready, on its way, delivered; a failed delivery ends on its failure instead,
+ * and a cancelled one has no current step.
+ */
+function deliverySteps(order: Order): readonly TimelineStep[] {
+	const failed = order.status === "delivery_failed";
+	const raw: readonly { key: StepKey; at: string | null }[] = [
+		{ key: "placed", at: order.placedAt },
+		{ key: "preparing", at: order.preparingAt },
+		{ key: "ready", at: order.doneAt },
+		{ key: "out_for_delivery", at: order.delivery?.outForDeliveryAt ?? null },
+		failed
+			? { key: "delivery_failed", at: order.delivery?.failedAt ?? null }
+			: { key: "delivered", at: order.completedAt },
+	];
+	let currentGiven = order.status === "cancelled" || failed;
+	return raw.map((step) => {
+		if (step.key === "delivery_failed")
+			return { ...step, state: "failed" as const };
+		if (step.at !== null) return { ...step, state: "done" as const };
+		if (!currentGiven) {
+			currentGiven = true;
+			return { ...step, state: "current" as const };
+		}
+		return { ...step, state: "todo" as const };
+	});
+}
+
+/**
+ * "Dự kiến giao lúc HH:MM" from the server's eta_at, while a delivery is on its way to the customer or being made;
+ * once the estimate has passed it says it is nearly there; nothing without an estimate or once it ended.
+ */
+export function deliveryEtaLine(
+	order: Pick<Order, "status" | "delivery">,
+	now: number,
+): ReadyLine | null {
+	if (
+		order.status !== "accepted" &&
+		order.status !== "preparing" &&
+		order.status !== "ready" &&
+		order.status !== "out_for_delivery"
+	)
+		return null;
+	const etaAt = order.delivery?.etaAt ?? null;
+	if (etaAt === null) return null;
+	const at = Date.parse(etaAt);
+	if (!Number.isFinite(at)) return null;
+	return now < at ? { kind: "at", at: etaAt } : { kind: "soon" };
+}
+
+/** The words of why the store takes no delivery now; a reason this app does not know reads as off. */
+export function deliveryReasonKey(reason: string | null): string {
+	return (ORDERING_REASONS as readonly string[]).includes(reason ?? "")
+		? `delivery.reason.${reason}`
+		: "delivery.reason.ordering_off";
 }
 
 /** Minutes from now until the order should be ready, when the server gave an estimate; never below 1. */

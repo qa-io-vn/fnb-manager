@@ -172,6 +172,23 @@ function menu(
 			closureReason: null,
 			closureEndsOn: null,
 		},
+		delivery: {
+			offered: false,
+			ordering: {
+				accepting: false,
+				reason: "ordering_off",
+				tillMode: "native",
+				orderTypes: ["table"],
+				paymentMethods: ["counter"],
+				opensAt: null,
+				closesAt: null,
+				lastOrderAt: null,
+				pausedUntil: null,
+				closureReason: null,
+				closureEndsOn: null,
+			},
+			zones: [],
+		},
 		menuVersion: 1,
 		categories: [
 			{

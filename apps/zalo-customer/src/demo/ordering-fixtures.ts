@@ -303,3 +303,73 @@ export const DEMO_BANK = {
 
 /** How long an online attempt holds the order before it is cancelled (payment_timeout). */
 export const DEMO_PAYMENT_WINDOW_MS = 15 * 60_000;
+
+/**
+ * Delivery (ADR-078) in the demo world: `?delivery=on` gives store mau-1 three zones (a fee free from a subtotal, a
+ * free zone with a minimum, a far zone with a fee and a minimum); `?delivery=free` gives it one free zone without a
+ * minimum, as a shop that delivers inside its own residential area starts. Names and areas are invented.
+ */
+export type DemoDeliveryMode = "off" | "zones" | "free";
+
+export const DEMO_ZONE_IDS = {
+	near: "abababab-0000-4000-8000-0000000000d1",
+	middle: "abababab-0000-4000-8000-0000000000d2",
+	far: "abababab-0000-4000-8000-0000000000d3",
+	whole: "abababab-0000-4000-8000-0000000000d4",
+} as const;
+
+export interface DemoZone {
+	readonly id: string;
+	readonly name: string;
+	readonly area_names: readonly string[];
+	readonly fee: number;
+	readonly free_from: number | null;
+	readonly min_order: number;
+	readonly eta_minutes: number;
+}
+
+export function demoZones(mode: DemoDeliveryMode): readonly DemoZone[] {
+	if (mode === "free")
+		return [
+			{
+				id: DEMO_ZONE_IDS.whole,
+				name: "Trong khu",
+				area_names: ["Toàn bộ khu dân cư Mẫu"],
+				fee: 0,
+				free_from: null,
+				min_order: 0,
+				eta_minutes: 20,
+			},
+		];
+	if (mode === "zones")
+		return [
+			{
+				id: DEMO_ZONE_IDS.near,
+				name: "Khu gần",
+				area_names: ["Đường Số 1", "Đường Số 2", "Tòa Mẫu A"],
+				fee: 15000,
+				free_from: 150000,
+				min_order: 0,
+				eta_minutes: 20,
+			},
+			{
+				id: DEMO_ZONE_IDS.middle,
+				name: "Khu giữa",
+				area_names: ["Phường Mẫu Hai"],
+				fee: 0,
+				free_from: null,
+				min_order: 60000,
+				eta_minutes: 30,
+			},
+			{
+				id: DEMO_ZONE_IDS.far,
+				name: "Khu xa",
+				area_names: ["Phường Mẫu Ba", "Khu Mẫu Bốn"],
+				fee: 25000,
+				free_from: null,
+				min_order: 80000,
+				eta_minutes: 45,
+			},
+		];
+	return [];
+}

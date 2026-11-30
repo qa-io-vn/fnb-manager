@@ -1,4 +1,5 @@
 import { RestError } from "@fnb/zalo-mini";
+import { formatPhone } from "@fnb/zalo-mini/format";
 import { ORDER_POLL_MS, type Order } from "@fnb/zalo-mini/ordering";
 import {
 	AnswerTile,
@@ -12,11 +13,13 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
 import { useNow } from "../data/use-now";
 import { Failed, Loading } from "../ui";
+import { failureKey } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { InvoiceEntryCard } from "./invoice-entry";
 import {
 	callWaiting,
 	canCancel,
+	deliveryEtaLine,
 	etaMinutes,
 	isLate,
 	isTerminal,
@@ -25,13 +28,24 @@ import {
 	timelineSteps,
 } from "./order-view";
 import { useOrdering } from "./ordering-data";
-import { BellIcon, CheckIcon, clock, Notice, Panel, Problem } from "./parts";
+import {
+	BellIcon,
+	CheckIcon,
+	clock,
+	kicker,
+	Notice,
+	Panel,
+	Problem,
+} from "./parts";
 import { pickupWords } from "./takeaway";
 
 // C06 Đơn của bạn (design spec 6.2; the ready moment of design v2): the order's state from the server, asked every 3 seconds while the screen is on
 // show and the order is not finished, the timeline with the time of each step, the lines and the total, "Gọi nhân
 // viên" for a table order (once every two minutes) and "Gọi thêm" for a new order at the same table. Another
-// customer's order answers as an unknown one, and the screen says only that it was not found.
+// customer's order answers as an unknown one, and the screen says only that it was not found. A delivery (ADR-078)
+// headlines its own states (accepted, on its way "Đang giao", delivered "Đã giao", failed "Giao không thành công" with
+// the reason in words), the estimate of its arrival, the zone and the fee, and the customer's own address, receiver,
+// phone and note, written as text; once blanked (30 days after the order ended) it says so.
 
 type OrderLoad =
 	| { readonly status: "loading" }
@@ -97,6 +111,113 @@ function useOrder(id: string | undefined): {
 	return { load, reload, replace };
 }
 
+/** The lines under a delivery's headline: when it should arrive and how it is paid, or why it failed. */
+function DeliveryLines({
+	order,
+	now,
+}: {
+	readonly order: Order;
+	readonly now: number;
+}) {
+	const { t } = useI18n();
+	const stage = orderStage(order);
+	const eta = deliveryEtaLine(order, now);
+	if (stage === "delivered")
+		return (
+			<p className="text-[15px] text-ink" data-testid="order-thanks">
+				{t("order.thanksDelivery")}
+			</p>
+		);
+	if (stage === "delivery_failed")
+		return (
+			<div className="flex flex-col gap-1" data-testid="order-delivery-failed">
+				<p
+					className="text-[13px] text-ink"
+					data-testid="order-delivery-failed-reason"
+					data-reason={order.delivery?.failedReason ?? ""}
+				>
+					{t(failureKey(order.delivery?.failedReason ?? null))}
+				</p>
+				{order.paymentStatus === "unpaid" ? (
+					<p className="text-[13px] text-ink">
+						{t("order.cancelled.notCharged")}
+					</p>
+				) : null}
+			</div>
+		);
+	return (
+		<div className="flex flex-col gap-1">
+			{eta === null ? null : (
+				<p
+					className="text-[13px] text-ink"
+					data-testid="order-delivery-eta"
+					data-eta={eta.kind}
+				>
+					{eta.kind === "at"
+						? t("order.line.deliveryEta", {
+								time: clock(eta.at),
+								minutes: Math.max(
+									1,
+									Math.ceil((Date.parse(eta.at) - now) / 60_000),
+								),
+							})
+						: t("order.line.deliveryEtaSoon")}
+				</p>
+			)}
+			{order.paymentStatus === "unpaid" ? (
+				<p className="text-[13px] text-ink" data-testid="order-delivery-pay">
+					{t("order.line.deliveryPay")}
+				</p>
+			) : null}
+		</div>
+	);
+}
+
+/** Where a delivery goes: the zone, and the customer's own address, receiver, phone and note while they are kept. */
+function DeliveryCard({ order }: { readonly order: Order }) {
+	const { t } = useI18n();
+	if (order.type !== "delivery") return null;
+	const contact = order.deliveryContact;
+	return (
+		<Panel testId="order-delivery">
+			<h2 className={kicker}>{t("order.delivery.title")}</h2>
+			{order.delivery === null ? null : (
+				<p
+					className="text-[15px] font-bold text-ink"
+					data-testid="order-delivery-zone"
+				>
+					{t("order.delivery.zone", { zone: order.delivery.zoneName })}
+				</p>
+			)}
+			{contact?.state === "visible" ? (
+				<div className="flex flex-col gap-1 text-body text-ink">
+					<p className="break-words" data-testid="order-delivery-address">
+						{contact.address}
+					</p>
+					<p className="break-words" data-testid="order-delivery-receiver">
+						{contact.receiverName} · {formatPhone(contact.receiverPhone)}
+					</p>
+					{contact.note === null ? null : (
+						<p
+							className="text-[13px] break-words"
+							data-testid="order-delivery-note"
+						>
+							{t("order.delivery.note", { note: contact.note })}
+						</p>
+					)}
+				</div>
+			) : (
+				<p
+					className="text-[13px] text-ink-muted"
+					data-testid="order-delivery-blanked"
+				>
+					{t("order.delivery.blanked")}
+				</p>
+			)}
+		</Panel>
+	);
+}
+
 function StatusCard({
 	order,
 	now,
@@ -152,7 +273,9 @@ function StatusCard({
 					{t("order.pickupStart", { time: clock(order.startAt) })}
 				</p>
 			) : null}
-			{stage === "pay_at_counter" ? (
+			{order.type === "delivery" ? (
+				<DeliveryLines order={order} now={now} />
+			) : stage === "pay_at_counter" ? (
 				<p className="text-[13px] text-ink">{t("order.line.pay_at_counter")}</p>
 			) : stage === "preparing" && order.paymentStatus === "unpaid" ? (
 				<p className="text-[13px] text-ink" data-testid="order-unpaid">
@@ -291,7 +414,9 @@ function Steps({ order }: { readonly order: Order }) {
 							? order.tableLabel === null
 								? t("order.step.serving_noTable")
 								: t("order.step.serving", { table: order.tableLabel })
-							: t(`order.step.${step.key}`);
+							: step.key === "ready" && order.type === "delivery"
+								? t("order.step.delivery_ready")
+								: t(`order.step.${step.key}`);
 					return (
 						<li
 							key={step.key}
@@ -303,9 +428,13 @@ function Steps({ order }: { readonly order: Order }) {
 						>
 							<span
 								aria-hidden="true"
-								className={`flex size-7 shrink-0 items-center justify-center rounded-full border-2 ${step.state === "done" ? "border-positive bg-positive text-surface-raised" : step.state === "current" ? "border-accent bg-surface-raised" : "border-line-strong bg-surface-raised"}`}
+								className={`flex size-7 shrink-0 items-center justify-center rounded-full border-2 ${step.state === "done" ? "border-positive bg-positive text-surface-raised" : step.state === "current" ? "border-accent bg-surface-raised" : step.state === "failed" ? "border-negative bg-negative-soft text-negative" : "border-line-strong bg-surface-raised"}`}
 							>
-								{step.state === "done" ? <CheckIcon /> : null}
+								{step.state === "done" ? (
+									<CheckIcon />
+								) : step.state === "failed" ? (
+									<span className="text-[15px] leading-none font-bold">!</span>
+								) : null}
 							</span>
 							<span className="flex flex-col">
 								<span
@@ -377,6 +506,24 @@ function Lines({ order }: { readonly order: Order }) {
 						tone="ink"
 						testId="order-discount"
 					/>
+				</div>
+			)}
+			{order.type !== "delivery" ? null : (
+				<div
+					className="flex items-center justify-between gap-3 text-body text-ink"
+					data-testid="order-delivery-fee"
+					data-free={order.deliveryFee === 0}
+				>
+					<span>{t("order.deliveryFee")}</span>
+					{order.deliveryFee === 0 ? (
+						<span className="font-bold">{t("checkout.zoneFree")}</span>
+					) : (
+						<PriceText
+							amount={order.deliveryFee}
+							tone="ink"
+							testId="order-fee"
+						/>
+					)}
 				</div>
 			)}
 			<div className="flex items-center justify-between border-t border-line pt-3">
@@ -601,7 +748,8 @@ export function OrderScreen() {
 			data-status={order.status}
 			data-payment={order.paymentStatus}
 		>
-			{order.status === "ready" || order.status === "serving" ? (
+			{(order.status === "ready" || order.status === "serving") &&
+			order.type !== "delivery" ? (
 				<Moment order={order} />
 			) : (
 				<StatusCard order={order} now={now} />
@@ -621,6 +769,7 @@ export function OrderScreen() {
 			) : null}
 			<CancelControl order={order} onCancelled={replace} />
 			<Steps order={order} />
+			<DeliveryCard order={order} />
 			<Lines order={order} />
 			<InvoiceEntryCard order={order} />
 			<Actions order={order} now={now} />

@@ -3,6 +3,9 @@ import { REFUSAL_INVALID } from "@fnb/zalo-mini/loyalty";
 import {
 	ACCOUNT_FUNCTIONS,
 	CHECKOUT_ORDER_FUNCTION,
+	DELIVERY_ADDRESS_MAX,
+	DELIVERY_NOTE_MAX,
+	deliveryPhone,
 	IDEMPOTENCY_KEY_PATTERN,
 	INBOX_FUNCTIONS,
 	isOnlineMethod,
@@ -14,6 +17,7 @@ import {
 	ORDER_NOTE_MAX,
 	ORDERING_FUNCTIONS,
 	PLATFORM_ORDER_ID_PATTERN,
+	RECEIVER_NAME_MAX,
 	TABLE_TOKEN_PATTERN,
 	vietQrPayload,
 } from "@fnb/zalo-mini/ordering";
@@ -37,9 +41,12 @@ import {
 	DEMO_PAYMENT_WINDOW_MS,
 	DEMO_ROTATED_TABLE_TOKEN,
 	DEMO_TABLES,
+	type DemoDeliveryMode,
 	type DemoGroup,
 	type DemoItem,
+	type DemoZone,
 	demoMenuItems,
+	demoZones,
 } from "./ordering-fixtures";
 
 /** The demo store's name, as customer_menu and customer_orders answer it. */
@@ -57,14 +64,28 @@ import type { DemoExtension } from "./world";
 // Function checkout-order (start and link, with the server's answers and refusals) and, through the till, for the
 // gateway and the bank: only they move an order to paid, never the app.
 
-/** "refund" cancels a paid order and hands the money back at once (payment_status refunded, C14's pill) */
+/**
+ * "refund" cancels a paid order and hands the money back at once (payment_status refunded, C14's pill); a delivery
+ * (ADR-078) goes "done" (ready), "ship" ("Bắt đầu giao", out for delivery) and "deliver" ("Đã giao": the shipper's
+ * cash recorded and the order completed), or fails with DemoTill.failDelivery.
+ */
 export type DemoTillAction =
 	| "pay"
 	| "start"
 	| "done"
 	| "complete"
 	| "cancel"
-	| "refund";
+	| "refund"
+	| "ship"
+	| "deliver";
+
+/** A delivery's address, receiver, phone (E.164) and note as the customer sent them. */
+export interface DemoDeliveryContact {
+	readonly address: string;
+	readonly note: string | null;
+	readonly receiver_name: string;
+	readonly receiver_phone: string;
+}
 
 /** What the stand-in bank did with a transfer: matched and paid, held for a manager (another amount), or unknown. */
 export type DemoTransferOutcome = "paid" | "held" | "unknown";
@@ -83,8 +104,10 @@ export interface DemoPastLine {
 
 /** An earlier order of the customer, for the history (C14) and "Đặt lại". */
 export interface DemoPastOrder {
-	/** "table" (Bàn 12) by default */
-	readonly type?: "table" | "takeaway";
+	/** "table" (Bàn 12) by default; a delivery goes to the first zone of the demo's (`zone` names another) */
+	readonly type?: "table" | "takeaway" | "delivery";
+	/** a delivery's zone id */
+	readonly zone?: string;
 	/** placed this many days ago, 1 by default */
 	readonly daysAgo?: number;
 	/**
@@ -182,6 +205,22 @@ export interface DemoTill extends DemoInvoiceTill, DemoMeTill {
 	offer(title: string, line: string): boolean;
 	/** C12: the kinds of the customer's inbox items, newest first */
 	inbox(): readonly string[];
+	/**
+	 * Delivery: the store stops (a reason) or starts again (null) taking deliveries only, the other types unchanged, as
+	 * its ordering state for delivery would say
+	 */
+	setDeliveryOrdering(reason: string | null): void;
+	/** Delivery: the owner switches a zone off (false) or on again; moves the menu version */
+	setZoneActive(zoneId: string, active: boolean): void;
+	/** Delivery: an order out for delivery fails for a reason (the latest order when no id is given); answers its status */
+	failDelivery(reason: string, orderId?: string): string;
+	/** Delivery: what an order holds (the latest order's when no id is given), or null for another type */
+	deliveryOf(orderId?: string): {
+		readonly zone: string | null;
+		readonly fee: number;
+		readonly contact: DemoDeliveryContact | null;
+		readonly policyVersion: string | null;
+	} | null;
 }
 
 interface DemoLine {
@@ -222,7 +261,7 @@ interface DemoOrder {
 	readonly hash: string;
 	/** given when the order is accepted: an unpaid online attempt never takes a number */
 	orderNo: number | null;
-	readonly type: "table" | "takeaway";
+	readonly type: "table" | "takeaway" | "delivery";
 	readonly tableLabel: string | null;
 	/** a takeaway's pick-up slot (C17); moved by customer_change_pickup while the payment is open */
 	pickupAt?: string | null;
@@ -256,6 +295,18 @@ interface DemoOrder {
 	} | null;
 	readonly voucherId?: string | null;
 	readonly rewardId?: string | null;
+	/** a delivery (ADR-078): the zone at placement, the fee the server computed, the contact kept apart */
+	readonly delivery?: {
+		readonly zoneId: string | null;
+		readonly zoneName: string;
+		readonly fee: number;
+		readonly etaMinutes: number;
+		outAt: string | null;
+		failedAt: string | null;
+		failedReason: string | null;
+		contact: DemoDeliveryContact | null;
+		readonly policyVersion: string;
+	} | null;
 }
 
 /** A payment record: the counter's cash, or an online attempt with its reference, keys and Zalo order id. */
@@ -360,6 +411,43 @@ function noteOf(value: unknown): string | null {
 	return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
+/** The delivery object's shape (app.order_request_shape): known keys, strings or nulls, a UUID zone. */
+function checkDeliveryShape(row: Record<string, unknown>, placing: boolean) {
+	const delivery = row.delivery;
+	if (row.type !== "delivery") {
+		if (delivery !== undefined && delivery !== null) invalidRequest();
+		return;
+	}
+	// the cart check reads a delivery without its object as one without a zone
+	if (!placing && (delivery === undefined || delivery === null)) return;
+	if (
+		typeof delivery !== "object" ||
+		delivery === null ||
+		Array.isArray(delivery)
+	)
+		invalidRequest();
+	const entries = Object.entries(delivery as Record<string, unknown>);
+	const keys = [
+		"zone",
+		"address",
+		"receiver_name",
+		"receiver_phone",
+		"note",
+		"policy_version",
+	];
+	if (
+		entries.some(
+			([key, value]) =>
+				!keys.includes(key) ||
+				(value !== null && typeof value !== "string") ||
+				(typeof value === "string" && value.length > 1000),
+		)
+	)
+		invalidRequest();
+	const zone = (delivery as Record<string, unknown>).zone;
+	if (typeof zone === "string" && !UUID.test(zone)) invalidRequest();
+}
+
 /** The request's shape, as app.order_request_shape checks it before anything is read (22023 for any break). */
 function checkShape(
 	request: unknown,
@@ -381,6 +469,7 @@ function checkShape(
 		"menu_version",
 		"use_reward",
 		"voucher",
+		"delivery",
 	];
 	if (Object.keys(row).some((key) => !allowed.includes(key))) invalidRequest();
 	// one offer an order: the stamp reward or one voucher (app.order_request_shape)
@@ -403,7 +492,13 @@ function checkShape(
 		(typeof row.request_id !== "string" || !UUID.test(row.request_id))
 	)
 		invalidRequest();
-	if (row.type !== "table" && row.type !== "takeaway") invalidRequest();
+	if (
+		row.type !== "table" &&
+		row.type !== "takeaway" &&
+		row.type !== "delivery"
+	)
+		invalidRequest();
+	checkDeliveryShape(row, placing);
 	if (typeof row.store !== "string") invalidRequest();
 	const lines = row.lines;
 	if (
@@ -490,6 +585,10 @@ export function createOrderingWorld(
 	/** C13: the customer starts with the demo's vouchers (`?offers=none` for none) and with a stamp reward (`?reward=1`) */
 	offersOn = true,
 	rewardOn = false,
+	/** delivery (ADR-078): none, the demo's three zones (`?delivery=on`) or one free zone (`?delivery=free`) */
+	deliveryMode: DemoDeliveryMode = "off",
+	/** the published privacy notice's version a delivery must name; null when the shop published none */
+	privacyVersion: () => string | null = () => consent.policyVersion,
 ): OrderingWorld {
 	const items = demoMenuItems();
 	// this world's own option groups: the till takes options off and makes a group required
@@ -544,6 +643,13 @@ export function createOrderingWorld(
 	let prepMs = takeawayOn ? 15 * 60_000 : DEMO_PREP_MS;
 	let slotLimit = 2;
 	const slotFill = new Map<number, number>();
+	// delivery: the store's zones and a hold of deliveries alone (null: deliveries follow the store's reason)
+	const allZones: readonly DemoZone[] = demoZones(deliveryMode);
+	// zones the owner switched off (DemoTill.setZoneActive): never offered, refused at placement
+	const closedZones = new Set<string>();
+	const activeZones = () =>
+		allZones.filter((zone) => !closedZones.has(zone.id));
+	let deliveryReason: string | null = null;
 
 	const iso = () => new Date(now()).toISOString();
 	const displayNo = (no: number | null) =>
@@ -558,6 +664,7 @@ export function createOrderingWorld(
 		return {
 			display_no: displayNo(order.orderNo),
 			type: order.type,
+			// never the address, the receiver or the phone: an item carries count-only facts
 			table_label: order.tableLabel,
 			status: order.status,
 			payment_status: order.paymentStatus,
@@ -727,7 +834,11 @@ export function createOrderingWorld(
 	orderCount = 1;
 	numbers = 1;
 
-	const types = takeawayOn ? ["table", "takeaway"] : ["table"];
+	const types = [
+		"table",
+		...(takeawayOn ? ["takeaway"] : []),
+		...(allZones.length > 0 ? ["delivery"] : []),
+	];
 	/** the next 07:00 on the shop's clock: today's before it, else tomorrow's */
 	const nextOpening = () => {
 		const opening = Date.parse(`${isoDateIn(now())}T07:00:00+07:00`);
@@ -736,6 +847,10 @@ export function createOrderingWorld(
 			: Date.parse(`${isoDateIn(now() + 24 * 3_600_000)}T07:00:00+07:00`);
 	};
 	const orderingState = (type: string | null) => {
+		const held = type === "delivery" ? (reason ?? deliveryReason) : reason;
+		return orderingStateWith(type, held);
+	};
+	const orderingStateWith = (type: string | null, reason: string | null) => {
 		const accepting = reason === null;
 		const opensAt =
 			reason === "closed_now" ||
@@ -839,6 +954,12 @@ export function createOrderingWorld(
 			},
 			order_type: type,
 			ordering: orderingState(type),
+			// delivery as app.customer_delivery_json answers it: offered, its state now, the zones when offered
+			delivery: {
+				offered: activeZones().length > 0,
+				ordering: orderingState("delivery"),
+				zones: activeZones(),
+			},
 			menu_version: version,
 			currency: "VND",
 			categories,
@@ -1077,6 +1198,24 @@ export function createOrderingWorld(
 		return null;
 	};
 
+	/** when a delivery should arrive (app.order_delivery_json's eta_at), null once it ended */
+	const deliveryEta = (order: DemoOrder): string | null => {
+		const delivery = order.delivery;
+		if (delivery === null || delivery === undefined) return null;
+		const minutes = delivery.etaMinutes * 60_000;
+		const from =
+			order.status === "out_for_delivery"
+				? delivery.outAt
+				: order.status === "ready"
+					? order.doneAt
+					: order.status === "accepted" || order.status === "preparing"
+						? readyEstimate(order)
+						: null;
+		return from === null
+			? null
+			: new Date(Date.parse(from) + minutes).toISOString();
+	};
+
 	const orderJson = (order: DemoOrder, withTimeline: boolean) => ({
 		id: order.id,
 		order_no: order.orderNo,
@@ -1099,6 +1238,7 @@ export function createOrderingWorld(
 		payment_method: order.paymentMethod,
 		version: order.version,
 		subtotal: order.subtotal,
+		delivery_fee: order.delivery?.fee ?? 0,
 		discount_amount: order.discount ?? 0,
 		offer: order.offer ?? null,
 		total: order.total,
@@ -1113,6 +1253,33 @@ export function createOrderingWorld(
 		cancelled_at: order.cancelledAt,
 		cancel_reason: order.cancelReason,
 		ready_estimate_at: readyEstimate(order),
+		delivery:
+			order.delivery === null || order.delivery === undefined
+				? null
+				: {
+						zone_id: order.delivery.zoneId,
+						zone_name: order.delivery.zoneName,
+						fee: order.delivery.fee,
+						eta_minutes: order.delivery.etaMinutes,
+						eta_at: deliveryEta(order),
+						out_for_delivery_at: order.delivery.outAt,
+						failed_at: order.delivery.failedAt,
+						failed_reason: order.delivery.failedReason,
+					},
+		// the customer's own contact while it is kept (app.delivery_contact_json for the customer)
+		delivery_contact:
+			order.delivery === null || order.delivery === undefined
+				? null
+				: order.delivery.contact === null
+					? { state: "blanked" }
+					: {
+							state: "visible",
+							address: order.delivery.contact.address,
+							note: order.delivery.contact.note,
+							receiver_name: order.delivery.contact.receiver_name,
+							receiver_phone: order.delivery.contact.receiver_phone,
+							visible_until: null,
+						},
 		late: false,
 		lines: order.lines,
 		...(withTimeline
@@ -1165,7 +1332,63 @@ export function createOrderingWorld(
 		"preparing",
 		"ready",
 		"serving",
+		"out_for_delivery",
 	];
+
+	/** the zone's fee for a subtotal: none from its free_from on (app.delivery_fee_for) */
+	const feeOf = (zone: DemoZone, subtotal: number) =>
+		zone.free_from !== null && subtotal >= zone.free_from ? 0 : zone.fee;
+
+	/**
+	 * A delivery's checks at placement, in the server's order (customer_place_order): the published privacy notice and
+	 * its version, an active zone of the store, the address (1-200), the receiver (1-60), a Vietnamese mobile and the
+	 * note (at most 100), each refused as data.
+	 */
+	const checkDelivery = (
+		delivery: Record<string, unknown>,
+	):
+		| {
+				readonly ok: true;
+				readonly zone: DemoZone;
+				readonly contact: DemoDeliveryContact;
+				readonly policyVersion: string;
+		  }
+		| { readonly ok: false; readonly refusal: string } => {
+		const published = privacyVersion();
+		if (published === null)
+			return { ok: false, refusal: "privacy_notice_missing" };
+		if (delivery.policy_version !== published)
+			return { ok: false, refusal: "policy_outdated" };
+		const zone =
+			typeof delivery.zone === "string"
+				? (activeZones().find((entry) => entry.id === delivery.zone) ?? null)
+				: null;
+		if (zone === null) return { ok: false, refusal: "zone_not_served" };
+		const address = noteOf(delivery.address);
+		if (address === null || !textOk(delivery.address, DELIVERY_ADDRESS_MAX))
+			return { ok: false, refusal: "delivery_address_invalid" };
+		const receiver = noteOf(delivery.receiver_name);
+		if (receiver === null || !textOk(delivery.receiver_name, RECEIVER_NAME_MAX))
+			return { ok: false, refusal: "receiver_name_invalid" };
+		const phone =
+			typeof delivery.receiver_phone === "string"
+				? deliveryPhone(delivery.receiver_phone)
+				: null;
+		if (phone === null) return { ok: false, refusal: "receiver_phone_invalid" };
+		if (!textOk(delivery.note, DELIVERY_NOTE_MAX))
+			return { ok: false, refusal: "delivery_note_invalid" };
+		return {
+			ok: true,
+			zone,
+			contact: {
+				address,
+				note: noteOf(delivery.note),
+				receiver_name: receiver,
+				receiver_phone: phone,
+			},
+			policyVersion: published,
+		};
+	};
 
 	const placeState = (order: DemoOrder) =>
 		order.status === "awaiting_payment"
@@ -1215,14 +1438,24 @@ export function createOrderingWorld(
 		} else if (typeof request.table_token === "string") {
 			return refused("table_not_for_takeaway");
 		}
+		const forDelivery = request.type === "delivery";
+		// no delivery booked for later in the first release
+		if (forDelivery && typeof request.pickup_at === "string")
+			return refused("pickup_time_invalid");
 		const payment = String(request.payment);
 		if (
 			!methods.includes(payment) ||
-			(request.type === "takeaway" && payment === "counter")
+			(request.type === "takeaway" && payment === "counter") ||
+			(forDelivery && payment !== "counter")
 		)
 			return refused("payment_not_allowed");
 		if (request.type === "table" && typeof request.pickup_at === "string")
 			return refused("pickup_time_invalid");
+		const deliveryChecked = forDelivery
+			? checkDelivery(request.delivery as Record<string, unknown>)
+			: null;
+		if (deliveryChecked !== null && !deliveryChecked.ok)
+			return refused(deliveryChecked.refusal);
 		const pickupAt = booking
 			? new Date(Date.parse(String(request.pickup_at))).toISOString()
 			: null;
@@ -1236,13 +1469,22 @@ export function createOrderingWorld(
 			const { ok: _ok, refusal, ...rest } = priced;
 			return refused(refusal, { ...rest, menu_version: version });
 		}
+		const zone = deliveryChecked?.ok === true ? deliveryChecked.zone : null;
+		if (zone !== null && priced.subtotal < zone.min_order)
+			return refused("below_minimum", {
+				min_order: zone.min_order,
+				subtotal: priced.subtotal,
+			});
+		const fee = zone === null ? 0 : feeOf(zone, priced.subtotal);
 		const discounted = priceOffer(request, priced);
 		if (!discounted.ok) return refused(discounted.refusal, discounted.detail);
-		const total = priced.subtotal - discounted.discount;
+		// the fee is added after the discount, which only ever covers lines
+		const total = priced.subtotal - discounted.discount + fee;
 		if (total !== request.expected_total)
 			return refused("price_changed", {
 				total,
 				discount_amount: discounted.discount,
+				delivery_fee: fee,
 				menu_version: version,
 				lines: priced.lines,
 			});
@@ -1258,7 +1500,12 @@ export function createOrderingWorld(
 			requestId: String(request.request_id),
 			hash,
 			orderNo: online ? null : numbers,
-			type: request.type === "takeaway" ? "takeaway" : "table",
+			type:
+				request.type === "takeaway"
+					? "takeaway"
+					: forDelivery
+						? "delivery"
+						: "table",
 			tableLabel: table?.label ?? null,
 			pickupAt,
 			paymentMethod: payment as DemoOrder["paymentMethod"],
@@ -1286,6 +1533,20 @@ export function createOrderingWorld(
 			cancelledAt: null,
 			cancelReason: null,
 			lines: priced.lines,
+			delivery:
+				zone === null || deliveryChecked === null || !deliveryChecked.ok
+					? null
+					: {
+							zoneId: zone.id,
+							zoneName: zone.name,
+							fee,
+							etaMinutes: zone.eta_minutes,
+							outAt: null,
+							failedAt: null,
+							failedReason: null,
+							contact: deliveryChecked.contact,
+							policyVersion: deliveryChecked.policyVersion,
+						},
 			events: [
 				{
 					kind: "status",
@@ -1338,6 +1599,34 @@ export function createOrderingWorld(
 		const priced = priceLines(request.lines as Record<string, unknown>[]);
 		const discounted = priced.ok ? priceOffer(request, priced) : null;
 		const discount = discounted?.ok === true ? discounted.discount : 0;
+		// a delivery basket: the zone's fee for this subtotal and its state (app.customer_check_cart)
+		const asked =
+			request.type === "delivery"
+				? ((request.delivery as Record<string, unknown> | null | undefined)
+						?.zone ?? null)
+				: null;
+		const zone =
+			typeof asked === "string"
+				? (activeZones().find((entry) => entry.id === asked) ?? null)
+				: null;
+		const fee = zone !== null && priced.ok ? feeOf(zone, priced.subtotal) : 0;
+		const delivery =
+			request.type !== "delivery"
+				? null
+				: {
+						state:
+							typeof asked !== "string"
+								? "no_zone"
+								: zone === null
+									? "zone_not_served"
+									: priced.ok && priced.subtotal < zone.min_order
+										? "below_minimum"
+										: "ok",
+						zone,
+						fee,
+						min_order: zone?.min_order ?? null,
+						offered: activeZones().length > 0,
+					};
 		const askedVoucher = priced.ok && typeof request.voucher === "string";
 		const askedReward = priced.ok && request.use_reward === true;
 		return {
@@ -1353,7 +1642,8 @@ export function createOrderingWorld(
 			lines: priced.ok ? priced.lines : [],
 			subtotal: priced.ok ? priced.subtotal : null,
 			discount_amount: discount,
-			total: priced.ok ? priced.subtotal - discount : null,
+			delivery_fee: fee,
+			total: priced.ok ? priced.subtotal - discount + fee : null,
 			reward: askedReward
 				? discounted?.ok === true
 					? "applied"
@@ -1376,6 +1666,7 @@ export function createOrderingWorld(
 							line_no: discounted.lineNo,
 						}
 					: null,
+			delivery,
 			menu_version: version,
 			ordering: orderingState(String(request.type)),
 		};
@@ -1535,14 +1826,60 @@ export function createOrderingWorld(
 			}
 		}
 		if (to === "completed") offers.use(order.id);
-		// C12: ready for takeaway or brought to the table, in the app only
-		if ((to === "ready" || to === "serving") && order.owner === "me")
+		// a failed delivery gives its voucher and its stamp reward back, as a cancellation does
+		if (to === "delivery_failed") {
+			offers.release(order.id);
+			const index = usedRewards.findIndex(
+				(reward) => reward.order_id === order.id,
+			);
+			if (index >= 0) {
+				const [reward] = usedRewards.splice(index, 1);
+				if (reward !== undefined)
+					rewards.push({ id: reward.id, issued_at: reward.issued_at });
+			}
+		}
+		// C12: ready for takeaway or brought to the table, in the app only (a delivery's ready writes nothing)
+		if (
+			(to === "ready" || to === "serving") &&
+			order.owner === "me" &&
+			order.type !== "delivery"
+		)
 			inbox.add({
 				kind: "order_ready",
 				key: `order:${order.id}:ready`,
 				orderId: order.id,
 				params: { order_type: order.type },
 			});
+		// delivery's three items: on its way with the minutes, delivered, failed with the reason (never the address)
+		if (order.owner === "me" && order.type === "delivery") {
+			if (to === "out_for_delivery")
+				inbox.add({
+					kind: "order_out_for_delivery",
+					key: `order:${order.id}:out`,
+					orderId: order.id,
+					params: {
+						order_type: order.type,
+						eta_minutes: order.delivery?.etaMinutes ?? null,
+					},
+				});
+			if (to === "completed")
+				inbox.add({
+					kind: "order_delivered",
+					key: `order:${order.id}:delivered`,
+					orderId: order.id,
+					params: { order_type: order.type },
+				});
+			if (to === "delivery_failed")
+				inbox.add({
+					kind: "order_delivery_failed",
+					key: `order:${order.id}:failed`,
+					orderId: order.id,
+					params: {
+						order_type: order.type,
+						reason: order.delivery?.failedReason ?? "other",
+					},
+				});
+		}
 		return at;
 	};
 
@@ -1754,6 +2091,39 @@ export function createOrderingWorld(
 		offer(title, line) {
 			return inbox.offer(title, line);
 		},
+		setDeliveryOrdering(next) {
+			deliveryReason = next;
+		},
+		setZoneActive(zoneId, active) {
+			if (active) closedZones.delete(zoneId);
+			else closedZones.add(zoneId);
+			// a zone switched on or off moves the menu version (the delivery_zones_version trigger)
+			version += 1;
+		},
+		failDelivery(failure, orderId) {
+			const order = target(orderId);
+			if (order === undefined) throw new Error("no such order");
+			if (order.status !== "out_for_delivery" || order.delivery == null)
+				return order.status;
+			order.delivery.failedReason = failure;
+			order.delivery.failedAt = move(
+				order,
+				"delivery_failed",
+				"delivery_failed",
+				failure,
+			);
+			return order.status;
+		},
+		deliveryOf(orderId) {
+			const order = target(orderId);
+			if (order === undefined || order.delivery == null) return null;
+			return {
+				zone: order.delivery.zoneId,
+				fee: order.delivery.fee,
+				contact: order.delivery.contact,
+				policyVersion: order.delivery.policyVersion,
+			};
+		},
 		inbox() {
 			return inbox.items().map((item) => item.kind);
 		},
@@ -1800,12 +2170,32 @@ export function createOrderingWorld(
 					);
 					break;
 				case "complete":
+					// a delivery completes only when delivered ("deliver")
 					if (
 						(order.status !== "serving" && order.status !== "ready") ||
-						order.paymentStatus !== "paid"
+						order.paymentStatus !== "paid" ||
+						order.type === "delivery"
 					)
 						break;
 					order.completedAt = move(order, "completed", "complete");
+					earnStamps(order);
+					break;
+				case "ship":
+					if (order.status !== "ready" || order.delivery == null) break;
+					order.delivery.outAt = move(
+						order,
+						"out_for_delivery",
+						"out_for_delivery",
+					);
+					break;
+				case "deliver":
+					if (order.status !== "out_for_delivery") break;
+					// the shipper collected the money at the door; the counter records it when the shipper is back
+					if (order.paymentStatus === "unpaid") {
+						newPayment(order, "cash", "succeeded", null);
+						markPaid(order, at);
+					}
+					order.completedAt = move(order, "completed", "delivered");
 					earnStamps(order);
 					break;
 				case "cancel":
@@ -1943,6 +2333,20 @@ export function createOrderingWorld(
 			).toISOString();
 			const status = past.status ?? "completed";
 			const takeaway = past.type === "takeaway";
+			const delivered = past.type === "delivery";
+			const pastZone = delivered
+				? (allZones.find((zone) => zone.id === past.zone) ??
+					allZones[0] ??
+					demoZones("zones")[0] ??
+					null)
+				: null;
+			const pastFee =
+				pastZone === null
+					? 0
+					: feeOf(
+							pastZone,
+							lines.reduce((sum, line) => sum + line.line_total, 0),
+						);
 			orderCount += 1;
 			numbers += 1;
 			const order: DemoOrder = {
@@ -1951,8 +2355,8 @@ export function createOrderingWorld(
 				requestId: crypto.randomUUID(),
 				hash: "",
 				orderNo: numbers,
-				type: takeaway ? "takeaway" : "table",
-				tableLabel: takeaway ? null : "Bàn 12",
+				type: takeaway ? "takeaway" : delivered ? "delivery" : "table",
+				tableLabel: takeaway || delivered ? null : "Bàn 12",
 				paymentMethod: "counter",
 				status:
 					status === "completed" || status === "accepted"
@@ -1966,7 +2370,7 @@ export function createOrderingWorld(
 							: "unpaid",
 				version: 1,
 				subtotal: total,
-				total,
+				total: total + pastFee,
 				note: null,
 				placedAt,
 				paymentDueAt: null,
@@ -1984,6 +2388,25 @@ export function createOrderingWorld(
 				events: [],
 				stampsCounted: status !== "accepted",
 				...(past.storeName === undefined ? {} : { storeName: past.storeName }),
+				delivery:
+					pastZone === null
+						? null
+						: {
+								zoneId: pastZone.id,
+								zoneName: pastZone.name,
+								fee: pastFee,
+								etaMinutes: pastZone.eta_minutes,
+								outAt: status === "completed" ? placedAt : null,
+								failedAt: null,
+								failedReason: null,
+								contact: {
+									address: "Tòa Mẫu A, căn 12.05",
+									note: null,
+									receiver_name: "Khách Mẫu",
+									receiver_phone: `+84${"9".padEnd(9, "0")}`,
+								},
+								policyVersion: privacyVersion() ?? DEMO_POLICY_VERSION,
+							},
 			};
 			orders.push(order);
 			return order.id;
@@ -2098,9 +2521,12 @@ export function createOrderingWorld(
 				deleted: false,
 				orders: owed.length,
 			};
-		// the orders stay as money records without the link; the card, the requests and the attachments go
-		for (const order of mineNow)
+		// the orders stay as money records without the link; the card, the requests and the attachments go, and a
+		// delivery's address, receiver and phone are blanked (app.blank_delivery_contacts_of_login)
+		for (const order of mineNow) {
 			(order as { owner: "me" | "someone" }).owner = "someone";
+			if (order.delivery != null) order.delivery.contact = null;
+		}
 		stamps = 0;
 		totalEarned = 0;
 		rewards.length = 0;
@@ -2257,7 +2683,12 @@ export function createOrderingWorld(
 			case ORDERING_FUNCTIONS.menu: {
 				checkStore(args.p_store_code);
 				const type = args.p_order_type ?? null;
-				if (type !== null && type !== "table" && type !== "takeaway")
+				if (
+					type !== null &&
+					type !== "table" &&
+					type !== "takeaway" &&
+					type !== "delivery"
+				)
 					invalidRequest();
 				return menu(type as string | null);
 			}
@@ -2326,6 +2757,9 @@ export function createOrderingWorld(
 							items: order.lines.reduce((sum, line) => sum + line.quantity, 0),
 							ready_estimate_at: readyEstimate(order),
 							pickup_at: order.pickupAt ?? null,
+							// the zone's name and the fee, never the address
+							delivery_zone: order.delivery?.zoneName ?? null,
+							delivery_fee: order.delivery?.fee ?? 0,
 						})),
 					next_before: null,
 				};

@@ -51,6 +51,10 @@ export const ScanIcon = () => (
 export const BagIcon = () => (
 	<Icon path="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2" />
 );
+/** Delivery (design spec 3.3): a scooter with its box, a generic drawing. */
+export const ScooterIcon = () => (
+	<Icon path="M6 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8.5 16.5h7M18 16.5L15.5 6.5h-2M4 13.5h7.5l1.5 3M4.5 8.5h5v5h-5z" />
+);
 export const CalendarIcon = () => (
 	<Icon path="M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4" />
 );

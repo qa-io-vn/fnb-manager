@@ -85,8 +85,13 @@ describe("demo settings", () => {
 			takeaway: false,
 			offers: true,
 			reward: false,
+			delivery: "off",
 			storeInfo: ["phone", "wifi", "seller", "booking"],
 		});
+		// delivery: three zones with delivery=on, one free zone with delivery=free, none otherwise
+		expect(demoSettingsFrom("?delivery=on").delivery).toBe("zones");
+		expect(demoSettingsFrom("?delivery=free").delivery).toBe("free");
+		expect(demoSettingsFrom("?delivery=1").delivery).toBe("off");
 		// C08: what the first store tells its customers (everything, nothing, or a list)
 		expect(demoSettingsFrom("?info=none").storeInfo).toEqual([]);
 		expect(

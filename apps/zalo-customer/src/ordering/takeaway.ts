@@ -13,8 +13,8 @@ import { clock } from "./parts";
 // store still books the next morning, and how the server's slots are shown. The server decides every time (its clock,
 // the store's zone, full and passed); these helpers only arrange its answer for the screen.
 
-/** How the customer receives the order (C05 "Nhận món"). */
-export type Fulfilment = "table" | "takeaway";
+/** How the customer receives the order (C05 "Nhận món"): at the table, takeaway, or delivered (ADR-078). */
+export type Fulfilment = "table" | "takeaway" | "delivery";
 
 /** The pick-up the customer chose on C17: "Càng sớm có thể" or one slot (its start, an ISO instant). */
 export type PickupChoice =

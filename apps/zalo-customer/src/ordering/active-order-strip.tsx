@@ -11,7 +11,14 @@ import { useOrdering } from "./ordering-data";
 
 const STRIP_REFRESH_MS = 20_000;
 
-function statusKey(status: string, paymentStatus: string): string {
+function statusKey(
+	type: string,
+	status: string,
+	paymentStatus: string,
+): string {
+	// a delivery is paid to the shipper: accepted and ready read as a delivery's
+	if (type === "delivery" && (status === "accepted" || status === "ready"))
+		return `strip.status.delivery_${status}`;
 	if (status === "accepted" && paymentStatus === "unpaid")
 		return "strip.status.pay_at_counter";
 	return `strip.status.${status}`;
@@ -42,7 +49,7 @@ export function ActiveOrderStrip() {
 		cartCount(cart) > 0
 	)
 		return null;
-	const status = t(statusKey(latest.status, latest.paymentStatus));
+	const status = t(statusKey(latest.type, latest.status, latest.paymentStatus));
 	return (
 		<div className="border-t border-line bg-surface-raised px-3 py-1.5">
 			<button

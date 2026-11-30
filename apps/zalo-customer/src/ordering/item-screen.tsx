@@ -25,6 +25,7 @@ import {
 	noteProblem,
 	selectionProblem,
 } from "./cart";
+import { orderingFor } from "./delivery";
 import { StarNoteLine, StarToggle, useFavourites } from "./favourites";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { useMenuPoll, useOrdering } from "./ordering-data";
@@ -97,7 +98,11 @@ function ItemView({
 		(group) => selectionProblem(group, chosen[group.id] ?? []) !== null,
 	);
 	const noteIssue = noteProblem(note);
-	const open = orderingOpen(menu.ordering, fulfilment, ONLINE_PAYMENT_ENABLED);
+	const open = orderingOpen(
+		orderingFor(menu, fulfilment),
+		fulfilment,
+		ONLINE_PAYMENT_ENABLED,
+	);
 
 	const submit = () => {
 		setTried(true);

@@ -9,6 +9,7 @@ import { useLegalPopup } from "../legal/legal-popups";
 import { DeletionState } from "../settings/settings-screen";
 import { CheckControl } from "../ui";
 import { ExportView, exportText } from "./data-export";
+import { EMPTY_DELIVERY, forgetDelivery } from "./delivery-memory";
 import { openOrders } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import {
@@ -306,6 +307,9 @@ function DeleteStep({
 				setConfirming(false);
 				if (answer.state === "deleted") {
 					forgetStampCode(orderingClient);
+					// the last delivery's address, receiver and phone kept on this phone go with the account
+					forgetDelivery();
+					ordering.setDeliveryDraft(EMPTY_DELIVERY);
 					onDeleted(answer.deletedAt);
 					return;
 				}

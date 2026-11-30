@@ -1,7 +1,12 @@
 import { RestError } from "@fnb/zalo-mini";
 import {
 	type CartCheck,
+	type DeliveryField,
+	deliveryProblems,
+	deliveryRequest,
+	firstProblemField,
 	isVoucherRefusal,
+	ORDERING_REASONS,
 	type PaymentMethod,
 	type PlaceAnswer,
 	type VoucherDetail,
@@ -20,12 +25,33 @@ import { useOnline } from "../data/offline";
 import { useLegalPopup } from "../legal/legal-popups";
 import { Loading } from "../ui";
 import { requestLines } from "./cart";
+import {
+	chosenZone,
+	deliveryHoldKey,
+	orderingFor,
+	refusalField,
+} from "./delivery";
+import { DeliveryForm, WithPrice } from "./delivery-form";
+import { rememberDelivery } from "./delivery-memory";
 import { methodSelectable, ONLINE_PAYMENT_ENABLED } from "./flag";
-import { splitAtPrice } from "./inbox";
+import { PRICE_MARK, splitAtPrice } from "./inbox";
 import { offerRefusalText, offerRequest } from "./offers";
-import { refusalBacksToCart, refusalKey } from "./order-view";
+import {
+	deliveryReasonKey,
+	refusalBacksToCart,
+	refusalKey,
+} from "./order-view";
 import { basketSignature, useOrdering } from "./ordering-data";
-import { ClockIcon, clock, FlowBack, kicker, Panel, Problem } from "./parts";
+import {
+	ClockIcon,
+	clock,
+	FlowBack,
+	kicker,
+	Notice,
+	Panel,
+	Problem,
+	ScooterIcon,
+} from "./parts";
 import type { PickupLocationState } from "./pickup-screen";
 import {
 	type Fulfilment,
@@ -43,6 +69,10 @@ import {
 // works; "Ví ZaloPay" and "Chuyển khoản QR" can be chosen only in a build with VITE_ONLINE_PAYMENT=on and where the
 // store offers them (its ordering state's payment_methods), otherwise they are shown disabled with a note. An order
 // paid online waits for its payment (awaiting_payment) and goes to the payment step; the app sends no price.
+// Delivery (ADR-078) is offered away from a table: "Giao hàng" with the zone, the address, the receiver, the phone and a
+// note (delivery-form), checked field by field before anything is sent, the fee and the zone's minimum from the cart
+// check, paid to the shipper ("Trả khi nhận hàng", the counter method), and the published privacy notice's version
+// sent with the order; a store that does not deliver, or not now, shows it disabled with "Chưa nhận giao hàng".
 
 type Check =
 	| { readonly status: "checking" }
@@ -159,7 +189,7 @@ export function CheckoutScreen() {
 	const { t } = useI18n();
 	const navigate = useNavigate();
 	const online = useOnline();
-	const { recover } = useCustomerData();
+	const { recover, home, session, reloadHome } = useCustomerData();
 	const {
 		client,
 		cart,
@@ -175,8 +205,40 @@ export function CheckoutScreen() {
 		pickup,
 		offer,
 		setOffer,
+		deliveryDraft,
+		setDeliveryDraft,
 	} = useOrdering();
 	const forTakeaway = fulfilment === "takeaway";
+	const forDelivery = fulfilment === "delivery";
+	const zones = menu.status === "ready" ? menu.data.delivery.zones : [];
+	const zone = chosenZone(zones, deliveryDraft.zone);
+	const zoneId = zone?.id ?? null;
+	const policyVersion =
+		home.status === "ready" ? home.data.legal.policyVersion : null;
+	const [tried, setTried] = useState(false);
+	const [left, setLeft] = useState<ReadonlySet<DeliveryField>>(() => new Set());
+	const [refusedField, setRefusedField] = useState<{
+		readonly field: DeliveryField;
+		readonly message: string;
+	} | null>(null);
+	const fieldRefs = useRef<Partial<Record<DeliveryField, HTMLElement | null>>>(
+		{},
+	);
+	const fieldRef = useCallback(
+		(field: DeliveryField) => (element: HTMLElement | null) => {
+			fieldRefs.current[field] = element;
+		},
+		[],
+	);
+	// the receiver starts as the Zalo name when the customer shared it, once, and only into an empty field
+	const displayName = session?.customer.displayName ?? null;
+	const prefilled = useRef(false);
+	useEffect(() => {
+		if (!forDelivery || prefilled.current || displayName === null) return;
+		prefilled.current = true;
+		if (deliveryDraft.receiverName === "")
+			setDeliveryDraft({ ...deliveryDraft, receiverName: displayName });
+	}, [forDelivery, displayName, deliveryDraft, setDeliveryDraft]);
 	const storeAddress = menu.status === "ready" ? menu.data.store.address : null;
 	const { open, popup } = useLegalPopup();
 	const [check, setCheck] = useState<Check>({ status: "checking" });
@@ -195,11 +257,13 @@ export function CheckoutScreen() {
 			.checkCart({
 				store,
 				type: fulfilment,
-				...(tableToken === null || fulfilment === "takeaway"
+				...(tableToken === null || fulfilment !== "table"
 					? {}
 					: { table_token: tableToken }),
 				lines: requestLines(cart),
 				...offerRequest(offer),
+				// a delivery's zone prices its fee and decides its minimum (asked again when the zone changes)
+				...(fulfilment === "delivery" ? { delivery: { zone: zoneId } } : {}),
 			})
 			.then(
 				(answer) => {
@@ -209,6 +273,8 @@ export function CheckoutScreen() {
 						reloadMenu();
 						return;
 					}
+					// a zone switched off since the menu was read: the menu is read again with the zones left
+					if (answer.delivery?.state === "zone_not_served") reloadMenu();
 					const asked =
 						offer === null
 							? null
@@ -227,14 +293,30 @@ export function CheckoutScreen() {
 					setCheck({ status: "failed" });
 				},
 			);
-	}, [client, store, cart, tableToken, fulfilment, recover, reloadMenu, offer]);
+	}, [
+		client,
+		store,
+		cart,
+		tableToken,
+		fulfilment,
+		recover,
+		reloadMenu,
+		offer,
+		zoneId,
+	]);
 
 	useEffect(() => {
 		runCheck();
 	}, [runCheck]);
 
+	// a refusal about one delivery field moves the focus to that field; any other to the problem
 	useEffect(() => {
-		if (problem !== null) problemRef.current?.focus();
+		if (problem === null) return;
+		const field =
+			problem.kind === "refused" ? refusalField(problem.answer.refusal) : null;
+		const target = field === null ? null : (fieldRefs.current[field] ?? null);
+		if (target !== null) target.focus();
+		else problemRef.current?.focus();
 	}, [problem]);
 
 	if (cart.lines.length === 0 || store === null) {
@@ -265,20 +347,37 @@ export function CheckoutScreen() {
 		takeawayMethods(offered).find((way) =>
 			methodSelectable(way, offered, ONLINE_PAYMENT_ENABLED),
 		) ?? null;
-	// a way that stops being offered falls back to the counter (to the first online way for a takeaway)
-	const method: PaymentMethod | null = forTakeaway
-		? chosen !== "counter" &&
-			methodSelectable(chosen, offered, ONLINE_PAYMENT_ENABLED)
-			? chosen
-			: firstOnline
-		: methodSelectable(chosen, offered, ONLINE_PAYMENT_ENABLED)
-			? chosen
-			: "counter";
+	// a way that stops being offered falls back to the counter (to the first online way for a takeaway); a delivery is
+	// paid to the shipper, which the server records as the counter's
+	const method: PaymentMethod | null = forDelivery
+		? "counter"
+		: forTakeaway
+			? chosen !== "counter" &&
+				methodSelectable(chosen, offered, ONLINE_PAYMENT_ENABLED)
+				? chosen
+				: firstOnline
+			: methodSelectable(chosen, offered, ONLINE_PAYMENT_ENABLED)
+				? chosen
+				: "counter";
+	// delivery's own ordering state: the check's for a delivery basket, else the menu's
+	const deliveryOffered = menu.status === "ready" && menu.data.delivery.offered;
+	const deliveryOrdering =
+		forDelivery && check.status === "ready"
+			? check.check.ordering
+			: menu.status === "ready"
+				? orderingFor(menu.data, "delivery")
+				: null;
+	const deliveryAccepting =
+		deliveryOffered && deliveryOrdering?.accepting === true;
+	const deliveryHold =
+		deliveryOrdering === null
+			? null
+			: deliveryHoldKey(deliveryOrdering, deliveryOffered);
 	const ordering =
 		check.status === "ready"
 			? check.check.ordering
 			: menu.status === "ready"
-				? menu.data.ordering
+				? orderingFor(menu.data, fulfilment)
 				: null;
 	// a closed store takes a takeaway booked for a slot of its next opening, never "Càng sớm"
 	const orderable =
@@ -286,7 +385,23 @@ export function CheckoutScreen() {
 		(forTakeaway
 			? orderingOpen(ordering, "takeaway", ONLINE_PAYMENT_ENABLED) &&
 				(ordering.accepting || pickup?.kind === "slot")
-			: ordering.accepting);
+			: forDelivery
+				? deliveryAccepting
+				: ordering.accepting);
+	const checkedDelivery =
+		check.status === "ready" ? check.check.delivery : null;
+	// the zone's minimum and a zone no longer served block the order; a zone not chosen yet is a field to fill
+	const zoneBlocks =
+		checkedDelivery?.state === "below_minimum" ||
+		checkedDelivery?.state === "zone_not_served";
+	const deliveryInput = { ...deliveryDraft, zone: zoneId };
+	const fieldProblems = forDelivery ? deliveryProblems(deliveryInput) : {};
+	const shownProblems = Object.fromEntries(
+		Object.entries(fieldProblems).filter(
+			([field]) =>
+				tried || (field !== "zone" && left.has(field as DeliveryField)),
+		),
+	) as typeof fieldProblems;
 	const canSend =
 		total !== null &&
 		problem?.kind !== "offer" &&
@@ -294,18 +409,37 @@ export function CheckoutScreen() {
 		online &&
 		!sending &&
 		orderable &&
-		(forTakeaway ? pickup !== null : tableToken !== null);
+		(forDelivery
+			? policyVersion !== null && !zoneBlocks
+			: forTakeaway
+				? pickup !== null
+				: tableToken !== null);
 
 	const send = () => {
 		if (client === null || total === null || method === null || sending) return;
-		if (forTakeaway ? pickup === null : tableToken === null) return;
+		if (forTakeaway ? pickup === null : !forDelivery && tableToken === null)
+			return;
+		if (forDelivery) {
+			// every field says what is wrong before anything is sent; the first one takes the focus
+			const first = firstProblemField(fieldProblems);
+			if (first !== null) {
+				setTried(true);
+				requestAnimationFrame(() => fieldRefs.current[first]?.focus());
+				return;
+			}
+			if (policyVersion === null) return;
+		}
+		const delivery =
+			forDelivery && policyVersion !== null
+				? deliveryRequest(deliveryInput, policyVersion)
+				: null;
 		const pickupAt =
 			forTakeaway && pickup?.kind === "slot" ? pickup.at : undefined;
 		const request = placement(
 			basketSignature(cart, {
 				store,
 				type: fulfilment,
-				table: forTakeaway ? null : tableToken,
+				table: fulfilment === "table" ? tableToken : null,
 				pickup: pickupAt ?? null,
 				total,
 				menuVersion,
@@ -316,12 +450,14 @@ export function CheckoutScreen() {
 						: offer.kind === "voucher"
 							? offer.voucherId
 							: "reward",
+				// another address or receiver is another request
+				delivery,
 			}),
 			(requestId) => ({
 				request_id: requestId,
 				store,
 				type: fulfilment,
-				...(forTakeaway || tableToken === null
+				...(fulfilment !== "table" || tableToken === null
 					? {}
 					: { table_token: tableToken }),
 				...(pickupAt === undefined ? {} : { pickup_at: pickupAt }),
@@ -330,15 +466,26 @@ export function CheckoutScreen() {
 				expected_total: total,
 				...(menuVersion === null ? {} : { menu_version: menuVersion }),
 				...offerRequest(offer),
+				...(delivery === null ? {} : { delivery }),
 			}),
 		);
 		setSending(true);
 		setProblem(null);
+		setRefusedField(null);
 		client.placeOrder(request).then(
 			(answer) => {
 				setSending(false);
 				settlePlacement(answer);
 				if (answer.state !== "refused" && answer.order !== null) {
+					// the details start the next delivery filled in (kept on this phone only)
+					if (delivery !== null)
+						rememberDelivery({
+							zone: delivery.zone,
+							address: delivery.address ?? "",
+							receiverName: delivery.receiver_name ?? "",
+							receiverPhone: deliveryDraft.receiverPhone.trim(),
+							note: delivery.note ?? "",
+						});
 					// an order paid online waits for its payment: the payment step opens it
 					navigate(
 						answer.order.status === "awaiting_payment"
@@ -368,12 +515,26 @@ export function CheckoutScreen() {
 					return;
 				}
 				setProblem({ kind: "refused", answer });
+				// a refusal about one field marks that field with the refusal's words (and takes the focus)
+				const field = refusalField(answer.refusal);
+				if (forDelivery && field !== null)
+					setRefusedField({ field, message: t(refusalKey(answer.refusal)) });
+				// a newer privacy notice: the app reads it, and the next tap sends its version
+				if (answer.refusal === "policy_outdated") reloadHome();
 				if (
 					answer.refusal === "price_changed" ||
+					answer.refusal === "zone_not_served" ||
 					refusalBacksToCart(answer.refusal)
 				)
 					reloadMenu();
-				if (answer.refusal === "price_changed") runCheck();
+				// a store that stopped taking this order (paused, closed, busy…) is checked again, so the screen says so
+				if (
+					answer.refusal === "price_changed" ||
+					answer.refusal === "below_minimum" ||
+					answer.refusal === "zone_not_served" ||
+					answer.ordering !== null
+				)
+					runCheck();
 			},
 			(error: unknown) => {
 				setSending(false);
@@ -392,6 +553,36 @@ export function CheckoutScreen() {
 			: problem?.kind === "check"
 				? problem.refusal
 				: null;
+	// a delivery held by the store's state reads in delivery's words (not "gọi món tại quầy")
+	const refusalWords = (code: string | null): string =>
+		forDelivery &&
+		code !== null &&
+		(ORDERING_REASONS as readonly string[]).includes(code)
+			? deliveryReasonKey(code)
+			: forDelivery && code === "payment_not_allowed"
+				? "checkout.deliveryPayOnly"
+				: refusalKey(code);
+	const minimum =
+		problem?.kind === "refused" && problem.answer.refusal === "below_minimum"
+			? problem.answer.minOrder
+			: null;
+	const seated = table?.state === "ok";
+	// delivery is offered away from a table (a table's order is served at the table)
+	const modes: readonly Fulfilment[] = [
+		...(seated ? (["table"] as const) : []),
+		"takeaway",
+		...(seated ? [] : (["delivery"] as const)),
+	];
+	const deliveryOff = (
+		<p
+			className="text-[13px] text-ink"
+			data-testid="fulfilment-delivery-off"
+			data-reason={deliveryOrdering?.reason ?? ""}
+		>
+			{t("checkout.deliveryOff")}
+			{deliveryHold === null ? null : ` · ${t(deliveryHold)}`}
+		</p>
+	);
 
 	return (
 		<>
@@ -423,8 +614,19 @@ export function CheckoutScreen() {
 							<span className="block">
 								{problem.kind === "network"
 									? t("order.problem.network")
-									: t(refusalKey(refusal))}
+									: t(refusalWords(refusal))}
 							</span>
+							{minimum === null ? null : (
+								<span
+									className="mt-1 block font-bold"
+									data-testid="checkout-minimum"
+								>
+									<WithPrice
+										text={t("checkout.minimumLine", { amount: PRICE_MARK })}
+										amount={minimum}
+									/>
+								</span>
+							)}
 							{problem.kind === "refused" &&
 							problem.answer.refusal === "price_changed" &&
 							problem.answer.total !== null ? (
@@ -436,7 +638,9 @@ export function CheckoutScreen() {
 									<PriceText amount={problem.answer.total} tone="inherit" />
 								</span>
 							) : null}
-							{refusalBacksToCart(refusal) || refusal === "table_unknown" ? (
+							{refusalBacksToCart(refusal) ||
+							refusal === "table_unknown" ||
+							refusal === "below_minimum" ? (
 								<button
 									type="button"
 									className={`${kitButton.secondary} mt-3 w-full`}
@@ -460,41 +664,74 @@ export function CheckoutScreen() {
 					{takeaway ? (
 						<Panel>
 							<div className="flex flex-wrap gap-2">
-								{(
-									[
-										...(table?.state === "ok" ? (["table"] as const) : []),
-										"takeaway",
-									] as const
-								).map((mode: Fulfilment) => {
+								{modes.map((mode: Fulfilment) => {
 									const selected = mode === fulfilment;
+									// "Giao hàng" cannot be chosen while the store does not deliver, or not now
+									const off = mode === "delivery" && !deliveryAccepting;
 									return (
 										<label
 											key={mode}
-											className={`relative inline-flex min-h-12 items-center gap-1.5 rounded-full border-field px-4 text-[15px] font-bold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${selected ? "border-ink bg-ink text-surface-raised" : "border-line-strong bg-surface-raised text-ink"}`}
+											className={`relative inline-flex min-h-12 items-center gap-1.5 rounded-full border-field px-4 text-[15px] font-bold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${selected ? "border-ink bg-ink text-surface-raised" : off ? "border-line bg-surface-sunken text-ink-muted" : "border-line-strong bg-surface-raised text-ink"}`}
 											data-testid={`fulfilment-${mode}`}
 											data-selected={selected}
+											data-disabled={off}
 										>
 											<input
 												type="radio"
 												name={`${paymentId}-fulfilment`}
 												value={mode}
 												checked={selected}
-												disabled={sending}
+												disabled={sending || (off && !selected)}
+												aria-describedby={
+													mode === "delivery" && off
+														? `${paymentId}-delivery-off`
+														: undefined
+												}
 												onChange={() => setFulfilment(mode)}
-												className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0"
+												className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0 disabled:cursor-default"
 											/>
+											{mode === "delivery" ? <ScooterIcon /> : null}
 											{mode === "table" && table?.state === "ok"
 												? t("checkout.table", { table: table.label })
-												: t("checkout.takeaway")}
+												: mode === "delivery"
+													? t("checkout.delivery")
+													: t("checkout.takeaway")}
 										</label>
 									);
 								})}
 							</div>
-							{forTakeaway ? null : (
+							{fulfilment === "table" ? (
 								<p className="text-[13px] text-ink-muted">
 									{t("checkout.tableSub")}
 								</p>
-							)}
+							) : forDelivery ? (
+								<p className="text-[13px] text-ink-muted">
+									{t("checkout.deliverySub")}
+								</p>
+							) : null}
+							{!seated && !deliveryAccepting ? (
+								<div id={`${paymentId}-delivery-off`}>{deliveryOff}</div>
+							) : null}
+						</Panel>
+					) : forDelivery ? (
+						<Panel>
+							<div className="flex items-center gap-3">
+								<span aria-hidden="true" className="text-highlight">
+									<ScooterIcon />
+								</span>
+								<div className="flex min-w-0 flex-col">
+									<p
+										className="text-[15px] font-bold text-ink"
+										data-testid="fulfilment-delivery"
+									>
+										{t("checkout.delivery")}
+									</p>
+									<p className="text-[13px] text-ink-muted">
+										{t("checkout.deliverySub")}
+									</p>
+								</div>
+							</div>
+							{deliveryAccepting ? null : deliveryOff}
 						</Panel>
 					) : (
 						<Panel>
@@ -514,6 +751,33 @@ export function CheckoutScreen() {
 						</Panel>
 					)}
 				</fieldset>
+				{forDelivery ? (
+					<DeliveryForm
+						zones={zones}
+						zone={zone}
+						draft={deliveryDraft}
+						onChange={(next) => {
+							setDeliveryDraft(next);
+							setRefusedField(null);
+						}}
+						onBlur={(field) =>
+							setLeft((known) =>
+								known.has(field) ? known : new Set([...known, field]),
+							)
+						}
+						problems={shownProblems}
+						refused={refusedField}
+						subtotal={
+							check.status === "ready" && check.check.subtotal !== null
+								? check.check.subtotal
+								: null
+						}
+						disabled={sending}
+						policyMissing={home.status === "ready" && policyVersion === null}
+						fieldRef={fieldRef}
+						onPrivacy={() => open("privacy_notice")}
+					/>
+				) : null}
 				{forTakeaway ? (
 					<section
 						className="flex flex-col gap-2"
@@ -573,72 +837,125 @@ export function CheckoutScreen() {
 						</Panel>
 					</section>
 				) : null}
-				<fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-					<legend className={`${kicker} pb-2`}>{t("checkout.payment")}</legend>
-					{ways.map(({ method: way, title, sub }) => {
-						const ready = methodSelectable(
-							way,
-							offered,
-							ONLINE_PAYMENT_ENABLED,
-						);
-						const selected = way === method;
-						const id = `${paymentId}-${way}`;
-						return (
-							<label
-								key={way}
-								htmlFor={id}
-								className={`relative flex min-h-16 items-start gap-3 rounded-card border-field p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${ready ? `cursor-pointer bg-surface-raised ${selected ? "border-accent" : "border-line-strong"}` : "border-line bg-surface-sunken"}`}
-								data-testid="payment-method"
-								data-method={way}
-								data-ready={ready}
-								data-selected={selected}
-							>
-								<input
-									id={id}
-									type="radio"
-									name="payment"
-									value={way}
-									checked={selected}
-									disabled={!ready || sending}
-									onChange={() => setChosen(way)}
-									aria-describedby={ready ? undefined : `${id}-note`}
-									className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-card opacity-0 disabled:cursor-default"
-								/>
-								<span
-									aria-hidden="true"
-									className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 ${selected ? "border-accent" : "border-line-strong"}`}
-								>
-									{selected ? (
-										<span className="size-3 rounded-full bg-accent" />
-									) : null}
-								</span>
-								<span className="flex min-w-0 flex-col gap-0.5">
-									<span className="text-[15px] font-bold text-ink">
-										{t(title)}
-									</span>
-									<span className="text-[13px] text-ink-muted">{t(sub)}</span>
-									{ready ? null : (
-										<span
-											id={`${id}-note`}
-											className="text-[13px] text-ink"
-											data-testid="payment-not-ready"
-										>
-											{t("checkout.notReady")}
-										</span>
-									)}
-								</span>
-							</label>
-						);
-					})}
-					{forTakeaway ? (
-						<p
-							className="rounded-card bg-surface-sunken px-4 py-3 text-[13px] text-ink"
-							data-testid="checkout-takeaway-prepaid"
+				{forDelivery ? (
+					<section
+						className="flex flex-col gap-2"
+						aria-labelledby={`${paymentId}-delivery-pay`}
+					>
+						<h2 id={`${paymentId}-delivery-pay`} className={kicker}>
+							{t("checkout.payment")}
+						</h2>
+						<div
+							className="flex min-h-16 flex-col gap-0.5 rounded-card border-field border-accent bg-surface-raised p-4"
+							data-testid="checkout-delivery-pay"
+							data-method="counter"
 						>
-							{t("checkout.takeawayPrepaid")}
-						</p>
-					) : null}
-				</fieldset>
+							<span className="text-[15px] font-bold text-ink">
+								{t("checkout.deliveryPay")}
+							</span>
+							<span className="text-[13px] text-ink-muted">
+								{t("checkout.deliveryPaySub")}
+							</span>
+						</div>
+					</section>
+				) : (
+					<fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+						<legend className={`${kicker} pb-2`}>
+							{t("checkout.payment")}
+						</legend>
+						{ways.map(({ method: way, title, sub }) => {
+							const ready = methodSelectable(
+								way,
+								offered,
+								ONLINE_PAYMENT_ENABLED,
+							);
+							const selected = way === method;
+							const id = `${paymentId}-${way}`;
+							return (
+								<label
+									key={way}
+									htmlFor={id}
+									className={`relative flex min-h-16 items-start gap-3 rounded-card border-field p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${ready ? `cursor-pointer bg-surface-raised ${selected ? "border-accent" : "border-line-strong"}` : "border-line bg-surface-sunken"}`}
+									data-testid="payment-method"
+									data-method={way}
+									data-ready={ready}
+									data-selected={selected}
+								>
+									<input
+										id={id}
+										type="radio"
+										name="payment"
+										value={way}
+										checked={selected}
+										disabled={!ready || sending}
+										onChange={() => setChosen(way)}
+										aria-describedby={ready ? undefined : `${id}-note`}
+										className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-card opacity-0 disabled:cursor-default"
+									/>
+									<span
+										aria-hidden="true"
+										className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 ${selected ? "border-accent" : "border-line-strong"}`}
+									>
+										{selected ? (
+											<span className="size-3 rounded-full bg-accent" />
+										) : null}
+									</span>
+									<span className="flex min-w-0 flex-col gap-0.5">
+										<span className="text-[15px] font-bold text-ink">
+											{t(title)}
+										</span>
+										<span className="text-[13px] text-ink-muted">{t(sub)}</span>
+										{ready ? null : (
+											<span
+												id={`${id}-note`}
+												className="text-[13px] text-ink"
+												data-testid="payment-not-ready"
+											>
+												{t("checkout.notReady")}
+											</span>
+										)}
+									</span>
+								</label>
+							);
+						})}
+						{forTakeaway ? (
+							<p
+								className="rounded-card bg-surface-sunken px-4 py-3 text-[13px] text-ink"
+								data-testid="checkout-takeaway-prepaid"
+							>
+								{t("checkout.takeawayPrepaid")}
+							</p>
+						) : null}
+					</fieldset>
+				)}
+				{forDelivery &&
+				checkedDelivery?.state === "below_minimum" &&
+				checkedDelivery.minOrder !== null ? (
+					<div className="flex flex-col gap-2">
+						<Notice testId="checkout-below-minimum">
+							<WithPrice
+								text={t("checkout.belowMinimum", {
+									zone: checkedDelivery.zone?.name ?? "",
+									amount: PRICE_MARK,
+								})}
+								amount={checkedDelivery.minOrder}
+							/>
+						</Notice>
+						<button
+							type="button"
+							className={`${kitButton.secondary} w-full`}
+							onClick={() => navigate("/thuc-don")}
+							data-testid="checkout-add-more"
+						>
+							{t("checkout.addMore")}
+						</button>
+					</div>
+				) : null}
+				{forDelivery && checkedDelivery?.state === "zone_not_served" ? (
+					<Problem testId="checkout-zone-gone">
+						{t("order.problem.zone_not_served")}
+					</Problem>
+				) : null}
 				<Panel testId="checkout-lines">
 					<h2 className={kicker}>{t("checkout.lines")}</h2>
 					{check.status === "checking" ? (
@@ -690,6 +1007,32 @@ export function CheckoutScreen() {
 								tone="ink"
 								testId="checkout-discount"
 							/>
+						</div>
+					) : null}
+					{forDelivery &&
+					check.status === "ready" &&
+					check.check.state === "ok" ? (
+						<div
+							className="flex items-center justify-between gap-3 text-body text-ink"
+							data-testid="checkout-delivery-fee"
+							data-free={
+								checkedDelivery?.zone != null && check.check.deliveryFee === 0
+							}
+						>
+							<span>{t("checkout.deliveryFee")}</span>
+							{checkedDelivery?.zone == null ? (
+								<span className="text-[13px] text-ink-muted">
+									{t("checkout.deliveryFeeNoZone")}
+								</span>
+							) : check.check.deliveryFee === 0 ? (
+								<span className="font-bold">{t("checkout.zoneFree")}</span>
+							) : (
+								<PriceText
+									amount={check.check.deliveryFee}
+									tone="ink"
+									testId="checkout-fee"
+								/>
+							)}
 						</div>
 					) : null}
 					{total === null ? null : (

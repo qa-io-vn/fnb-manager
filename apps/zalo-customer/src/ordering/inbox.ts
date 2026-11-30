@@ -1,5 +1,6 @@
 import type { InboxItem } from "@fnb/zalo-mini/ordering";
 import { isoDateIn } from "../data/dates";
+import { failureKey } from "./delivery";
 
 // C12's words and places, apart from the screen so they are tested as plain functions (design spec C12): what an
 // item says (its title and line, with a price where the line names one), how long ago it came, and where tapping it
@@ -154,6 +155,37 @@ export function inboxText(item: InboxItem, t: Translate): InboxText {
 				price: amount,
 			};
 		}
+		// delivery (ADR-078): on its way with the zone's minutes, delivered, or failed with the reason in words
+		case "order_out_for_delivery":
+			return {
+				title:
+					number === null
+						? t("inbox.outForDelivery.titleNoNumber")
+						: t("inbox.outForDelivery.title", { number }),
+				line:
+					params.etaMinutes === null
+						? t("inbox.outForDelivery.bodyNoEta")
+						: t("inbox.outForDelivery.body", { minutes: params.etaMinutes }),
+				price: null,
+			};
+		case "order_delivered":
+			return {
+				title:
+					number === null
+						? t("inbox.delivered.titleNoNumber")
+						: t("inbox.delivered.title", { number }),
+				line: t("inbox.delivered.body"),
+				price: null,
+			};
+		case "order_delivery_failed":
+			return {
+				title:
+					number === null
+						? t("inbox.deliveryFailed.titleNoNumber")
+						: t("inbox.deliveryFailed.title", { number }),
+				line: t(failureKey(params.reason)),
+				price: null,
+			};
 		case "stamp":
 			return {
 				title: t("inbox.stamp.title", { count: params.added ?? 1 }),

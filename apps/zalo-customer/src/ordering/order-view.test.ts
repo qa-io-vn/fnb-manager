@@ -61,6 +61,9 @@ function order(overrides: Partial<Order> = {}): Order {
 		timeline: [],
 		money: null,
 		readyEstimateAt: null,
+		deliveryFee: 0,
+		delivery: null,
+		deliveryContact: null,
 		...overrides,
 	};
 }

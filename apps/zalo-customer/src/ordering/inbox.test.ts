@@ -58,6 +58,7 @@ const base: InboxItem = {
 		rewards: null,
 		offer: null,
 		inactiveDays: null,
+		etaMinutes: null,
 	},
 	title: null,
 	line: null,

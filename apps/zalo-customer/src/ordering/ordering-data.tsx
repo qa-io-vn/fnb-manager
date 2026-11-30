@@ -35,6 +35,7 @@ import {
 	requestLines,
 	setQuantity,
 } from "./cart";
+import { type DeliveryDetails, rememberedDelivery } from "./delivery-memory";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import type { CartOffer } from "./offers";
 import type { CheckoutPort } from "./payment-port";
@@ -117,14 +118,23 @@ export interface OrderingValue {
 	readonly orders: Load<OrderList>;
 	readonly polls: PollRegistry;
 	/**
-	 * How the customer receives the order (C05 "Nhận món"): at the table the server named, or takeaway, which the
-	 * app offers where the store takes it and the build pays online (takeaway is prepaid). Without a table the app
-	 * starts on takeaway when it is offered; a scanned table starts on the table again.
+	 * How the customer receives the order (C05 "Nhận món"): at the table the server named, takeaway, which the app
+	 * offers where the store takes it and the build pays online (takeaway is prepaid), or delivery (ADR-078), offered
+	 * away from a table where the store delivers. Without a table the app starts on takeaway when it is offered, else
+	 * on delivery; a scanned table starts on the table again.
 	 */
 	readonly fulfilment: Fulfilment;
 	/** whether the store offers takeaway to this build now */
 	readonly takeaway: boolean;
+	/** whether the store offers delivery at all (it may still not take one now: its ordering state for delivery) */
+	readonly delivery: boolean;
 	setFulfilment(fulfilment: Fulfilment): void;
+	/**
+	 * C05's delivery details as the customer typed them, kept while they go back and forth and filled from the last
+	 * delivery kept on this phone (delivery-memory)
+	 */
+	readonly deliveryDraft: DeliveryDetails;
+	setDeliveryDraft(draft: DeliveryDetails): void;
 	/** the pick-up chosen on C17, kept while the customer goes back and forth (C17-E4) until the order is placed */
 	readonly pickup: PickupChoice | null;
 	setPickup(pickup: PickupChoice | null): void;
@@ -233,6 +243,9 @@ export function OrderingProvider({
 		null,
 	);
 	const [pickup, setPickup] = useState<PickupChoice | null>(null);
+	const [deliveryDraft, setDeliveryDraft] = useState<DeliveryDetails>(() =>
+		rememberedDelivery(),
+	);
 	// a new table link (opened or scanned) starts on the table again
 	useEffect(() => {
 		if (tableLink !== null) setChosenFulfilment(null);
@@ -471,15 +484,13 @@ export function OrderingProvider({
 	const takeaway =
 		menu.status === "ready" &&
 		takeawayOffered(menu.data.ordering, ONLINE_PAYMENT_ENABLED);
+	const delivery = menu.status === "ready" && menu.data.delivery.offered;
 	const atTable = table !== null && table.state !== "refused";
-	const fulfilment: Fulfilment =
-		chosenFulfilment === "takeaway"
-			? takeaway
-				? "takeaway"
-				: "table"
-			: chosenFulfilment === "table" || atTable || !takeaway
-				? "table"
-				: "takeaway";
+	const fulfilment = fulfilmentOf(chosenFulfilment, {
+		atTable,
+		takeaway,
+		delivery,
+	});
 	const value = useMemo<OrderingValue>(
 		() => ({
 			client,
@@ -495,7 +506,10 @@ export function OrderingProvider({
 			polls,
 			fulfilment,
 			takeaway,
+			delivery,
 			setFulfilment: setChosenFulfilment,
+			deliveryDraft,
+			setDeliveryDraft,
 			pickup,
 			setPickup,
 			reloadMenu,
@@ -533,6 +547,8 @@ export function OrderingProvider({
 			polls,
 			fulfilment,
 			takeaway,
+			delivery,
+			deliveryDraft,
 			pickup,
 			reloadMenu,
 			add,
@@ -550,6 +566,27 @@ export function OrderingProvider({
 			{children}
 		</OrderingContext.Provider>
 	);
+}
+
+/**
+ * How the order is received: the customer's choice while the store still offers it (delivery only away from a table),
+ * else the table the app is at, else takeaway where offered, else delivery where offered, else the table (C05).
+ */
+export function fulfilmentOf(
+	chosen: Fulfilment | null,
+	offered: {
+		readonly atTable: boolean;
+		readonly takeaway: boolean;
+		readonly delivery: boolean;
+	},
+): Fulfilment {
+	if (chosen === "takeaway" && offered.takeaway) return "takeaway";
+	if (chosen === "delivery" && offered.delivery && !offered.atTable)
+		return "delivery";
+	if (chosen === "table" || offered.atTable) return "table";
+	if (offered.takeaway) return "takeaway";
+	if (offered.delivery) return "delivery";
+	return "table";
 }
 
 /** Keeps the menu's version poll running while the calling screen is on show (the menu, an item, the basket). */

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { deviceScan } from "../counter/scan";
 import { addDays, isoDateIn, shownDate, weekdayOf } from "../data/dates";
 import { spansText } from "../home/model";
-import { closedKind } from "./order-view";
+import { closedKind, deliveryReasonKey } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import {
 	CalendarIcon,
@@ -13,6 +13,7 @@ import {
 	Notice,
 	Problem,
 	ScanIcon,
+	ScooterIcon,
 	WifiOffIcon,
 } from "./parts";
 
@@ -107,18 +108,24 @@ export function ClosedState({
 	);
 }
 
-/** A hold that is not the closed screen: paused, no staff online, busy, ordering off. */
+/** A hold that is not the closed screen: paused, no staff online, busy, ordering off (a delivery's in its words). */
 export function OrderingHeld({
 	ordering,
+	delivery = false,
 }: {
 	readonly ordering: OrderingState;
+	/** the hold is of deliveries: its words name delivery, not the counter */
+	readonly delivery?: boolean;
 }) {
 	const { t } = useI18n();
 	const kind = closedKind(ordering);
 	if (kind === null || kind === "closed") return null;
+	const reason = ordering.reason ?? "ordering_off";
 	return (
 		<Notice testId="ordering-paused" data={{ reason: ordering.reason ?? "" }}>
-			{t(`order.reason.${ordering.reason ?? "ordering_off"}`)}
+			{delivery
+				? `${t("checkout.deliveryOff")}. ${t(deliveryReasonKey(reason))}`
+				: t(`order.reason.${reason}`)}
 		</Notice>
 	);
 }
@@ -180,11 +187,21 @@ export function useTableScan(): {
 	return { scan, problem };
 }
 
-/** The table the orders go to, as the server named it, or why there is none; a takeaway says so instead (C17). */
+/** The table the orders go to, as the server named it, or why there is none; a takeaway or a delivery says so instead. */
 export function TableContextNote() {
 	const { t } = useI18n();
 	const { table, retryTable, fulfilment } = useOrdering();
 	const { scan, problem } = useTableScan();
+	if (fulfilment === "delivery")
+		return (
+			<p
+				className="inline-flex items-center gap-2 self-start rounded-full bg-neutral-soft px-3 py-1.5 text-body font-bold text-ink"
+				data-testid="delivery-banner"
+			>
+				<ScooterIcon />
+				{t("ordering.deliveryBanner")}
+			</p>
+		);
 	if (fulfilment === "takeaway")
 		return (
 			<p

@@ -174,6 +174,33 @@ export default defineConfig({
 			testMatch: /ordering-takeaway\.spec\.ts/,
 			use: { ...devices["iPhone 14"], ...payment, colorScheme: "light" },
 		},
+		// Delivery (ADR-078) on the ordering build, the shop's build where a delivery is paid at the door: at 360 px in
+		// light, at 390 px in dark and on WebKit as an iPhone; beside takeaway on the build that pays online
+		{
+			name: "delivery-360-light",
+			testMatch: /ordering-delivery\.spec\.ts/,
+			use: { ...phone, ...ordering, colorScheme: "light" },
+		},
+		{
+			name: "delivery-390-dark",
+			testMatch: /ordering-delivery\.spec\.ts/,
+			use: {
+				...phone,
+				...ordering,
+				viewport: { width: 390, height: 844 },
+				colorScheme: "dark",
+			},
+		},
+		{
+			name: "delivery-webkit",
+			testMatch: /ordering-delivery\.spec\.ts/,
+			use: { ...devices["iPhone 14"], ...ordering, colorScheme: "light" },
+		},
+		{
+			name: "delivery-choice-light",
+			testMatch: /ordering-delivery-choice\.spec\.ts/,
+			use: { ...phone, ...payment, colorScheme: "light" },
+		},
 		{
 			name: "budget",
 			testMatch: /budget\.spec\.ts/,

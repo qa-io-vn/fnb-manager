@@ -40,7 +40,8 @@ import { ReorderReportNotice } from "./reorder-report";
 // again (customer_order, the customer's own only) and made into a basket from the menu the store the app orders from
 // answers now (customer_menu, read again for it), never with the order's prices. A basket that holds items asks first whether to replace it or add to it;
 // an order of another store is refused in words. With something in the basket the customer lands on it (C04), told
-// what could not be added; with nothing, the card says so.
+// what could not be added; with nothing, the card says so. A delivery's card reads "Giao hàng · {zone}" (never the
+// address) and the filter "Giao hàng" shows only deliveries.
 
 type Filter = "all" | OrderType;
 
@@ -69,6 +70,17 @@ function statusOf(order: OrderSummary): {
 	readonly key: string;
 	readonly tone: StatusPillTone;
 } {
+	// a delivery: on its way, delivered, failed; accepted is not "Chưa thu tiền" (the shipper takes the money)
+	if (order.type === "delivery") {
+		if (order.status === "completed")
+			return { key: "orders.state.delivered", tone: "positive" };
+		if (order.status === "delivery_failed")
+			return { key: "orders.state.delivery_failed", tone: "negative" };
+		if (order.status === "accepted")
+			return { key: "orders.state.accepted", tone: "badge" };
+		if (order.status === "ready")
+			return { key: "orders.state.delivery_ready", tone: "badge" };
+	}
 	if (order.status === "cancelled")
 		return order.paymentStatus === "refunded"
 			? { key: "orders.state.refunded", tone: "negative" }
@@ -100,7 +112,7 @@ function OrderCard({
 	// the date in the names carries the time, so two orders of one day are told apart
 	const named = `${date} ${clock(order.placedAt)}`;
 	const status = statusOf(order);
-	const ready = readyLine(order, now);
+	const ready = order.type === "delivery" ? null : readyLine(order, now);
 	const busy = reorder.state === "loading";
 	return (
 		<li>
@@ -121,14 +133,21 @@ function OrderCard({
 					<span className="flex min-w-0 flex-1 flex-col gap-1">
 						<span className="flex items-center justify-between gap-2">
 							<span className="text-[13px] text-ink-muted">
-								{order.type === "table" && order.tableLabel !== null
-									? t("orders.metaTable", { date, table: order.tableLabel })
-									: order.pickupAt !== null
-										? t("orders.metaTakeawayAt", {
+								{order.type === "delivery"
+									? order.deliveryZone === null
+										? t("orders.metaDeliveryNoZone", { date })
+										: t("orders.metaDelivery", {
 												date,
-												time: clock(order.pickupAt),
+												zone: order.deliveryZone,
 											})
-										: t("orders.metaTakeaway", { date })}
+									: order.type === "table" && order.tableLabel !== null
+										? t("orders.metaTable", { date, table: order.tableLabel })
+										: order.pickupAt !== null
+											? t("orders.metaTakeawayAt", {
+													date,
+													time: clock(order.pickupAt),
+												})
+											: t("orders.metaTakeaway", { date })}
 							</span>
 							<StatusPill tone={status.tone}>{t(status.key)}</StatusPill>
 						</span>
@@ -344,10 +363,12 @@ export function OrdersScreen() {
 			<h1 className="px-4 text-xl font-bold text-ink">{t("orders.title")}</h1>
 			<ChipGroup
 				label={t("orders.filters")}
-				chips={(["all", "table", "takeaway"] as const).map((key) => ({
-					key,
-					label: t(`orders.filter.${key}`),
-				}))}
+				chips={(["all", "table", "takeaway", "delivery"] as const).map(
+					(key) => ({
+						key,
+						label: t(`orders.filter.${key}`),
+					}),
+				)}
 				selected={filter}
 				onSelect={(key) => setFilter(key as Filter)}
 				testId="orders-filter"

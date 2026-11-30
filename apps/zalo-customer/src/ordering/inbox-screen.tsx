@@ -28,7 +28,14 @@ import { useLegalPopup } from "../legal/legal-popups";
 import { Failed, failureKey, Loading } from "../ui";
 import { inboxAgo, inboxPath, inboxText, splitAtPrice } from "./inbox";
 import { useOrdering } from "./ordering-data";
-import { BellIcon, CupIcon, GiftIcon, ReceiptIcon, StarIcon } from "./parts";
+import {
+	BellIcon,
+	CupIcon,
+	GiftIcon,
+	ReceiptIcon,
+	ScooterIcon,
+	StarIcon,
+} from "./parts";
 
 // C12 Thông báo (design spec C12, GA-063 to GA-066; ADR-073): the customer's own notifications, newest first, 20 a
 // page, filtered by Tất cả · Đơn hàng · Ưu đãi; each row has its unread dot (8 px and the spoken "chưa đọc") and opens
@@ -55,7 +62,12 @@ function Tile({ item }: { readonly item: InboxItem }) {
 				? { icon: <GiftIcon />, tone: "bg-positive-soft text-ink" }
 				: item.kind === "order_ready"
 					? { icon: <CupIcon />, tone: "bg-neutral-soft text-ink" }
-					: { icon: <ReceiptIcon />, tone: "bg-neutral-soft text-ink" };
+					: item.kind === "order_delivery_failed"
+						? { icon: <ScooterIcon />, tone: "bg-negative-soft text-ink" }
+						: item.kind === "order_out_for_delivery" ||
+								item.kind === "order_delivered"
+							? { icon: <ScooterIcon />, tone: "bg-neutral-soft text-ink" }
+							: { icon: <ReceiptIcon />, tone: "bg-neutral-soft text-ink" };
 	return (
 		<span
 			aria-hidden="true"

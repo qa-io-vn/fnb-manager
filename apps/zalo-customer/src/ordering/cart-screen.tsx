@@ -22,9 +22,11 @@ import {
 	requestLines,
 	unavailableLines,
 } from "./cart";
+import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { splitAtPrice } from "./inbox";
 import { type CartOffer, offerRefusalText, offerRequest } from "./offers";
+import { deliveryReasonKey } from "./order-view";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import {
 	BagIcon,
@@ -34,6 +36,7 @@ import {
 	Panel,
 	PlusIcon,
 	Problem,
+	ScooterIcon,
 	TableIcon,
 } from "./parts";
 import type { ReorderReport } from "./reorder";
@@ -85,7 +88,7 @@ function useOfferCheck(offer: CartOffer | null): OfferCheck {
 				.checkCart({
 					store,
 					type: fulfilment,
-					...(tableToken === null || fulfilment === "takeaway"
+					...(tableToken === null || fulfilment !== "table"
 						? {}
 						: { table_token: tableToken }),
 					lines: requestLines(cart),
@@ -242,6 +245,37 @@ function ContextCard() {
 	const { t } = useI18n();
 	const { table, fulfilment, takeaway, setFulfilment, pickup } = useOrdering();
 	const { scan, problem } = useTableScan();
+	if (fulfilment === "delivery")
+		return (
+			<Panel testId="cart-context">
+				<div className="flex items-center gap-3">
+					<span className="text-highlight">
+						<ScooterIcon />
+					</span>
+					<div className="flex min-w-0 flex-1 flex-col">
+						<p
+							className="text-[15px] font-bold text-ink"
+							data-testid="cart-delivery"
+						>
+							{t("cart.deliveryContext")}
+						</p>
+						<p className="text-[13px] text-ink-muted">
+							{t("cart.deliveryContextSub")}
+						</p>
+					</div>
+					{takeaway ? (
+						<button
+							type="button"
+							className={kitButton.quiet}
+							onClick={() => setFulfilment("takeaway")}
+							data-testid="cart-context-change"
+						>
+							{t("checkout.takeaway")}
+						</button>
+					) : null}
+				</div>
+			</Panel>
+		);
 	if (fulfilment === "takeaway")
 		return (
 			<Panel testId="cart-context">
@@ -536,7 +570,9 @@ export function CartScreen() {
 		]),
 	);
 	const toChoose = [...choices.values()].some((group) => group !== null);
-	const ordering = menu.status === "ready" ? menu.data.ordering : null;
+	// a delivery follows the store's ordering state for delivery
+	const ordering =
+		menu.status === "ready" ? orderingFor(menu.data, fulfilment) : null;
 	const held =
 		ordering !== null &&
 		!orderingOpen(ordering, fulfilment, ONLINE_PAYMENT_ENABLED);
@@ -549,7 +585,9 @@ export function CartScreen() {
 				: fulfilment === "table" && table?.state !== "ok"
 					? t("cart.blockedNoTable")
 					: held && ordering !== null
-						? t(`order.reason.${ordering.reason ?? "ordering_off"}`)
+						? fulfilment === "delivery"
+							? `${t("checkout.deliveryOff")}. ${t(deliveryReasonKey(ordering.reason))}`
+							: t(`order.reason.${ordering.reason ?? "ordering_off"}`)
 						: offer !== null && outcome === null
 							? t("cart.offerChecking")
 							: outcome !== null && !outcome.applied

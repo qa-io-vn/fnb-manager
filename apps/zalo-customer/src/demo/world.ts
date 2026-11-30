@@ -38,6 +38,7 @@ import {
 	type DemoInvoice,
 	type DemoReward,
 } from "./fixtures";
+import type { DemoDeliveryMode } from "./ordering-fixtures";
 
 export const DEMO_PROGRAMME_STATES = [
 	"active",
@@ -151,6 +152,11 @@ export interface DemoSettings {
 	/** C13: the stamp card holds one reward from the start (`?reward=1`), as after nine drinks */
 	readonly reward: boolean;
 	/**
+	 * Delivery (ADR-078): store mau-1 delivers to three zones (`?delivery=on`: a fee free from a subtotal, a free zone
+	 * with a minimum, a far zone with a fee and a minimum) or to one free zone (`?delivery=free`); none by default.
+	 */
+	readonly delivery: DemoDeliveryMode;
+	/**
 	 * C08: what store mau-1 tells its customers (ADR-076). Everything by default; `?info=none` for a store that set
 	 * nothing, or a list such as `?info=phone,open_wifi` (phone, wifi, open_wifi for a network without a password,
 	 * seller, booking).
@@ -220,6 +226,7 @@ export const DEMO_DEFAULTS: DemoSettings = {
 	takeaway: false,
 	offers: true,
 	reward: false,
+	delivery: "off",
 	storeInfo: DEMO_STORE_INFO_DEFAULT,
 };
 
@@ -285,6 +292,12 @@ export function demoSettingsFrom(search: string): DemoSettings {
 		takeaway: params.get("takeaway") === "on",
 		offers: params.get("offers") !== "none",
 		reward: params.get("reward") === "1",
+		delivery:
+			params.get("delivery") === "on"
+				? "zones"
+				: params.get("delivery") === "free"
+					? "free"
+					: "off",
 		storeInfo:
 			params.get("info") === null
 				? DEMO_STORE_INFO_DEFAULT

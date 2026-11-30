@@ -16,7 +16,7 @@ import {
 /** The order an item names, as the ordering world sees it now (null for an order that is not the customer's). */
 export interface DemoInboxOrder {
 	readonly display_no: string | null;
-	readonly type: "table" | "takeaway";
+	readonly type: "table" | "takeaway" | "delivery";
 	readonly table_label: string | null;
 	readonly status: string;
 	readonly payment_status: string;
@@ -72,20 +72,15 @@ export interface DemoInbox {
 	items(): readonly DemoInboxItem[];
 }
 
-const ORDER_KINDS: readonly InboxKind[] = [
-	"order_ready",
-	"order_receipt",
-	"order_cancelled",
-	"order_refunded",
-];
+// every order kind (ready, receipt, cancelled, refunded and delivery's three) is about the customer's order
+const isOrderKind = (kind: InboxKind) => kind.startsWith("order_");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VERSION = /^[a-z0-9][a-z0-9.-]{0,39}$/;
 const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
-const topicOf = (kind: InboxKind) =>
-	ORDER_KINDS.includes(kind) ? "orders" : "offers";
+const topicOf = (kind: InboxKind) => (isOrderKind(kind) ? "orders" : "offers");
 const targetOf = (kind: InboxKind) =>
-	ORDER_KINDS.includes(kind)
+	isOrderKind(kind)
 		? "order"
 		: kind === "stamp" || kind === "reward"
 			? "stamps"
