@@ -37,6 +37,14 @@ import {
 } from "./order-bits";
 import { OrderTotals } from "./order-totals";
 import { PaymentDialog } from "./payment-dialog";
+import { TillBillCard, TillBillChip, TillGate } from "./till-bill-ui";
+import {
+	billReloadKey,
+	deliveryCardFirst,
+	gateOf,
+	hasTillBill,
+	payableNow,
+} from "./till-bill-view";
 import type { Order, TimelineEvent } from "./types";
 
 const ACTION_STYLE: Readonly<Record<Exclude<CounterAction, "cancel">, string>> =
@@ -68,6 +76,8 @@ export function auditLine(
 					: names.get(event.actor_user_id)) ?? t("audit.staff"))
 			: t(`audit.actor.${event.actor}`);
 	const what = t(`audit.action.${event.action}`);
+	// the iPOS bill's steps (ADR-079): the number from old to new, the reason or the match state, the bill's total
+	if (event.kind === "till") return tillAuditLine(event, who, what, t);
 	// a failed delivery's reason is a delivery reason ("Không liên lạc được người nhận"), never a cancellation's
 	const reasons =
 		event.action === "delivery_failed"
@@ -84,6 +94,46 @@ export function auditLine(
 		who,
 		what,
 		reason,
+		event.amount === null ? null : formatVnd(Math.abs(event.amount)),
+	]
+		.filter((part): part is string => part !== null && part !== "")
+		.join(" · ");
+}
+
+/** A step of the iPOS bill in the order's log: "28/11 14:12 · Lan · nhập hóa đơn iPOS · #001234 · 75.000đ". */
+function tillAuditLine(
+	event: TimelineEvent,
+	who: string,
+	what: string,
+	t: (key: string, params?: Record<string, string | number>) => string,
+): string {
+	const number =
+		event.to === null
+			? null
+			: event.from !== null && event.from !== event.to
+				? t("audit.tillNumberChange", { from: event.from, to: event.to })
+				: t("audit.tillNumber", { number: event.to });
+	const matchStep =
+		event.action === "till_bill_matched" ||
+		event.action === "till_bill_flagged" ||
+		event.action === "till_bill_checked";
+	const code =
+		event.reason_code === null
+			? null
+			: matchStep
+				? t(`tillBills.state.${event.reason_code}`)
+				: t(`till.reason.${event.reason_code}`);
+	const text =
+		event.reason_text === null || event.reason_text === undefined
+			? null
+			: `“${event.reason_text}”`;
+	return [
+		dayAndClock(event.at),
+		who,
+		what,
+		number,
+		code,
+		text,
 		event.amount === null ? null : formatVnd(Math.abs(event.amount)),
 	]
 		.filter((part): part is string => part !== null && part !== "")
@@ -109,6 +159,8 @@ export function OrderDetailPage() {
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
 	const boardVersion = state.orders.get(id)?.version;
+	// a bill saved, released or matched on another device reaches the board without a new order version (ADR-079)
+	const boardBill = billReloadKey(state.orders.get(id));
 
 	const load = useCallback(async () => {
 		try {
@@ -118,10 +170,10 @@ export function OrderDetailPage() {
 		}
 	}, [client, id]);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the detail is read again when the board sees a new version
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the detail is read again when the board sees a new version or a changed bill
 	useEffect(() => {
 		void load();
-	}, [load, boardVersion]);
+	}, [load, boardVersion, boardBill]);
 	useEffect(() => {
 		rosterNames(client).then((map) =>
 			setNames(new Map([...map, [userId, member.display_name]])),
@@ -173,7 +225,12 @@ export function OrderDetailPage() {
 	// amount of the next one, never for what a gateway is still sending back; with none owed, a manager refunds a
 	// completed order for what it still holds beyond a gateway's pending refund
 	const due = refundOffer(order, manager);
-	const canRefund = due > 0;
+	// the iPOS bill step (ADR-079): its money is iPOS's (refunded there) and iPOS issues its e-invoice
+	const tillStep = hasTillBill(order);
+	const canRefund = due > 0 && !tillStep;
+	const gate = gateOf(order);
+	const gateId = `gate-${order.id}`;
+	const deliveryTop = deliveryCardFirst(order);
 	return (
 		<div
 			className="mx-auto flex max-w-5xl flex-col gap-4"
@@ -202,6 +259,7 @@ export function OrderDetailPage() {
 								{t("member.attached")}
 							</StatusPill>
 						) : null}
+						<TillBillChip order={order} savedToo={false} />
 					</span>
 				</div>
 				<p className="text-sm text-ink-muted">
@@ -214,9 +272,9 @@ export function OrderDetailPage() {
 					</p>
 				)}
 			</section>
-			{order.type === "delivery" ? (
-				<DeliveryCard order={order} now={now} />
-			) : null}
+			{/* Design 1 (ADR-079): before an order of the bill step leaves, its lines and the bill come first and the
+			    delivery card last; once it is on its way the delivery card is back on top, for the door */}
+			{deliveryTop ? <DeliveryCard order={order} now={now} /> : null}
 			<div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 				<div className="flex min-w-0 flex-col gap-4">
 					<section className={`${card} flex flex-col gap-3 p-5`}>
@@ -232,13 +290,16 @@ export function OrderDetailPage() {
 						)}
 						<OrderTotals order={order} />
 					</section>
+					<TillBillCard order={order} onChanged={changed} />
 					{/* the ready preview speaks of a table or the counter: a delivery's customer is told it left instead */}
 					{previewShown(order) && order.type !== "delivery" ? (
 						<CustomerPreview order={order} />
 					) : null}
 					{previewShown(order) ? <TableLine order={order} /> : null}
 				</div>
-				<section className="flex flex-col gap-3">
+				<section
+					className={`flex flex-col gap-3 ${tillStep ? "lg:sticky lg:top-0 lg:self-start" : ""}`}
+				>
 					{order.type === "delivery" && order.status === "ready" ? (
 						<DeliveryActions order={order} onChanged={changed} />
 					) : null}
@@ -246,17 +307,28 @@ export function OrderDetailPage() {
 						<button
 							type="button"
 							className={ACTION_STYLE[next]}
-							disabled={busy}
+							disabled={busy || (next === "complete" && gate === "takeaway")}
 							onClick={() => void run(next)}
+							aria-describedby={
+								next === "complete" && gate === "takeaway" ? gateId : undefined
+							}
 							data-testid={`act-${next}`}
 						>
 							{actionLabel(order, next, t)}
 						</button>
 					)}
+					{next === "complete" && gate === "takeaway" ? (
+						<TillGate
+							order={order}
+							kind="takeaway"
+							id={gateId}
+							onChanged={changed}
+						/>
+					) : null}
 					{next === "complete" && order.payment_status === "unpaid" ? (
 						<PlainNote tone="warning">{t("order.payFirst")}</PlainNote>
 					) : null}
-					{payable(order) ? (
+					{payable(order) && payableNow(order) ? (
 						<button
 							type="button"
 							className={button.inverse}
@@ -314,9 +386,12 @@ export function OrderDetailPage() {
 							{message}
 						</PlainNote>
 					)}
-					<EInvoiceCard order={order} />
+					{tillStep ? null : <EInvoiceCard order={order} />}
 				</section>
 			</div>
+			{order.type === "delivery" && !deliveryTop ? (
+				<DeliveryCard order={order} now={now} />
+			) : null}
 			<section
 				className={`${card} flex flex-col gap-2 p-5`}
 				data-testid="order-log"

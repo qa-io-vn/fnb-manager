@@ -7,6 +7,7 @@ import {
 	outsideLines,
 	type Shift,
 	type ShiftReconciliation,
+	tillDayLines,
 } from "./api";
 
 // counter:unit/shift-reconciliation (Q02 "Đối chiếu", native-till.md 18.4):
@@ -153,6 +154,83 @@ describe("the words", () => {
 			expect(enText.match(/\{\w+\}/g)?.sort(), key).toEqual(
 				viText.match(/\{\w+\}/g)?.sort(),
 			);
+		}
+	});
+});
+
+// counter:unit/till-reconciliation (review fix 7, ADR-079): the money taken for iPOS bills is listed outside the drawer
+// only when there is some (an older answer without it, or none taken, lists nothing: a native store reads as before),
+// never as a drawer line; the day's app orders of the step: waiting for iPOS (count and total), matched (count and
+// net), the money collected for iPOS; none for a day without them (boundary: 0 completed and 0 collected).
+describe("the money taken for iPOS bills (review fix 7)", () => {
+	it("lists it outside the drawer when the person took some, never in the drawer", () => {
+		const value = {
+			...VALUE,
+			not_in_drawer: {
+				...VALUE.not_in_drawer,
+				till: { count: 3, total: 87_000 },
+			},
+		};
+		expect(outsideLines(value).at(-1)).toEqual({
+			key: "till",
+			count: 3,
+			amount: 87_000,
+		});
+		expect(drawerLines(value).map((line) => line.key)).not.toContain("till");
+		expect(drawerLines(value)).toEqual(drawerLines(VALUE));
+	});
+
+	it("lists nothing when none was taken, or the answer has no such line (error guessing)", () => {
+		const none = {
+			...VALUE,
+			not_in_drawer: { ...VALUE.not_in_drawer, till: { count: 0, total: 0 } },
+		};
+		expect(outsideLines(none).map((line) => line.key)).not.toContain("till");
+		expect(outsideLines(VALUE).map((line) => line.key)).not.toContain("till");
+	});
+
+	it("shows the day's app orders waiting for iPOS and matched, and the money collected for iPOS", () => {
+		const till = {
+			completed: 5,
+			waiting_ipos: { count: 2, total: 58_000 },
+			linked: { count: 3, net: 87_000 },
+			collected_for_ipos: 145_000,
+		};
+		expect(tillDayLines({ till_bill: till })).toEqual({
+			waiting: { count: 2, total: 58_000 },
+			linked: { count: 3, net: 87_000 },
+			collected: 145_000,
+		});
+		// money collected for orders not yet completed still shows
+		expect(
+			tillDayLines({ till_bill: { ...till, completed: 0 } })?.collected,
+		).toBe(145_000);
+	});
+
+	it("shows nothing for a day without them, or an answer without the block", () => {
+		expect(
+			tillDayLines({
+				till_bill: {
+					completed: 0,
+					waiting_ipos: { count: 0, total: 0 },
+					linked: { count: 0, net: 0 },
+					collected_for_ipos: 0,
+				},
+			}),
+		).toBeNull();
+		expect(tillDayLines({})).toBeNull();
+	});
+
+	it("has the words of the lines in both languages", () => {
+		for (const catalog of [vi, en] as Record<string, string>[]) {
+			for (const key of [
+				"shift.recon.till",
+				"managerShifts.tillWaiting",
+				"managerShifts.tillLinked",
+				"managerShifts.tillCollected",
+				"managerShifts.tillNote",
+			])
+				expect(catalog[key]).toBeTruthy();
 		}
 	});
 });

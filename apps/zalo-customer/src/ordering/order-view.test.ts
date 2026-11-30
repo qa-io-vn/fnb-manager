@@ -11,6 +11,7 @@ import {
 	orderStage,
 	refusalBacksToCart,
 	refusalKey,
+	takeawayAtCounter,
 	timelineSteps,
 } from "./order-view";
 import { fold, matchesQuery } from "./search";
@@ -84,6 +85,30 @@ describe("the stage of an order", () => {
 	] as const)("%o is %s", (overrides, stage) => {
 		expect(orderStage(order(overrides as Partial<Order>))).toBe(stage);
 	});
+
+	// review fix 1 (ADR-079): a takeaway of a store of the iPOS bill step is made at once and paid when picked up
+	it.each([
+		[{ type: "takeaway", tillBillRequired: true }, "accepted", true],
+		[
+			{ type: "takeaway", tillBillRequired: true, status: "preparing" },
+			"preparing",
+			true,
+		],
+		[{ type: "takeaway", tillBillRequired: false }, "pay_at_counter", false],
+		[{ type: "table", tillBillRequired: true }, "pay_at_counter", false],
+		[
+			{ type: "takeaway", tillBillRequired: true, paymentMethod: "vietqr" },
+			"accepted",
+			false,
+		],
+	] as const)(
+		"%o is %s, paid on pick-up: %s",
+		(overrides, stage, atCounter) => {
+			const one = order(overrides as Partial<Order>);
+			expect(orderStage(one)).toBe(stage);
+			expect(takeawayAtCounter(one)).toBe(atCounter);
+		},
+	);
 
 	it("is finished only when completed or cancelled", () => {
 		expect(isTerminal(order({ status: "completed" }))).toBe(true);

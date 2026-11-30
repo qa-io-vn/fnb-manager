@@ -88,6 +88,7 @@ describe("demo settings", () => {
 			delivery: "off",
 			tables: true,
 			stampCard: true,
+			tillBill: false,
 			points: true,
 			storeInfo: ["phone", "wifi", "seller", "booking"],
 		});
@@ -99,6 +100,9 @@ describe("demo settings", () => {
 		expect(demoSettingsFrom("?tables=0").tables).toBe(true);
 		expect(demoSettingsFrom("?stampcard=off").stampCard).toBe(false);
 		expect(demoSettingsFrom("?stampcard=no").stampCard).toBe(true);
+		// ADR-079: the iPOS bill step with till=ipos only
+		expect(demoSettingsFrom("?till=ipos").tillBill).toBe(true);
+		expect(demoSettingsFrom("?till=native").tillBill).toBe(false);
 		// delivery: three zones with delivery=on, one free zone with delivery=free, none otherwise
 		expect(demoSettingsFrom("?delivery=on").delivery).toBe("zones");
 		expect(demoSettingsFrom("?delivery=free").delivery).toBe("free");

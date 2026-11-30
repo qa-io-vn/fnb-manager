@@ -14,10 +14,27 @@ import { button, field, PlainNote } from "../ui/kit";
 import { useToast } from "../ui/toast";
 import { recordPayment } from "./api";
 import { useBoardOffersVietQr } from "./board-context";
+import { TillPaymentDialog } from "./till-payment-dialog";
 import type { Order } from "./types";
 import { VietQrPanel } from "./vietqr-panel";
 
 type Method = "cash" | "card" | "vietqr";
+
+/**
+ * "Thu tiền": an order of the iPOS bill step (ADR-079) takes its money for iPOS (TillPaymentDialog: no shift, never the
+ * drawer, no VietQR); any other order the native till's way.
+ */
+export function PaymentDialog(props: {
+	readonly order: Order;
+	readonly onClose: () => void;
+	readonly onPaid: (order: Order) => void;
+}) {
+	return props.order.till_bill_required === true ? (
+		<TillPaymentDialog {...props} />
+	) : (
+		<NativePaymentDialog {...props} />
+	);
+}
 
 /**
  * "Thu tiền" (Q01 frames 4 and the card tab): cash with the amount given and the change, or a card taken on the
@@ -26,7 +43,7 @@ type Method = "cash" | "card" | "vietqr";
  * VietQR (its ordering state lists it), a third tab shows the order's QR and waits for the bank: the server marks the
  * order paid when the transfer arrives, and nothing is recorded by hand.
  */
-export function PaymentDialog({
+function NativePaymentDialog({
 	order,
 	onClose,
 	onPaid,

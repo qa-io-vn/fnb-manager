@@ -65,6 +65,7 @@ export function demoOrderingWorld(
 		() => (world.settings.privacy ? DEMO_POLICY_VERSION : null),
 		world.settings.tables,
 		world.settings.stampCard,
+		world.settings.tillBill,
 	);
 	world.extend(ordering);
 	attached.set(world, ordering);

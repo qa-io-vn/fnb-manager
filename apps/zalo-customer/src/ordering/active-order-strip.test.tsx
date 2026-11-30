@@ -62,8 +62,13 @@ describe("the strip above the tabs (C12)", () => {
 		],
 		[{}, "Đơn #012 · Đang pha"],
 		[
-			{ status: "accepted", paymentStatus: "unpaid" },
+			{ type: "table", status: "accepted", paymentStatus: "unpaid" },
 			"Đơn #012 · Mời thanh toán tại quầy",
+		],
+		// an unpaid takeaway accepted is one of a store of the iPOS bill step: made at once, paid on pick-up (ADR-079)
+		[
+			{ status: "accepted", paymentStatus: "unpaid" },
+			"Đơn #012 · Quán đã nhận",
 		],
 		[
 			{ type: "delivery", status: "accepted", paymentStatus: "unpaid" },

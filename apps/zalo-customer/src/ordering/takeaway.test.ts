@@ -13,6 +13,7 @@ import {
 	minutesUntil,
 	nearestFree,
 	orderingOpen,
+	paysAtCounter,
 	pickupPassed,
 	pickupWords,
 	preOrderOpen,
@@ -274,6 +275,65 @@ describe("what the app offers (decision table)", () => {
 			"vietqr",
 		]);
 		expect(takeawayMethods(["counter"])).toEqual([]);
+	});
+
+	// review fix 1 (ADR-079): a store of the iPOS bill step offers payment at the counter only, and takes takeaway paid
+	// at the counter when it is picked up, whatever the build pays online
+	it.each([
+		[false, ["table", "takeaway"], ["counter"], true],
+		[true, ["table", "takeaway"], ["counter"], true],
+		[false, ["table"], ["counter"], false],
+		[false, ["takeaway", "delivery"], [], false],
+		[false, ["takeaway"], ["zalo_checkout"], false],
+	] as const)(
+		"a store of the iPOS bill step, online build %s, types %j, methods %j: takeaway %s",
+		(online, types, methods, offered) => {
+			expect(
+				takeawayOffered(
+					ordering({
+						tillMode: "ipos",
+						tillBill: "required",
+						orderTypes: types,
+						paymentMethods: methods,
+					}),
+					online,
+				),
+			).toBe(offered);
+		},
+	);
+
+	it("books the next opening of a closed store of the iPOS bill step, paid at the counter, in a build without online payment", () => {
+		const closed = ordering({
+			accepting: false,
+			reason: "closed_now",
+			tillMode: "ipos",
+			tillBill: "required",
+			paymentMethods: ["counter"],
+		});
+		expect(preOrderOpen(closed, false)).toBe(true);
+		expect(orderingOpen(closed, "takeaway", false)).toBe(true);
+		// an iPOS store without the step offers nothing (the server says ordering_off)
+		expect(
+			takeawayOffered(
+				ordering({
+					tillMode: "ipos",
+					tillBill: "off",
+					paymentMethods: ["counter"],
+				}),
+				false,
+			),
+		).toBe(false);
+	});
+
+	it("takes a takeaway of the iPOS bill step at the counter only", () => {
+		expect(paysAtCounter({ tillBill: "required" })).toBe(true);
+		expect(paysAtCounter({ tillBill: "off" })).toBe(false);
+		expect(paysAtCounter({})).toBe(false);
+		expect(
+			takeawayMethods(["counter", "zalo_checkout", "vietqr"], true),
+		).toEqual(["counter"]);
+		expect(takeawayMethods(["zalo_checkout"], true)).toEqual([]);
+		expect(takeawayMethods(["counter"], false)).toEqual([]);
 	});
 
 	it("sends the slot refusals back to C17 and nothing else", () => {

@@ -2932,7 +2932,7 @@ returns jsonb
 
 - **Status:** built (step 4).
 - **Who may call:** staff of the payment's store: the member who recorded it within 10 minutes, an owner or manager of the store at any time (`manager_required` otherwise).
-- **Notes:** undoes a cash or card payment recorded by mistake, with a reason (1–200 characters); the order is unpaid again and the undo is logged with who, why and the amount. Refused as data after completion (`order_completed`: refund instead), once a refund exists (`has_refunds`) and for an online payment (`not_voidable`).
+- **Notes:** undoes a cash or card payment recorded by mistake, with a reason (1–200 characters); the order is unpaid again and the undo is logged with who, why and the amount. Refused as data after completion (`order_completed`: refund instead), once a refund exists (`has_refunds`) and for an online payment (`not_voidable`). For an order of the iPOS bill step (section 3.36) it also undoes a transfer settled at the till; the counter's "Bỏ khoản đã thu" on the order's money line calls it, so the order may then be cancelled or its delivery reported as failed.
 
 #### `public.counter_refund`
 
@@ -3713,6 +3713,130 @@ returns jsonb
 
 Owners and managers whose scope holds the store write `delivery_zones` directly under RLS (section 4) and switch delivery on or off with `store_ordering_settings.order_types`. The internal functions are for the server only (no API role): `app.counter_delivery_act` and `app.counter_delivery_shippers` behind the RPCs, `app.delivery_zone_json`, `app.delivery_offered(store)`, `app.customer_delivery_json(store, at)`, `app.delivery_phone(text)`, `app.order_ended_at(order)`, `app.delivery_fee_for(zone, subtotal)`, `app.delivery_contact_json(order, for, at)`, `app.order_delivery_json(order, for, at)`, `app.delivery_failure_reasons()`, the purge `app.purge_delivery_contacts(at, limit)` (pg_cron `delivery-contacts-purge`, hourly) and the trigger `app.blank_delivery_contacts_of_login()`; `app.delivery_area_names_valid(names)` is the zones' CHECK.
 
+### 3.36 The iPOS bill step (ADR-079)
+
+At a store whose till is iPOS, the Mini App's orders are made at the counter and rung up on iPOS: staff close the bill there at once (a method such as "Thu khi giao", so the nightly sync receives it), type its number here with an optional photo, and only then may the order leave ([decisions.md ADR-079](decisions.md#adr-079--the-ipos-bill-step-app-orders-of-an-ipos-store-are-rung-up-on-ipos-leave-with-a-saved-bill-and-earn-on-the-phone-programme-once), [deep-dives/online-ordering.md](deep-dives/online-ordering.md#8a-the-ipos-bill-step-as-built-2026-12-01)). Built in migrations `till_bill_step`, `till_money` and `till_bill_reconcile` (20261201100000 to 20261201120000), with the review's fixes in `till_bill_review_fixes` (20261201130000); pgTAP `330` to `336`. The step changes these answers of sections 3.27 to 3.35:
+
+- **`customer_menu`, `customer_menu_version`, `customer_check_cart`**: a store whose `till_mode` is `ipos` with `store_ordering_settings.till_bill = 'required'` takes orders like a native one. The ordering state answers `till_bill` (`off` | `required`) and, for such a store, `payment_methods` holds `counter` only.
+- **`customer_place_order`**: at a store of the step every type is paid at the counter or the door (`payment: "counter"`, takeaway included, paid at the till when picked up); `zalo_checkout` and `vietqr` are `payment_not_allowed`. The order answers `till_bill_required: true`; the customer never reads the bill. The order is written under the store's rule at the moment of the insert: should an owner switch the step off (or the till to native) while it is being placed, an app order at a store whose till is iPOS without the step, or a takeaway paid at the counter at a native store, is refused at the insert (`55000`; placing again then answers the ordering state's refusal), never written as a native order.
+- **`customer_order`** answers `stamps` for an order of the step: `{card: "phone", member, state, stamps}`, `state` `not_member`, `waiting` (until the order completes with its bill), `pending` (the bill's total differs: a manager decides), `held` (the nightly match flagged the bill), `credited`, `reversed` or `none`; null for any other order. The customer's timeline never shows the bill's steps (kind `till`).
+- **The counter's order JSON** (`counter_board`, `counter_order`, every counter answer) carries `till_bill_required` and `till_bill`: null without the step, else `{required, state: "missing" | "saved" | "later", id, version (0 before the first save), bill_no, bill_total, order_total, difference, difference_reason, difference_note, photo (attached: true or false, never the path), captured_by, captured_by_name, captured_at, edited_by, edited_by_name, edited_at, later: {by, by_name, at, reason} | null, editable_until (the end of the business day), staff_may_edit, match_state, stamps}`. `counter_board` counts `till_bill_missing` (open orders of the step without a saved number, released ones included). Every write of a bill (a save or an edit, "Nhập sau", a manager's fix or check, a match that changes its state or invoice) moves the order's change cursor, so `counter_board` sends the order again, with its bill, to every counter polling the store; the order's `version` is kept. The counter's timeline shows the bill's steps as events of kind `till` (`till_bill_saved`, `till_bill_edited`, `till_bill_later`, `till_bill_fixed`, `till_bill_checked`, `till_bill_matched`, `till_bill_flagged`, `till_bill_stamps_confirmed`, `till_bill_stamps_reversed`; from the old number to the new, the bill's total, the reason or the match state).
+- **`counter_order_act`**: `complete` of an order of the step is refused `till_bill_required` until its bill is saved or released; `start` takes an unpaid takeaway of the step; `cancel` is refused `till_payment_recorded` while money is recorded for iPOS. "Xong" (`done`) is never blocked.
+- **`counter_delivery_act`**: `out_for_delivery` of an order of the step is refused `till_bill_required` until its bill is saved or released; `delivery_failed` is refused `till_payment_recorded` while money is recorded for iPOS (undo it with `counter_void_payment` first; the bill is voided on iPOS).
+- **`counter_record_payment`**: for an order of the step, "Đã thu" takes `cash`, `card` or `transfer` (to the shop's own account), the order's full total, with no shift; it is recorded with `settled_in: "till"` and is never in a drawer. `transfer` for any other order is `22023`. `counter_void_payment` undoes a transfer settled at the till like cash.
+- **`counter_refund`** refuses an order of the step `settled_at_till` (its money is refunded on iPOS); the counter's VietQR and the customer's online payment (`checkout-order`, `checkout_begin`) refuse it `settled_at_till`.
+- **`staff_shift_reconciliation`** counts only the app's money in the drawer and lists the money the person recorded for iPOS bills as `not_in_drawer.till {count, total}`; the clock-out's expected cash leaves it out.
+- **`manager_day_reconciliation`** never counts an order of the step as revenue and answers `till_bill {completed, waiting_ipos {count, total}, linked {count, net}, collected_for_ipos}`: the completed orders whose iPOS invoice the sync has not linked yet ("chờ iPOS"), those it linked with the iPOS net, and the money recorded for iPOS.
+- **E-invoices**: an order of the step gets none from the app (iPOS issues it): `counter_order_einvoice` answers `state: "till"`, a company invoice (`customer_request_invoice`, `counter_request_invoice`, `customer_invoice_status`) is `invoice_by_till`.
+- **Loyalty**: `app.reconcile_loyalty`, run after every sync, first runs `app.reconcile_order_bills` for the dates of its range that hold a bill (and adds `till_bills_matched`, `till_bills_flagged`, `till_bills_pending`, `till_bills_checked` to its counts then, also for a tenant without a running programme); an invoice linked to an app order's bill answers `already_earned` on paths A to D.
+
+#### `public.set_store_till_bill`
+
+```sql
+public.set_store_till_bill(p_store uuid, p_mode text, p_source text DEFAULT NULL::text)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_step`); no screen yet.
+- **Who may call:** an owner with every store (`42501` otherwise, the same for an unknown store).
+- **Bad input:** a mode other than `off` or `required`, a source over 60 characters or on several lines, or `required` for a native store is `22023`.
+- **Notes:** switches the bill step of a store whose till is iPOS; `p_source` names the iPOS order source staff choose for app orders (null for any). Creates the settings row when there is none. Orders already placed keep the step they were placed under. Answers `{store_id, till_mode, till_bill, till_source, ordering_enabled}`. `set_store_till_mode` to `native` turns the step off.
+
+#### `public.counter_save_till_bill`
+
+```sql
+public.counter_save_till_bill(p_order uuid, p_bill_no text, p_total numeric, p_reason text DEFAULT NULL::text, p_note text DEFAULT NULL::text, p_photo jsonb DEFAULT NULL::jsonb, p_expected_version integer DEFAULT 0)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_step`); "Lưu hóa đơn" and "Sửa" on the counter's bill card.
+- **Who may call:** an owner, manager or staff member whose scope holds the order's store (`42501` otherwise, the same for an unknown order). Staff save and edit until the end of the order's business day (`editable_until`), then only owners and managers (`manager_required`).
+- **Bad input (`22023`):** a number that is not 1 to 20 digits or is zeros only; a total that is not a whole number of đồng from 0 to 100,000,000; a reason other than `ipos_price_stale`, `wrong_items`, `other`; a negative version; a photo that is not `{path, hash}` (the hash a lower-case hex SHA-256, the path at most 300 characters) or `{remove: true}`.
+- **Notes:** the number as printed (leading zeros kept; matched without them). Within 1.000đ of the order's total no reason is needed and any reason or note sent is dropped; above it `reason_required`, then `note_required` (1 to 120 characters on one line without a phone number, else `note_invalid`), both answered with `difference`. `p_photo` null keeps the current photo; `{path, hash}` names an object uploaded to the place `counter_till_bill_photo_path` gave (`photo_missing` for another path or no object); `{remove: true}` detaches it. Idempotent: the same values again answer `saved` with `replayed: true`; otherwise `p_expected_version` must be the bill's version (0 before the first save) or the answer is `conflict` with the current bill. Other refusals: `not_till_bill`, `order_closed` (cancelled, failed), `bill_no_taken` (another order of the store's business day holds the number; with `taken_by {order_id, display_no, type}`), `bill_earned_elsewhere` (the order's stamps stand and another earn already holds the corrected number: a capture of the phone programme on its key or invoice, or a phone path's earn of its invoice; one sale earns once). Every save and edit is logged with the values before and after. A bill saved after the order completed (released with "Nhập sau") earns the order's stamps then; the match runs against the data already synced. Answers `{state: "saved" | "refused" | "conflict", refusal, replayed, bill, order}`.
+
+#### `public.counter_till_bill_photo_path`
+
+```sql
+public.counter_till_bill_photo_path(p_order uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_step`); "Chụp bill".
+- **Who may call:** an owner, manager or staff member whose scope holds the order's store (`42501` otherwise, the same for an unknown order).
+- **Notes:** `{state: "ok", photo: {bucket: "ops-<brand key>", path: "<tenant>/<store>/till-bill/<order>/<32 hex>.jpg", content_type: "image/jpeg", max_bytes: 1048576}}`, a fresh name each time; the counter uploads the JPEG there (`storage.from(bucket).upload(path, file)`), whose policy lets staff of the store write while the order is not cancelled, failed or awaiting an online payment, and sends `{path, hash}` with the save. Refusals `not_till_bill`, `order_closed`. Owners and managers of the store read the photo through a short signed link (`manager_till_bill_photo`); staff never read it back. The retention job deletes it after 30 days.
+
+#### `public.counter_till_bill_later`
+
+```sql
+public.counter_till_bill_later(p_order uuid, p_reason text)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_step`); "Nhập sau".
+- **Who may call:** members of the order's store (`42501` otherwise, the same for an unknown order); staff are refused `manager_required`: only an owner or manager of the store releases.
+- **Bad input:** a reason that is not 1 to 200 characters on one line without a phone number is `22023`.
+- **Notes:** lets an order of the step leave without its bill (iPOS down, a queue at the till), before it left (accepted, preparing, ready or serving; `order_closed` otherwise). The order keeps the chip "Chưa nhập iPOS" until a number is saved; the nightly match lists it `missing` if none ever is. A second call is a replay; `bill_saved` when a number is saved; `not_till_bill`. Logged. Answers `{state: "released" | "refused", refusal, replayed, bill, order}`.
+
+#### `public.manager_till_bill_queue`
+
+```sql
+public.manager_till_bill_queue(p_store uuid, p_state text DEFAULT 'open'::text)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_reconcile`); Quản lý → "Hóa đơn cần đối chiếu".
+- **Who may call:** an owner or manager whose scope holds the store (`42501` otherwise).
+- **Bad input:** a state other than `open`, `checked`, `matched`, `pending`, `all` is `22023`.
+- **Notes:** `{store_id, state, counts: {open, checked, matched, pending}, last_sync_at, items}`: `open` ("Cần xem", the badge) holds `not_found`, `amount_differs`, `voided`, `missing`, `not_voided` and `earned_elsewhere` (the order's stamps stand and another earn holds the same bill); `checked` ("Đã kiểm tra"); `matched` ("Khớp"). At most 200 items, newest business day first, each `{id, version, business_date, order: {id, display_no, type, status, placed_at, out_for_delivery_at, completed_at, total}, bill_no, bill_total, order_total, difference_reason, difference_note, photo, photo_removed, captured: {by, name, at} | null, edited, later (with reason), match_state, checked_state, matched_at, checked: {by, name, at, note} | null, invoice: {id, receipt_no, net_amount, status, sold_at, difference} | null, stamps}`. `last_sync_at` is the last successful sync of the store's POS account.
+
+#### `public.manager_till_bill_candidates`
+
+```sql
+public.manager_till_bill_candidates(p_bill uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_reconcile`); "Gợi ý từ dữ liệu iPOS" in "Sửa số hóa đơn".
+- **Who may call:** an owner or manager of the bill's store (`42501` otherwise, the same for an unknown bill).
+- **Notes:** `{bill, window: {from, to}, source, candidates: [{invoice_id, receipt_no, sold_at, net_amount, source_name, linked_here, earned_elsewhere}]}` (`earned_elsewhere`: another earn already holds that invoice or its number, which the fix refuses while the order's stamps stand): the synced invoices of the store sold from 5 minutes before the order was placed to 40 minutes after it left (or was made), completed or edited, with a receipt number, a net within 1.000đ of the order's total, of the store's iPOS source for app orders when one is set, not linked to another bill; nearest in time first, at most 10. Read from data already synced, never from iPOS.
+
+#### `public.manager_fix_till_bill`
+
+```sql
+public.manager_fix_till_bill(p_bill uuid, p_bill_no text, p_expected_version integer)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_reconcile`); "Lưu số mới".
+- **Who may call:** an owner or manager of the bill's store (`42501` otherwise, the same for an unknown bill).
+- **Bad input:** a malformed number (as for the save) or a missing or zero version is `22023`.
+- **Notes:** gives the bill its right number, also a bill released with "Nhập sau" (its total then the order's); the match runs again at once against the data already synced; a completed order without stamps yet earns them. Logged with the old and the new number. The same number again is a replay; another version `conflict`; `bill_no_taken` (with `taken_by`); `bill_earned_elsewhere` (as for the save: "Đã kiểm tra" may take the order's stamps back first). Answers `{state: "fixed" | "refused" | "conflict", refusal, replayed, bill}` (`bill` as in the queue).
+
+#### `public.manager_check_till_bill`
+
+```sql
+public.manager_check_till_bill(p_bill uuid, p_note text, p_stamps text DEFAULT NULL::text, p_expected_version integer DEFAULT NULL::integer)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_reconcile`); "Đã kiểm tra".
+- **Who may call:** an owner or manager of the bill's store (`42501` otherwise, the same for an unknown bill).
+- **Bad input (`22023`):** a note that is not 1 to 200 characters on one line without a phone number; `p_stamps` other than `confirm`, `reverse` or null; a missing or zero version.
+- **Notes:** marks a flagged bill (`not_found`, `amount_differs`, `voided`, `missing`, `not_voided`, `earned_elsewhere`) checked with the note; it stays checked while the nightly match finds the same problem, another outcome reopens it. `p_stamps`: `confirm` credits stamps held or pending (`own_bill` for a manager who typed the bill, an owner may; `stamps_reversed` when they were reversed); `reverse` claws back what was earned (or rejects the capture); null leaves them. The same note again is a replay; another version `conflict`; `already_checked`, `nothing_to_check` (pending or matched), `no_stamps`. Logged. Answers `{state: "checked" | "refused" | "conflict", refusal, replayed, bill}`.
+
+#### `public.manager_till_bill_photo`
+
+```sql
+public.manager_till_bill_photo(p_bill uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `till_bill_reconcile`); the photo in "Sửa số hóa đơn".
+- **Who may call:** an owner or manager of the bill's store (`42501` otherwise, the same for an unknown bill).
+- **Notes:** `{state: "ok", photo: {bucket, path, hash, signed_seconds: 60}}`; the counter asks Storage for a signed link of 60 seconds (the bucket's policy lets only the owners and managers of the order's store read it). Refusals `no_photo`, `photo_removed` (deleted after 30 days). The path is never in a log, an alert, a report or an export.
+
+The internal functions are for the server only (no API role): `app.ordering_live(settings)`, `app.store_till_bill_required(store)`, `app.store_runs_orders(store)`, the trigger `app.orders_till_bill_flag()`, `app.till_bill_tolerance()`, `app.till_bill_no_valid(text)` and `app.till_bill_text_ok(text, max)` (also the table's CHECK helpers), `app.till_bill_day_end(store, date)`, `app.till_bill_released(order)`, `app.till_bill_values(bill)`, `app.till_bill_log(...)`, `app.till_bill_json(order, at)`, `app.till_bill_stamps_json(order)`, `app.till_bill_credit(order, actor, at)`, `app.till_bill_day_synced(store, date)`, `app.till_bill_match(bill, at)`, `app.till_bill_photo_name(order)`, `app.till_bill_bucket(order)`, `app.till_bill_problem_states()`, `app.till_bill_for_manager(bill, lock)`, `app.till_bill_item_json(bill, at)`, `app.reconcile_order_bills_range(tenant, from, to, at)` and the append-only triggers `app.keep_till_bill_events()` and `app.refuse_till_bill_events_truncate()`; `app.reconcile_order_bills(tenant, date, at)` is the service role's.
+
 ## 4. Tables and views
 
 Every table in `public` has RLS enabled, and `anon` holds no privilege on any table or view. `authenticated` reads through the policies below, which [`schema.md`](schema.md#row-level-security) defines exactly. A future table created by a migration starts read-only for `authenticated` and invisible to `anon` (default privileges), but it still needs RLS and its policies: `supabase/tests/03_rls_enabled.sql` fails on a `public` table without RLS and pins the table count and the tables that carry write policies. "Data roles" are `owner`, `manager`, `staff` and `viewer`. "In scope" means a store within the member's store scope.
@@ -3907,6 +4031,8 @@ Built locally (migration `native_catalogue`, pgTAP `260` and `261`); empty until
 | `customer_favourites` | the menu items a customer's Zalo login starred, at most 50 (C19) | nobody (no grant): the customer through `customer_favourites` | none (`customer_set_favourite`) | none |
 | `customer_feedback` | what a customer's Zalo login told a store (C18): the text, an optional rating and order, the state, the store's answer | nobody (no grant): owners and managers of the store through `manager_feedback`, the customer through `customer_my_feedback` | none (`customer_send_feedback`, `manager_read_feedback`, `manager_answer_feedback`) | none |
 | `delivery_zones` | a store's delivery zones (ADR-078): name, the areas the owner typed, fee (0 for free delivery), `free_from`, `min_order`, `eta_minutes`, active and order; never deleted, switched off | owners, managers, staff and viewers, stores in scope; customers through `customer_menu` (active zones only) | owners and managers in scope (every column but the keys and the authors) | the counter's Quản lý → Giao hàng |
+| `order_till_bills` | the iPOS bill of an order of the bill step (ADR-079): the number as printed and its key, the bill's and the order's totals, the reason and note of a difference, the photo's path and hash, who saved, edited or released it, the synced invoice it matched, the match state and the manager's check | owners and managers, stores in scope | none (`counter_save_till_bill`, `counter_till_bill_later`, the managers' functions, the nightly match) | none |
+| `order_till_bill_events` | the append-only audit of every bill: each save, edit, release, fix, check, match and stamps decision with who, when and the values before and after (never the photo's path) | owners and managers, stores in scope | none | none |
 
 ## 5. Edge Function endpoints
 

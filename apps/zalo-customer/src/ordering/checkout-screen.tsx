@@ -63,6 +63,7 @@ import {
 	type Fulfilment,
 	orderingOpen,
 	type PickupChoice,
+	paysAtCounter,
 	relativeDay,
 	slotRefusal,
 	takeawayMethods,
@@ -398,12 +399,22 @@ export function CheckoutScreen() {
 			: menu.status === "ready"
 				? menu.data.ordering.paymentMethods
 				: [];
-	// a takeaway is prepaid: only the online ways, the first one the store offers chosen unless the customer chose
-	const ways = METHODS.filter(
-		({ method: way }) => !forTakeaway || takeawayMethods([way]).length > 0,
+	// a store of the iPOS bill step (ADR-079) is paid at the counter: a takeaway there is paid when it is picked up
+	const atCounter = paysAtCounter(
+		check.status === "ready"
+			? check.check.ordering
+			: menu.status === "ready"
+				? menu.data.ordering
+				: {},
 	);
-	const firstOnline =
-		takeawayMethods(offered).find((way) =>
+	// a takeaway is prepaid elsewhere: only the online ways, the first one the store offers chosen unless the customer
+	// chose; at a store of the step the counter only
+	const ways = METHODS.filter(
+		({ method: way }) =>
+			!forTakeaway || takeawayMethods([way], atCounter).length > 0,
+	);
+	const firstTakeaway =
+		takeawayMethods(offered, atCounter).find((way) =>
 			methodSelectable(way, offered, ONLINE_PAYMENT_ENABLED),
 		) ?? null;
 	// a way that stops being offered falls back to the counter (to the first online way for a takeaway); a delivery is
@@ -411,10 +422,11 @@ export function CheckoutScreen() {
 	const method: PaymentMethod | null = forDelivery
 		? "counter"
 		: forTakeaway
-			? chosen !== "counter" &&
+			? !atCounter &&
+				chosen !== "counter" &&
 				methodSelectable(chosen, offered, ONLINE_PAYMENT_ENABLED)
 				? chosen
-				: firstOnline
+				: firstTakeaway
 			: methodSelectable(chosen, offered, ONLINE_PAYMENT_ENABLED)
 				? chosen
 				: "counter";
@@ -983,7 +995,13 @@ export function CheckoutScreen() {
 										<span className="text-[15px] font-bold text-ink">
 											{t(title)}
 										</span>
-										<span className="text-[13px] text-ink-muted">{t(sub)}</span>
+										<span className="text-[13px] text-ink-muted">
+											{t(
+												way === "counter" && forTakeaway
+													? "checkout.counterSubTakeaway"
+													: sub,
+											)}
+										</span>
 										{ready ? null : (
 											<span
 												id={`${id}-note`}
@@ -997,7 +1015,14 @@ export function CheckoutScreen() {
 								</label>
 							);
 						})}
-						{forTakeaway ? (
+						{forTakeaway && atCounter ? (
+							<p
+								className="rounded-card bg-surface-sunken px-4 py-3 text-[13px] text-ink"
+								data-testid="checkout-takeaway-at-counter"
+							>
+								{t("checkout.takeawayAtCounter")}
+							</p>
+						) : forTakeaway ? (
 							<p
 								className="rounded-card bg-surface-sunken px-4 py-3 text-[13px] text-ink"
 								data-testid="checkout-takeaway-prepaid"
@@ -1155,7 +1180,11 @@ export function CheckoutScreen() {
 						t("checkout.sending")
 					) : (
 						<>
-							{t(forTakeaway ? "checkout.submitTakeaway" : "checkout.submit")}
+							{t(
+								forTakeaway && !atCounter
+									? "checkout.submitTakeaway"
+									: "checkout.submit",
+							)}
 							{total === null ? null : (
 								<>
 									<span aria-hidden="true">·</span>

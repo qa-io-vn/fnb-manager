@@ -1,6 +1,7 @@
 import { useI18n } from "@fnb/zalo-mini/i18n";
 import { StatusPill } from "@fnb/zalo-mini/ui-kit";
 import { Link } from "react-router-dom";
+import { useBoard } from "../orders/board-context";
 import { card, PageTitle } from "../ui/kit";
 import { useEInvoiceAttention } from "./einvoices-page";
 import { FEEDBACK_PATH, newCount } from "./feedback";
@@ -13,6 +14,8 @@ import {
 import { unreadCount } from "./requests";
 import { useInbox } from "./requests-page";
 import { STORE_INFO_PATH } from "./store-info";
+import { TILL_BILLS_PATH } from "./till-bills";
+import { useOpenTillBills } from "./till-bills-page";
 
 export const MANAGER_SECTIONS = [
 	{ to: "/quan-ly/tong-quan", key: "overview" },
@@ -24,6 +27,7 @@ export const MANAGER_SECTIONS = [
 	{ to: "/quan-ly/ca-lam", key: "shifts" },
 	{ to: "/quan-ly/hoa-don-dien-tu", key: "einvoices" },
 	{ to: PAYMENT_EXCEPTIONS_PATH, key: "paymentExceptions" },
+	{ to: TILL_BILLS_PATH, key: "tillBills" },
 	{ to: STORE_INFO_PATH, key: "storeInfo" },
 	{ to: "/quan-ly/ma-qr", key: "qr" },
 ] as const;
@@ -32,7 +36,8 @@ export const MANAGER_SECTIONS = [
  * Quản lý: the manager's sections, on the tablet and on the phone; the inbox says how many are unread (M01: the new
  * requests nobody opened and the customers' acceptances nobody saw), the e-invoices how many failed (ADR-069) and the
  * money a provider reported that the server did not apply how much waits for a manager (ADR-068) and the customers'
- * feedback how many nobody opened yet (C18, ADR-076).
+ * feedback how many nobody opened yet (C18, ADR-076); at a store whose till is iPOS, the bills the nightly match could
+ * not match how many wait (ADR-079).
  */
 export function ManagerHome() {
 	const { t } = useI18n();
@@ -40,11 +45,17 @@ export function ManagerHome() {
 	const failing = useEInvoiceAttention(true);
 	const held = useOpenPaymentExceptions(true);
 	const fresh = newCount(useFeedback().data);
+	// the iPOS bill step (ADR-079): its list is offered at a store whose till is iPOS
+	const { state } = useBoard();
+	const ipos = state.ordering?.till_mode === "ipos";
+	const tillBills = useOpenTillBills(ipos);
 	return (
 		<div className="mx-auto flex max-w-5xl flex-col gap-4">
 			<PageTitle>{t("nav.manager")}</PageTitle>
 			<ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-				{MANAGER_SECTIONS.map((section) => (
+				{MANAGER_SECTIONS.filter(
+					(section) => section.key !== "tillBills" || ipos,
+				).map((section) => (
 					<li key={section.key}>
 						<Link
 							to={section.to}
@@ -69,6 +80,11 @@ export function ManagerHome() {
 										testId="manager-einvoices-failing"
 									>
 										{t("einvoices.failingBadge", { count: failing })}
+									</StatusPill>
+								) : null}
+								{section.key === "tillBills" && tillBills > 0 ? (
+									<StatusPill tone="warning" testId="manager-tillBills-open">
+										{t("tillBills.openBadge", { count: tillBills })}
 									</StatusPill>
 								) : null}
 								{section.key === "paymentExceptions" && held > 0 ? (

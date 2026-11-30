@@ -33,6 +33,8 @@ export interface InvoiceOrder {
 	readonly status: string;
 	readonly paidAt: string | null;
 	readonly total: number;
+	/** an order of the iPOS bill step (ADR-079): the shop's iPOS till issues its invoices, never this platform */
+	readonly tillBill?: unknown;
 }
 
 /** The till's side of e-invoices, for tests. */
@@ -182,6 +184,7 @@ export function createInvoiceWorld(options: {
 				};
 
 	const pillState = (order: InvoiceOrder): EInvoicePillState => {
+		if (order.tillBill != null) return "till";
 		const sale = documents.get(order.id);
 		const request = requests.get(order.id);
 		const live =
@@ -232,6 +235,7 @@ export function createInvoiceWorld(options: {
 	// app.einvoice_request_refusal, in its order
 	const refusalOf = (order: InvoiceOrder): string | null => {
 		if (requests.has(order.id)) return "already_requested";
+		if (order.tillBill != null) return "invoice_by_till";
 		if (!on) return "einvoice_off";
 		if (order.paymentStatus === "unpaid" || order.paidAt === null)
 			return "not_paid";
@@ -505,7 +509,8 @@ export function createInvoiceWorld(options: {
 			}
 		},
 		paid(order) {
-			if (!on || documents.has(order.id)) return;
+			// an order of the iPOS bill step writes no e-invoice here: iPOS issues it (one sale, one invoice)
+			if (!on || documents.has(order.id) || order.tillBill != null) return;
 			documents.set(order.id, {
 				id: nextId("55555555"),
 				kind: "sale",

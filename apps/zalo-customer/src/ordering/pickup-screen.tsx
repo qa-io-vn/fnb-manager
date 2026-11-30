@@ -17,6 +17,7 @@ import {
 	minutesUntil,
 	nearestFree,
 	type PickupChoice,
+	paysAtCounter,
 	pickupWords,
 	relativeDay,
 	shownSlots,
@@ -450,12 +451,24 @@ export function PickupScreen() {
 						) : null}
 					</div>
 				)}
-				<p
-					className="rounded-card bg-surface-sunken px-4 py-3 text-[13px] text-ink"
-					data-testid="pickup-prepay"
-				>
-					<b>{t("pickup.prepay")}</b> {t("pickup.prepayBody")}
-				</p>
+				{/* a store of the iPOS bill step (ADR-079): the takeaway is paid at the counter when it is picked up */}
+				{menu.status === "ready" && paysAtCounter(menu.data.ordering) ? (
+					<p
+						className="rounded-card bg-surface-sunken px-4 py-3 text-[13px] text-ink"
+						data-testid="pickup-prepay"
+						data-pay="counter"
+					>
+						<b>{t("pickup.payAtCounter")}</b> {t("pickup.payAtCounterBody")}
+					</p>
+				) : (
+					<p
+						className="rounded-card bg-surface-sunken px-4 py-3 text-[13px] text-ink"
+						data-testid="pickup-prepay"
+						data-pay="online"
+					>
+						<b>{t("pickup.prepay")}</b> {t("pickup.prepayBody")}
+					</p>
+				)}
 				{saveFailed ? (
 					<Problem testId="pickup-save-failed">
 						{t("pickup.changeFailed")}

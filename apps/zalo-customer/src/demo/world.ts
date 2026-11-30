@@ -167,6 +167,11 @@ export interface DemoSettings {
 	 */
 	readonly stampCard: boolean;
 	/**
+	 * ADR-079: store mau-1's till is iPOS with the bill step (`?till=ipos`): its app orders are paid at the counter or the
+	 * door, rung up on iPOS by the shop, and earn on the phone programme once delivered and the bill matches
+	 */
+	readonly tillBill: boolean;
+	/**
 	 * C5: the programme gives points besides stamps (the default); `?points=off` for a stamps-only programme
 	 * (points_enabled false, as points_per_unit 0 answers), whose screens never speak of points
 	 */
@@ -244,6 +249,7 @@ export const DEMO_DEFAULTS: DemoSettings = {
 	delivery: "off",
 	tables: true,
 	stampCard: true,
+	tillBill: false,
 	points: true,
 	storeInfo: DEMO_STORE_INFO_DEFAULT,
 };
@@ -318,6 +324,7 @@ export function demoSettingsFrom(search: string): DemoSettings {
 					: "off",
 		tables: params.get("tables") !== "none",
 		stampCard: params.get("stampcard") !== "off",
+		tillBill: params.get("till") === "ipos",
 		points: params.get("points") !== "off",
 		storeInfo:
 			params.get("info") === null

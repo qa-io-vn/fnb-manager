@@ -195,6 +195,10 @@ describe("C18-U the screen's rules", () => {
 		expect(
 			invoiceEntry(known({ eligible: false, refusal: "window_passed" })),
 		).toEqual({ kind: "late" });
+		// review fix 5 (ADR-079): the shop's iPOS till issues the invoice of an order rung up there
+		expect(
+			invoiceEntry(known({ eligible: false, refusal: "invoice_by_till" })),
+		).toEqual({ kind: "till" });
 		for (const refusal of [
 			"einvoice_off",
 			"not_paid",

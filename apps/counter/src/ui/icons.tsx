@@ -193,3 +193,27 @@ export const MapPinIcon = (p: P) => (
 		<circle cx="12" cy="10" r="2.5" />
 	</Icon>
 );
+/** the iPOS bill's photo (ADR-079) */
+export const CameraIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+		<circle cx="12" cy="13" r="3.5" />
+	</Icon>
+);
+export const CashIcon = (p: P) => (
+	<Icon {...p}>
+		<rect x="3" y="6.5" width="18" height="11" rx="1.5" />
+		<circle cx="12" cy="12" r="2.5" />
+		<path d="M6.5 9.5v5M17.5 9.5v5" />
+	</Icon>
+);
+export const BankIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M3.5 9.5L12 4.5l8.5 5M5 10v7M9.5 10v7M14.5 10v7M19 10v7M3.5 19.5h17" />
+	</Icon>
+);
+export const StarIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z" />
+	</Icon>
+);

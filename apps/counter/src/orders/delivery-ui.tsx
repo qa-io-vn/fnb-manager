@@ -43,6 +43,8 @@ import {
 	phoneWords,
 	telHref,
 } from "./delivery";
+import { TillGate } from "./till-bill-ui";
+import { gateOf, hasTillBill, tillPaymentToUndo } from "./till-bill-view";
 import type { ActAnswer, DeliveryFailureReason, Order } from "./types";
 
 // The counter's delivery screens (ADR-078), drawn for the tablet and for a staff member's phone at the door: the zone
@@ -366,8 +368,11 @@ export function DeliveryActions({
 	const [message, setMessage] = useState<string | null>(null);
 	const [dialog, setDialog] = useState<"shipper" | "failed" | null>(null);
 	const payFirstId = useId();
+	const gateId = useId();
 	const step = deliveryStep(order);
 	if (step === null && !deliveryFailable(order)) return null;
+	// the iPOS bill step (ADR-079): "Bắt đầu giao" waits for the saved bill (or a manager's "Nhập sau")
+	const gated = step === "out_for_delivery" && gateOf(order) === "delivery";
 	// "Đã giao" once the money is taken (whole, or partly refunded since); why not, in words, otherwise
 	const blocked = step === "delivered" && !deliverable(order);
 	const why =
@@ -411,17 +416,27 @@ export function DeliveryActions({
 					<button
 						type="button"
 						className={button.primary}
-						disabled={busy}
+						disabled={busy || gated}
 						onClick={() => void run("out_for_delivery")}
+						aria-describedby={gated ? gateId : undefined}
 						data-testid="act-out_for_delivery"
 					>
 						<ScooterIcon />
 						{t("delivery.start")}
 					</button>
+					{gated ? (
+						<TillGate
+							order={order}
+							kind="delivery"
+							id={gateId}
+							onChanged={onChanged}
+						/>
+					) : null}
 					<button
 						type="button"
 						className={button.secondary}
-						disabled={busy}
+						disabled={busy || gated}
+						aria-describedby={gated ? gateId : undefined}
 						onClick={() => setDialog("shipper")}
 						data-testid="pick-shipper"
 					>
@@ -673,7 +688,13 @@ export function DeliveryFailedDialog({
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
 	// what the order still holds: the due refund the failure opens, going back the way it was paid
-	const held = moneyHeld(seen);
+	// money taken for an iPOS bill (ADR-079) is never refunded here: the server refuses the failure until it is undone
+	// ("Bỏ khoản đã thu" on the order), and a bill already saved is voided on iPOS
+	const till = hasTillBill(seen);
+	const held = till ? 0 : moneyHeld(seen);
+	const tillPaid = till ? tillPaymentToUndo(seen) : null;
+	const tillBillNo =
+		till && seen.till_bill?.state === "saved" ? seen.till_bill.bill_no : null;
 	const amount = formatVnd(held);
 	const method = refundMethod(seen);
 	const check = checkFailureReason(reason, text);
@@ -766,7 +787,8 @@ export function DeliveryFailedDialog({
 					<button
 						type="button"
 						className={button.destructive}
-						disabled={reason === null || busy}
+						disabled={reason === null || busy || tillPaid !== null}
+						aria-describedby={tillPaid === null ? undefined : `${id}-till-paid`}
 						onClick={() => void submit()}
 						data-testid="delivery-failed-submit"
 					>
@@ -873,6 +895,25 @@ export function DeliveryFailedDialog({
 						</p>
 					</section>
 				) : null}
+				{tillPaid === null ? null : (
+					<p
+						id={`${id}-till-paid`}
+						className="rounded-card-xl bg-warning-soft px-4 py-3 text-body font-bold"
+						data-testid="delivery-failed-till-paid"
+					>
+						{t("delivery.failTillPaid", {
+							amount: formatVnd(tillPaid.amount),
+						})}
+					</p>
+				)}
+				{tillBillNo === null ? null : (
+					<p
+						className="rounded-card-xl bg-warning-soft px-4 py-3 text-body"
+						data-testid="delivery-failed-till-bill"
+					>
+						{t("delivery.failTillBill", { billNo: tillBillNo })}
+					</p>
+				)}
 				<p className="text-sm text-ink-muted">
 					{t("delivery.failAudit", { name: member.display_name })}
 				</p>

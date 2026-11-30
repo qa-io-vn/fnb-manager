@@ -119,8 +119,13 @@ describe("the open order's lines on the basket bar", () => {
 	it.each([
 		[{}, ["Đơn #012", "Đang pha"]],
 		[
-			{ status: "accepted", paymentStatus: "unpaid" },
+			{ type: "table", status: "accepted", paymentStatus: "unpaid" },
 			["Đơn #012", "Mời thanh toán tại quầy"],
+		],
+		// a takeaway of the iPOS bill step: made at once, paid on pick-up (ADR-079)
+		[
+			{ status: "accepted", paymentStatus: "unpaid" },
+			["Đơn #012", "Quán đã nhận"],
 		],
 		[
 			{ type: "delivery", status: "accepted" },

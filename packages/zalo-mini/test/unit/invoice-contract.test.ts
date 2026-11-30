@@ -319,6 +319,25 @@ describe("the invoice status (C18, C14)", () => {
 		).toMatchObject({ eligible: false, refusal });
 	});
 
+	// review fix 5 (ADR-079): an order of the iPOS bill step is invoiced by the shop's iPOS till, as the server says
+	it("reads an order of the iPOS bill step: invoice_by_till, its e-invoice the till's", () => {
+		const read = readInvoiceStatus(
+			status({
+				eligible: false,
+				refusal: "invoice_by_till",
+				einvoice: { ...PILL, state: "till", invoice: null },
+			}),
+		);
+		expect(read).toMatchObject({ eligible: false, refusal: "invoice_by_till" });
+		if (read.state !== "known") throw new Error("known");
+		expect(read.einvoice?.state).toBe("till");
+		expect(read.einvoice?.invoice).toBeNull();
+		// the refusal and an eligible order never go together
+		expect(() =>
+			readInvoiceStatus(status({ eligible: true, refusal: "invoice_by_till" })),
+		).toThrow();
+	});
+
 	it("reads another customer's order as unknown and nothing else", () => {
 		expect(
 			readInvoiceStatus({
@@ -355,6 +374,7 @@ describe("the e-invoice pill", () => {
 		"cancelled",
 		"off",
 		"none",
+		"till",
 	])("reads the state %s", (state) => {
 		expect(readEInvoicePill({ ...PILL, state, invoice: null }).state).toBe(
 			state,

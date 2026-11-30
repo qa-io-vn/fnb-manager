@@ -31,16 +31,29 @@ const PRE_ORDER_REASONS: readonly string[] = [
 ];
 
 /**
- * The store offers takeaway to this build: the type is offered and, takeaway being prepaid, the build pays online and
- * the store has an online way to pay switched on.
+ * A store of the iPOS bill step (ADR-079): iPOS is its till, so every app order, takeaway included, is paid at the
+ * counter (or at the door for a delivery) and rung up there; the app takes no money online for it.
+ */
+export function paysAtCounter(
+	ordering: Pick<OrderingState, "tillBill">,
+): boolean {
+	return ordering.tillBill === "required";
+}
+
+/**
+ * The store offers takeaway to this build: the type is offered and either the store is of the iPOS bill step (paid at
+ * the counter when it is picked up, whatever the build pays online) or, takeaway being prepaid elsewhere, the build
+ * pays online and the store has an online way to pay switched on.
  */
 export function takeawayOffered(
 	ordering: OrderingState,
 	onlinePayment: boolean,
 ): boolean {
+	if (!ordering.orderTypes.includes("takeaway")) return false;
+	if (paysAtCounter(ordering))
+		return ordering.paymentMethods.includes("counter");
 	return (
 		onlinePayment &&
-		ordering.orderTypes.includes("takeaway") &&
 		ordering.paymentMethods.some((method) => ONLINE_METHODS.includes(method))
 	);
 }
@@ -70,11 +83,17 @@ export function orderingOpen(
 	);
 }
 
-/** The ways to pay a takeaway order: online only (the server refuses "Trả tại quầy"). */
+/**
+ * The ways to pay a takeaway order: online only (the server refuses "Trả tại quầy"), except at a store of the iPOS
+ * bill step, where it is the counter only, when the order is picked up (the server refuses any other way there).
+ */
 export function takeawayMethods(
 	methods: readonly PaymentMethod[],
+	atCounter = false,
 ): readonly PaymentMethod[] {
-	return methods.filter((method) => method !== "counter");
+	return atCounter
+		? methods.filter((method) => method === "counter")
+		: methods.filter((method) => method !== "counter");
 }
 
 export type SlotPeriod = "night" | "morning" | "afternoon" | "evening";

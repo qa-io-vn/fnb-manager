@@ -137,6 +137,16 @@ export interface DayReconciliation {
 	readonly cancelled_cash: number;
 	readonly difference: number;
 	readonly matched: boolean;
+	/**
+	 * The orders of the iPOS bill step (ADR-079): never the app's revenue. Completed ones wait for iPOS until the nightly
+	 * sync links their invoice (linked, with the iPOS net); collected_for_ipos is the money the counter recorded for iPOS.
+	 */
+	readonly till_bill?: {
+		readonly completed: number;
+		readonly waiting_ipos: CountTotal;
+		readonly linked: { readonly count: number; readonly net: number };
+		readonly collected_for_ipos: number;
+	};
 }
 
 export const myShift = (client: SupabaseClient, month: string | null = null) =>
@@ -187,6 +197,8 @@ export interface ShiftReconciliation {
 		/** VietQR payments the person refunded: the shop's own transfers back to customers, never cash (ADR-068 amended) */
 		readonly vietqr_refunds?: CountTotal;
 		readonly zalo_checkout: CountTotal;
+		/** money the person took for iPOS bills (ADR-079): settled at the till, never in the drawer */
+		readonly till?: CountTotal;
 	};
 }
 
@@ -234,7 +246,8 @@ export interface ReconciliationLine {
 		| "cardRefunds"
 		| "vietqr"
 		| "vietqrRefunds"
-		| "zaloCheckout";
+		| "zaloCheckout"
+		| "till";
 	readonly count: number | null;
 	readonly amount: number;
 }
@@ -270,7 +283,8 @@ export function drawerLines(value: ShiftReconciliation): ReconciliationLine[] {
 
 /**
  * What was taken that is not in the drawer: card in and card refunds out, VietQR in and its refunds out (the shop's own
- * transfers back), the Zalo wallet. An answer from before VietQR refunds were listed reads them as none.
+ * transfers back), the Zalo wallet, and the money the person took for iPOS bills (ADR-079: settled at the till, iPOS's
+ * money, listed only when there is some). An answer from before VietQR refunds were listed reads them as none.
  */
 export function outsideLines(value: ShiftReconciliation): ReconciliationLine[] {
 	const outside = value.not_in_drawer;
@@ -279,6 +293,7 @@ export function outsideLines(value: ShiftReconciliation): ReconciliationLine[] {
 	const vietqr = outside.vietqr ?? NONE;
 	const vietqrRefunds = outside.vietqr_refunds ?? NONE;
 	const zalo = outside.zalo_checkout ?? NONE;
+	const till = outside.till ?? NONE;
 	return [
 		{ key: "card", count: card.count, amount: card.total },
 		{
@@ -293,7 +308,34 @@ export function outsideLines(value: ShiftReconciliation): ReconciliationLine[] {
 			amount: out(vietqrRefunds.total),
 		},
 		{ key: "zaloCheckout", count: zalo.count, amount: zalo.total },
+		...(till.count > 0
+			? [{ key: "till" as const, count: till.count, amount: till.total }]
+			: []),
 	];
+}
+
+/**
+ * The day's app orders of the iPOS bill step (ADR-079), for the day's reconciliation: never the app's revenue. The
+ * completed ones wait for iPOS until the nightly sync links their invoice ("chờ iPOS", with the orders' total), then
+ * they are matched (with the iPOS net); collected is the money the counter recorded for their bills, never in a drawer.
+ * Null when the day has none (a native store's day reads as before).
+ */
+export function tillDayLines(value: Pick<DayReconciliation, "till_bill">): {
+	readonly waiting: CountTotal;
+	readonly linked: { readonly count: number; readonly net: number };
+	readonly collected: number;
+} | null {
+	const till = value.till_bill;
+	if (
+		till === undefined ||
+		(till.completed === 0 && till.collected_for_ipos === 0)
+	)
+		return null;
+	return {
+		waiting: till.waiting_ipos,
+		linked: till.linked,
+		collected: till.collected_for_ipos,
+	};
 }
 
 /**

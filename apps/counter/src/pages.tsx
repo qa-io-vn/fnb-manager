@@ -24,6 +24,8 @@ import { ManagerShiftsPage } from "./manager/shifts-page";
 import { StaffPage } from "./manager/staff-page";
 import { STORE_INFO_PATH } from "./manager/store-info";
 import { StoreInfoPage } from "./manager/store-info-page";
+import { TILL_BILLS_PATH } from "./manager/till-bills";
+import { TillBillsPage, useOpenTillBills } from "./manager/till-bills-page";
 import { SoldOutPage } from "./menu/sold-out-page";
 import { BoardProvider, useBoard } from "./orders/board-context";
 import { laneOrders } from "./orders/board-model";
@@ -192,6 +194,10 @@ function Frame({ manager }: { readonly manager: boolean }) {
 	const failingInvoices = useEInvoiceAttention(manager);
 	// money a provider reported that waits for a manager (manager_payment_exceptions; staff never ask either)
 	const heldPayments = useOpenPaymentExceptions(manager);
+	// the iPOS bills the nightly match could not match (ADR-079), at a store whose till is iPOS
+	const tillBills = useOpenTillBills(
+		manager && state.ordering?.till_mode === "ipos",
+	);
 	const items: NavItem[] = [
 		{
 			to: "/don",
@@ -216,7 +222,7 @@ function Frame({ manager }: { readonly manager: boolean }) {
 						label: t("nav.manager"),
 						icon: <ChartIcon />,
 						testId: "manager",
-						badge: unread + failingInvoices + heldPayments,
+						badge: unread + failingInvoices + heldPayments + tillBills,
 					},
 				]
 			: []),
@@ -282,6 +288,7 @@ function Frame({ manager }: { readonly manager: boolean }) {
 						path={PAYMENT_EXCEPTIONS_PATH}
 						element={manage(<PaymentExceptionsPage />)}
 					/>
+					<Route path={TILL_BILLS_PATH} element={manage(<TillBillsPage />)} />
 					<Route path="/quan-ly/*" element={manage(<ManagerHome />)} />
 					<Route path="*" element={<Navigate to="/don" replace />} />
 				</Routes>

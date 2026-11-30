@@ -168,6 +168,9 @@ const DELIVERY_REFUSALS = new Set([
 	"payment_required",
 	"payment_pending",
 	"shipper_unknown",
+	// the iPOS bill step (ADR-079)
+	"till_bill_required",
+	"till_payment_recorded",
 ]);
 
 export function deliveryRefusalKey(refusal: string | null): string {

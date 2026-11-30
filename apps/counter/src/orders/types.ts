@@ -1,3 +1,5 @@
+import type { TillBill } from "./till-bill";
+
 /** An order as the counter functions answer it (native-till.md section 5, docs/api.md 3.27). */
 export type OrderStatus =
 	| "awaiting_payment"
@@ -182,6 +184,10 @@ export interface Order {
 	readonly delivery?: OrderDelivery | null;
 	/** counter_order only: the delivery's address and receiver, as the privacy window allows; null for another type */
 	readonly delivery_contact?: DeliveryContact | null;
+	/** the iPOS bill step (ADR-079): the order is rung up on iPOS and leaves only with a saved bill (or "Nhập sau") */
+	readonly till_bill_required?: boolean;
+	/** counter answers: the order's iPOS bill for the chip and the card; null for an order without the step */
+	readonly till_bill?: TillBill | null;
 	readonly lines: readonly OrderLine[];
 	readonly timeline?: readonly TimelineEvent[];
 	readonly money?: Money;
@@ -193,6 +199,9 @@ export interface Ordering {
 	readonly paused_until?: string | null;
 	/** the ways customers may pay (app.ordering_state): an online one only when its provider is configured */
 	readonly payment_methods?: readonly string[];
+	/** the store's till: ipos (with the bill step when till_bill is required) or native */
+	readonly till_mode?: "ipos" | "native";
+	readonly till_bill?: "off" | "required";
 }
 
 export interface BoardCall {
@@ -223,6 +232,8 @@ export interface BoardAnswer {
 		readonly cancelled_today: number;
 		/** the business day's failed deliveries */
 		readonly delivery_failed_today?: number;
+		/** open orders of the iPOS bill step without a saved number ("Chưa nhập iPOS"), released ones included */
+		readonly till_bill_missing?: number;
 	};
 	readonly orders: readonly Order[];
 	readonly calls: readonly BoardCall[];

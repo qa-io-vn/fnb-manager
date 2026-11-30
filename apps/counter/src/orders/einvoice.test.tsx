@@ -162,7 +162,7 @@ afterEach(() => {
 });
 
 describe("the pill (EP)", () => {
-	it("has a tone for each state it shows and none for off and none", () => {
+	it("has a tone for each state it shows and none for off, none and till", () => {
 		expect(PILL_TONE).toEqual({
 			pending: "neutral",
 			issued: "positive",
@@ -171,6 +171,8 @@ describe("the pill (EP)", () => {
 			cancelled: "neutral",
 			off: null,
 			none: null,
+			// the iPOS bill step (ADR-079): the shop's till issues the order's e-invoice, the card is not shown
+			till: null,
 		});
 	});
 
