@@ -1,8 +1,15 @@
 import type { LegalDocument } from "@fnb/zalo-mini";
+import { I18nProvider } from "@fnb/zalo-mini/react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { catalogs } from "../i18n/catalog";
 import { renderCustomerApp } from "../test/render-app";
-import { legalTitle, pickDocument } from "./legal-popups";
+import {
+	LegalContent,
+	type LegalState,
+	legalTitle,
+	pickDocument,
+} from "./legal-popups";
 import { MarkdownText, markdownBlocks } from "./markdown";
 
 const DOCUMENTS: readonly LegalDocument[] = [
@@ -84,5 +91,62 @@ describe("Privacy and Terms popups", () => {
 			"heading",
 			"paragraph",
 		]);
+	});
+});
+
+// Deep dive B20: a text the shop has not published is not a failure to retry. Decision table of the state of the texts
+// (loading, read with the text, read without it, not read) x the language: the words shown and whether a retry is
+// offered (only when the texts could not be read).
+describe("a text that is not published, or not read", () => {
+	const legal = (documents: readonly LegalDocument[]) => ({
+		entityName: "Hộ kinh doanh Mẫu",
+		policyVersion: "p-1",
+		documents,
+	});
+	function show(state: LegalState, language: "vi" | "en" = "vi") {
+		const onRetry = vi.fn();
+		render(
+			<I18nProvider language={language} catalogs={catalogs}>
+				<LegalContent state={state} kind="mini_app_terms" onRetry={onRetry} />
+			</I18nProvider>,
+		);
+		return onRetry;
+	}
+
+	it("says the shop has not published it, with no alert and no retry", () => {
+		show({ status: "ready", legal: legal(DOCUMENTS.slice(0, 1)) });
+		expect(screen.getByTestId("legal-unpublished")).toHaveTextContent(
+			"Quán chưa công bố văn bản này.",
+		);
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(screen.queryByRole("button")).not.toBeInTheDocument();
+	});
+
+	it("says it in English too", () => {
+		show({ status: "ready", legal: legal([]) }, "en");
+		expect(screen.getByTestId("legal-unpublished")).toHaveTextContent(
+			"The shop has not published this text yet.",
+		);
+	});
+
+	it("shows a published text without either message", () => {
+		show({ status: "ready", legal: legal(DOCUMENTS) });
+		expect(screen.getByTestId("legal-document")).toBeInTheDocument();
+		expect(screen.queryByTestId("legal-unpublished")).not.toBeInTheDocument();
+	});
+
+	it("keeps the retry for texts that could not be read", () => {
+		const onRetry = show({ status: "failed" });
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Chưa tải được văn bản. Hãy thử lại sau.",
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+		expect(onRetry).toHaveBeenCalledTimes(1);
+	});
+
+	it("says it is loading meanwhile", () => {
+		show({ status: "loading" });
+		expect(screen.getByRole("status")).toBeInTheDocument();
+		expect(screen.queryByRole("button")).not.toBeInTheDocument();
 	});
 });

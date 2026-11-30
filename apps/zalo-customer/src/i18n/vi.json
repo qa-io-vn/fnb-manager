@@ -53,6 +53,7 @@
 	"legal.privacy": "Chính sách bảo mật",
 	"legal.terms": "Điều khoản sử dụng",
 	"legal.unavailable": "Chưa tải được văn bản. Hãy thử lại sau.",
+	"legal.notPublished": "Quán chưa công bố văn bản này.",
 	"legal.entity": "Đơn vị chịu trách nhiệm: {entity}",
 	"legal.version": "Phiên bản {version}, công bố ngày {date}",
 	"join.purpose.title": "Tham gia thành viên",

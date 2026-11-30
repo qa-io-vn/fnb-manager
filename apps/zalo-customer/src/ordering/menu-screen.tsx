@@ -1,4 +1,5 @@
-import type { Menu, MenuItem } from "@fnb/zalo-mini/ordering";
+import type { Translate } from "@fnb/zalo-mini";
+import type { Menu, MenuItem, OrderSummary } from "@fnb/zalo-mini/ordering";
 import {
 	ChipGroup,
 	FloatingBar,
@@ -20,7 +21,7 @@ import {
 } from "./cart";
 import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { closedKind } from "./order-view";
+import { closedKind, openOrders } from "./order-view";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import { MenuIcon, PlusIcon, SearchIcon } from "./parts";
 import { searchMenu } from "./search";
@@ -115,6 +116,67 @@ function ItemRow({
 				</button>
 			) : null}
 		</li>
+	);
+}
+
+/** The short status of an open order, in the strip's words (active-order-strip.tsx words it the same way). */
+function openOrderStatusKey(order: OrderSummary): string {
+	// a delivery is paid to the shipper: accepted and ready read as a delivery's
+	if (
+		order.type === "delivery" &&
+		(order.status === "accepted" || order.status === "ready")
+	)
+		return `strip.status.delivery_${order.status}`;
+	if (order.status === "accepted" && order.paymentStatus === "unpaid")
+		return "strip.status.pay_at_counter";
+	return `strip.status.${order.status}`;
+}
+
+/** The open order's two lines on the basket bar: "Đơn #012" and its status, or one line for an unpaid order without a number. */
+export function openOrderLines(
+	order: OrderSummary,
+	t: Translate,
+): readonly [string, string | null] {
+	const status = t(openOrderStatusKey(order));
+	if (order.displayNo !== null)
+		return [t("order.kicker", { number: order.displayNo }), status];
+	if (order.status === "awaiting_payment")
+		return [t("order.stage.awaiting_payment"), null];
+	return [t("order.title"), status];
+}
+
+/**
+ * The open order on the basket bar's left (design spec 6.1 item 1, deep dive C12): the strip that says it is hidden
+ * while the basket bar shows (at most two bars), so the bar carries "Đơn #012 · Đang pha" and opens C06. An order
+ * without a number yet reads "Đơn đang chờ thanh toán". It is a link (it opens another screen), so the bar keeps one
+ * button, the basket's.
+ */
+function OpenOrderLink() {
+	const { t } = useI18n();
+	const navigate = useNavigate();
+	const { orders } = useOrdering();
+	const latest =
+		orders.status === "ready"
+			? (openOrders(orders.data.orders)[0] ?? null)
+			: null;
+	if (latest === null) return null;
+	const [first, second] = openOrderLines(latest, t);
+	return (
+		// biome-ignore lint/a11y/useSemanticElements: the Mini App routes in memory, so a real href would point outside it; a button that says it opens another screen
+		<button
+			type="button"
+			role="link"
+			aria-label={second === null ? first : `${first}, ${second}`}
+			onClick={() => navigate(`/don/${latest.id}`)}
+			className="flex max-w-[44%] min-w-0 shrink-0 flex-col items-start justify-center gap-0.5 rounded-control border-r border-inverse-ink/25 py-1.5 pr-3 pl-4 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+			data-testid="cart-bar-order"
+			data-order-id={latest.id}
+		>
+			<span className="w-full truncate font-bold">{first}</span>
+			{second === null ? null : (
+				<span className="w-full truncate">{second}</span>
+			)}
+		</button>
 	);
 }
 
@@ -307,27 +369,30 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 				)}
 			</div>
 			<FloatingBar kind="cart" testId="cart-bar" show={inCart > 0}>
-				<button
-					type="button"
-					onClick={() => navigate("/gio-hang")}
-					className="flex min-h-14 w-full items-center justify-between gap-3 rounded-control bg-inverse px-4 text-inverse-ink shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-				>
-					<span className="flex items-center gap-2 text-[15px] font-bold">
-						<span data-testid="cart-bar-count">
-							{t("menu.cartBar", { count: inCart })}
+				<div className="flex min-h-14 w-full items-stretch rounded-control bg-inverse text-inverse-ink shadow-card">
+					<OpenOrderLink />
+					<button
+						type="button"
+						onClick={() => navigate("/gio-hang")}
+						className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-control px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+					>
+						<span className="flex min-w-0 items-center gap-2 text-[15px] font-bold">
+							<span data-testid="cart-bar-count" className="shrink-0">
+								{t("menu.cartBar", { count: inCart })}
+							</span>
+							<span aria-hidden="true">·</span>
+							<PriceText
+								amount={cartSubtotal(cart)}
+								size="list"
+								tone="inherit"
+								testId="cart-bar-total"
+							/>
 						</span>
-						<span aria-hidden="true">·</span>
-						<PriceText
-							amount={cartSubtotal(cart)}
-							size="list"
-							tone="inherit"
-							testId="cart-bar-total"
-						/>
-					</span>
-					<span className="text-[15px] font-bold">
-						{t("menu.cartBarOpen")} ›
-					</span>
-				</button>
+						<span className="shrink-0 text-[15px] font-bold">
+							{t("menu.cartBarOpen")} ›
+						</span>
+					</button>
+				</div>
 			</FloatingBar>
 			{toast === null ? null : (
 				<Toast

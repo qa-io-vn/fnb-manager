@@ -95,9 +95,12 @@ describe("a tenant without a published privacy notice", () => {
 		expectClosed("no-privacy", /chưa công bố Chính sách bảo mật/);
 		expect(screen.getAllByTestId("menu-item")).toHaveLength(4);
 		fireEvent.click(screen.getByRole("button", { name: "Chính sách bảo mật" }));
-		expect(
-			within(await screen.findByRole("dialog")).getByRole("alert"),
-		).toHaveTextContent("Chưa tải được văn bản");
+		// B20: a text the shop has not published is said as such, not as a failure to load with a retry
+		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).getByTestId("legal-unpublished")).toHaveTextContent(
+			"Quán chưa công bố văn bản này.",
+		);
+		expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 		fireEvent.click(
 			within(screen.getByRole("dialog")).getByRole("button", { name: /Đóng/ }),
 		);
