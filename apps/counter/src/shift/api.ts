@@ -184,6 +184,8 @@ export interface ShiftReconciliation {
 		readonly card: CountTotal;
 		readonly card_refunds: CountTotal;
 		readonly vietqr: CountTotal;
+		/** VietQR payments the person refunded: the shop's own transfers back to customers, never cash (ADR-068 amended) */
+		readonly vietqr_refunds?: CountTotal;
 		readonly zalo_checkout: CountTotal;
 	};
 }
@@ -231,6 +233,7 @@ export interface ReconciliationLine {
 		| "card"
 		| "cardRefunds"
 		| "vietqr"
+		| "vietqrRefunds"
 		| "zaloCheckout";
 	readonly count: number | null;
 	readonly amount: number;
@@ -265,12 +268,16 @@ export function drawerLines(value: ShiftReconciliation): ReconciliationLine[] {
 	];
 }
 
-/** What was taken that is not in the drawer: card in and card refunds out, VietQR and the Zalo wallet. */
+/**
+ * What was taken that is not in the drawer: card in and card refunds out, VietQR in and its refunds out (the shop's own
+ * transfers back), the Zalo wallet. An answer from before VietQR refunds were listed reads them as none.
+ */
 export function outsideLines(value: ShiftReconciliation): ReconciliationLine[] {
 	const outside = value.not_in_drawer;
 	const card = outside.card ?? NONE;
 	const cardRefunds = outside.card_refunds ?? NONE;
 	const vietqr = outside.vietqr ?? NONE;
+	const vietqrRefunds = outside.vietqr_refunds ?? NONE;
 	const zalo = outside.zalo_checkout ?? NONE;
 	return [
 		{ key: "card", count: card.count, amount: card.total },
@@ -280,6 +287,11 @@ export function outsideLines(value: ShiftReconciliation): ReconciliationLine[] {
 			amount: out(cardRefunds.total),
 		},
 		{ key: "vietqr", count: vietqr.count, amount: vietqr.total },
+		{
+			key: "vietqrRefunds",
+			count: vietqrRefunds.count,
+			amount: out(vietqrRefunds.total),
+		},
 		{ key: "zaloCheckout", count: zalo.count, amount: zalo.total },
 	];
 }

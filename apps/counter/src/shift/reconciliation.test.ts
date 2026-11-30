@@ -14,8 +14,9 @@ import {
 //   own on the managers' list, another person's) × its status (open, awaiting confirmation, closed). One's own open
 //   shift is never asked: the count stays blind, no expected figure is fetched before it;
 // - the lines and their signs: the opening cash as an amount, the cash sales in (+), the cash refunds and paid-outs
-//   out (−); outside the drawer the card, VietQR and the wallet as amounts and the card refunds out (−); an older
-//   answer without a method reads as none (error guessing).
+//   out (−); outside the drawer the card, VietQR and the wallet as amounts, the card refunds and the VietQR refunds (the
+//   shop's own transfers back, ADR-068 amended) out (−); an older answer without a method reads as none (error
+//   guessing), 0 and never −0 (boundary).
 
 const ME = "44444444-0000-4000-8000-000000000001";
 const SOMEONE = "44444444-0000-4000-8000-000000000002";
@@ -36,6 +37,7 @@ const VALUE: ShiftReconciliation = {
 		card: { count: 5, total: 312_000 },
 		card_refunds: { count: 1, total: 20_000 },
 		vietqr: { count: 11, total: 1_640_000 },
+		vietqr_refunds: { count: 2, total: 90_000 },
 		zalo_checkout: { count: 14, total: 2_180_000 },
 	},
 };
@@ -98,13 +100,31 @@ describe("the lines and their signs", () => {
 		expect(sum).toBe(VALUE.expected_cash);
 	});
 
-	it("lists what is not in the drawer, a card refund out", () => {
+	it("lists what is not in the drawer, a card refund and the shop's VietQR transfers back out", () => {
 		expect(outsideLines(VALUE)).toEqual([
 			{ key: "card", count: 5, amount: 312_000 },
 			{ key: "cardRefunds", count: 1, amount: -20_000 },
 			{ key: "vietqr", count: 11, amount: 1_640_000 },
+			{ key: "vietqrRefunds", count: 2, amount: -90_000 },
 			{ key: "zaloCheckout", count: 14, amount: 2_180_000 },
 		]);
+		// VietQR refunds never move the drawer: the drawer's lines and their sum are the same with or without them
+		expect(drawerLines(VALUE).map((line) => line.key)).not.toContain(
+			"vietqrRefunds",
+		);
+	});
+
+	it("reads an answer from before VietQR refunds were listed as none of them, never −0 (boundary)", () => {
+		const { vietqr_refunds: _gone, ...older } = VALUE.not_in_drawer;
+		const lines = outsideLines({ ...VALUE, not_in_drawer: older });
+		expect(lines.find((line) => line.key === "vietqrRefunds")).toEqual({
+			key: "vietqrRefunds",
+			count: 0,
+			amount: 0,
+		});
+		expect(
+			Object.is(lines.find((line) => line.key === "vietqrRefunds")?.amount, -0),
+		).toBe(false);
 	});
 
 	it("reads a method missing from an answer as none (error guessing)", () => {
@@ -115,7 +135,7 @@ describe("the lines and their signs", () => {
 			},
 		} as unknown as ShiftReconciliation;
 		expect(outsideLines(partial).map((line) => line.count)).toEqual([
-			5, 0, 0, 0,
+			5, 0, 0, 0, 0,
 		]);
 	});
 });

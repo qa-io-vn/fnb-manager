@@ -90,6 +90,7 @@ function reconciliation(
 			card: { count: 5, total: 312_000 },
 			card_refunds: { count: 1, total: 20_000 },
 			vietqr: { count: 11, total: 1_640_000 },
+			vietqr_refunds: { count: 2, total: 90_000 },
 			zalo_checkout: { count: 14, total: 2_180_000 },
 		},
 		...overrides,
@@ -218,6 +219,12 @@ describe("the breakdown (EP of the answer)", () => {
 		expect(screen.getByTestId("recon-vietqr")).toHaveTextContent(
 			"VietQR · 11 đơn1.640.000đ",
 		);
+		// the shop's own transfers back, outside the drawer beside the card refunds: never a cash line
+		const vietqrRefunds = screen.getByTestId("recon-vietqrRefunds");
+		expect(vietqrRefunds).toHaveTextContent(
+			"Hoàn qua chuyển khoản VietQR · 2 đơn−90.000đ",
+		);
+		expect(outside).toContainElement(vietqrRefunds);
 		expect(screen.getByTestId("recon-zaloCheckout")).toHaveTextContent(
 			"Ví Zalo · 14 đơn2.180.000đ",
 		);

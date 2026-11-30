@@ -3,6 +3,10 @@ import { join } from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
 import type { Sql } from "postgres";
 import {
+	counterAttempt,
+	settleTransfer,
+} from "../../test/support/payment-exceptions";
+import {
 	COFFEE_M,
 	DEFAULT_ZONE,
 	type SeededTenant,
@@ -95,6 +99,30 @@ export async function paidAtTheDoor(
 	});
 }
 
+/**
+ * The customer paid at the door by the counter's VietQR: the attempt checkout-order opens for a staff member
+ * (app.checkout_begin) and the bank's news of the exact amount settled as bank-webhook settles it.
+ */
+export async function paidByVietQr(
+	db: Sql,
+	seeded: SeededTenant,
+	id: string,
+	provider: string,
+): Promise<void> {
+	const [row] = await db<
+		{ total: number }[]
+	>`select total::int as total from public.orders where id = ${id}`;
+	const reference = await counterAttempt(db, seeded.people.staff2.id, id);
+	const settled = await settleTransfer(
+		db,
+		provider,
+		row?.total ?? 0,
+		reference,
+	);
+	if (settled.outcome !== "confirmed")
+		throw new Error(`not paid: ${JSON.stringify(settled)}`);
+}
+
 /** The refunds of an order as the database holds them. */
 export async function refundsOf(
 	db: Sql,
@@ -102,6 +130,15 @@ export async function refundsOf(
 ): Promise<{ readonly status: string; readonly amount: number }[]> {
 	return await db<{ status: string; amount: number }[]>`
 		select status::text as status, amount::int as amount from public.order_refunds where order_id = ${id} order by requested_at`;
+}
+
+/** The refunds of an order with how each went back. */
+export async function refundMethodsOf(
+	db: Sql,
+	id: string,
+): Promise<{ readonly status: string; readonly method: string }[]> {
+	return await db<{ status: string; method: string }[]>`
+		select status::text as status, method from public.order_refunds where order_id = ${id} order by requested_at`;
 }
 
 /** The order as the database holds it. */

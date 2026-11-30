@@ -19,8 +19,10 @@ import {
 	PHONE_E164,
 	PLAIN_ADDRESS,
 	paidAtTheDoor,
+	paidByVietQr,
 	placeDelivery,
 	RECEIVER,
+	refundMethodsOf,
 	refundsOf,
 	shot,
 	tapTargets,
@@ -53,7 +55,10 @@ import {
 //   or more, axe finds no WCAG A/AA violation, the words readable (4.5:1); markup in the address shown as text;
 // - state transition of the money (ADR-078 amended): a delivery paid at the door then failed owes its money back: the
 //   dialog says so and tries the refund at once; off shift it stays owed ("Còn phải hoàn …" on the order, "Chờ hoàn
-//   tiền"), and "Hoàn tiền" settles it once the person is on shift → refunded.
+//   tiền"), and "Hoàn tiền" settles it once the person is on shift → refunded;
+// - equivalence partition of the payment method: paid by the counter's VietQR at the door, the failure tells staff to
+//   transfer the amount back from the shop's account before confirming (never cash from the drawer), and the refund is
+//   done at once with no shift → "Đã hoàn tiền".
 // The screens for the review are taken in phone-chromium when DELIVERY_SHOTS_DIR is set.
 
 let zone = "";
@@ -403,6 +408,52 @@ test("a delivery paid at the door then failed owes its money back: kept owed off
 	expect(await refundsOf(db, placed.id)).toEqual([
 		{ status: "succeeded", amount: total },
 	]);
+});
+
+test("a delivery paid by VietQR at the door then failed: transfer it back from the shop's account, refunded at once with no shift", async ({
+	page,
+	seeded,
+	db,
+}) => {
+	const provider = await vietqrProvider(
+		db,
+		seeded.tenantId,
+		seeded.brandId,
+		seeded.storeA,
+	);
+	const placed = await placeDelivery(db, seeded, zone, PLAIN_ADDRESS);
+	await moveOrder(db, seeded, placed.id, ["start", "done", "out_for_delivery"]);
+	await paidByVietQr(db, seeded, placed.id, provider);
+	await signIn(page, seeded.people.staff);
+	const card = await openFromLane(page, "Đang giao", placed.id);
+	await card.getByTestId("open-order").click();
+	await page.getByTestId("open-delivery-failed").click();
+	const dialog = page.getByTestId("delivery-failed-dialog");
+	await expect(dialog.getByTestId("delivery-failed-vietqr")).toHaveText(
+		"Chuyển khoản trả lại 44.000đ cho khách từ tài khoản của quán rồi bấm xác nhận.",
+	);
+	await expect(dialog.getByTestId("delivery-failed-refund")).not.toContainText(
+		"két",
+	);
+	await dialog.getByText("Không liên lạc được người nhận").click();
+	await expectNoHorizontalScroll(page);
+	await dialog.getByTestId("delivery-failed-submit").click();
+	await expect(page.getByTestId("toast")).toContainText(
+		"giao không thành công và hoàn 44.000đ.",
+	);
+	await expect(page.getByTestId("order-detail")).toHaveAttribute(
+		"data-order-status",
+		"delivery_failed",
+	);
+	await expect(page.getByTestId("payment-status")).toHaveText("Đã hoàn tiền");
+	await expect(page.getByTestId("delivery-refund-owed")).toHaveCount(0);
+	await expect(page.getByTestId("open-refund")).toHaveCount(0);
+	expect(await refundMethodsOf(db, placed.id)).toEqual([
+		{ status: "succeeded", method: "vietqr" },
+	]);
+	const [shifts] = await db<{ n: number }[]>`
+		select count(*)::int as n from public.staff_shifts where user_id = ${seeded.people.staff.id} and status = 'open'`;
+	expect(shifts?.n).toBe(0);
 });
 
 test("a manager sets delivery on the phone: the switch, the warning, a free zone shown 'Miễn phí giao', the form's refusals and a second zone", async ({

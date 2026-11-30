@@ -162,3 +162,43 @@ export function refundable(order: Order): number {
 	if (money === undefined) return 0;
 	return Math.max(0, money.paid - money.refunded);
 }
+
+/**
+ * What the counter can settle now of the refunds an order owes: those due (a cancellation's or a failed delivery's,
+ * counter_refund's "due refund") and those a provider failed (handed back in cash then). A refund pending at a payment
+ * gateway is not among them: the gateway answers it. 0 without the order's money.
+ */
+export function refundToSettle(
+	order: Pick<Order, "money" | "payment_status">,
+): number {
+	return (order.money?.refunds ?? [])
+		.filter((each) => each.status === "due" || each.status === "failed")
+		.reduce((sum, each) => sum + each.amount, 0);
+}
+
+/** What is on its way back through a payment gateway, waiting for its answer (refunds pending). */
+export function refundPending(
+	order: Pick<Order, "money" | "payment_status">,
+): number {
+	return (order.money?.refunds ?? [])
+		.filter((each) => each.status === "pending")
+		.reduce((sum, each) => sum + each.amount, 0);
+}
+
+/**
+ * How the next refund of an order goes back, as counter_refund decides it: a due refund's method; cash for a refund a
+ * provider failed; else the method of the last payment taken. Null without the order's money. A VietQR refund is the
+ * shop's own transfer back to the customer, never cash from the drawer.
+ */
+export function refundMethod(
+	order: Pick<Order, "money" | "payment_status">,
+): string | null {
+	const refunds = order.money?.refunds ?? [];
+	const due = refunds.find((each) => each.status === "due");
+	if (due !== undefined) return due.method;
+	if (refunds.some((each) => each.status === "failed")) return "cash";
+	const paid = (order.money?.payments ?? []).filter(
+		(each) => each.status === "succeeded",
+	);
+	return paid.at(-1)?.method ?? null;
+}

@@ -309,43 +309,111 @@ describe("the delivery card of an order", () => {
 		}
 	});
 
-	it("says what a failed paid delivery still owes back, and nothing once refunded", () => {
-		const money = (refunded: number, open: number) => ({
-			paid: 45_000,
-			refunded,
-			refund_open: open,
-			payments: [],
-			refunds: [],
-		});
-		show(
-			<DeliveryCard
-				order={shipping("delivery_failed", {
-					payment_status: "refund_pending",
-					money: money(0, 45_000),
-					delivery: delivery({
-						failed_reason: "refused",
-						failed_at: "2026-11-30T03:30:00Z",
-						eta_at: null,
-					}),
-				})}
-				now={NOW}
-			/>,
-		);
-		expect(screen.getByTestId("delivery-refund-owed")).toHaveTextContent(
-			"Còn phải hoàn 45.000đ cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
-		);
-		cleanup();
-		show(
-			<DeliveryCard
-				order={shipping("delivery_failed", {
-					payment_status: "refunded",
-					money: money(45_000, 0),
-				})}
-				now={NOW}
-			/>,
-		);
-		expect(screen.queryByTestId("delivery-refund-owed")).toBeNull();
+	// what can be settled is the due refunds (and the failed ones), never paid − refunded: a refund a gateway is still
+	// sending back is not owed at the counter
+	const refundRow = (status: string, amount: number, method = "cash") => ({
+		id: `rrrrrrrr-${status}`,
+		method,
+		amount,
+		status,
+		requested_at: "2026-11-30T03:30:00Z",
+		settled_at: null,
 	});
+	const moneyOf = (
+		refunded: number,
+		open: number,
+		refunds: ReturnType<typeof refundRow>[],
+	) => ({
+		paid: 45_000,
+		refunded,
+		refund_open: open,
+		payments: [],
+		refunds,
+	});
+	const failedWith = (
+		payment_status: Order["payment_status"],
+		money: ReturnType<typeof moneyOf>,
+	) =>
+		shipping("delivery_failed", {
+			payment_status,
+			money,
+			delivery: delivery({
+				failed_reason: "refused",
+				failed_at: "2026-11-30T03:30:00Z",
+				eta_at: null,
+			}),
+		});
+
+	it.each<
+		[
+			string,
+			Order["payment_status"],
+			ReturnType<typeof moneyOf>,
+			string | null,
+			string | null,
+		]
+	>([
+		[
+			"a due refund of all of it",
+			"refund_pending",
+			moneyOf(0, 45_000, [refundRow("due", 45_000)]),
+			"Còn phải hoàn 45.000đ cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
+			null,
+		],
+		[
+			"a due refund beside a gateway's pending one: only the due part",
+			"refund_pending",
+			moneyOf(0, 45_000, [
+				refundRow("pending", 20_000, "zalo_checkout"),
+				refundRow("due", 25_000),
+			]),
+			"Còn phải hoàn 25.000đ cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
+			null,
+		],
+		[
+			"a refund the provider failed (handed back in cash then)",
+			"refund_pending",
+			moneyOf(0, 45_000, [refundRow("failed", 45_000, "zalo_checkout")]),
+			"Còn phải hoàn 45.000đ cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
+			null,
+		],
+		[
+			"only a gateway's pending refund: it waits, nothing to press",
+			"refund_pending",
+			moneyOf(0, 45_000, [refundRow("pending", 45_000, "zalo_checkout")]),
+			null,
+			"Đã gửi hoàn 45.000đ qua cổng thanh toán; chờ cổng trả kết quả.",
+		],
+		[
+			"refunded in full",
+			"refunded",
+			moneyOf(45_000, 0, [refundRow("succeeded", 45_000)]),
+			null,
+			null,
+		],
+	])(
+		"says what is owed for %s (decision table)",
+		(_case, payment_status, money, owed, pending) => {
+			show(
+				<DeliveryCard order={failedWith(payment_status, money)} now={NOW} />,
+			);
+			if (owed === null)
+				expect(screen.queryByTestId("delivery-refund-owed")).toBeNull();
+			else
+				expect(screen.getByTestId("delivery-refund-owed")).toHaveTextContent(
+					owed,
+				);
+			if (pending === null)
+				expect(screen.queryByTestId("delivery-refund-pending")).toBeNull();
+			else
+				expect(screen.getByTestId("delivery-refund-pending")).toHaveTextContent(
+					pending,
+				);
+			expect(screen.getByTestId("delivery-card")).not.toHaveTextContent(
+				pending === null ? "chờ cổng" : "Bấm “Hoàn tiền”",
+			);
+		},
+	);
 
 	it("shows only the hints when masked: no address, no link, no copy", () => {
 		show(
@@ -947,6 +1015,74 @@ describe("'Giao không thành công'", () => {
 			);
 		},
 	);
+
+	function failedPaidBy(method: string) {
+		const done = vi.fn();
+		show(
+			<DeliveryFailedDialog
+				order={shipping("out_for_delivery", {
+					...PAID,
+					money: {
+						...PAID.money,
+						payments: [
+							{
+								id: "pppppppp-0000-4000-8000-000000000001",
+								method,
+								amount: 45_000,
+								status: "succeeded",
+								settled_at: "2026-11-30T03:20:00Z",
+							},
+						],
+					},
+				})}
+				onClose={vi.fn()}
+				onDone={done}
+			/>,
+		);
+		return done;
+	}
+
+	it("tells staff to transfer a VietQR payment back before confirming, never as cash from the drawer", () => {
+		failedPaidBy("vietqr");
+		const box = screen.getByTestId("delivery-failed-refund");
+		expect(screen.getByTestId("delivery-failed-vietqr")).toHaveTextContent(
+			"Chuyển khoản trả lại 45.000đ cho khách từ tài khoản của quán rồi bấm xác nhận.",
+		);
+		expect(box).not.toHaveTextContent(/két|tiền mặt|trong ca/i);
+	});
+
+	it.each([
+		["cash", "Tiền mặt lấy từ két, cần bạn đang trong ca."],
+		["card", "Chưa hoàn được thì đơn ghi khoản còn phải hoàn"],
+	])(
+		"words the refund of a %s payment without the transfer note",
+		(method, words) => {
+			failedPaidBy(method);
+			expect(screen.queryByTestId("delivery-failed-vietqr")).toBeNull();
+			expect(screen.getByTestId("delivery-failed-refund")).toHaveTextContent(
+				words,
+			);
+		},
+	);
+
+	it("says a gateway's refund is on its way (pending), and 'hoàn' only when it succeeded", async () => {
+		const done = failedPaid();
+		const sent = shipping("delivery_failed", {
+			payment_status: "refund_pending",
+		});
+		state.answers = [
+			{ state: "ok", refusal: null, replayed: false, order: sent },
+			{ state: "pending", refusal: null, amount: 45_000, order: sent },
+		];
+		fireEvent.click(screen.getByTestId("delivery-failed-reason-refused"));
+		fireEvent.click(screen.getByTestId("delivery-failed-submit"));
+		await waitFor(() => expect(done).toHaveBeenCalled());
+		expect(done).toHaveBeenCalledWith(
+			sent,
+			"Đã ghi đơn #A12 giao không thành công. Đã gửi hoàn 45.000đ qua cổng thanh toán; chờ cổng trả kết quả.",
+		);
+		expect(done.mock.calls[0]?.[1]).not.toContain("và hoàn");
+	});
 
 	it("asks no refund of an unpaid delivery", async () => {
 		const done = failed();

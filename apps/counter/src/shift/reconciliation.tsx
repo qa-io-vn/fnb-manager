@@ -39,6 +39,7 @@ const LABEL: Readonly<Record<ReconciliationLine["key"], string>> = {
 	card: "shift.recon.card",
 	cardRefunds: "shift.recon.cardRefunds",
 	vietqr: "shift.recon.vietqr",
+	vietqrRefunds: "shift.recon.vietqrRefunds",
 	zaloCheckout: "shift.recon.zaloCheckout",
 };
 

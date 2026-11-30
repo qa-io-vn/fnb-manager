@@ -15,6 +15,8 @@ import {
 	cancelReasonsFor,
 	refund,
 	refundable,
+	refundMethod,
+	refundToSettle,
 } from "./api";
 import type { Order } from "./types";
 
@@ -66,16 +68,25 @@ export function CancelDialog({
 					due,
 					[...words].slice(0, 200).join(""),
 				);
-				if (refunded.state === "refused") {
+				// "hoàn" only once it succeeded (cash, card, the shop's own transfer); a gateway's refund waits for its
+				// answer (refund.pending); anything else leaves it owed on the order
+				if (refunded.state === "succeeded") {
 					onDone(
-						answer.order,
-						t("cancel.cancelledRefundOpen", { amount: formatVnd(due) }),
+						refunded.order,
+						t("cancel.cancelledRefunded", { amount: formatVnd(due) }),
+					);
+					return;
+				}
+				if (refunded.state === "pending") {
+					onDone(
+						refunded.order,
+						`${t("cancel.cancelled")} ${t("refund.pending", { amount: formatVnd(due) })}`,
 					);
 					return;
 				}
 				onDone(
-					refunded.order,
-					t("cancel.cancelledRefunded", { amount: formatVnd(due) }),
+					answer.order,
+					t("cancel.cancelledRefundOpen", { amount: formatVnd(due) }),
 				);
 				return;
 			}
@@ -166,9 +177,15 @@ export function CancelDialog({
 				{due > 0 ? (
 					<section className="flex flex-col gap-2 rounded-card-xl border-card border-line p-4">
 						<h3 className="font-extrabold">{t("cancel.refundTitle")}</h3>
-						<p className="font-bold">
-							{t("cancel.refundAll", { amount: formatVnd(due) })}
-						</p>
+						{refundMethod(order) === "vietqr" ? (
+							<p className="font-bold" data-testid="cancel-refund-vietqr">
+								{t("refund.vietqrTransfer", { amount: formatVnd(due) })}
+							</p>
+						) : (
+							<p className="font-bold">
+								{t("cancel.refundAll", { amount: formatVnd(due) })}
+							</p>
+						)}
 						<p className="flex items-center gap-2 text-sm text-ink-muted">
 							<LockIcon size={18} />
 							{isManager(member)
@@ -208,7 +225,14 @@ export function RefundDialog({
 	const { client } = useSession();
 	const { refresh } = useShift();
 	const navigate = useNavigate();
-	const max = refundable(order);
+	// a refund owed (refund_pending) is settled for what is due, never for what a gateway is still sending back
+	const settle = refundToSettle(order);
+	const max =
+		order.payment_status === "refund_pending" && settle > 0
+			? settle
+			: refundable(order);
+	// a VietQR payment goes back by the shop's own transfer, before the refund is confirmed: never cash from the drawer
+	const method = refundMethod(order);
 	const [amount, setAmount] = useState(String(max));
 	const [reason, setReason] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -285,6 +309,13 @@ export function RefundDialog({
 				<p className="text-body">
 					{t("refund.max", { amount: formatVnd(max) })}
 				</p>
+				{method === "vietqr" ? (
+					<PlainNote tone="warning" testId="refund-vietqr">
+						{t("refund.vietqrTransfer", {
+							amount: formatVnd(value ?? max),
+						})}
+					</PlainNote>
+				) : null}
 				<label className="flex flex-col gap-1">
 					<span className="font-bold">{t("refund.amount")}</span>
 					<input

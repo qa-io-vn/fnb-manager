@@ -1261,12 +1261,15 @@
 	"deliverySettings.error.duplicate": "An area that is on has this name. Choose another name or switch the other one off.",
 	"delivery.refundTitle": "Money back to the customer",
 	"delivery.refundAll": "{amount} was taken: all of it goes back in this step.",
-	"delivery.refundHint": "Cash comes from the drawer and needs you on shift; a transfer goes back through the bank. If it cannot go back now, the order keeps what is owed: open it to refund later.",
+	"delivery.refundHint": "If it cannot go back now, the order keeps what is owed: open it to refund later.",
 	"delivery.failSubmitRefund": "Report it failed and refund {amount}",
 	"delivery.failedRefunded": "Order {order} is recorded as a failed delivery and {amount} refunded.",
 	"delivery.failedRefundOpen": "Order {order} is recorded as a failed delivery. {amount} is still owed: open the order to refund it.",
 	"delivery.refundReason": "Delivery failed: {reason}",
 	"delivery.refundOwed": "{amount} is still owed to the customer. Press “Hoàn tiền” when it is handed back.",
 	"delivery.refundFirst": "A refund of this order is not finished yet: Delivered must wait.",
-	"deliverySettings.noCounterPayment": "Customers cannot order deliveries yet: the store does not take payment at the counter, and a delivery is paid on arrival. Switch that way to pay on in the store's payment settings."
+	"deliverySettings.noCounterPayment": "Customers cannot order deliveries yet: the store does not take payment at the counter, and a delivery is paid on arrival. Switch that way to pay on in the store's payment settings.",
+	"refund.vietqrTransfer": "Transfer {amount} back to the customer from the shop's account, then confirm.",
+	"shift.recon.vietqrRefunds": "VietQR refunds (transfers back) · {count} orders",
+	"delivery.refundHintCash": "Cash comes from the drawer and needs you on shift. If it cannot go back now, the order keeps what is owed: open it to refund later."
 }

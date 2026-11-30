@@ -21,7 +21,9 @@ import {
 	deliveryAct,
 	deliveryShippers,
 	refund,
-	refundable,
+	refundMethod,
+	refundPending,
+	refundToSettle,
 } from "./api";
 import { deliverable, deliveryFailable, deliveryStep } from "./board-model";
 import {
@@ -140,9 +142,11 @@ export function DeliveryCard({
 	const facts = deliveryFacts(order, now, t);
 	const failure = failureWords(order, t);
 	const visible = contactVisible(contact) ? contact : null;
-	// a failed delivery that held money owes it back: said here, settled with "Hoàn tiền" (the due refund)
-	const owed =
-		order.payment_status === "refund_pending" ? refundable(order) : 0;
+	// a failed delivery that held money owes it back: what the counter can settle (the due refund) is said here and
+	// settled with "Hoàn tiền"; a refund already sent through a payment gateway only waits for its answer
+	const owing = order.payment_status === "refund_pending";
+	const owed = owing ? refundToSettle(order) : 0;
+	const waiting = owing && owed === 0 ? refundPending(order) : 0;
 	const map = visible === null ? null : mapsUrl(visible.address);
 	const tel = visible === null ? null : telHref(visible.receiver_phone);
 	const phoneCopy =
@@ -183,6 +187,13 @@ export function DeliveryCard({
 					data-testid="delivery-refund-owed"
 				>
 					{t("delivery.refundOwed", { amount: formatVnd(owed) })}
+				</p>
+			) : waiting > 0 ? (
+				<p
+					className="rounded-card-xl bg-warning-soft px-4 py-3 text-body font-bold"
+					data-testid="delivery-refund-pending"
+				>
+					{t("refund.pending", { amount: formatVnd(waiting) })}
 				</p>
 			) : null}
 			{visible !== null ? (
@@ -660,9 +671,10 @@ export function DeliveryFailedDialog({
 	const [tried, setTried] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
-	// what the order still holds: the due refund the failure opens
+	// what the order still holds: the due refund the failure opens, going back the way it was paid
 	const held = moneyHeld(seen);
 	const amount = formatVnd(held);
+	const method = refundMethod(seen);
 	const check = checkFailureReason(reason, text);
 	const textError =
 		!check.ok && reason === "other" && (tried || check.error !== "required")
@@ -701,12 +713,19 @@ export function DeliveryFailedDialog({
 							.slice(0, 200)
 							.join(""),
 					);
-					onDone(
-						refunded.state === "refused" ? answer.order : refunded.order,
-						refunded.state === "refused"
-							? open
-							: t("delivery.failedRefunded", { order: number, amount }),
-					);
+					// handed back (cash, card, the shop's transfer) only when it succeeded; a gateway's refund waits for
+					// its answer; anything else leaves it owed on the order
+					if (refunded.state === "succeeded")
+						onDone(
+							refunded.order,
+							t("delivery.failedRefunded", { order: number, amount }),
+						);
+					else if (refunded.state === "pending")
+						onDone(
+							refunded.order,
+							`${t("delivery.failedToast", { order: number })} ${t("refund.pending", { amount })}`,
+						);
+					else onDone(answer.order, open);
 				} catch {
 					onDone(answer.order, open);
 				}
@@ -836,7 +855,21 @@ export function DeliveryFailedDialog({
 					>
 						<h3 className="font-extrabold">{t("delivery.refundTitle")}</h3>
 						<p className="font-bold">{t("delivery.refundAll", { amount })}</p>
-						<p className="text-sm text-ink-muted">{t("delivery.refundHint")}</p>
+						{method === "vietqr" ? (
+							<p
+								className="rounded-card-xl bg-warning-soft px-3 py-2 text-body font-bold"
+								data-testid="delivery-failed-vietqr"
+							>
+								{t("refund.vietqrTransfer", { amount })}
+							</p>
+						) : null}
+						<p className="text-sm text-ink-muted">
+							{t(
+								method === "cash"
+									? "delivery.refundHintCash"
+									: "delivery.refundHint",
+							)}
+						</p>
 					</section>
 				) : null}
 				<p className="text-sm text-ink-muted">

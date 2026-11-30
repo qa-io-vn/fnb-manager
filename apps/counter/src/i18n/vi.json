@@ -1261,12 +1261,15 @@
 	"deliverySettings.error.duplicate": "Đã có khu vực đang bật cùng tên. Đặt tên khác hoặc tắt khu vực kia.",
 	"delivery.refundTitle": "Hoàn tiền cho khách",
 	"delivery.refundAll": "Đơn đã thu {amount}: hoàn toàn bộ cho khách ngay trong bước này.",
-	"delivery.refundHint": "Tiền mặt hoàn từ két, cần bạn đang trong ca; chuyển khoản hoàn qua ngân hàng. Chưa hoàn được thì đơn ghi khoản còn phải hoàn, mở đơn để hoàn sau.",
+	"delivery.refundHint": "Chưa hoàn được thì đơn ghi khoản còn phải hoàn, mở đơn để hoàn sau.",
 	"delivery.failSubmitRefund": "Báo không thành công và hoàn {amount}",
 	"delivery.failedRefunded": "Đã ghi đơn {order} giao không thành công và hoàn {amount}.",
 	"delivery.failedRefundOpen": "Đã ghi đơn {order} giao không thành công. Còn phải hoàn {amount}: mở đơn để hoàn.",
 	"delivery.refundReason": "Giao không thành công: {reason}",
 	"delivery.refundOwed": "Còn phải hoàn {amount} cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
 	"delivery.refundFirst": "Đơn đang có khoản hoàn tiền chưa xong: chưa bấm Đã giao được.",
-	"deliverySettings.noCounterPayment": "Khách chưa đặt được đơn giao hàng: cửa hàng chưa nhận trả tiền tại quầy, mà đơn giao hàng trả tiền khi nhận. Bật cách trả này trong cài đặt thanh toán của cửa hàng."
+	"deliverySettings.noCounterPayment": "Khách chưa đặt được đơn giao hàng: cửa hàng chưa nhận trả tiền tại quầy, mà đơn giao hàng trả tiền khi nhận. Bật cách trả này trong cài đặt thanh toán của cửa hàng.",
+	"refund.vietqrTransfer": "Chuyển khoản trả lại {amount} cho khách từ tài khoản của quán rồi bấm xác nhận.",
+	"shift.recon.vietqrRefunds": "Hoàn qua chuyển khoản VietQR · {count} đơn",
+	"delivery.refundHintCash": "Tiền mặt lấy từ két, cần bạn đang trong ca. Chưa hoàn được thì đơn ghi khoản còn phải hoàn, mở đơn để hoàn sau."
 }

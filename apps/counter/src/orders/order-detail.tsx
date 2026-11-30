@@ -17,6 +17,7 @@ import {
 	type CounterAction,
 	orderDetail,
 	refundable,
+	refundToSettle,
 	rosterNames,
 } from "./api";
 import { useBoard } from "./board-context";
@@ -169,7 +170,12 @@ export function OrderDetailPage() {
 	if (order === null) return <Loading label={t("app.loading")} />;
 	const next = nextAction(order);
 	const manager = isManager(member);
-	const due = refundable(order);
+	// a refund owed (a cancellation's or a failed delivery's) is settled for what is due, never for what a gateway is
+	// still sending back; a manager refunds a completed order for what it still holds
+	const due =
+		order.payment_status === "refund_pending"
+			? refundToSettle(order)
+			: refundable(order);
 	const canRefund =
 		due > 0 &&
 		(order.payment_status === "refund_pending" ||

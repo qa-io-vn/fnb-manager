@@ -24,6 +24,8 @@ import {
 	recordPayment,
 	refund,
 	refundable,
+	refundMethod,
+	refundToSettle,
 } from "../../src/orders/api";
 import {
 	applyBoard,
@@ -39,6 +41,13 @@ import {
 	telHref,
 } from "../../src/orders/delivery";
 import type { BoardAnswer, Order } from "../../src/orders/types";
+import type { ShiftReconciliation } from "../../src/shift/api";
+import {
+	counterAttempt,
+	dropPaymentRows,
+	settleTransfer,
+	vietqrProvider,
+} from "../support/payment-exceptions";
 import {
 	allowDelivery,
 	COFFEE_M,
@@ -74,6 +83,10 @@ import {
 // - state transition of the money (the review's migration): a paid delivery fails → refund_pending with a due refund of
 //   what it held ("delivery failed: <code>"), settled by counter_refund as the dialog settles it (shift_required off
 //   shift, then succeeded on shift) → refunded; a manager's part refund on the way → partially_refunded → "Đã giao";
+// - equivalence partition of the payment method (the second review's migration): a delivery paid at the door by the
+//   counter's VietQR (checkout_begin, then the bank's news through checkout_settle) fails → its due refund goes back by
+//   the shop's own transfer: counter_refund records it succeeded at once, with no shift (never cash), the order is
+//   refunded; on the refunder's shift it is listed as vietqr_refunds outside the drawer, the drawer's figures unmoved;
 // - privacy (the contact window via counter_order): the board never carries the address, receiver or phone; the order
 //   shows them while open and 24 hours after it ended (visible_until), masked after, blanked once purged; staff of
 //   another store read nothing (42501).
@@ -771,6 +784,103 @@ describe.skipIf(stack === null)("delivery at the counter", () => {
 			status: "completed",
 			payment_status: "partially_refunded",
 		});
+	});
+
+	it("a delivery paid by VietQR at the door then failed is refunded by the shop's own transfer: succeeded at once, no shift, listed outside the drawer", async () => {
+		const provider = await vietqrProvider(
+			sql,
+			seeded.tenantId,
+			seeded.brandId,
+			seeded.storeA,
+		);
+		try {
+			const staff = await as(seeded.people.staff);
+			const offShift = await as(seeded.people.staff2);
+			const manager = await as(seeded.people.manager);
+			await sql`delete from public.staff_shifts where user_id = ${seeded.people.staff2.id} and status <> 'closed'`;
+
+			/** A delivery on its way paid by the counter's VietQR, then failed: its due refund goes back by transfer. */
+			const failedByVietQr = async () => {
+				const placed = await delivery();
+				await deliveryAct(
+					staff,
+					await ready(staff, placed.id),
+					"out_for_delivery",
+				);
+				const reference = await counterAttempt(
+					sql,
+					seeded.people.staff.id,
+					placed.id,
+				);
+				const settled = await settleTransfer(
+					sql,
+					provider,
+					placed.total,
+					reference,
+				);
+				expect(settled.outcome).toBe("confirmed");
+				const paid = await orderDetail(staff, placed.id);
+				expect(paid.payment_status).toBe("paid");
+				expect(refundMethod(paid)).toBe("vietqr");
+				const failed = await deliveryAct(staff, paid, "delivery_failed", {
+					reason: "refused",
+				});
+				expect(failed.order.payment_status).toBe("refund_pending");
+				const owing = await orderDetail(staff, placed.id);
+				expect(refundToSettle(owing)).toBe(placed.total);
+				expect(refundMethod(owing)).toBe("vietqr");
+				return placed;
+			};
+
+			// off shift: a VietQR refund needs none, and it is done at once (the shop transferred it back)
+			const first = await failedByVietQr();
+			const done = await refund(
+				offShift,
+				first.id,
+				first.total,
+				"Giao không thành công: Khách không nhận đơn",
+			);
+			expect(done.state).toBe("succeeded");
+			expect(done.order.payment_status).toBe("refunded");
+			const [row] = await sql<{ status: string; method: string }[]>`
+				select status::text as status, method from public.order_refunds where order_id = ${first.id}`;
+			expect(row).toEqual({ status: "succeeded", method: "vietqr" });
+			expect(refundToSettle(await orderDetail(staff, first.id))).toBe(0);
+
+			// on a shift: listed as the shop's transfers back outside the drawer; the drawer's figures do not move
+			await openShift(seeded.people.staff2.id);
+			const [shift] = await sql<{ id: string }[]>`
+				select id from public.staff_shifts where user_id = ${seeded.people.staff2.id} and status = 'open'`;
+			const read = async () =>
+				(
+					await rpc<{ reconciliation: ShiftReconciliation }>(
+						manager,
+						"staff_shift_reconciliation",
+						{ p_shift: shift?.id ?? "" },
+					)
+				).reconciliation;
+			const before = await read();
+			const second = await failedByVietQr();
+			const again = await refund(
+				offShift,
+				second.id,
+				second.total,
+				"Giao không thành công: Khách không nhận đơn",
+			);
+			expect(again.state).toBe("succeeded");
+			const after = await read();
+			expect(after.not_in_drawer.vietqr_refunds).toEqual({
+				count: (before.not_in_drawer.vietqr_refunds?.count ?? 0) + 1,
+				total: (before.not_in_drawer.vietqr_refunds?.total ?? 0) + second.total,
+			});
+			expect(after.cash_refunds).toEqual(before.cash_refunds);
+			expect(after.expected_cash).toBe(before.expected_cash);
+			expect(after.not_in_drawer.card_refunds).toEqual(
+				before.not_in_drawer.card_refunds,
+			);
+		} finally {
+			await dropPaymentRows(sql, seeded.tenantId);
+		}
 	});
 
 	it("the contact is visible while open and 24 hours after, masked after, blanked once purged; another store's staff read nothing", async () => {
