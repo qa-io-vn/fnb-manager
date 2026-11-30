@@ -351,7 +351,8 @@ select is(
       'sale_records_scrubbed', 0,
       'customer_logins', (b ->> 'customer_logins')::int,
       'auth_users', 1,
-      'customers', 1
+      'customers', 1,
+      'delivery_contacts_blanked', 0
     )
     from (select counts as b from snapshot where name = 'x_before') s
   ),

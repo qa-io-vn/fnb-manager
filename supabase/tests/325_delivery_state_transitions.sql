@@ -251,8 +251,8 @@ select is((select i.params ->> 'reason' from app.customer_inbox i where i.order_
 
 create temp table o3 as select pg_temp.out(3) as id;
 select is(pg_temp.pay((select id from o3)) ->> 'state', 'paid', 'a delivery paid while out');
-select is(pg_temp.outcome(pg_temp.dact((select staff_u from fx), (select id from o3), 'delivery_failed', 'refused')), 'payment_recorded',
-  'a delivery with money recorded cannot fail: payment_recorded (the payment is voided first)');
+select is(pg_temp.dact((select staff_u from fx), (select id from o3), 'delivery_failed', 'refused') -> 'order' ->> 'payment_status', 'refund_pending',
+  'a delivery with money recorded fails and owes it back (refund_pending; settled with counter_refund, pgTAP 327)');
 create temp table o4 as select pg_temp.out(4) as id;
 insert into public.order_payments (tenant_id, store_id, order_id, method, amount, status, provider, idempotency_key, requested_at)
 select fx.tenant_a, fx.store_a1, o4.id, 'vietqr', 75000, 'pending', 'vietqr', 'synthetic-key-325-4', pg_temp.at('2026-12-01 10:30') from fx, o4;
@@ -321,7 +321,7 @@ select is(pg_temp.call(pg_temp.c(13), format('select app.customer_cancel_order(%
 -- 8. The board and the customer's order -----------------------------------------------------------------------------
 
 create temp table board as select pg_temp.call((select staff_u from fx), format('select app.counter_board(%L, 0, %L::timestamptz)', (select store_a1 from fx), pg_temp.at('2026-12-01 10:45'))) as b;
-select is((select (b -> 'counts' ->> 'out_for_delivery')::integer from board), 4, 'the board counts the four deliveries out (paid, a transfer open, two taken out by a named shipper or an owner)');
+select is((select (b -> 'counts' ->> 'out_for_delivery')::integer from board), 3, 'the board counts the three deliveries out (a transfer open, two taken out by a named shipper or an owner)');
 select is((select count(*)::integer from board, jsonb_array_elements(b -> 'orders') o where o ->> 'type' = 'delivery' and o -> 'delivery' ->> 'zone_name' = 'Khu chính'),
   (select count(*)::integer from board, jsonb_array_elements(b -> 'orders') o where o ->> 'type' = 'delivery'), 'every delivery on the board carries its zone');
 
