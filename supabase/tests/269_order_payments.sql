@@ -3,7 +3,9 @@
 -- by a manager later; the refund of a cancelled paid order (acceptance criterion 4: refunded exactly, logged with who
 -- cancelled and who refunded); a manager's partial refunds of a completed order; the server-only online seams (an
 -- attempt per idempotency key, one at a time, at most three failed, a provider's transaction answered once, the
--- re-query listing) and an online refund failed by the provider and settled by a manager.
+-- re-query listing) and the due refund of a cancelled VietQR payment, settled at once as the shop's own transfer back
+-- (never cash, nothing left after it, a late provider answer a replay). An online refund the provider fails, refused to
+-- staff and settled by a manager in cash, is in 295_cash_refund_shift (the Zalo wallet's refund).
 -- Techniques: state transitions of a payment (recorded -> voided; pending -> failed | succeeded) and of the payment
 -- status (unpaid -> paid -> refund_pending -> refunded; paid -> partially_refunded -> refunded), boundary values (undo at
 -- 9:59 and 10:00, the refundable amount and one dong over, the re-query at 19:59 and 20:00, the 3rd and 4th attempt),
@@ -366,7 +368,7 @@ select is((app.checkout_payment_confirm('vietqr', 'ref-269-3', gen_random_uuid()
 select is((pg_temp.pay_online(pg_temp.o('online_fail'), 40000, false, 'ref-269-f1') ->> 'state') || (pg_temp.pay_online(pg_temp.o('online_fail'), 40000, false, 'ref-269-f2') ->> 'state') || (pg_temp.pay_online(pg_temp.o('online_fail'), 40000, false, 'ref-269-f3') ->> 'state'), 'failedfailedfailed', 'three failed attempts');
 select is((pg_temp.start_online(pg_temp.o('online_fail'), 'key-269-f4') ->> 'refusal'), 'too_many_attempts', 'a fourth is refused');
 
--- 7. An online refund settled by the provider ------------------------------------------------------------------------
+-- 7. A VietQR refund settled at once (the provider's failed refund: 295) ---------------------------------------------
 select is((pg_temp.act((select manager_u from fx), pg_temp.o('online'), 'cancel', 'store_busy') -> 'order' ->> 'payment_status'), 'refund_pending', 'cancelling the paid online order makes its refund due');
 select is((pg_temp.refund((select staff_u from fx), pg_temp.o('online'), 40000, 'quán đông') ->> 'state'), 'succeeded',
   'staff settle the due refund of a VietQR payment at once: the shop transfers it back from its own account (a bank transfer cannot be reversed through the provider)');

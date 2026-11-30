@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { query, rpc } from "../lib/rpc";
-import type { ActAnswer, Order, PayAnswer, RefundAnswer } from "./types";
+import type { ActAnswer, Money, Order, PayAnswer, RefundAnswer } from "./types";
 
 export type CounterAction = "start" | "done" | "complete" | "cancel";
 
@@ -164,11 +164,36 @@ export function refundable(order: Order): number {
 }
 
 /**
- * What the counter can settle now of the refunds an order owes: those due (a cancellation's or a failed delivery's,
- * counter_refund's "due refund") and those a provider failed (handed back in cash then). A refund pending at a payment
- * gateway is not among them: the gateway answers it. 0 without the order's money.
+ * The owed refund counter_refund settles next, as it picks it: the first due one (a cancellation's or a failed
+ * delivery's), else the oldest a provider failed (handed back in cash then); null when none is owed. The refunds arrive
+ * in the order they were asked (requested_at, then id), as the server reads them. A refund pending at a payment
+ * gateway is never among them: the gateway answers it.
+ */
+export function nextRefund(
+	order: Pick<Order, "money" | "payment_status">,
+): Money["refunds"][number] | null {
+	const refunds = order.money?.refunds ?? [];
+	return (
+		refunds.find((each) => each.status === "due") ??
+		refunds.find((each) => each.status === "failed") ??
+		null
+	);
+}
+
+/**
+ * What one "Hoàn tiền" settles of the refunds an order owes: the amount of the next one (nextRefund). counter_refund
+ * settles one owed refund a call and only for its exact amount: any other amount is a new refund by the way the order
+ * was paid, leaving the owed ones open, so the counter never asks for their sum. 0 when none is owed or without the
+ * order's money; the rest is offered after the order is read again.
  */
 export function refundToSettle(
+	order: Pick<Order, "money" | "payment_status">,
+): number {
+	return nextRefund(order)?.amount ?? 0;
+}
+
+/** What the order still owes back in all at the counter: every due refund and every one a provider failed. */
+export function refundOwed(
 	order: Pick<Order, "money" | "payment_status">,
 ): number {
 	return (order.money?.refunds ?? [])
@@ -186,17 +211,31 @@ export function refundPending(
 }
 
 /**
- * How the next refund of an order goes back, as counter_refund decides it: a due refund's method; cash for a refund a
- * provider failed; else the method of the last payment taken. Null without the order's money. A VietQR refund is the
- * shop's own transfer back to the customer, never cash from the drawer.
+ * What the order's "Hoàn tiền" offers, which is also the refund dialog's limit (0: no button). While a refund is owed,
+ * the next one, for its amount (anyone of the store may press it; the server asks a manager for one a provider failed).
+ * Else a manager on a completed order refunds a new amount of what counter_refund accepts: what was paid less what was
+ * refunded less what a gateway is still sending back. Nothing for staff then, nor before completion.
+ */
+export function refundOffer(order: Order, manager: boolean): number {
+	if (order.payment_status === "refund_pending") {
+		const settle = refundToSettle(order);
+		if (settle > 0) return settle;
+	}
+	return manager && order.status === "completed"
+		? Math.max(0, refundable(order) - refundPending(order))
+		: 0;
+}
+
+/**
+ * How the next refund of an order goes back, as counter_refund decides it: the next owed refund's method when it is
+ * due, cash when a provider failed it; else the method of the last payment taken. Null without the order's money. A
+ * VietQR refund is the shop's own transfer back to the customer, never cash from the drawer.
  */
 export function refundMethod(
 	order: Pick<Order, "money" | "payment_status">,
 ): string | null {
-	const refunds = order.money?.refunds ?? [];
-	const due = refunds.find((each) => each.status === "due");
-	if (due !== undefined) return due.method;
-	if (refunds.some((each) => each.status === "failed")) return "cash";
+	const next = nextRefund(order);
+	if (next !== null) return next.status === "due" ? next.method : "cash";
 	const paid = (order.money?.payments ?? []).filter(
 		(each) => each.status === "succeeded",
 	);

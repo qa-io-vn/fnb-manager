@@ -22,8 +22,8 @@ import {
 	deliveryShippers,
 	refund,
 	refundMethod,
+	refundOwed,
 	refundPending,
-	refundToSettle,
 } from "./api";
 import { deliverable, deliveryFailable, deliveryStep } from "./board-model";
 import {
@@ -142,10 +142,11 @@ export function DeliveryCard({
 	const facts = deliveryFacts(order, now, t);
 	const failure = failureWords(order, t);
 	const visible = contactVisible(contact) ? contact : null;
-	// a failed delivery that held money owes it back: what the counter can settle (the due refund) is said here and
-	// settled with "Hoàn tiền"; a refund already sent through a payment gateway only waits for its answer
+	// a failed delivery that held money owes it back: all the counter still owes (the due refunds and those a provider
+	// failed) is said here, and "Hoàn tiền" on the order settles them one at a time (refundOffer); a refund already
+	// sent through a payment gateway only waits for its answer
 	const owing = order.payment_status === "refund_pending";
-	const owed = owing ? refundToSettle(order) : 0;
+	const owed = owing ? refundOwed(order) : 0;
 	const waiting = owing && owed === 0 ? refundPending(order) : 0;
 	const map = visible === null ? null : mapsUrl(visible.address);
 	const tel = visible === null ? null : telHref(visible.receiver_phone);

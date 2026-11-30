@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
 	navigated: [] as string[],
 }));
 
+// a manager's refund of a completed cash order (only a manager refunds a completed order: refundOffer)
 vi.mock("../lib/session", () => ({
 	useSession: () => ({
 		client: {
@@ -34,6 +35,17 @@ vi.mock("../lib/session", () => ({
 			},
 		},
 	}),
+	useMember: () => ({
+		member: {
+			display_name: "Quản lý mẫu",
+			role: "manager",
+			stores: [],
+			store_ids: null,
+			tenant_id: "t",
+		},
+		userId: "u1",
+	}),
+	isManager: () => true,
 }));
 vi.mock("../shift/shift-context", () => ({
 	useShift: () => ({

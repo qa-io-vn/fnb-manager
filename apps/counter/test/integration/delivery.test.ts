@@ -25,6 +25,8 @@ import {
 	refund,
 	refundable,
 	refundMethod,
+	refundOffer,
+	refundOwed,
 	refundToSettle,
 } from "../../src/orders/api";
 import {
@@ -87,6 +89,11 @@ import {
 //   counter's VietQR (checkout_begin, then the bank's news through checkout_settle) fails → its due refund goes back by
 //   the shop's own transfer: counter_refund records it succeeded at once, with no shift (never cash), the order is
 //   refunded; on the refunder's shift it is listed as vietqr_refunds outside the drawer, the drawer's figures unmoved;
+// - state transition of owed refunds (the third review): a delivered order paid with the Zalo wallet owes two part
+//   refunds the provider failed; the counter's next one (refundOffer) is what counter_refund settles, one a call, staff
+//   refused (manager_required), the rest offered once the order is read again, no refund row added; then, beside a
+//   wallet refund pending with the provider, a manager refunds what is left and the server refuses one dong more
+//   (amount_over_refundable with the same figure), staff offered nothing and refused;
 // - privacy (the contact window via counter_order): the board never carries the address, receiver or phone; the order
 //   shows them while open and 24 hours after it ended (visible_until), masked after, blanked once purged; staff of
 //   another store read nothing (42501).
@@ -881,6 +888,104 @@ describe.skipIf(stack === null)("delivery at the counter", () => {
 		} finally {
 			await dropPaymentRows(sql, seeded.tenantId);
 		}
+	});
+
+	it("owed refunds are settled one at a time as counter_refund picks them, never their sum; beside a pending wallet refund a manager refunds what is left", async () => {
+		const staff = await as(seeded.people.staff);
+		const manager = await as(seeded.people.manager);
+		await openShift(seeded.people.staff.id);
+		await openShift(seeded.people.manager.id);
+		// a delivery paid with the Zalo wallet (the succeeded payment as the provider's confirmation writes it), delivered
+		const placed = await delivery();
+		await deliveryAct(staff, await ready(staff, placed.id), "out_for_delivery");
+		await sql`insert into public.order_payments (tenant_id, store_id, order_id, method, amount, status, provider, provider_ref,
+				idempotency_key, requested_at, settled_at)
+			values (${seeded.tenantId}, ${seeded.storeA}, ${placed.id}, 'zalo_checkout', ${placed.total}, 'succeeded', 'zalo_checkout',
+				${`syn-${randomBytes(6).toString("hex")}`}, ${`ct-${randomBytes(6).toString("hex")}`}, now(), now())`;
+		await sql`select app.order_settle_payment_status(${placed.id}::uuid, now())`;
+		const delivered = await deliveryAct(
+			staff,
+			await orderDetail(staff, placed.id),
+			"delivered",
+		);
+		expect(delivered.order).toMatchObject({
+			status: "completed",
+			payment_status: "paid",
+		});
+		// two part refunds sent back through the wallet, each failed by the provider (the payments job's seam)
+		for (const amount of [10_000, 7_000]) {
+			const sent = await refund(manager, placed.id, amount, "Thiếu món");
+			expect(sent.state).toBe("pending");
+			await sql`select app.checkout_refund_confirm(${sent.refund_id ?? ""}::uuid, false, null, 'timeout', now())`;
+		}
+
+		// the card says all that is owed; "Hoàn tiền" offers the next one, the oldest the provider failed, in cash
+		const owing = await orderDetail(manager, placed.id);
+		expect(owing.payment_status).toBe("refund_pending");
+		expect(refundOwed(owing)).toBe(17_000);
+		expect(refundToSettle(owing)).toBe(10_000);
+		expect(refundMethod(owing)).toBe("cash");
+		expect(refundOffer(owing, true)).toBe(10_000);
+		// staff, even on shift, may not settle a refund the provider failed
+		expect(
+			await refund(staff, placed.id, refundOffer(owing, false), "Trả lại"),
+		).toMatchObject({ state: "refused", refusal: "manager_required" });
+		const first = await refund(
+			manager,
+			placed.id,
+			refundOffer(owing, true),
+			"Ví hoàn lỗi, trả tiền mặt",
+		);
+		expect(first).toMatchObject({ state: "succeeded", amount: 10_000 });
+		// read again: what is left is offered, until nothing is owed
+		const left = await orderDetail(manager, placed.id);
+		expect(left.payment_status).toBe("refund_pending");
+		expect(refundOwed(left)).toBe(7_000);
+		expect(refundOffer(left, true)).toBe(7_000);
+		const second = await refund(
+			manager,
+			placed.id,
+			refundOffer(left, true),
+			"Ví hoàn lỗi, trả tiền mặt",
+		);
+		expect(second).toMatchObject({ state: "succeeded", amount: 7_000 });
+		// each failed refund was settled in cash; no new refund was recorded beside them
+		expect(
+			await sql<{ status: string; method: string; amount: number }[]>`
+				select status, method, amount::int as amount from public.order_refunds where order_id = ${placed.id}
+				order by requested_at, id`,
+		).toEqual([
+			{ status: "succeeded", method: "cash", amount: 10_000 },
+			{ status: "succeeded", method: "cash", amount: 7_000 },
+		]);
+		const settled = await orderDetail(manager, placed.id);
+		expect(settled.payment_status).toBe("partially_refunded");
+		expect(refundOffer(settled, true)).toBe(placed.total - 17_000);
+		expect(refundOffer(settled, false)).toBe(0);
+
+		// a wallet refund pending with the provider: a manager still refunds what is left beyond it, and not a dong more
+		const sent = await refund(manager, placed.id, 5_000, "Thiếu đá");
+		expect(sent.state).toBe("pending");
+		const waiting = await orderDetail(manager, placed.id);
+		expect(waiting.payment_status).toBe("refund_pending");
+		expect(refundToSettle(waiting)).toBe(0);
+		const offer = refundOffer(waiting, true);
+		expect(offer).toBe(placed.total - 17_000 - 5_000);
+		expect(refundOffer(await orderDetail(staff, placed.id), false)).toBe(0);
+		expect(await refund(staff, placed.id, offer, "Trả lại")).toMatchObject({
+			state: "refused",
+			refusal: "manager_required",
+		});
+		expect(
+			await refund(manager, placed.id, offer + 1, "Trả lại"),
+		).toMatchObject({
+			state: "refused",
+			refusal: "amount_over_refundable",
+			refundable: offer,
+		});
+		const rest = await refund(manager, placed.id, offer, "Trả lại");
+		expect(rest.state).toBe("pending");
+		expect(refundOffer(await orderDetail(manager, placed.id), true)).toBe(0);
 	});
 
 	it("the contact is visible while open and 24 hours after, masked after, blanked once purged; another store's staff read nothing", async () => {

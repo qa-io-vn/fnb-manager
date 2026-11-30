@@ -16,7 +16,7 @@ import {
 	refund,
 	refundable,
 	refundMethod,
-	refundToSettle,
+	refundOffer,
 } from "./api";
 import type { Order } from "./types";
 
@@ -207,10 +207,11 @@ export function CancelDialog({
 
 /**
  * A refund by an owner or manager (a completed order, a part), or the due refund of a cancelled paid order or of a
- * failed delivery that was paid (ADR-078: the order's detail offers it while the payment is refund_pending). A refund
- * settled in cash needs the person's open shift at the order's store (counter_refund's shift_required, native-till.md
- * 18.3): the refusal is worded with "Vào ca", as the payment dialog does, and the shift is read again. The submit stays
- * open, so a refund after clocking in on another device is one tap; the server decides again.
+ * failed delivery that was paid (ADR-078: the order's detail offers it while the payment is refund_pending), one owed
+ * refund at a time, as counter_refund settles them (refundOffer). A refund settled in cash needs the person's open
+ * shift at the order's store (counter_refund's shift_required, native-till.md 18.3): the refusal is worded with "Vào
+ * ca", as the payment dialog does, and the shift is read again. The submit stays open, so a refund after clocking in
+ * on another device is one tap; the server decides again.
  */
 export function RefundDialog({
 	order,
@@ -223,14 +224,13 @@ export function RefundDialog({
 }) {
 	const { t } = useI18n();
 	const { client } = useSession();
+	const { member } = useMember();
 	const { refresh } = useShift();
 	const navigate = useNavigate();
-	// a refund owed (refund_pending) is settled for what is due, never for what a gateway is still sending back
-	const settle = refundToSettle(order);
-	const max =
-		order.payment_status === "refund_pending" && settle > 0
-			? settle
-			: refundable(order);
+	// what the order's "Hoàn tiền" offers: the next refund owed, for its amount (counter_refund settles one a call, and
+	// only for its exact amount; the rest is offered once the order is read again), never what a gateway is still
+	// sending back; with none owed, a manager's new refund of a completed order, of what the server accepts
+	const max = refundOffer(order, isManager(member));
 	// a VietQR payment goes back by the shop's own transfer, before the refund is confirmed: never cash from the drawer
 	const method = refundMethod(order);
 	const [amount, setAmount] = useState(String(max));

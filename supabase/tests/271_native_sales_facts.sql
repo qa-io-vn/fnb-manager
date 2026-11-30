@@ -5,12 +5,13 @@
 -- refund voids it, each with an invoice event; the daily facts the reports read live; the refresh of a marked date once
 -- it leaves the live window, and a live date left marked; who reads the invoices; groundwork of acceptance criterion 6
 -- (the day's revenue equals the payments by method, its online part the provider-confirmed transactions).
--- Techniques: equivalence classes of orders (table and takeaway, app and counter, cash, card, VietQR, a reward, free of
--- options), state transitions of the invoice (completed -> edited -> voided; a pending refund changing nothing), error
--- guessing (the completion hook run twice, a POS account key already taken), boundary of the live window (a date of the
--- live window stays marked), authorisation by role and tenant.
+-- Techniques: equivalence classes of orders (table and takeaway, app and counter, cash, card, VietQR, the Zalo wallet,
+-- a reward, free of options), state transitions of the invoice (completed -> edited -> voided; a pending refund of the
+-- Zalo wallet changing nothing until the provider confirms it), error guessing (the completion hook run twice, a POS
+-- account key already taken), boundary of the live window (a date of the live window stays marked), authorisation by
+-- role and tenant.
 begin;
-select plan(62);
+select plan(68);
 
 -- The shared fixture of the native-order suites (263 to 268): two tenants; a native store A1 open all day taking table
 -- and takeaway orders paid at the counter or by VietQR, a native store A2 taking table orders at the counter, and B1 of
@@ -457,7 +458,26 @@ select is(pg_temp.rows_as((select owner_b_u from fx), 'select count(*) from publ
 select is(pg_temp.rows_as((select cust1_u from fx), 'select count(*) from public.invoices'), '0', 'a customer reads none');
 select is(pg_temp.rows_as((select owner_u from fx), 'select count(*) from public.pos_accounts where connector = ''native'''), '1', 'the owner sees the native POS account beside the POS''s');
 
--- 8. A POS account key already taken -------------------------------------------------------------------------------
+-- 8. A refund pending with the provider changes nothing yet -----------------------------------------------------------
+-- A takeaway of the app paid with the Zalo wallet: its refund waits for the provider's answer (checkout_refund_confirm),
+-- and until then the invoice stays as it was sold; the provider's confirmation then voids it. (A VietQR refund is the
+-- shop's own transfer back and settles at once, section 5.) After the counts above, so the day's figures stay as read.
+update public.store_ordering_settings set payment_methods = array['counter', 'vietqr', 'zalo_checkout'] where store_id = (select store_a1 from fx);
+insert into o select 'wallet', pg_temp.ord((select cust1_u from fx), jsonb_build_array(pg_temp.line('cf', 2)), 58000, jsonb_build_object('type', 'takeaway', 'table_token', null, 'payment', 'zalo_checkout'));
+select is((pg_temp.pay_online(pg_temp.o('wallet'), 58000, true, 'syn-271-w1') ->> 'state'), 'succeeded', 'a takeaway of the app (two coffees, 58,000) paid with the Zalo wallet');
+select is(pg_temp.finish(pg_temp.o('wallet')), 'completed/paid', 'picked up: its invoice is written');
+select is((pg_temp.refund((select manager_u from fx), pg_temp.o('wallet'), 58000, 'khách trả hàng') ->> 'state'), 'pending', 'a manager refunds it in full: pending with the provider');
+select is(
+  (select i.status || '/' || i.net_amount::bigint || '/' || i.primary_payment_method_external_id || '/' || (select count(*) from public.invoice_events e where e.invoice_external_id = i.external_id) from pg_temp.inv('wallet') i),
+  'completed/58000/zalo_checkout/0', 'state transition: a pending refund changes nothing yet, no invoice event'
+);
+select is(
+  (app.checkout_refund_confirm((select id from public.order_refunds where order_id = pg_temp.o('wallet')), true, 'syn-271-wrf', null, (select noon from fx) + interval '40 minutes') ->> 'state'),
+  'succeeded', 'the provider confirms it'
+);
+select is((select i.status || '/' || i.net_amount::bigint from pg_temp.inv('wallet') i), 'voided/58000', 'state transition: the confirmed full refund voids the invoice');
+
+-- 9. A POS account key already taken -------------------------------------------------------------------------------
 update public.pos_accounts set connector = 'mock' where tenant_id = (select tenant_a from fx) and account_key = 'native';
 select throws_ok(format($$select app.native_pos_account(%L)$$, (select tenant_a from fx)), '23505', null, 'an account key native held by another connector is never reused for native invoices');
 

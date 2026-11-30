@@ -5,9 +5,11 @@
 -- begun at the same second, open x role: staff, manager, owner), boundary values of the clock-in instant, error
 -- guessing (the order's own refusals come before the shift rule; a direct insert or update past the function; a row
 -- without a recorder; a settled row edited later), and regression: a refused refund writes nothing, and the refund
--- lands in the count of the person's drawer.
+-- lands in the count of the person's drawer. The Zalo wallet's refund the provider fails (state transition pending ->
+-- failed) is the counter's to settle by a manager only: staff on shift are refused manager_required and the order stays
+-- refund_pending (moved here from 269 section 7, whose VietQR refund now settles at once).
 begin;
-select plan(33);
+select plan(35);
 
 create temp table fx as
 select
@@ -175,6 +177,9 @@ select is((pg_temp.refund((select owner_u from fx), pg_temp.o('card1'), 29000, p
 select is(pg_temp.refund_row(pg_temp.o('card1')), 'succeeded:card:29000:false', 'recorded as a card refund');
 select is((pg_temp.refund((select staff3_u from fx), pg_temp.o('online1'), 29000, pg_temp.at('2026-11-25 11:10')) ->> 'state'), 'pending', 'staff without a shift send the due wallet refund back through the provider: pending');
 select is((app.checkout_refund_confirm((select id from public.order_refunds where order_id = pg_temp.o('online1')), false, null, 'timeout', pg_temp.at('2026-11-25 11:20')) ->> 'state'), 'failed', 'the provider fails it');
+select is((pg_temp.refund((select staff2_u from fx), pg_temp.o('online1'), 29000, pg_temp.at('2026-11-25 11:25')) ->> 'refusal'), 'manager_required',
+  'staff, even on shift at the store, cannot settle an online refund the provider failed: it needs a manager');
+select is((select payment_status::text from public.orders where id = pg_temp.o('online1')), 'refund_pending', 'the money is still owed: the order stays refund_pending');
 select is((pg_temp.refund((select manager_u from fx), pg_temp.o('online1'), 29000, pg_temp.at('2026-11-25 11:30')) ->> 'refusal'), 'shift_required', 'a manager settling the failed online refund in cash needs a shift');
 select is(pg_temp.refund_row(pg_temp.o('online1')), 'failed:zalo_checkout:29000:false', 'the failed refund is left as it was');
 do $$ begin perform pg_temp.shift((select manager_u from fx), (select store_a1 from fx), pg_temp.at('2026-11-25 11:25'), 'open', 500000); end $$;

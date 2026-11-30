@@ -16,8 +16,7 @@ import {
 	act,
 	type CounterAction,
 	orderDetail,
-	refundable,
-	refundToSettle,
+	refundOffer,
 	rosterNames,
 } from "./api";
 import { useBoard } from "./board-context";
@@ -170,16 +169,11 @@ export function OrderDetailPage() {
 	if (order === null) return <Loading label={t("app.loading")} />;
 	const next = nextAction(order);
 	const manager = isManager(member);
-	// a refund owed (a cancellation's or a failed delivery's) is settled for what is due, never for what a gateway is
-	// still sending back; a manager refunds a completed order for what it still holds
-	const due =
-		order.payment_status === "refund_pending"
-			? refundToSettle(order)
-			: refundable(order);
-	const canRefund =
-		due > 0 &&
-		(order.payment_status === "refund_pending" ||
-			(manager && order.status === "completed"));
+	// a refund owed (a cancellation's, a failed delivery's, one a provider failed) is settled one at a time, for the
+	// amount of the next one, never for what a gateway is still sending back; with none owed, a manager refunds a
+	// completed order for what it still holds beyond a gateway's pending refund
+	const due = refundOffer(order, manager);
+	const canRefund = due > 0;
 	return (
 		<div
 			className="mx-auto flex max-w-5xl flex-col gap-4"

@@ -309,7 +309,7 @@ describe("the delivery card of an order", () => {
 		}
 	});
 
-	// what can be settled is the due refunds (and the failed ones), never paid − refunded: a refund a gateway is still
+	// what is still owed is the due refunds and the failed ones, never paid − refunded: a refund a gateway is still
 	// sending back is not owed at the counter
 	const refundRow = (status: string, amount: number, method = "cash") => ({
 		id: `rrrrrrrr-${status}`,
@@ -374,6 +374,17 @@ describe("the delivery card of an order", () => {
 			"a refund the provider failed (handed back in cash then)",
 			"refund_pending",
 			moneyOf(0, 45_000, [refundRow("failed", 45_000, "zalo_checkout")]),
+			"Còn phải hoàn 45.000đ cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
+			null,
+		],
+		[
+			// "Hoàn tiền" settles them one at a time (refundOffer, the next one), the card says all that is still owed
+			"two owed, one due and one the provider failed: all of it",
+			"refund_pending",
+			moneyOf(0, 45_000, [
+				refundRow("failed", 20_000, "zalo_checkout"),
+				refundRow("due", 25_000),
+			]),
 			"Còn phải hoàn 45.000đ cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
 			null,
 		],
