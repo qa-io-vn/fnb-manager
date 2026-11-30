@@ -6,7 +6,7 @@ import { isoDateIn } from "../data/dates";
 import type { JoinNext } from "../join/model";
 import { primaryButton, secondaryButton } from "../ui";
 import { type JoinBlock, joinBlock } from "./model";
-import { programmeKey } from "./programme";
+import { programmeKey, useKnownProgramme } from "./programme";
 
 export function useJoinBlock(): JoinBlock | null {
 	const { home } = useCustomerData();
@@ -22,6 +22,7 @@ export function JoinClosedNote({
 	readonly id?: string;
 }) {
 	const { t } = useI18n();
+	const programme = useKnownProgramme();
 	return (
 		<p
 			id={id}
@@ -29,7 +30,7 @@ export function JoinClosedNote({
 			data-testid="join-closed"
 			data-reason={block}
 		>
-			{t(`join.closed.${block}`)}
+			{t(programmeKey(`join.closed.${block}`, programme))}
 		</p>
 	);
 }

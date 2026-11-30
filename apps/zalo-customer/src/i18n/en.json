@@ -116,7 +116,7 @@
 	"wallet.history": "History",
 	"wallet.noHistory": "Nothing yet.",
 	"wallet.notMemberTitle": "You are not a member yet",
-	"wallet.notMemberBody": "Join to collect stamps and points with every purchase.",
+	"wallet.notMemberBody": "Join to collect stamps with every purchase.",
 	"wallet.kind.welcome": "Welcome stamps",
 	"wallet.kind.earn": "Purchase",
 	"wallet.kind.earnAt": "Purchase at {store}",
@@ -383,6 +383,12 @@
 	"join.purpose.whyStamps": "To recognise you at the counter, credit stamps, and let you earn stamps from a receipt.",
 	"join.purpose.titleClaimStamps": "Stamps from a receipt",
 	"home.claimStamps": "Stamps from a receipt",
-	"wallet.notMemberBodyStamps": "Join to collect stamps with every purchase.",
-	"join.follow.bodyStamps": "Follow the shop's Official Account to know when stamps arrive."
+	"join.follow.bodyStamps": "Follow the shop's Official Account to know when stamps arrive.",
+	"claim.titleStamps": "Stamps from a receipt",
+	"claim.state.matchedStamps": "Stamps added",
+	"claim.result.matched.titleStamps": "Stamps added",
+	"counter.result.confirmed.titleStamps": "Stamps added",
+	"counterClaims.state.confirmedStamps": "Stamps added",
+	"join.closed.no-programmeStamps": "The shop has not opened its membership programme yet, so joining and claiming stamps from a receipt are not available. You can still browse the stores and menu.",
+	"join.closed.no-privacyStamps": "The shop has not published its privacy policy yet, so joining and claiming stamps from a receipt are not available. You can still browse the stores and menu."
 }

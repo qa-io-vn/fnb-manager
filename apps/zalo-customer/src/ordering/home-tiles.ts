@@ -2,7 +2,9 @@ import type { DeliveryZone, OrderType } from "@fnb/zalo-mini/ordering";
 
 // C01's tiles and hero line by what the store offers (C9): "Giao tận nơi" first where the store delivers, the table's
 // tile only where the store takes table orders (or a table's link is there), takeaway where it is offered to this
-// build, else the menu; and a hero line that promises only what the store offers. Pure, for the decision tables.
+// build, else the menu; and a hero line that promises only what the store offers. While the store's offer is still on
+// its way, C01 shows neither (offerPending), so the screen does not reflow under the customer's thumb. Pure, for the
+// decision tables.
 
 export type HomeTile = "delivery" | "table" | "takeaway" | "menu";
 
@@ -11,7 +13,7 @@ export interface HomeOffer {
 	readonly tableLink: boolean;
 	/**
 	 * the store's order types (its ordering state): an empty list while the menu loads, null when it could not be read
-	 * (the table's tile then stays, as before, so a table can still be scanned)
+	 * (nothing is promised then: the table's tile shows only with a table's link, whose scan and problem stay)
 	 */
 	readonly orderTypes: readonly OrderType[] | null;
 	/** the store offers takeaway to this build now */
@@ -20,13 +22,30 @@ export interface HomeOffer {
 	readonly delivery: boolean;
 }
 
-/** Whether the table's tile is shown: a table's link is there, or the store takes table orders (or is unknown). */
-function tableOffered(offer: HomeOffer): boolean {
+/** What C01 knows of the store's offer: the menu's read, home's read, and whether a store to read is known. */
+export interface OfferSource {
+	readonly menu: "loading" | "ready" | "failed";
+	readonly home: "loading" | "ready" | "failed";
+	/** the store orders go to is known (a table's, the linked one, or the brand's first) */
+	readonly store: boolean;
+}
+
+/**
+ * Whether the store's offer is still on its way: the menu of a known store is being read, or home, which names the
+ * store, is. A menu that could not be read, a home that failed, or a brand without a store is not waited for: the tiles
+ * then show what is known (the menu, and a table's tile with a table's link), with nothing promised.
+ */
+export function offerPending(source: OfferSource): boolean {
 	return (
-		offer.tableLink ||
-		offer.orderTypes === null ||
-		offer.orderTypes.includes("table")
+		source.menu === "loading" &&
+		source.home !== "failed" &&
+		(source.store || source.home === "loading")
 	);
+}
+
+/** Whether the table's tile is shown: a table's link is there, or the store takes table orders. */
+function tableOffered(offer: HomeOffer): boolean {
+	return offer.tableLink || (offer.orderTypes?.includes("table") ?? false);
 }
 
 /**

@@ -5,7 +5,9 @@ import {
 	type DeliveryFieldProblem,
 	type DeliveryZone,
 	type Menu,
+	ORDERING_REASONS,
 	type OrderingState,
+	type PaymentMethod,
 } from "@fnb/zalo-mini/ordering";
 import { deliveryReasonKey } from "./order-view";
 import type { Fulfilment } from "./takeaway";
@@ -147,6 +149,26 @@ export const CONTACT_SHOP_REFUSALS: readonly string[] = [
 /** Whether a refusal of a delivery asks the customer to contact the shop ("Gọi cho quán" under it). */
 export function asksToContactShop(refusal: string | null): boolean {
 	return refusal !== null && CONTACT_SHOP_REFUSALS.includes(refusal);
+}
+
+/**
+ * Whether the store's state as a newer cart check reads it (C14) no longer holds what a refusal said, so its words (and
+ * "Gọi cho quán") leave C05 as "Đặt món" turns on again: a hold of the store (an ordering reason: closed, paused,
+ * ordering_off…) once it takes this order, payment_not_allowed once it takes the way the refused order was paid. Any
+ * other refusal (a field, a zone, the minimum, a price) is about the basket, and stays until the next tap.
+ */
+export function refusalLifted(
+	refusal: string | null,
+	ordering: OrderingState,
+	payment: PaymentMethod | null,
+): boolean {
+	if (refusal === null || !ordering.accepting) return false;
+	if ((ORDERING_REASONS as readonly string[]).includes(refusal)) return true;
+	return (
+		refusal === "payment_not_allowed" &&
+		payment !== null &&
+		ordering.paymentMethods.includes(payment)
+	);
 }
 
 /** The words of a failed delivery's reason; a reason this app does not know reads as other. */

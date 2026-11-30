@@ -13,6 +13,7 @@ import {
 	type HomeTile,
 	heroLineKey,
 	homeTiles,
+	offerPending,
 } from "./home-tiles";
 import { PageActions } from "./inbox-bell";
 import { pinText } from "./me";
@@ -31,21 +32,33 @@ import { preOrderOpen } from "./takeaway";
 // lấy" where the store offers it to a build that pays online (D7, C17), else the menu; the stamp card's progress and
 // the shop's legal texts. No price on this screen. The points programme stays reachable from Tích điểm. Closed (C15), a
 // store that books the next morning offers "Hẹn lấy món sáng mai" first. Above the hero, PageActions holds the bell
-// with the unread count, which opens C12.
+// with the unread count, which opens C12. While the store's offer is on its way (the first menu read), placeholders
+// stand for the tiles and the hero line, so neither changes under the customer's thumb.
 
-/** What the store offers this build, as C01's tiles and hero line read it. */
-function useHomeOffer(): HomeOffer {
-	const { table, menu, takeaway, delivery } = useOrdering();
+/** What the store offers this build, as C01's tiles and hero line read it, and whether it is still on its way. */
+function useHomeOffer(): {
+	readonly offer: HomeOffer;
+	readonly pending: boolean;
+} {
+	const { home } = useCustomerData();
+	const { table, menu, store, takeaway, delivery } = useOrdering();
 	return {
-		tableLink: table !== null,
-		orderTypes:
-			menu.status === "ready"
-				? menu.data.ordering.orderTypes
-				: menu.status === "failed"
-					? null
-					: [],
-		takeaway,
-		delivery,
+		offer: {
+			tableLink: table !== null,
+			orderTypes:
+				menu.status === "ready"
+					? menu.data.ordering.orderTypes
+					: menu.status === "failed"
+						? null
+						: [],
+			takeaway,
+			delivery,
+		},
+		pending: offerPending({
+			menu: menu.status,
+			home: home.status,
+			store: store !== null,
+		}),
 	};
 }
 
@@ -53,7 +66,7 @@ function Hero() {
 	const { t } = useI18n();
 	const { session } = useCustomerData();
 	const { table } = useOrdering();
-	const offer = useHomeOffer();
+	const { offer, pending } = useHomeOffer();
 	const name = session?.customer.displayName ?? null;
 	const seated = table?.state === "ok" ? table : null;
 	return (
@@ -75,15 +88,27 @@ function Hero() {
 						{t("ordering.answer")}
 					</span>
 				</h1>
-				<p
-					className="text-[14px] leading-snug"
-					data-testid="hero-line"
-					data-line={seated === null ? heroLineKey(offer) : "table"}
-				>
-					{seated === null
-						? t(heroLineKey(offer))
-						: t("ordering.heroLineTable", { table: seated.label })}
-				</p>
+				{seated === null && pending ? (
+					// the line waits for the store's offer: a bar of its height, so no promise shows and then changes
+					<p
+						aria-hidden="true"
+						className="text-[14px] leading-snug"
+						data-testid="hero-line"
+						data-line="pending"
+					>
+						<span className="block h-[1.375em] w-3/4 animate-pulse rounded-full bg-current opacity-20" />
+					</p>
+				) : (
+					<p
+						className="text-[14px] leading-snug"
+						data-testid="hero-line"
+						data-line={seated === null ? heroLineKey(offer) : "table"}
+					>
+						{seated === null
+							? t(heroLineKey(offer))
+							: t("ordering.heroLineTable", { table: seated.label })}
+					</p>
+				)}
 			</div>
 			{seated === null ? null : (
 				<PinBadge
@@ -152,7 +177,8 @@ function Tiles() {
 	const navigate = useNavigate();
 	const { table, menu, setFulfilment } = useOrdering();
 	const { scan, problem } = useTableScan();
-	const tiles = homeTiles(useHomeOffer());
+	const { offer, pending } = useHomeOffer();
+	const tiles = homeTiles(offer);
 	const paused =
 		menu.status === "ready" && closedKind(menu.data.ordering) === "paused";
 	// deliveries follow the store's polled state (C14): a pause or another hold shows on the delivery tile
@@ -253,9 +279,22 @@ function Tiles() {
 	};
 	return (
 		<>
-			<div className="grid grid-cols-2 gap-3" data-testid="home-tiles">
-				{tiles.map(render)}
-			</div>
+			{pending ? (
+				// no tile before the store's offer is known: one tapped now could move under the thumb, or promise what the
+				// store does not offer
+				<div
+					aria-hidden="true"
+					className="grid animate-pulse grid-cols-2 gap-3"
+					data-testid="home-tiles-pending"
+				>
+					<div className="col-span-2 h-[76px] rounded-card bg-surface-raised shadow-card" />
+					<div className="col-span-2 h-[76px] rounded-card bg-surface-raised shadow-card" />
+				</div>
+			) : (
+				<div className="grid grid-cols-2 gap-3" data-testid="home-tiles">
+					{tiles.map(render)}
+				</div>
+			)}
 			{problem === null ? null : (
 				<p
 					role="alert"

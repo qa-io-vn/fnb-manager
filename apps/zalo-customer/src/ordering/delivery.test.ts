@@ -22,6 +22,7 @@ import {
 	minimumOf,
 	orderingFor,
 	refusalField,
+	refusalLifted,
 	zoneFee,
 } from "./delivery";
 import {
@@ -58,6 +59,9 @@ const VN = "+84";
 // - decision table of the fulfilment: chosen (none, table, takeaway, delivery) x a table's link (none, at the table,
 //   refused or failed) x takeaway offered x delivery offered; delivery offered only with the counter method;
 // - a check asked again answers out of order: only the last question counts (latestOnly);
+// - decision table of a refusal lifted by a newer check (C14): the refusal (a hold of the store, ordering_off,
+//   payment_not_allowed, one about the basket, none) x the store accepting x the refused way to pay offered → whether
+//   C05 drops its words;
 // - the details kept on the phone: none by default, kept for a login and read back, a token that names another login
 //   (the old one found deleted), and a session token that is no JWT;
 // - state transitions of a delivery order (accepted, preparing, ready, on its way, delivered, failed, cancelled)
@@ -324,6 +328,79 @@ describe("a check asked again", () => {
 		const third = checks.next();
 		expect(checks.latest(second)).toBe(false);
 		expect(checks.latest(third)).toBe(true);
+	});
+});
+
+describe("a refusal lifted by the store's newer state (C14)", () => {
+	const BACK: OrderingState = { ...OPEN, paymentMethods: ["counter"] };
+	const NO_COUNTER: OrderingState = { ...OPEN, paymentMethods: ["vietqr"] };
+	it.each([
+		// refusal, the check's state, the refused way to pay → lifted
+		["paused, the store takes orders again", "paused", BACK, "counter", true],
+		["closed_now, the store opened", "closed_now", BACK, "counter", true],
+		[
+			"ordering_off, the store switched it on",
+			"ordering_off",
+			BACK,
+			null,
+			true,
+		],
+		["busy, still held", "busy", PAUSED, "counter", false],
+		["closed_now, still paused", "closed_now", PAUSED, "counter", false],
+		[
+			"payment_not_allowed, the way is back",
+			"payment_not_allowed",
+			BACK,
+			"counter",
+			true,
+		],
+		[
+			"payment_not_allowed, the way is still off",
+			"payment_not_allowed",
+			NO_COUNTER,
+			"counter",
+			false,
+		],
+		[
+			"payment_not_allowed, the way unknown (a check's refusal)",
+			"payment_not_allowed",
+			BACK,
+			null,
+			false,
+		],
+		[
+			"payment_not_allowed while the store is held",
+			"payment_not_allowed",
+			PAUSED,
+			"counter",
+			false,
+		],
+		[
+			"a zone switched off (about the basket)",
+			"zone_not_served",
+			BACK,
+			"counter",
+			false,
+		],
+		[
+			"below the minimum (about the basket)",
+			"below_minimum",
+			BACK,
+			"counter",
+			false,
+		],
+		["a field refused", "receiver_phone_invalid", BACK, "counter", false],
+		["a price that changed", "price_changed", BACK, "counter", false],
+		["no refusal", null, BACK, "counter", false],
+		[
+			"a refusal named like an object's property",
+			"constructor",
+			BACK,
+			"counter",
+			false,
+		],
+	] as const)("%s", (_case, refusal, ordering, payment, lifted) => {
+		expect(refusalLifted(refusal, ordering, payment)).toBe(lifted);
 	});
 });
 

@@ -138,6 +138,42 @@ describe("a tenant without an active programme", () => {
 		);
 	});
 
+	it("words the join prompt for any programme while none is known: stamps, never points (C5)", async () => {
+		renderCustomerApp({ settings: { programme: "none" } });
+		await screen.findByRole("heading", { name: "Chương trình thành viên" });
+		fireEvent.click(
+			within(screen.getByRole("navigation")).getByText("Thẻ thành viên"),
+		);
+		const body = await screen.findByTestId("join-prompt-body");
+		expect(body).toHaveTextContent("Tham gia để tích dấu mỗi lần mua.");
+		expect(body.textContent).not.toMatch(/điểm/);
+	});
+
+	it.each([
+		[
+			"no-programme",
+			{ programme: "paused", points: false },
+			"Quán chưa mở chương trình thành viên nên chưa tham gia hay nhận dấu từ hóa đơn được. Bạn vẫn xem được cửa hàng và thực đơn.",
+		],
+		[
+			"no-privacy",
+			{ privacy: false, points: false },
+			"Quán chưa công bố Chính sách bảo mật nên chưa tham gia hay nhận dấu từ hóa đơn được. Bạn vẫn xem được cửa hàng và thực đơn.",
+		],
+	] as const)(
+		"says which claim is closed (%s) in a stamps-only programme's words (C5)",
+		async (reason, settings, text) => {
+			renderCustomerApp({ settings });
+			const note = await screen.findByTestId("join-closed");
+			expect(note).toHaveAttribute("data-reason", reason);
+			expect(note).toHaveTextContent(text);
+			expect(note.textContent).not.toMatch(/điểm/);
+			const claim = screen.getByRole("button", { name: "Nhận dấu từ hóa đơn" });
+			expect(claim).toBeDisabled();
+			expect(claim).toHaveAccessibleDescription(text);
+		},
+	);
+
 	it("disables joining a paused programme up front and on the card tab", async () => {
 		renderCustomerApp({ settings: { programme: "paused" } });
 		await screen.findByRole("heading", { name: "Thành viên Quán Mẫu Một" });

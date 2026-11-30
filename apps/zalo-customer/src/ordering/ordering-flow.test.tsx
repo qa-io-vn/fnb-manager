@@ -15,7 +15,8 @@ import { renderOrderingApp } from "../test/render-ordering";
 // - UC: a table's QR → the menu with the table the server named → add → basket → confirmation → the order, followed
 //   through paid, preparing, serving and completed (state transitions driven by the till);
 // - criterion 2: an item sold out at the counter while it is in the basket is flagged and blocks the order;
-// - criterion 3: a lost answer and a second tap give one order (the same request_id);
+// - criterion 3: a lost answer and a second tap give one order (the same request_id), also when the menu's version
+//   moves in between (a sold-out toggle elsewhere on the menu, read again by C05's poll);
 // - error guessing / security: a forged table token shows no table and no label from the address; another customer's
 //   order id answers "not found"; a note with markup is shown as text; the closed shop offers no add button.
 
@@ -171,6 +172,39 @@ describe("ordering at a table", () => {
 			"network",
 		);
 		expect(till.placements()).toBe(1);
+		fireEvent.click(screen.getByTestId("checkout-submit"));
+		expect(await screen.findByTestId("order")).toBeInTheDocument();
+		expect(till.placements()).toBe(1);
+	}, 30_000);
+
+	it("makes one order when the menu's version moves between a lost answer and the next tap (criterion 3)", async () => {
+		const { till, world } = renderOrderingApp({
+			search: TABLE,
+			settings: { network: "lost-once" },
+		});
+		await screen.findByTestId("ordering-menu");
+		await addBlackCoffee();
+		fireEvent.click(within(screen.getByTestId("cart-bar")).getByRole("button"));
+		fireEvent.click(await screen.findByTestId("cart-continue"));
+		const submit = await screen.findByTestId("checkout-submit");
+		await waitFor(() => expect(submit).toBeEnabled());
+		// count the menu's reads from here on (the poll reads it again when its version moves)
+		const reads: string[] = [];
+		world.setGate(async (fn) => {
+			if (fn === "customer_menu") reads.push(fn);
+		});
+		fireEvent.click(submit);
+		expect(await screen.findByTestId("checkout-problem")).toHaveAttribute(
+			"data-problem",
+			"network",
+		);
+		expect(till.placements()).toBe(1);
+		// the counter sells out an item that is not in the basket: the version moves, C05's poll reads the menu again
+		till.soldOut(DEMO_ITEMS.bananaCake, true);
+		await waitFor(() => expect(reads.length).toBeGreaterThan(0), {
+			timeout: 8000,
+		});
+		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 		fireEvent.click(screen.getByTestId("checkout-submit"));
 		expect(await screen.findByTestId("order")).toBeInTheDocument();
 		expect(till.placements()).toBe(1);

@@ -1,3 +1,4 @@
+import { RestError } from "@fnb/zalo-mini";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DemoSettings } from "../demo/world";
@@ -10,6 +11,8 @@ import { renderOrderingApp } from "../test/render-ordering";
 //   chosen; a pause shows on the delivery tile;
 // - state transitions (C14): a store read closed (the customer opened the app before it opened) or paused takes
 //   deliveries once the version poll says the store takes orders again, without reading the menu again;
+// - state transitions of the first menu read: while it is on its way no tile and no hero line show (placeholders hold
+//   their place), then the store's own tiles; a read that fails promises nothing (no table at a delivery-only store);
 // - security: the home names no price and no table where the store has none.
 
 const FREE: Partial<DemoSettings> = { delivery: "free", tables: false };
@@ -99,6 +102,56 @@ describe("C01 for a store that delivers (C9)", () => {
 		expect(
 			within(tile).getByTestId("home-tile-delivery-hold"),
 		).toHaveTextContent("Tạm dừng nhận đơn giao");
+	});
+
+	it("shows no tile and no hero line while the menu is on its way, then the store's own (no reflow, no wrong promise)", async () => {
+		const { world } = renderOrderingApp({ settings: FREE });
+		// hold the menu's answer until the test lets it go
+		const held: (() => void)[] = [];
+		world.setGate((fn) =>
+			fn === "customer_menu"
+				? new Promise<void>((resolve) => held.push(resolve))
+				: Promise.resolve(),
+		);
+		await waitFor(() => expect(held).toHaveLength(1));
+		expect(screen.getByTestId("home-tiles-pending")).toHaveAttribute(
+			"aria-hidden",
+			"true",
+		);
+		expect(screen.queryByTestId("home-tiles")).toBeNull();
+		for (const tile of ["delivery", "table", "takeaway", "menu"])
+			expect(screen.queryByTestId(`home-tile-${tile}`)).toBeNull();
+		const line = screen.getByTestId("hero-line");
+		expect(line).toHaveAttribute("data-line", "pending");
+		expect(line).toHaveTextContent("");
+		expect(screen.getByTestId("home")).not.toHaveTextContent(
+			/Xem thực đơn của quán|Quét mã|giao tận nơi/,
+		);
+		held[0]?.();
+		expect(await tiles()).toEqual(["home-tile-delivery", "home-tile-menu"]);
+		expect(screen.queryByTestId("home-tiles-pending")).toBeNull();
+		expect(screen.getByTestId("hero-line")).toHaveAttribute(
+			"data-line",
+			"ordering.heroLineDelivery",
+		);
+	});
+
+	it("promises no table at a delivery-only store whose menu could not be read", async () => {
+		const { world } = renderOrderingApp({ settings: FREE });
+		world.setGate((fn) =>
+			fn === "customer_menu"
+				? Promise.reject(new RestError(0))
+				: Promise.resolve(),
+		);
+		expect(await tiles()).toEqual(["home-tile-menu"]);
+		expect(screen.getByTestId("hero-line")).toHaveAttribute(
+			"data-line",
+			"ordering.heroLineMenu",
+		);
+		expect(screen.getByTestId("home")).not.toHaveTextContent(/bàn/i);
+		// the menu tile still leads to the menu, whose read is tried again there
+		fireEvent.click(screen.getByTestId("home-tile-menu"));
+		expect(await screen.findByTestId("failed")).toBeInTheDocument();
 	});
 
 	it("shows only the menu tile and its own line where the store takes no order type in the app", async () => {

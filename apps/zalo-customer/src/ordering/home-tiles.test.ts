@@ -6,6 +6,8 @@ import {
 	type HomeOffer,
 	heroLineKey,
 	homeTiles,
+	type OfferSource,
+	offerPending,
 } from "./home-tiles";
 import { orderingCatalogs } from "./i18n/catalog";
 
@@ -14,8 +16,10 @@ import { orderingCatalogs } from "./i18n/catalog";
 //   delivery → the tiles in order and the hero line;
 // - equivalence partitions of the delivery line: one free zone, one zone with a fee, several zones all free, several
 //   with a fee; no amount is ever written (C01 shows no price);
-// - error guessing: a store that offers nothing in the app still has the menu tile; a menu that could not be read keeps
-//   the table's tile, so a table can still be scanned.
+// - error guessing: a store that offers nothing in the app still has the menu tile; a menu that could not be read
+//   promises nothing (no table's tile, the menu's line), except that a table's link keeps its tile, its scan and problem;
+// - decision table of the wait (offerPending): the menu's read x home's read x a store known → whether the tiles and the
+//   hero line wait; a failed read or a brand without a store never waits for ever.
 
 const t = createTranslator(orderingCatalogs.vi);
 
@@ -118,8 +122,17 @@ describe("C01's tiles (C9)", () => {
 			"ordering.heroLineMenu",
 		],
 		[
-			"the menu could not be read: the table's tile stays",
+			"the menu could not be read: no table is promised (a delivery-only store has none)",
 			false,
+			null,
+			false,
+			false,
+			["menu"],
+			"ordering.heroLineMenu",
+		],
+		[
+			"the menu could not be read with a table's link: the table's tile stays (its scan and problem)",
+			true,
 			null,
 			false,
 			false,
@@ -141,6 +154,28 @@ describe("C01's tiles (C9)", () => {
 		expect(homeTiles(deliveryOnly)).not.toContain("table");
 		expect(t(heroLineKey(deliveryOnly))).not.toMatch(/bàn/i);
 		expect(t(heroLineKey(offer({ orderTypes: [] })))).not.toMatch(/bàn/i);
+		// a menu that could not be read promises no table either
+		const unread = offer({ orderTypes: null });
+		expect(homeTiles(unread)).not.toContain("table");
+		expect(t(heroLineKey(unread))).not.toMatch(/bàn/i);
+	});
+});
+
+describe("C01 waits for the store's offer (offerPending)", () => {
+	it.each([
+		// menu, home, store known → waits
+		["the first menu read of a known store", "loading", "ready", true, true],
+		["home still naming the store", "loading", "loading", false, true],
+		["a table's store while home loads", "loading", "loading", true, true],
+		["the menu read", "ready", "ready", true, false],
+		["the menu could not be read", "failed", "ready", true, false],
+		["home failed (no store to read)", "loading", "failed", false, false],
+		["home failed with a linked store", "loading", "failed", true, false],
+		["a brand without a store", "loading", "ready", false, false],
+		["a menu read again after it was ready", "ready", "loading", true, false],
+	] as const)("%s", (_case, menu, home, store, waits) => {
+		const source: OfferSource = { menu, home, store };
+		expect(offerPending(source)).toBe(waits);
 	});
 });
 

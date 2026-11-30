@@ -18,6 +18,11 @@ import {
 import { cleanAmount, cleanReceiptNo, groupedAmount } from "../claim/model";
 import { useCustomerData } from "../data/customer-data";
 import { shownInstant } from "../data/dates";
+import {
+	programmeKey,
+	programmeStateKey,
+	useKnownProgramme,
+} from "../home/programme";
 import { CARD_PATH } from "../loyalty-paths";
 import {
 	BackButton,
@@ -260,6 +265,7 @@ export function CounterResultView({
 }) {
 	const { t } = useI18n();
 	const navigate = useNavigate();
+	const programme = useKnownProgramme();
 	const earned = [
 		result.stampsEarned === null || result.stampsEarned === 0
 			? null
@@ -284,11 +290,16 @@ export function CounterResultView({
 		>
 			<div role="status" className="flex flex-col gap-2">
 				<h2 className="text-lg font-semibold text-ink">
-					{t(`counter.result.${result.state}.title`)}
+					{t(
+						programmeStateKey(
+							`counter.result.${result.state}.title`,
+							programme,
+						),
+					)}
 				</h2>
 				<Badge tone={STATE_TONES[result.state]}>
 					{result.state === "confirmed"
-						? t("claim.state.matched")
+						? t(programmeKey("claim.state.matched", programme))
 						: result.state === "awaiting_staff"
 							? t("claim.state.pending")
 							: t("claim.state.rejected")}

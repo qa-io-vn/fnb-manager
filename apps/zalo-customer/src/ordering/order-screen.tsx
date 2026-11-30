@@ -627,7 +627,11 @@ function Actions({
 					</button>
 				) : null}
 				{deliveryOrder ? (
-					<CallShopButton className="flex-1" testId="order-call-shop" />
+					<CallShopButton
+						orderId={order.id}
+						className="flex-1"
+						testId="order-call-shop"
+					/>
 				) : null}
 				<button
 					type="button"
