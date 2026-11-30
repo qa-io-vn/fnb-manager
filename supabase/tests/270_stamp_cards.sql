@@ -103,7 +103,7 @@ select tenant_a, app_a, 'syn-zalo-263-5', cust5_u from fx union all
 select tenant_b, app_b, 'syn-zalo-263-9', custb_u from fx;
 
 insert into public.store_ordering_settings (store_id, tenant_id, till_mode, ordering_enabled, order_types, payment_methods, staff_presence_required)
-select store_a1, tenant_a, 'native', true, array['table', 'takeaway'], array['counter', 'vietqr'], false from fx union all
+select store_a1, tenant_a, 'native', true, array['table', 'takeaway'], array['counter', 'vietqr', 'zalo_checkout'], false from fx union all
 select store_a2, tenant_a, 'native', true, array['table'], array['counter'], false from fx union all
 select store_b1, tenant_b, 'native', true, array['table'], array['counter'], false from fx;
 -- Cash and card are taken only by a person on shift at the store (migration counter_payment_needs_shift), and cash is
@@ -481,8 +481,8 @@ select is((pg_temp.refund((select manager_u from fx), pg_temp.o('c2_eight'), 232
 select is(pg_temp.card((select cust2_u from fx)), '0/10/0', 'what the card holds is taken back');
 select is((select delta || '/' || note from public.stamp_entries where order_id = pg_temp.o('c2_eight') and kind = 'order_reversed'), '-1/shortfall 7', 'the rest is noted as a shortfall: a used reward cannot be taken back');
 select is(pg_temp.rewards((select cust2_u from fx)), 'used', 'the used reward stays used');
-insert into o select 'c1_online', pg_temp.ord((select cust1_u from fx), jsonb_build_array(pg_temp.line('ta')), 40000, jsonb_build_object('type', 'takeaway', 'table_token', null, 'payment', 'vietqr'));
-select is((pg_temp.pay_online(pg_temp.o('c1_online'), 40000, true, 'syn-270-1') ->> 'state'), 'succeeded', 'a takeaway paid by VietQR');
+insert into o select 'c1_online', pg_temp.ord((select cust1_u from fx), jsonb_build_array(pg_temp.line('ta')), 40000, jsonb_build_object('type', 'takeaway', 'table_token', null, 'payment', 'zalo_checkout'));
+select is((pg_temp.pay_online(pg_temp.o('c1_online'), 40000, true, 'syn-270-1') ->> 'state'), 'succeeded', 'a takeaway paid with the Zalo wallet (a VietQR refund is the shop''s own transfer and settles at once, pgTAP 269)');
 select is(pg_temp.finish(pg_temp.o('c1_online')), 'completed/paid', 'picked up');
 select is(pg_temp.card((select cust1_u from fx)), '5/5/0', 'a stamp');
 select is((pg_temp.refund((select manager_u from fx), pg_temp.o('c1_online'), 40000, 'hoàn tiền') ->> 'state'), 'pending', 'a manager refunds it online: pending until the provider confirms');

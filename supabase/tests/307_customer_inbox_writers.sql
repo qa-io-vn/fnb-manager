@@ -65,7 +65,7 @@ insert into app.customer_logins (tenant_id, zalo_app_id, zalo_user_id, user_id, 
 select tenant_a, app_a, 'syn-zalo-307-m', member_u, customer_m from fx union all
 select tenant_a, app_a, 'syn-zalo-307-v', visitor_u, null from fx;
 insert into public.store_ordering_settings (store_id, tenant_id, till_mode, ordering_enabled, order_types, payment_methods, staff_presence_required, prep_minutes)
-select store_a1, tenant_a, 'native', true, array['table', 'takeaway'], array['counter', 'vietqr'], false, 15 from fx;
+select store_a1, tenant_a, 'native', true, array['table', 'takeaway'], array['counter', 'vietqr', 'zalo_checkout'], false, 15 from fx;
 insert into public.stamp_card_settings (brand_id, tenant_id, stamps_per_reward) select brand_a, tenant_a, 9 from fx;
 insert into public.menu_categories (id, tenant_id, brand_id, name) select pg_temp.id('cat'), tenant_a, brand_a, 'Đồ uống' from fx;
 insert into public.menu_items (id, tenant_id, brand_id, category_id, name, order_types) select pg_temp.id('item'), tenant_a, brand_a, pg_temp.id('cat'), 'Cà phê', array['table', 'takeaway'] from fx;
@@ -106,8 +106,8 @@ declare
   v_start jsonb;
 begin
   v_start := app.checkout_payment_start((select l.user_id from app.customer_logins l join public.orders o on o.customer_login_id = l.id where o.id = p_order),
-    p_order, 'vietqr', 'key-' || replace(p_order::text, '-', ''), pg_temp.at(p_at));
-  return app.checkout_payment_confirm('vietqr', 'ref-' || replace(p_order::text, '-', ''), (v_start ->> 'payment_id')::uuid,
+    p_order, (select o.payment_method from public.orders o where o.id = p_order), 'key-' || replace(p_order::text, '-', ''), pg_temp.at(p_at));
+  return app.checkout_payment_confirm((select o.payment_method from public.orders o where o.id = p_order), 'ref-' || replace(p_order::text, '-', ''), (v_start ->> 'payment_id')::uuid,
     (select total from public.orders where id = p_order), true, null, pg_temp.at(p_at));
 end;
 $$;
@@ -215,7 +215,7 @@ select is((select count(*)::integer from pg_temp.message('order_refunded', pg_te
   'cash handed back at the counter queues no refund message: the customer is there');
 
 -- An online payment cancelled by the shop: the cancellation goes after 5 minutes, then the refund when the provider settles.
-insert into o select 'online', pg_temp.place((select member_u from fx), '2026-11-27 13:00', 'vietqr');
+insert into o select 'online', pg_temp.place((select member_u from fx), '2026-11-27 13:00', 'zalo_checkout');
 select is(pg_temp.pay_online(pg_temp.o('online'), '2026-11-27 13:01') ->> 'state', 'succeeded', 'an order paid online');
 select is(pg_temp.act((select staff_u from fx), pg_temp.o('online'), 'cancel', '2026-11-27 13:02', 'item_unavailable') ->> 'state', 'ok', 'is cancelled by the shop');
 create temp table cancel_claim as select pg_temp.claim(pg_temp.at('2026-11-27 13:07')) as c;
@@ -232,7 +232,7 @@ select is(pg_temp.items((select member_u from fx), pg_temp.o('online')), 'order_
 select is(app.checkout_refund_confirm((select (r ->> 'refund_id')::uuid from online_refund), true, 'rf-307-1', null, pg_temp.at('2026-11-28 09:15')) ->> 'state', 'succeeded',
   'the provider settles it the next morning');
 select is((select row(i.params ->> 'amount', i.params ->> 'method', i.params ->> 'refunded_on')::text from pg_temp.item(pg_temp.o('online'), 'order_refunded') i),
-  row('40000', 'vietqr', '2026-11-28')::text, 'order_refunded with the amount, the method and the day the money went back');
+  row('40000', 'zalo_checkout', '2026-11-28')::text, 'order_refunded with the amount, the method and the day the money went back');
 create temp table refund_claim as select pg_temp.claim(pg_temp.at('2026-11-28 09:16')) as c;
 select is((select (c ->> 'kind') || ' ' || (c ->> 'template_purpose') || ' ' || (c -> 'parameters' ->> 'amount') || ' ' || (c -> 'parameters' ->> 'refund_date') from refund_claim),
   'order_refunded order_refunded 40000 28/11/2026', 'the refund goes as the template order_refunded with the amount and the date the money went back');

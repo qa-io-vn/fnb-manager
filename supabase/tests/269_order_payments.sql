@@ -368,13 +368,15 @@ select is((pg_temp.start_online(pg_temp.o('online_fail'), 'key-269-f4') ->> 'ref
 
 -- 7. An online refund settled by the provider ------------------------------------------------------------------------
 select is((pg_temp.act((select manager_u from fx), pg_temp.o('online'), 'cancel', 'store_busy') -> 'order' ->> 'payment_status'), 'refund_pending', 'cancelling the paid online order makes its refund due');
-select is((pg_temp.refund((select staff_u from fx), pg_temp.o('online'), 40000, 'quán đông') ->> 'state'), 'pending', 'staff send the due refund back through the provider: pending');
+select is((pg_temp.refund((select staff_u from fx), pg_temp.o('online'), 40000, 'quán đông') ->> 'state'), 'succeeded',
+  'staff settle the due refund of a VietQR payment at once: the shop transfers it back from its own account (a bank transfer cannot be reversed through the provider)');
 create temp table rf as select id from public.order_refunds where order_id = pg_temp.o('online');
-select is((app.checkout_refund_confirm((select id from rf), false, null, 'timeout', (select noon from fx) + interval '40 minutes') ->> 'state'), 'failed', 'the provider fails the refund');
-select is(pg_temp.st('online'), 'cancelled/refund_pending', 'the money is still owed: the order stays refund_pending');
-select is((pg_temp.refund((select staff_u from fx), pg_temp.o('online'), 40000, 'trả tiền mặt') ->> 'refusal'), 'manager_required', 'a failed online refund needs a manager');
-select is((pg_temp.refund((select manager_u from fx), pg_temp.o('online'), 40000, 'trả tiền mặt') ->> 'method'), 'cash', 'a manager hands it back in cash');
-select is(pg_temp.st('online'), 'cancelled/refunded', 'and the order is refunded');
+select is((select r.method || '/' || r.status || '/' || (r.settled_at is not null) from public.order_refunds r where r.id = (select id from rf)), 'vietqr/succeeded/true',
+  'the refund keeps the VietQR method, never cash, and is settled');
+select is(pg_temp.st('online'), 'cancelled/refunded', 'the order is refunded');
+select is((pg_temp.refund((select manager_u from fx), pg_temp.o('online'), 40000, 'trả tiền mặt') ->> 'refusal'), 'not_refundable', 'nothing is left to hand back');
+select is((select count(*)::int from public.order_refunds r where r.order_id = pg_temp.o('online')), 1, 'one refund, no second one in cash');
+select is(pg_temp.st('online'), 'cancelled/refunded', 'and the order stays refunded');
 select is((app.checkout_refund_confirm((select id from rf), true, 'rf-1', null, (select noon from fx) + interval '50 minutes') ->> 'replayed'), 'true', 'a late provider answer on a settled refund is a replay');
 
 -- 8. What the answers show ----------------------------------------------------------------------------------------

@@ -225,7 +225,8 @@ select is(
     'cash_sales', jsonb_build_object('count', 3, 'total', 116000), 'cash_refunds', jsonb_build_object('count', 1, 'total', 29000),
     'paid_outs', jsonb_build_object('count', 0, 'total', 0), 'expected_cash', 1087000, 'counted_cash', 1080000, 'cash_difference', -7000, 'matched', false,
     'not_in_drawer', jsonb_build_object('card', jsonb_build_object('count', 2, 'total', 58000), 'card_refunds', jsonb_build_object('count', 1, 'total', 29000),
-      'vietqr', jsonb_build_object('count', 1, 'total', 29000), 'zalo_checkout', jsonb_build_object('count', 0, 'total', 0))),
+      'vietqr', jsonb_build_object('count', 1, 'total', 29000), 'zalo_checkout', jsonb_build_object('count', 0, 'total', 0),
+      'vietqr_refunds', jsonb_build_object('count', 0, 'total', 0))),
   'after the count the cashier reads it all: the cash at the clock-in instant in, the undone payment and staff2''s cash out, the refund, the card, and the store''s VietQR of 11:59:59 but not the one at noon'
 );
 select is(

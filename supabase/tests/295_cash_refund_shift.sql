@@ -55,7 +55,7 @@ insert into public.brands (id, tenant_id, brand_key, display_name, store_ids) se
 insert into public.zalo_apps (id, tenant_id, brand_id, external_id, secret_name, status) select app_a, tenant_a, brand_a, 'synthetic-295-app-a', 'ZALO_APP_SECRET_BRAND_1', 'active' from fx;
 insert into app.customer_logins (tenant_id, zalo_app_id, zalo_user_id, user_id) select tenant_a, app_a, 'syn-zalo-295-1', cust1_u from fx;
 insert into public.store_ordering_settings (store_id, tenant_id, till_mode, ordering_enabled, order_types, payment_methods, staff_presence_required)
-select store_a1, tenant_a, 'native', true, array['table', 'takeaway'], array['counter', 'vietqr'], false from fx union all
+select store_a1, tenant_a, 'native', true, array['table', 'takeaway'], array['counter', 'vietqr', 'zalo_checkout'], false from fx union all
 select store_a2, tenant_a, 'native', true, array['table'], array['counter'], false from fx;
 insert into public.menu_categories (id, tenant_id, brand_id, name, sort_order) select pg_temp.id('cat_drink'), tenant_a, brand_a, 'Đồ uống', 10 from fx;
 insert into public.menu_items (id, tenant_id, brand_id, category_id, name, counts_for_stamps, order_types)
@@ -119,7 +119,7 @@ create function pg_temp.refund_row(p_order uuid) returns text language sql stabl
 $$;
 
 -- Orders of A1: c1 a cash order cancelled (its 29,000 due), done1 a completed cash order of two coffees, card1 a completed
--- card order, online1 a VietQR order of the app paid online and cancelled (its refund due through the provider).
+-- card order, online1 an order of the app paid online with the Zalo wallet and cancelled (its refund due through the provider; a VietQR refund is the shop's own transfer and settles at once, pgTAP 269).
 insert into o select 'c1', pg_temp.keyed();
 insert into o select 'done1', pg_temp.keyed(2);
 insert into o select 'card1', pg_temp.keyed();
@@ -131,12 +131,12 @@ select is(
   'ok,ok,ok,ok,ok,ok', 'done1 and card1 are completed'
 );
 insert into o select 'online1', (pg_temp.call((select cust1_u from fx), format($q$select app.customer_place_order(%L::jsonb, %L)$q$,
-  jsonb_build_object('request_id', gen_random_uuid(), 'store', 'sa-1', 'type', 'takeaway', 'payment', 'vietqr', 'expected_total', 29000,
+  jsonb_build_object('request_id', gen_random_uuid(), 'store', 'sa-1', 'type', 'takeaway', 'payment', 'zalo_checkout', 'expected_total', 29000,
     'lines', jsonb_build_array(jsonb_build_object('size', pg_temp.id('cf'), 'qty', 1))), (select noon from fx))) -> 'order' ->> 'id')::uuid;
 select is(
-  (select app.checkout_payment_confirm('vietqr', 'ref-295-1', (app.checkout_payment_start((select cust1_u from fx), pg_temp.o('online1'), 'vietqr', 'key-295-online1', (select noon from fx)) ->> 'payment_id')::uuid,
+  (select app.checkout_payment_confirm('zalo_checkout', 'ref-295-1', (app.checkout_payment_start((select cust1_u from fx), pg_temp.o('online1'), 'zalo_checkout', 'key-295-online1', (select noon from fx)) ->> 'payment_id')::uuid,
     29000, true, null, (select noon from fx) + interval '1 minute') ->> 'state'),
-  'succeeded', 'the app order is paid by VietQR'
+  'succeeded', 'the app order is paid with the Zalo wallet'
 );
 select is(pg_temp.act((select manager_u from fx), pg_temp.o('online1'), 'cancel', 'store_busy'), 'ok', 'and cancelled: its refund is due through the provider');
 
@@ -173,10 +173,10 @@ select is((select count(*)::int from public.order_refunds where order_id = pg_te
 -- 3. Card and online refunds touch no drawer: not gated -------------------------------------------------------------------
 select is((pg_temp.refund((select owner_u from fx), pg_temp.o('card1'), 29000, pg_temp.at('2026-11-25 11:10')) ->> 'state'), 'succeeded', 'the owner refunds a card order without a shift: handed back on the terminal');
 select is(pg_temp.refund_row(pg_temp.o('card1')), 'succeeded:card:29000:false', 'recorded as a card refund');
-select is((pg_temp.refund((select staff3_u from fx), pg_temp.o('online1'), 29000, pg_temp.at('2026-11-25 11:10')) ->> 'state'), 'pending', 'staff without a shift send the due VietQR refund back through the provider: pending');
+select is((pg_temp.refund((select staff3_u from fx), pg_temp.o('online1'), 29000, pg_temp.at('2026-11-25 11:10')) ->> 'state'), 'pending', 'staff without a shift send the due wallet refund back through the provider: pending');
 select is((app.checkout_refund_confirm((select id from public.order_refunds where order_id = pg_temp.o('online1')), false, null, 'timeout', pg_temp.at('2026-11-25 11:20')) ->> 'state'), 'failed', 'the provider fails it');
 select is((pg_temp.refund((select manager_u from fx), pg_temp.o('online1'), 29000, pg_temp.at('2026-11-25 11:30')) ->> 'refusal'), 'shift_required', 'a manager settling the failed online refund in cash needs a shift');
-select is(pg_temp.refund_row(pg_temp.o('online1')), 'failed:vietqr:29000:false', 'the failed refund is left as it was');
+select is(pg_temp.refund_row(pg_temp.o('online1')), 'failed:zalo_checkout:29000:false', 'the failed refund is left as it was');
 do $$ begin perform pg_temp.shift((select manager_u from fx), (select store_a1 from fx), pg_temp.at('2026-11-25 11:25'), 'open', 500000); end $$;
 select is((pg_temp.refund((select manager_u from fx), pg_temp.o('online1'), 29000, pg_temp.at('2026-11-25 11:30')) ->> 'method'), 'cash', 'on shift the manager hands it back in cash');
 select is((pg_temp.refund((select manager_u from fx), pg_temp.o('done1'), 29000, pg_temp.at('2026-11-25 11:35')) ->> 'state'), 'succeeded', 'and refunds a coffee of the completed order in cash');

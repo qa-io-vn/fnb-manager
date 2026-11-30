@@ -237,7 +237,8 @@ create function pg_temp.oracle(p_date date) returns text language sql stable as 
          and p.status = 'succeeded' and p.provider_ref is not null)
       - (select coalesce(sum(r.amount), 0) from public.order_refunds r join public.orders o on o.id = r.order_id
          where o.store_id = (select store_a1 from fx) and o.status = 'completed' and r.method in ('vietqr', 'zalo_checkout') and r.status = 'succeeded'
-           and r.provider_ref is not null and app.refund_business_date(r) = p_date))::bigint
+           -- a VietQR refund is the shop's own transfer back (ADR-068 amended): no provider reference, still off the gateway's money
+           and (r.provider_ref is not null or r.method = 'vietqr') and app.refund_business_date(r) = p_date))::bigint
     || '/' || (
       (select coalesce(sum(p.amount), 0) from public.order_payments p join public.orders o on o.id = p.order_id
        where o.store_id = (select store_a1 from fx) and o.business_date = p_date and o.status = 'completed' and p.method = 'card' and p.status = 'succeeded')
@@ -367,9 +368,8 @@ select is(
   pg_temp.clock_in((select manager_u from fx), 100000, pg_temp.at('2026-09-08 13:00')) || '/'
   || pg_temp.refund((select manager_u from fx), pg_temp.o('s_cash'), 29000, pg_temp.at('2026-09-08 14:00')) || '/'
   || pg_temp.refund((select manager_u from fx), pg_temp.o('s_card'), 29000, pg_temp.at('2026-09-08 14:05')) || '/'
-  || pg_temp.refund((select manager_u from fx), pg_temp.o('s_online'), 29000, pg_temp.at('2026-09-08 14:10')) || '/'
-  || pg_temp.confirm(pg_temp.o('s_online'), 'mock:rf-301-1', pg_temp.at('2026-09-08 14:15')),
-  'clocked_in/succeeded/succeeded/pending/succeeded', 'the same day, a manager on shift refunds 29,000 of the s orders in cash, by card and by VietQR (the gateway confirms)'
+  || pg_temp.refund((select manager_u from fx), pg_temp.o('s_online'), 29000, pg_temp.at('2026-09-08 14:10')),
+  'clocked_in/succeeded/succeeded/succeeded', 'the same day, a manager on shift refunds 29,000 of the s orders in cash, by card and by VietQR (the shop transfers it back from its own account: settled at once, ADR-068 amended)'
 );
 select is(
   pg_temp.facts(pg_temp.o('s_cash')) || ' | ' || pg_temp.facts(pg_temp.o('s_card')) || ' | ' || pg_temp.facts(pg_temp.o('s_online')),

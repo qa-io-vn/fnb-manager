@@ -9,7 +9,7 @@
 -- returned voucher (23505 before the fix) and of a receiver phone that is the erased customer's on another customer's
 -- order; privileges of the zones' CHECK helper.
 begin;
-select plan(33);
+select plan(48);
 
 create temp table fx as
 select
@@ -174,10 +174,17 @@ from fx, o3;
 select is(app.order_payment_succeeded((select id from o3), 75000, 'provider', null, pg_temp.at('2026-12-01 10:41')) ->> 'state', 'paid', 'a VietQR at the door is confirmed by the bank');
 select is(pg_temp.fail((select id from o3), 'address_wrong') -> 'order' ->> 'payment_status', 'refund_pending', 'the delivery fails: the transfer is owed back');
 select is(pg_temp.staff(format('select app.counter_refund(%L, 75000, %L, %L::timestamptz)', (select id from o3), 'hoàn chuyển khoản', pg_temp.at('2026-12-01 11:00'))) ->> 'state',
-  'pending', 'the counter asks the provider for the refund');
-select is(app.checkout_refund_confirm((select r.id from public.order_refunds r where r.order_id = (select id from o3) and r.status = 'pending'), true, 'SYN-REFUND-327-3', null,
-  pg_temp.at('2026-12-01 11:05')) ->> 'state', 'succeeded', 'the provider confirms it');
+  'succeeded', 'staff record the shop''s transfer back: a VietQR refund settles at once through counter_refund alone (round two)');
 select is(pg_temp.pstatus((select id from o3)), 'refunded', 'the order is refunded');
+select is((select r.method || '/' || r.status from public.order_refunds r where r.order_id = (select id from o3)), 'vietqr/succeeded', 'the refund stays a VietQR one, never cash');
+select is(
+  (pg_temp.call((select manager_u from fx), format('select app.staff_shift_reconciliation(%L, %L::timestamptz)',
+    (select s.id from public.staff_shifts s where s.user_id = (select staff_u from fx)), pg_temp.at('2026-12-01 11:30'))) -> 'reconciliation' -> 'not_in_drawer' -> 'vietqr_refunds'),
+  '{"count": 1, "total": 75000}'::jsonb, 'the staff member''s shift lists it outside the drawer, beside the card refunds');
+select is(
+  (pg_temp.call((select manager_u from fx), format('select app.staff_shift_reconciliation(%L, %L::timestamptz)',
+    (select s.id from public.staff_shifts s where s.user_id = (select staff_u from fx)), pg_temp.at('2026-12-01 11:30'))) -> 'reconciliation' -> 'cash_refunds'),
+  '{"count": 1, "total": 75000}'::jsonb, 'and counts as cash only the cash refund of the earlier failed delivery');
 
 -- 3. "Đã giao" on a partly refunded order, and stamps in proportion to the goods ----------------------------------
 
@@ -197,6 +204,34 @@ select is(pg_temp.call((select manager_u from fx), format('select app.counter_re
   'succeeded', 'the rest is refunded');
 select is((select c.stamps from public.stamp_cards c join app.customer_logins l on l.id = c.customer_login_id where l.user_id = pg_temp.c(4)), 0,
   'a full refund takes back every stamp');
+
+-- 3b. Round two: a partly refunded delivery's stamps, and a failure while a refund is pending -----------------------
+
+create temp table o8 as select pg_temp.out(8, 3) as id;
+select is(pg_temp.pay_cash((select id from o8)) ->> 'state', 'paid', 'a delivery of 90,000 of goods with a fee of 15,000 is paid 105,000');
+select is(pg_temp.call((select manager_u from fx), format('select app.counter_refund(%L, 60000, %L, %L::timestamptz)', (select id from o8), 'hai ly đổ', pg_temp.at('2026-12-01 10:52'))) ->> 'state',
+  'succeeded', 'a manager hands back 60,000 for two spilt drinks while it is out');
+select is(pg_temp.staff(format('select app.counter_delivery_act(%L, ''delivered'', %s, null, null, %L::timestamptz)', (select id from o8), pg_temp.v((select id from o8)),
+  pg_temp.at('2026-12-01 10:55'))) -> 'order' ->> 'status', 'completed', '"Đã giao" completes the partly refunded delivery');
+select is((select c.stamps from public.stamp_cards c join app.customer_logins l on l.id = c.customer_login_id where l.user_id = pg_temp.c(8)), 1,
+  'it keeps 1 stamp of 3: the refund of 60,000 of 90,000 of goods takes back 2 at the completion');
+select is(app.stamps_on_refund((select o from public.orders o where o.id = (select id from o8)), pg_temp.at('2026-12-01 11:00')), 0, 'running the take-back again takes nothing more');
+
+create temp table o9 as select pg_temp.out(9) as id;
+insert into public.order_payments (tenant_id, store_id, order_id, method, amount, status, provider, provider_ref, idempotency_key, requested_at, settled_at)
+select fx.tenant_a, fx.store_a1, o9.id, 'zalo_checkout', 75000, 'succeeded', 'zalo_checkout', 'SYN-REF-327-9', 'synthetic-key-327-9', pg_temp.at('2026-12-01 10:40'), pg_temp.at('2026-12-01 10:41')
+from fx, o9;
+select is(app.order_payment_succeeded((select id from o9), 75000, 'provider', null, pg_temp.at('2026-12-01 10:41')) ->> 'state', 'paid', 'a delivery paid 75,000 with the Zalo wallet');
+select is(pg_temp.call((select manager_u from fx), format('select app.counter_refund(%L, 20000, %L, %L::timestamptz)', (select id from o9), 'đền món', pg_temp.at('2026-12-01 10:45'))) ->> 'state',
+  'pending', 'a manager refunds 20,000 through the wallet: pending with the provider');
+select is(pg_temp.pstatus((select id from o9)), 'refund_pending', 'the order is refund_pending');
+select is(pg_temp.fail((select id from o9), 'refused') -> 'order' ->> 'status', 'delivery_failed', 'the delivery then fails');
+select is((select string_agg(r.status || ':' || r.amount::bigint, ',' order by r.requested_at) from public.order_refunds r where r.order_id = (select id from o9)),
+  'pending:20000,due:55000', 'the money still held beyond the pending refund (55,000) is owed back as a due refund');
+select is((select count(*)::integer from public.order_events e where e.order_id = (select id from o9) and e.action = 'refund_due'), 1, 'with one refund_due event');
+create temp table o10 as select pg_temp.out(10) as id;
+select is(pg_temp.fail((select id from o10), 'not_reachable') -> 'order' ->> 'payment_status', 'unpaid', 'an unpaid delivery that fails owes nothing');
+select is((select count(*)::integer from public.order_events e where e.order_id = (select id from o10) and e.action = 'refund_due'), 0, 'and writes no refund_due event');
 
 -- 4. The day's reconciliation treats a failed delivery as a cancellation --------------------------------------------
 

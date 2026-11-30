@@ -420,11 +420,12 @@ select is(
   (select e.kind || '/' || e.amount::bigint || '/' || e.reason || '/' || e.source || '/' || (e.invoice_id = (pg_temp.inv('card_keyed')).id) from public.invoice_events e where e.invoice_external_id = 'native-' || pg_temp.o('card_keyed')),
   'edited/30000/bánh hỏng/native_refund/true', 'the refund is an invoice event with its amount and reason'
 );
-select is((pg_temp.refund((select manager_u from fx), pg_temp.o('online'), 40000, 'khách trả hàng') ->> 'state'), 'pending', 'a manager refunds the VietQR takeaway: pending with the provider');
-select is((select i.status || '/' || i.net_amount::bigint from pg_temp.inv('online') i), 'completed/40000', 'state transition: a pending refund changes nothing yet');
+select is((pg_temp.refund((select manager_u from fx), pg_temp.o('online'), 40000, 'khách trả hàng') ->> 'state'), 'succeeded',
+  'a manager refunds the VietQR takeaway: settled at once, the shop transferring it back from its own account');
+select is((select r.method from public.order_refunds r where r.order_id = pg_temp.o('online')), 'vietqr', 'the refund keeps the VietQR method');
 select is(
-  (app.checkout_refund_confirm((select id from public.order_refunds where order_id = pg_temp.o('online')), true, 'syn-271-rf', null, (select noon from fx) + interval '40 minutes') ->> 'state'),
-  'succeeded', 'the provider confirms it'
+  (app.checkout_refund_confirm((select id from public.order_refunds where order_id = pg_temp.o('online')), true, 'syn-271-rf', null, (select noon from fx) + interval '40 minutes') ->> 'replayed'),
+  'true', 'a late provider answer on the settled refund is a replay'
 );
 select is((select i.status || '/' || i.net_amount::bigint || '/' || (select count(*) from public.invoice_payments p where p.invoice_id = i.id) from pg_temp.inv('online') i), 'voided/40000/0', 'state transition: a full refund voids the invoice, keeping what was voided');
 select is((select e.kind || '/' || e.amount::bigint from public.invoice_events e where e.invoice_external_id = 'native-' || pg_temp.o('online')), 'voided/40000', 'logged as a void');
