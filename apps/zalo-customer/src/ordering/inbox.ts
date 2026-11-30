@@ -1,5 +1,6 @@
 import type { InboxItem } from "@fnb/zalo-mini/ordering";
 import { isoDateIn } from "../data/dates";
+import { ZALO_CARD_PATH } from "../loyalty-paths";
 import { failureKey } from "./delivery";
 
 // C12's words and places, apart from the screen so they are tested as plain functions (design spec C12): what an
@@ -48,7 +49,7 @@ export function inboxAgo(
 export function inboxPath(item: InboxItem): string {
 	if (item.target === "order" && item.orderId !== null)
 		return `/don/${item.orderId}`;
-	if (item.target === "stamps") return "/the-thanh-vien";
+	if (item.target === "stamps") return ZALO_CARD_PATH;
 	return "/uu-dai";
 }
 

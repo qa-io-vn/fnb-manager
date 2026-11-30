@@ -26,9 +26,11 @@ import {
 	openState,
 	pinText,
 	sellerOf,
+	sellingWays,
 	shownPhone,
 	sinceText,
 	storeRows,
+	waysText,
 } from "./me";
 
 // Test design (ISTQB) for C08 "Tôi" below the screens (ADR-076): the pure rules and the demo world, the stand-in of
@@ -489,5 +491,43 @@ describe("feedback in the demo world", () => {
 			"feedback.refusal.unknown_order",
 		);
 		expect(feedbackRefusalKey("something_new")).toBe("feedback.refusal.other");
+	});
+});
+
+// Critic item, "Thông tin người bán": the goods line follows what the store offers this build. Decision table: table
+// orders (by the order types, or a table named) x takeaway offered x delivery offered; none while the menu is unknown.
+describe("the ways the seller sells through the app", () => {
+	it.each([
+		["a table store", ["table"], false, false, false, ["table"]],
+		["a delivery-only store", ["delivery"], false, false, true, ["delivery"]],
+		[
+			"every way",
+			["table", "takeaway", "delivery"],
+			false,
+			true,
+			true,
+			["table", "takeaway", "delivery"],
+		],
+		[
+			"a table named at a store read without types",
+			[],
+			true,
+			false,
+			false,
+			["table"],
+		],
+		["the menu unknown", null, false, false, false, []],
+	] as const)("%s", (_case, orderTypes, seated, takeaway, delivery, ways) => {
+		expect(sellingWays({ orderTypes, seated, takeaway, delivery })).toEqual(
+			ways,
+		);
+	});
+
+	it("joins the ways as people write a list: the last two with the catalogue's word", () => {
+		const last = (rest: string, final: string) => `${rest} và ${final}`;
+		expect(waysText([], last)).toBe("");
+		expect(waysText(["mang đi"], last)).toBe("mang đi");
+		expect(waysText(["a", "b"], last)).toBe("a và b");
+		expect(waysText(["a", "b", "c"], last)).toBe("a, b và c");
 	});
 });

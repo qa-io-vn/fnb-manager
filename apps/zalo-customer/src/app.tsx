@@ -6,6 +6,7 @@ import { StoreLinkProvider } from "./data/store-link";
 import { HomeScreen } from "./home/home-screen";
 import { AccountIcon, CardIcon, HomeIcon } from "./icons";
 import { lazyScreen } from "./lazy";
+import { CARD_PATH, CODE_PATH } from "./loyalty-paths";
 
 const ClaimScreen = lazyScreen(
 	() => import("./claim/claim-form"),
@@ -115,7 +116,7 @@ const probeEntry = developmentEntry();
 
 export const routes: readonly MiniAppRoute[] = [
 	{ path: "/", element: <HomeScreen /> },
-	{ path: "/the-thanh-vien", element: <WalletScreen /> },
+	{ path: CARD_PATH, element: <WalletScreen /> },
 	{
 		path: "/tai-khoan",
 		element: (
@@ -127,7 +128,7 @@ export const routes: readonly MiniAppRoute[] = [
 	},
 	{ path: "/cua-hang/:code", element: <StoreScreen /> },
 	{ path: "/tham-gia", element: <JoinFlow /> },
-	{ path: "/ma-thanh-vien", element: <MemberCodeScreen /> },
+	{ path: CODE_PATH, element: <MemberCodeScreen /> },
 	{ path: "/nhan-diem", element: <ClaimScreen /> },
 	{ path: "/quet-ma-quay", element: <CounterClaimScreen /> },
 	{ path: "/doi-qua", element: <RewardsScreen /> },
@@ -152,7 +153,7 @@ const badge = developmentBadge();
 
 export const tabs: readonly MiniAppTab[] = [
 	{ path: "/", labelKey: "tab.home", icon: <HomeIcon /> },
-	{ path: "/the-thanh-vien", labelKey: "tab.card", icon: <CardIcon /> },
+	{ path: CARD_PATH, labelKey: "tab.card", icon: <CardIcon /> },
 	{
 		path: "/tai-khoan",
 		labelKey: "tab.account",

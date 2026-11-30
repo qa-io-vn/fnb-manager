@@ -2,6 +2,7 @@ import type { CustomerHome, LoyaltyClient } from "@fnb/zalo-mini/loyalty";
 import { useI18n } from "@fnb/zalo-mini/react";
 import { useNavigate } from "react-router-dom";
 import { useCustomerData, useLoad } from "../data/customer-data";
+import { CARD_PATH } from "../loyalty-paths";
 import { secondaryButton } from "../ui";
 
 const loadWallet = (client: LoyaltyClient) => client.wallet();
@@ -29,7 +30,7 @@ export function BillsPrompt({ home }: { readonly home: CustomerHome }) {
 			<button
 				type="button"
 				className={secondaryButton}
-				onClick={() => navigate("/the-thanh-vien")}
+				onClick={() => navigate(CARD_PATH)}
 			>
 				{t("bill.promptOpen")}
 			</button>

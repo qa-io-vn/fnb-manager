@@ -6,6 +6,7 @@ import { isoDateIn } from "../data/dates";
 import type { JoinNext } from "../join/model";
 import { primaryButton, secondaryButton } from "../ui";
 import { type JoinBlock, joinBlock } from "./model";
+import { programmeKey } from "./programme";
 
 export function useJoinBlock(): JoinBlock | null {
 	const { home } = useCustomerData();
@@ -42,6 +43,8 @@ export function JoinActions({
 }) {
 	const { t } = useI18n();
 	const navigate = useNavigate();
+	const { home } = useCustomerData();
+	const programme = home.status === "ready" ? home.data.programme : null;
 	const block = useJoinBlock();
 	const noteId = useId();
 	const describedBy = block === null ? undefined : noteId;
@@ -67,7 +70,7 @@ export function JoinActions({
 					aria-describedby={describedBy}
 					onClick={() => navigate("/tham-gia", { state: { next: "claim" } })}
 				>
-					{t("home.claim")}
+					{t(programmeKey("home.claim", programme))}
 				</button>
 			) : null}
 		</div>

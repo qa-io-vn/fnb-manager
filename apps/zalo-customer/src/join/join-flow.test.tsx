@@ -239,3 +239,45 @@ describe("joining", () => {
 		expect(await screen.findByTestId("claim-form")).toBeInTheDocument();
 	});
 });
+
+// C5: the purpose screen is the consent statement, so it names only what the programme processes. Equivalence
+// partitions: a programme with points (the demo default) and a stamps-only one (`points=off`, points_per_unit 0).
+describe("the purpose screen by what the programme credits (C5)", () => {
+	it("speaks of stamps and points for a programme with points", async () => {
+		renderCustomerApp();
+		await screen.findByRole("heading", { name: "Thành viên Quán Mẫu Một" });
+		fireEvent.click(
+			screen.getByRole("button", { name: "Tham gia thành viên" }),
+		);
+		const purpose = await screen.findByTestId("join-purpose");
+		expect(purpose).toHaveTextContent(
+			"Để tích dấu và điểm trong chương trình Thành viên Quán Mẫu Một",
+		);
+		expect(purpose).toHaveTextContent("cộng dấu và điểm");
+	});
+
+	it("never speaks of points for a stamps-only programme: the purpose, its claim title and the follow step", async () => {
+		renderCustomerApp({ settings: { points: false } });
+		await screen.findByRole("heading", { name: "Thành viên Quán Mẫu Một" });
+		fireEvent.click(
+			screen.getByRole("button", { name: "Nhận dấu từ hóa đơn" }),
+		);
+		const purpose = await screen.findByTestId("join-purpose");
+		expect(
+			screen.getByRole("heading", { name: "Nhận dấu từ hóa đơn" }),
+		).toBeInTheDocument();
+		expect(purpose).toHaveTextContent(
+			"Để tích dấu trong chương trình Thành viên Quán Mẫu Một, bạn cần tham gia bằng số điện thoại Zalo.",
+		);
+		expect(purpose).toHaveTextContent(
+			"Nhận ra bạn tại quầy để cộng dấu, và để bạn nhận dấu từ hóa đơn.",
+		);
+		expect(purpose.textContent).not.toMatch(/điểm/);
+		fireEvent.click(screen.getByRole("button", { name: "Tiếp tục" }));
+		fireEvent.click(await screen.findByTestId("consent-loyalty"));
+		fireEvent.click(screen.getByRole("button", { name: "Tham gia" }));
+		const follow = await screen.findByTestId("follow-oa");
+		expect(follow).toHaveTextContent("để biết khi nào dấu được cộng");
+		expect(follow.textContent).not.toMatch(/điểm/);
+	});
+});

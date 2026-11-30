@@ -7,6 +7,7 @@ import {
 	firstProblemField,
 	isVoucherRefusal,
 	ORDERING_REASONS,
+	type OrderingState,
 	type PaymentMethod,
 	type PlaceAnswer,
 	type VoucherDetail,
@@ -24,8 +25,10 @@ import { isoDateIn, shownDate } from "../data/dates";
 import { useOnline } from "../data/offline";
 import { useLegalPopup } from "../legal/legal-popups";
 import { Loading } from "../ui";
+import { CallShopButton } from "./call-shop";
 import { requestLines } from "./cart";
 import {
+	asksToContactShop,
 	chosenZone,
 	deliveryAvailable,
 	deliveryHoldKey,
@@ -43,7 +46,7 @@ import {
 	refusalBacksToCart,
 	refusalKey,
 } from "./order-view";
-import { basketSignature, useOrdering } from "./ordering-data";
+import { basketSignature, useMenuPoll, useOrdering } from "./ordering-data";
 import {
 	ClockIcon,
 	clock,
@@ -92,6 +95,16 @@ type CheckoutProblem =
 	  }
 	| { readonly kind: "network" }
 	| { readonly kind: "unknown" };
+
+/** What of a polled ordering state decides an order (C14): a change of it checks the basket again. */
+export function orderingStateKey(state: OrderingState): string {
+	return [
+		state.accepting,
+		state.reason ?? "",
+		state.orderTypes.join(","),
+		state.paymentMethods.join(","),
+	].join("|");
+}
 
 /** A refusal of the basket's offer: a voucher's, or the stamp reward's. */
 function offerRefused(refusal: string | null): refusal is string {
@@ -213,6 +226,9 @@ export function CheckoutScreen() {
 		setDeliverySave,
 		login,
 	} = useOrdering();
+	// C14: the menu's version poll runs on C05 too, so a store that opens, pauses or stops delivering while the customer
+	// confirms is seen within seconds (and the basket checked again, below)
+	useMenuPoll();
 	const forTakeaway = fulfilment === "takeaway";
 	const forDelivery = fulfilment === "delivery";
 	const zones = menu.status === "ready" ? menu.data.delivery.zones : [];
@@ -318,6 +334,18 @@ export function CheckoutScreen() {
 	useEffect(() => {
 		runCheck();
 	}, [runCheck]);
+
+	// the store's state as the poll last read it: when it changes (opened, paused, delivery or the counter method taken
+	// off), the basket is checked again, so the check's state, which decides "Đặt món", is never older than the poll's
+	const polledState =
+		menu.status === "ready" ? orderingStateKey(menu.data.ordering) : null;
+	const seenState = useRef(polledState);
+	useEffect(() => {
+		const before = seenState.current;
+		if (before === polledState) return;
+		seenState.current = polledState;
+		if (before !== null && polledState !== null) runCheck();
+	}, [polledState, runCheck]);
 
 	// a refusal about one delivery field moves the focus to that field; any other to the problem
 	useEffect(() => {
@@ -656,6 +684,12 @@ export function CheckoutScreen() {
 									{t("checkout.newTotal")}:{" "}
 									<PriceText amount={problem.answer.total} tone="inherit" />
 								</span>
+							) : null}
+							{forDelivery && asksToContactShop(refusal) ? (
+								<CallShopButton
+									className="mt-3 w-full"
+									testId="checkout-call-shop"
+								/>
 							) : null}
 							{refusalBacksToCart(refusal) ||
 							refusal === "table_unknown" ||

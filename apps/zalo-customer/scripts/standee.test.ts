@@ -18,6 +18,7 @@ import {
 	escapeXml,
 	STANDEE_QR_BORDER,
 	STANDEE_QR_ECC,
+	standeeCallToAction,
 	standeeFileName,
 } from "./standee";
 import {
@@ -113,6 +114,27 @@ describe("the standee", () => {
 		expect(standee.svg).not.toMatch(/₫|đồng|giá/i);
 		expect(escapeXml(`a&b"'`)).toBe("a&amp;b&quot;&apos;");
 		expect(standeeFileName("Q1.HN")).toBe("standee-Q1.HN");
+	});
+
+	// C5, equivalence partitions of the programme: stamps only (the default, points_per_unit 0) never promises points;
+	// a programme with points says "tích dấu và điểm"
+	it("words the call to action by the programme: stamps alone by default, stamps and points only with points", () => {
+		expect(standee.svg).toContain(">Tham gia thành viên, tích dấu</text>");
+		expect(standee.svg).not.toContain("điểm");
+		expect(standeeCallToAction(false)[1]).toBe("Tham gia thành viên, tích dấu");
+		const withPoints = buildStandee(
+			{
+				displayName: "Quán Mẫu Một",
+				headerColor: "#0A6B56",
+				textColor: "white",
+			},
+			{ code: "mau-1", name: "Cửa hàng Mẫu 1" },
+			"https://zalo.me/s/synthetic-customer-1/",
+			true,
+		);
+		expect(withPoints.svg).toContain(
+			">Tham gia thành viên, tích dấu và điểm</text>",
+		);
 	});
 });
 

@@ -17,7 +17,8 @@ import { useCustomerData, useLoad } from "../data/customer-data";
 import { shownDate, shownInstant } from "../data/dates";
 import { useNow } from "../data/use-now";
 import { JoinActions } from "../home/join-actions";
-import { programmeTexts } from "../home/programme";
+import { programmeKey, programmeTexts } from "../home/programme";
+import { CODE_PATH } from "../loyalty-paths";
 import {
 	Badge,
 	Card,
@@ -278,6 +279,8 @@ function WalletView({
 }) {
 	const { t } = useI18n();
 	const navigate = useNavigate();
+	const { home } = useCustomerData();
+	const programme = home.status === "ready" ? home.data.programme : null;
 	const historyId = useId();
 	const claimsId = useId();
 	const rewardsId = useId();
@@ -382,7 +385,7 @@ function WalletView({
 				<button
 					type="button"
 					className={primaryButton}
-					onClick={() => navigate("/ma-thanh-vien")}
+					onClick={() => navigate(CODE_PATH)}
 				>
 					{t("wallet.showCode")}
 				</button>
@@ -391,7 +394,7 @@ function WalletView({
 					className={secondaryButton}
 					onClick={() => navigate("/nhan-diem")}
 				>
-					{t("home.claim")}
+					{t(programmeKey("home.claim", programme))}
 				</button>
 			</div>
 			<section
@@ -458,7 +461,7 @@ export function JoinPrompt({ next }: { readonly next: "card" | "claim" }) {
 			</h1>
 			<p className="text-body text-ink">
 				{programme === null
-					? t("wallet.notMemberBody")
+					? t(programmeKey("wallet.notMemberBody", programme))
 					: programmeTexts(programme, t).summary}
 			</p>
 			<JoinActions next={next} claim={false} />

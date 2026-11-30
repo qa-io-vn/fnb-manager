@@ -72,16 +72,19 @@ export function deliveryAvailable(menu: Menu): boolean {
 	);
 }
 
-/** Whether the store offers delivery and takes one now (its ordering state for delivery). */
+/** Whether the store offers delivery and takes one now (its ordering state for delivery, orderingFor). */
 export function deliveryOpen(menu: Menu): boolean {
-	return deliveryAvailable(menu) && menu.delivery.ordering.accepting;
+	return orderingFor(menu, "delivery").accepting;
 }
 
 /**
- * The ordering state a fulfilment follows: delivery's own (whether the store takes a delivery now), else the
- * store's. A delivery the store does not offer at all reads as off, and the store's own hold (paused, closed, busy,
- * which the version poll keeps fresh while delivery's state is read with the menu) holds deliveries too: the server
- * applies the same rules to every type.
+ * The ordering state a fulfilment follows. For a delivery (C14): app.ordering_state for 'delivery' differs from the
+ * store's own only by the type (ordering_off when delivery is not among the store's order types), so delivery's state
+ * is derived from the store's state, which the version poll keeps fresh (customer_menu_version answers only the
+ * store's), instead of the delivery state read once with the menu. A customer who opened the app before the store
+ * opened, or during a pause, sees delivery open as soon as the poll says the store takes orders. A delivery the store
+ * does not offer at all (no active zone, or not the counter method: a delivery is paid at the door) reads as off, and
+ * so does a store that took delivery or the counter method off its types since (the polled state names them).
  */
 export function orderingFor(menu: Menu, fulfilment: Fulfilment): OrderingState {
 	if (fulfilment !== "delivery") return menu.ordering;
@@ -91,7 +94,12 @@ export function orderingFor(menu: Menu, fulfilment: Fulfilment): OrderingState {
 			accepting: false,
 			reason: menu.delivery.ordering.reason ?? "ordering_off",
 		};
-	return menu.ordering.accepting ? menu.delivery.ordering : menu.ordering;
+	const store = menu.ordering;
+	if (!store.accepting) return store;
+	return store.orderTypes.includes("delivery") &&
+		store.paymentMethods.includes("counter")
+		? store
+		: { ...store, accepting: false, reason: "ordering_off" };
 }
 
 /**
@@ -123,6 +131,22 @@ export function latestOnly(): {
 		},
 		latest: (question) => question === last,
 	};
+}
+
+/**
+ * The delivery refusals of C05 that leave the customer nothing to change in the app (C11): the store takes no payment
+ * at the door, no delivery order at all, not this account, or not this area. "Gọi cho quán" goes with their words.
+ */
+export const CONTACT_SHOP_REFUSALS: readonly string[] = [
+	"payment_not_allowed",
+	"ordering_off",
+	"blocked",
+	"zone_not_served",
+];
+
+/** Whether a refusal of a delivery asks the customer to contact the shop ("Gọi cho quán" under it). */
+export function asksToContactShop(refusal: string | null): boolean {
+	return refusal !== null && CONTACT_SHOP_REFUSALS.includes(refusal);
 }
 
 /** The words of a failed delivery's reason; a reason this app does not know reads as other. */

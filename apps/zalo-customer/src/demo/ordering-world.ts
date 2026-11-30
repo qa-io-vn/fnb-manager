@@ -210,7 +210,9 @@ export interface DemoTill extends DemoInvoiceTill, DemoMeTill {
 	inbox(): readonly string[];
 	/**
 	 * Delivery: the store stops (a reason) or starts again (null) taking deliveries only, the other types unchanged, as
-	 * its ordering state for delivery would say
+	 * its ordering state for delivery would say. Only the cart check and the placement read it: between menu reads the
+	 * app derives delivery's state from the store's polled state (C14), since the server's differs only by the type;
+	 * use setOrdering for a hold the poll sees
 	 */
 	setDeliveryOrdering(reason: string | null): void;
 	/** Delivery: the owner switches a zone off (false) or on again; moves the menu version */
@@ -602,6 +604,10 @@ export function createOrderingWorld(
 	deliveryMode: DemoDeliveryMode = "off",
 	/** the published privacy notice's version a delivery must name; null when the shop published none */
 	privacyVersion: () => string | null = () => consent.policyVersion,
+	/** C9: the store takes table orders (`?tables=none`: delivery and takeaway only) */
+	tablesOn = true,
+	/** B6: the stamp card of the Zalo account is on (`?stampcard=off`: stamp_card_settings.enabled false) */
+	stampCardOn = true,
 ): OrderingWorld {
 	const items = demoMenuItems();
 	// this world's own option groups: the till takes options off and makes a group required
@@ -852,7 +858,7 @@ export function createOrderingWorld(
 	numbers = 1;
 
 	const types = [
-		"table",
+		...(tablesOn ? ["table"] : []),
 		...(takeawayOn ? ["takeaway"] : []),
 		...(allZones.length > 0 ? ["delivery"] : []),
 	];
@@ -2901,7 +2907,7 @@ export function createOrderingWorld(
 			}
 			case ORDERING_FUNCTIONS.stampCard:
 				return {
-					enabled: true,
+					enabled: stampCardOn,
 					stamps,
 					stamps_per_reward: STAMPS_PER_REWARD,
 					reward_name: REWARD_NAME,

@@ -299,6 +299,8 @@ describe("the shell of the ordering build", () => {
 		await waitFor(() => expect(submit).toBeEnabled());
 		fireEvent.click(submit);
 		await screen.findByTestId("order");
+		// C11: "Gọi cho quán" is a delivery's; a table order calls the staff instead
+		expect(screen.queryByTestId("order-call-shop")).toBeNull();
 		expect(screen.queryByTestId("active-order-strip")).toBeNull();
 		fireEvent.click(
 			within(screen.getByRole("navigation")).getByText("Trang chủ"),
@@ -322,9 +324,11 @@ describe("the shell of the ordering build", () => {
 		till.act("start");
 		till.act("done");
 		till.act("complete");
+		// B6: Tích điểm is the phone programme's card; the Zalo account's card is a row under it while it is on
 		fireEvent.click(
 			within(screen.getByRole("navigation")).getByText("Tích điểm"),
 		);
+		fireEvent.click(await screen.findByTestId("zalo-card-link"));
 		expect(await screen.findByTestId("stamp-count")).toHaveTextContent(
 			"1/9 dấu",
 		);

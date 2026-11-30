@@ -157,6 +157,21 @@ export interface DemoSettings {
 	 */
 	readonly delivery: DemoDeliveryMode;
 	/**
+	 * C9: store mau-1 takes table orders (the default); `?tables=none` for a store that sells by delivery and takeaway
+	 * only, whose ordering state names no "table" among its order types
+	 */
+	readonly tables: boolean;
+	/**
+	 * B6: the stamp card of the Zalo account is on (the default, stamp_card_settings.enabled); `?stampcard=off` for a
+	 * brand that keeps only the phone programme's card (the owner's decision of 2026-11-30)
+	 */
+	readonly stampCard: boolean;
+	/**
+	 * C5: the programme gives points besides stamps (the default); `?points=off` for a stamps-only programme
+	 * (points_enabled false, as points_per_unit 0 answers), whose screens never speak of points
+	 */
+	readonly points: boolean;
+	/**
 	 * C08: what store mau-1 tells its customers (ADR-076). Everything by default; `?info=none` for a store that set
 	 * nothing, or a list such as `?info=phone,open_wifi` (phone, wifi, open_wifi for a network without a password,
 	 * seller, booking).
@@ -227,6 +242,9 @@ export const DEMO_DEFAULTS: DemoSettings = {
 	offers: true,
 	reward: false,
 	delivery: "off",
+	tables: true,
+	stampCard: true,
+	points: true,
 	storeInfo: DEMO_STORE_INFO_DEFAULT,
 };
 
@@ -298,6 +316,9 @@ export function demoSettingsFrom(search: string): DemoSettings {
 				: params.get("delivery") === "free"
 					? "free"
 					: "off",
+		tables: params.get("tables") !== "none",
+		stampCard: params.get("stampcard") !== "off",
+		points: params.get("points") !== "off",
 		storeInfo:
 			params.get("info") === null
 				? DEMO_STORE_INFO_DEFAULT
@@ -1462,9 +1483,13 @@ export function createDemoWorld(
 		programme:
 			settings.programme === "none"
 				? null
-				: settings.programme === "active"
-					? DEMO_PROGRAMME
-					: { ...DEMO_PROGRAMME, status: settings.programme },
+				: {
+						...DEMO_PROGRAMME,
+						...(settings.programme === "active"
+							? {}
+							: { status: settings.programme }),
+						points_enabled: settings.points,
+					},
 		oa_id: DEMO_OA_ID,
 		legal: settings.privacy
 			? DEMO_LEGAL

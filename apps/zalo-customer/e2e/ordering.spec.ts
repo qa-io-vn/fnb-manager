@@ -179,10 +179,12 @@ test("a table's QR opens its menu; the customer orders a coffee with options and
 	).toHaveCount(5);
 	await checkOrderingScreen(page);
 
+	// B6: Tích điểm is the phone programme's card; the Zalo account's card is a row under it while it is on
 	await page
 		.getByRole("navigation")
 		.getByText("Tích điểm", { exact: true })
 		.click();
+	await page.getByTestId("zalo-card-link").click();
 	await expect(page.getByTestId("stamp-count")).toHaveText("2/9 dấu");
 	await checkOrderingScreen(page);
 });
@@ -436,6 +438,7 @@ test("the member code can be enlarged on a white screen and shows the stamp card
 		.getByRole("navigation")
 		.getByText("Tích điểm", { exact: true })
 		.click();
+	await page.getByTestId("zalo-card-link").click();
 	await page.getByTestId("wallet-code").click();
 	await expect(page.getByTestId("stamp-number")).toHaveText(/^\d{4} \d{4}$/);
 	await expect(page.getByTestId("code-brightness")).toBeVisible();
@@ -464,6 +467,7 @@ test("C20: a visitor's member code refreshes at 09:00, stays offline until it ex
 		.getByRole("navigation")
 		.getByText("Tích điểm", { exact: true })
 		.click();
+	await page.getByTestId("zalo-card-link").click();
 	await page.getByTestId("wallet-code").click();
 	const number = page.getByTestId("stamp-number");
 	await expect(number).toHaveText(/^\d{4} \d{4}$/);
@@ -498,7 +502,7 @@ test("C20: a visitor's member code refreshes at 09:00, stays offline until it ex
 test("C20: the counter's attach shows on the code screen at once, with the stamps it will earn", async ({
 	page,
 }) => {
-	await page.goto("./?route=/ma-thanh-vien");
+	await page.goto("./?route=/ma-the-zalo");
 	await expect(page.getByTestId("stamp-number")).toBeVisible();
 	await till(page, "attachToCard", 3);
 	await expect(page.getByTestId("code-attached")).toContainText(

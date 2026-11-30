@@ -378,5 +378,11 @@
 	"counterClaims.state.rejected": "Not accepted",
 	"counterClaims.state.expired": "Expired",
 	"counterClaims.state.reversed": "Cancelled",
-	"counter.another": "Scan another code"
+	"counter.another": "Scan another code",
+	"join.purpose.introStamps": "To collect stamps in {programme}, join with your Zalo phone number.",
+	"join.purpose.whyStamps": "To recognise you at the counter, credit stamps, and let you earn stamps from a receipt.",
+	"join.purpose.titleClaimStamps": "Stamps from a receipt",
+	"home.claimStamps": "Stamps from a receipt",
+	"wallet.notMemberBodyStamps": "Join to collect stamps with every purchase.",
+	"join.follow.bodyStamps": "Follow the shop's Official Account to know when stamps arrive."
 }

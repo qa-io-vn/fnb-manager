@@ -63,6 +63,8 @@ export function demoOrderingWorld(
 		world.settings.delivery,
 		// a delivery names the published privacy notice: none with `?privacy=none`
 		() => (world.settings.privacy ? DEMO_POLICY_VERSION : null),
+		world.settings.tables,
+		world.settings.stampCard,
 	);
 	world.extend(ordering);
 	attached.set(world, ordering);

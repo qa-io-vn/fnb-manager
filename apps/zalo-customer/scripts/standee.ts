@@ -6,11 +6,21 @@ export const STANDEE_HEIGHT_MM = 148;
 export const STANDEE_SOURCE = "standee";
 export const STANDEE_QR_ECC = "Q";
 export const STANDEE_QR_BORDER = 4;
-export const STANDEE_CALL_TO_ACTION = [
-	"Quét mã bằng Zalo",
-	"Tham gia thành viên, tích dấu và điểm",
-	"mỗi lần mua tại quán",
-] as const;
+/**
+ * The standee's three lines under the QR, from the programme (C5): "tích dấu" alone for a programme without points
+ * (points_per_unit 0), "tích dấu và điểm" only where it gives points, so the print never promises what is not credited.
+ */
+export function standeeCallToAction(
+	pointsEnabled: boolean,
+): readonly [string, string, string] {
+	return [
+		"Quét mã bằng Zalo",
+		pointsEnabled
+			? "Tham gia thành viên, tích dấu và điểm"
+			: "Tham gia thành viên, tích dấu",
+		"mỗi lần mua tại quán",
+	];
+}
 
 const UNITS = 10;
 const WIDTH = STANDEE_WIDTH_MM * UNITS;
@@ -71,6 +81,8 @@ export function buildStandee(
 	brand: StandeeBrand,
 	store: StandeeStore,
 	linkBase: string,
+	/** whether the programme gives points besides stamps (its points_enabled); stamps only by default */
+	pointsEnabled = false,
 ): Standee {
 	if (!HEX_COLOR.test(brand.headerColor)) {
 		throw new Error("the brand's header colour must be written like #0A6B56");
@@ -81,7 +93,7 @@ export function buildStandee(
 	const qrX = (WIDTH - QR_SIDE) / 2;
 	const qrY = 420;
 	const headerText = brand.textColor === "white" ? "#FFFFFF" : "#000000";
-	const [action, earn, where] = STANDEE_CALL_TO_ACTION;
+	const [action, earn, where] = standeeCallToAction(pointsEnabled);
 	const svg = [
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${STANDEE_WIDTH_MM}mm" height="${STANDEE_HEIGHT_MM}mm" viewBox="0 0 ${WIDTH} ${HEIGHT}" font-family="${FONT}" data-store="${escapeXml(store.code)}" data-link="${escapeXml(link)}">`,
 		`<title>${escapeXml(`${brand.displayName} · ${store.name}`)}</title>`,

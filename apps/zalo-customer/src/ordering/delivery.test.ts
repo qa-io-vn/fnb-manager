@@ -13,6 +13,7 @@ import {
 	chosenZone,
 	deliveryAvailable,
 	deliveryHoldKey,
+	deliveryOpen,
 	failureKey,
 	feeWords,
 	fieldProblemKey,
@@ -215,8 +216,7 @@ describe("the zone an order goes to", () => {
 });
 
 describe("the ordering state a fulfilment follows", () => {
-	it("is delivery's own for a delivery, off where the store does not deliver, and held by the store's own hold", () => {
-		expect(orderingFor(menu({ ordering: PAUSED }), "delivery")).toBe(PAUSED);
+	it("is the store's polled state for a delivery, off where the store does not deliver, and held by the store's own hold", () => {
 		expect(orderingFor(menu({ ordering: PAUSED }), "table")).toBe(OPEN);
 		expect(
 			orderingFor(menu({ offered: false, zones: [] }), "delivery"),
@@ -224,6 +224,45 @@ describe("the ordering state a fulfilment follows", () => {
 		// the store paused since delivery's state was read with the menu (the version poll's state)
 		const busy = { ...OPEN, accepting: false, reason: "busy" };
 		expect(orderingFor({ ...menu(), ordering: busy }, "delivery")).toBe(busy);
+	});
+
+	// C14, decision table: delivery's state read with the menu (a snapshot) x the store's state the version poll keeps
+	// fresh (open, a hold) x delivery and the counter method still among the store's types and ways. The server's
+	// app.ordering_state for 'delivery' differs from the store's only by the type, so the polled state decides.
+	const CLOSED: OrderingState = {
+		...OPEN,
+		accepting: false,
+		reason: "closed_now",
+		opensAt: "2026-12-01T00:00:00.000Z",
+	};
+	it.each([
+		["read at 06:55, the store opened at 07:00", CLOSED, OPEN, OPEN],
+		["read during a pause, the pause ended", PAUSED, OPEN, OPEN],
+		["read open, the store paused since", OPEN, PAUSED, PAUSED],
+		["read open, the store closed since", OPEN, CLOSED, CLOSED],
+		["read closed, still closed", CLOSED, CLOSED, CLOSED],
+	] as const)("%s", (_case, snapshot, polled, expected) => {
+		const read = { ...menu({ ordering: snapshot }), ordering: polled };
+		expect(orderingFor(read, "delivery")).toEqual(expected);
+		expect(deliveryOpen(read)).toBe(expected.accepting);
+	});
+
+	it("reads delivery as off once the store took delivery or the counter method off its types (the polled state)", () => {
+		const noDelivery = { ...OPEN, orderTypes: ["table" as const] };
+		expect(
+			orderingFor({ ...menu(), ordering: noDelivery }, "delivery"),
+		).toMatchObject({ accepting: false, reason: "ordering_off" });
+		const noCounter = {
+			...OPEN,
+			paymentMethods: ["zalo_checkout" as const],
+		};
+		expect(
+			orderingFor({ ...menu(), ordering: noCounter }, "delivery"),
+		).toMatchObject({ accepting: false, reason: "ordering_off" });
+		// the other types follow the store's state as before
+		expect(orderingFor({ ...menu(), ordering: noDelivery }, "table")).toBe(
+			noDelivery,
+		);
 	});
 
 	it("words why no delivery is taken now, and nothing where none is offered", () => {

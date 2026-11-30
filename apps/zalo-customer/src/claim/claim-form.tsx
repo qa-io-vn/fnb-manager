@@ -21,6 +21,7 @@ import { claimDates, shownDate } from "../data/dates";
 import type { Failure } from "../data/source";
 import { useStoreLink } from "../data/store-link";
 import { storeOrOnly } from "../home/model";
+import { CARD_PATH } from "../loyalty-paths";
 import {
 	BackButton,
 	Badge,
@@ -377,7 +378,7 @@ export function ClaimResultView({
 			<button
 				type="button"
 				className={primaryButton}
-				onClick={() => navigate("/the-thanh-vien")}
+				onClick={() => navigate(CARD_PATH)}
 			>
 				{t("home.openCard")}
 			</button>

@@ -18,6 +18,7 @@ import {
 import { cleanAmount, cleanReceiptNo, groupedAmount } from "../claim/model";
 import { useCustomerData } from "../data/customer-data";
 import { shownInstant } from "../data/dates";
+import { CARD_PATH } from "../loyalty-paths";
 import {
 	BackButton,
 	Badge,
@@ -304,7 +305,7 @@ export function CounterResultView({
 			<button
 				type="button"
 				className={primaryButton}
-				onClick={() => navigate("/the-thanh-vien")}
+				onClick={() => navigate(CARD_PATH)}
 			>
 				{t("home.openCard")}
 			</button>

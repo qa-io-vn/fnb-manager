@@ -23,11 +23,12 @@ export const REPOSITORY_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 
 const usage = [
 	"Usage:",
-	"  standees --brand <key> [--config <file>]... [--store <code>[=<name>]]... [--link-base <url>] [--out <folder>] [--pdf]",
+	"  standees --brand <key> [--config <file>]... [--store <code>[=<name>]]... [--link-base <url>] [--out <folder>] [--pdf] [--points]",
 	"",
 	"Writes one printable A6 standee per store (SVG, and PDF with --pdf) whose QR opens that store's page:",
 	"  https://zalo.me/s/<mini app id>/?store=<code>&src=standee",
 	"--link-base replaces https://zalo.me/s/<mini app id>/ (a Development link from zmp deploy, or the local loop's address).",
+	'--points words the call to action "tích dấu và điểm" for a programme that gives points; without it, "tích dấu" alone.',
 	"The folder must be outside the repository; by default it is <temp>/fnb-standees/<brand>.",
 ].join("\n");
 
@@ -95,6 +96,7 @@ export function standeesFor(
 	listing: Listing,
 	stores: readonly StandeeStore[],
 	linkBase: string,
+	pointsEnabled = false,
 ): Standee[] {
 	const color = listing.headerColor;
 	if (color === null || listing.textColor === null) {
@@ -111,6 +113,7 @@ export function standeesFor(
 			},
 			store,
 			linkBase,
+			pointsEnabled,
 		),
 	);
 }
@@ -146,6 +149,7 @@ export async function run(argv: readonly string[]): Promise<number> {
 			"link-base": { type: "string" },
 			out: { type: "string" },
 			pdf: { type: "boolean", default: false },
+			points: { type: "boolean", default: false },
 			help: { type: "boolean", default: false },
 		},
 	});
@@ -174,6 +178,7 @@ export async function run(argv: readonly string[]): Promise<number> {
 		listing,
 		storesFrom(listing, values.store ?? []),
 		linkBaseFor(listing, values["link-base"]),
+		values.points,
 	);
 	mkdirSync(folder, { recursive: true });
 	for (const standee of standees) {
