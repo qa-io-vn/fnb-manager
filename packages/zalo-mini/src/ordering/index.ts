@@ -13,4 +13,5 @@ export * from "./invoice-contract";
 export * from "./me-contract";
 export * from "./offers-contract";
 export * from "./payment-contract";
+export * from "./till-bill-contract";
 export { createRestOrderingClient } from "./rest-ordering-client";

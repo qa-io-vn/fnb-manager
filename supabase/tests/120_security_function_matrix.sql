@@ -869,6 +869,42 @@ insert into matrix (fn, label, statement, expect) values
 ('manager_einvoices', 'manager_einvoices at A1',
   $$select public.manager_einvoices('{store_a1}', 'failing', 50) ->> 'failing'$$,
   '{"*": "DENY", "owner": "^ok:0$", "owner_a1": "^ok:0$", "manager": "^ok:0$", "manager_a1": "^ok:0$"}'),
+-- ADR-079: the iPOS bill step. The switch for an owner with every store; the counter's steps for staff of the order's
+-- store (an unknown order is 42501 for everyone, after a well-formed input); the managers' list for owners and managers
+-- of the store (an unknown bill is 42501 for everyone).
+('set_store_till_bill', 'set_store_till_bill of A1',
+  $$select public.set_store_till_bill('{store_a1}', 'required', null) ->> 'till_bill'$$,
+  '{"*": "DENY", "owner": "^ok:required$"}'),
+('set_store_till_bill', 'set_store_till_bill of B1',
+  $$select public.set_store_till_bill('{store_b1}', 'required', 'Mini App') ->> 'till_bill'$$,
+  '{"*": "DENY", "owner_b": "^ok:required$"}'),
+('counter_save_till_bill', 'counter_save_till_bill of an unknown order',
+  $$select public.counter_save_till_bill('aaaaaaaa-aaaa-4aaa-8aaa-000000012091', '001234', 60000, null, null, null, 0)::text$$,
+  '{"*": "DENY"}'),
+('counter_till_bill_photo_path', 'counter_till_bill_photo_path of an unknown order',
+  $$select public.counter_till_bill_photo_path('aaaaaaaa-aaaa-4aaa-8aaa-000000012091')::text$$,
+  '{"*": "DENY"}'),
+('counter_till_bill_later', 'counter_till_bill_later of an unknown order',
+  $$select public.counter_till_bill_later('aaaaaaaa-aaaa-4aaa-8aaa-000000012091', 'iPOS mất mạng')::text$$,
+  '{"*": "DENY"}'),
+('manager_till_bill_queue', 'manager_till_bill_queue at A1',
+  $$select jsonb_array_length(public.manager_till_bill_queue('{store_a1}', 'open') -> 'items')$$,
+  '{"*": "DENY", "owner": "^ok:0$", "owner_a1": "^ok:0$", "manager": "^ok:0$", "manager_a1": "^ok:0$"}'),
+('manager_till_bill_queue', 'manager_till_bill_queue at A2',
+  $$select jsonb_array_length(public.manager_till_bill_queue('{store_a2}', 'all') -> 'items')$$,
+  '{"*": "DENY", "owner": "^ok:0$", "manager": "^ok:0$"}'),
+('manager_till_bill_candidates', 'manager_till_bill_candidates of an unknown bill',
+  $$select public.manager_till_bill_candidates('aaaaaaaa-aaaa-4aaa-8aaa-000000012091')::text$$,
+  '{"*": "DENY"}'),
+('manager_fix_till_bill', 'manager_fix_till_bill of an unknown bill',
+  $$select public.manager_fix_till_bill('aaaaaaaa-aaaa-4aaa-8aaa-000000012091', '001234', 1)::text$$,
+  '{"*": "DENY"}'),
+('manager_check_till_bill', 'manager_check_till_bill of an unknown bill',
+  $$select public.manager_check_till_bill('aaaaaaaa-aaaa-4aaa-8aaa-000000012091', 'Đã xem', null, 1)::text$$,
+  '{"*": "DENY"}'),
+('manager_till_bill_photo', 'manager_till_bill_photo of an unknown bill',
+  $$select public.manager_till_bill_photo('aaaaaaaa-aaaa-4aaa-8aaa-000000012091')::text$$,
+  '{"*": "DENY"}'),
 ('manager_retry_einvoice', 'manager_retry_einvoice of an unknown invoice',
   $$select public.manager_retry_einvoice('aaaaaaaa-aaaa-4aaa-8aaa-000000012099')::text$$,
   '{"*": "DENY"}'),
@@ -968,7 +1004,7 @@ where n.nspname = 'public'
   and d.objid is null
   and p.prorettype <> 'trigger'::regtype
   and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute'))
-  and p.proname ~ '(customer|loyalty|coupon|redemption|redeem|dsr|member|notification|bot|muted|oa_|_oa|zalo|phone|voucher|claim|checkin|^staff_|consent|^bill_|^counter_|import_menu|till_mode|table_qr|order|ordering|sold_out|checkout|^manager_|^web_|einvoice|promo_code|offer)';
+  and p.proname ~ '(customer|loyalty|coupon|redemption|redeem|dsr|member|notification|bot|muted|oa_|_oa|zalo|phone|voucher|claim|checkin|^staff_|consent|^bill_|^counter_|import_menu|till_mode|table_qr|order|ordering|sold_out|checkout|^manager_|^web_|einvoice|promo_code|offer|till_bill)';
 
 select plan((select count(*)::integer from cells) + 4);
 

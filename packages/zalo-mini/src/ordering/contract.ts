@@ -46,6 +46,11 @@ import {
 	VOUCHER_REFUSALS,
 	type VoucherDetail,
 } from "./offers-contract";
+import {
+	type OrderStamps,
+	readOrderStamps,
+	readTillBill,
+} from "./till-bill-contract";
 
 export const ORDERING_FUNCTIONS = {
 	menu: "customer_menu",
@@ -220,6 +225,8 @@ export interface OrderingState {
 	readonly accepting: boolean;
 	readonly reason: string | null;
 	readonly tillMode: string;
+	/** the iPOS bill step (ADR-079): required at a store whose till is iPOS and that takes app orders; payment at the counter or the door only */
+	readonly tillBill?: "off" | "required";
 	readonly orderTypes: readonly OrderType[];
 	readonly paymentMethods: readonly PaymentMethod[];
 	readonly opensAt: string | null;
@@ -515,6 +522,10 @@ export interface Order {
 	readonly delivery: OrderDelivery | null;
 	/** the customer's own delivery contact; null for another type */
 	readonly deliveryContact: DeliveryContact | null;
+	/** the order is rung up on the store's iPOS till (ADR-079): the shop types its bill before it leaves */
+	readonly tillBillRequired?: boolean;
+	/** customer_order: where an order of the step's stamps are on the phone programme; null for another order */
+	readonly stamps?: OrderStamps | null;
 }
 
 export type OrderAnswer =
@@ -837,6 +848,7 @@ export function readOrderingState(value: unknown): OrderingState {
 		accepting: flag(row.accepting, "accepting"),
 		reason: optionalCode(row.reason, "ordering reason"),
 		tillMode: typeof row.till_mode === "string" ? row.till_mode : "ipos",
+		tillBill: readTillBill(row.till_bill),
 		orderTypes: knownList(ORDER_TYPES, row.order_types, "order types"),
 		paymentMethods: knownList(
 			PAYMENT_METHODS,
@@ -1249,6 +1261,8 @@ export function readOrder(value: unknown): Order {
 		),
 		delivery: readOrderDelivery(row.delivery),
 		deliveryContact: readDeliveryContact(row.delivery_contact),
+		tillBillRequired: row.till_bill_required === true,
+		stamps: readOrderStamps(row.stamps),
 	};
 }
 

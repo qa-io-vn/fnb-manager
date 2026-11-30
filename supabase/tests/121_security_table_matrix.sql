@@ -341,6 +341,11 @@ insert into public.order_payments (tenant_id, store_id, order_id, method, amount
 select o.tenant_id, o.store_id, o.id, 'cash', 29000, 'succeeded', now(), now() from public.orders o cross join fx where o.tenant_id in (fx.tenant_a, fx.tenant_b);
 insert into public.order_refunds (tenant_id, store_id, order_id, method, amount, status, reason, requested_at)
 select o.tenant_id, o.store_id, o.id, 'cash', 1000, 'due', 'synthetic', now() from public.orders o cross join fx where o.tenant_id in (fx.tenant_a, fx.tenant_b);
+-- The iPOS bill step (ADR-079): a bill per order and its audit row; written only by the server's functions.
+insert into public.order_till_bills (tenant_id, store_id, order_id, business_date, bill_no, bill_key, bill_total, order_total, captured_at, created_at, updated_at)
+select o.tenant_id, o.store_id, o.id, o.business_date, '00' || o.order_no, o.order_no::text, o.total, o.total, now(), now(), now() from public.orders o cross join fx where o.tenant_id in (fx.tenant_a, fx.tenant_b);
+insert into public.order_till_bill_events (tenant_id, store_id, bill_id, order_id, action, actor_kind, new_values, occurred_at)
+select b.tenant_id, b.store_id, b.id, b.order_id, 'saved', 'system', '{}'::jsonb, now() from public.order_till_bills b cross join fx where b.tenant_id in (fx.tenant_a, fx.tenant_b);
 -- Online payment (ADR-067, ADR-068): a VietQR provider per store, the change log of the providers at A1 and B1 (its readers
 -- see a change through its provider), a payment exception per store; written only by the server's functions.
 insert into public.payment_providers (tenant_id, brand_id, store_id, method, adapter, mode, secret_name, settings)
@@ -486,6 +491,9 @@ insert into tables_in_scope (tbl, readers, scoped, own, writers) values
   ('customer_order_blocks', 'om', true, null, '{owner,owner_a1,manager,manager_a1}'),
   ('order_payments', 'omv', true, null, '{}'),
   ('order_refunds', 'omv', true, null, '{}'),
+  -- ADR-079: an order's iPOS bill and its audit, read by the owners and managers of the store, written only by functions.
+  ('order_till_bills', 'om', true, null, '{}'),
+  ('order_till_bill_events', 'om', true, null, '{}'),
   -- ADR-061 step 5: the stamp card; a brand's settings are written by its owners and managers, the rest only by the ledger functions.
   ('stamp_card_settings', 'omv', false, null, '{owner,manager}'),
   ('stamp_cards', 'omv', false, null, '{}'),

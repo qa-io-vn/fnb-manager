@@ -137,6 +137,16 @@ export interface DayReconciliation {
 	readonly cancelled_cash: number;
 	readonly difference: number;
 	readonly matched: boolean;
+	/**
+	 * The orders of the iPOS bill step (ADR-079): never the app's revenue. Completed ones wait for iPOS until the nightly
+	 * sync links their invoice (linked, with the iPOS net); collected_for_ipos is the money the counter recorded for iPOS.
+	 */
+	readonly till_bill?: {
+		readonly completed: number;
+		readonly waiting_ipos: CountTotal;
+		readonly linked: { readonly count: number; readonly net: number };
+		readonly collected_for_ipos: number;
+	};
 }
 
 export const myShift = (client: SupabaseClient, month: string | null = null) =>
@@ -187,6 +197,8 @@ export interface ShiftReconciliation {
 		/** VietQR payments the person refunded: the shop's own transfers back to customers, never cash (ADR-068 amended) */
 		readonly vietqr_refunds?: CountTotal;
 		readonly zalo_checkout: CountTotal;
+		/** money the person took for iPOS bills (ADR-079): settled at the till, never in the drawer */
+		readonly till?: CountTotal;
 	};
 }
 
