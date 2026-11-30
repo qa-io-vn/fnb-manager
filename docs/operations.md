@@ -843,6 +843,8 @@ CI=1 pnpm --filter @fnb/jobs fnb -- sync window --all-accounts --from <YYYY-MM-D
 
 Do not change the schedule or rotate the iPOS credentials for this: neither helps, and a rotated password has to be put in all three places (4.7). If iPOS answers 5xx for hours, ask the iPOS hotline.
 
+**App orders' iPOS bills after a missed night.** The previous day's app-order bills of a store with the iPOS bill step (ADR-079) stay "Chờ đồng bộ" on Quản lý → "Hóa đơn cần đối chiếu" until that store's own sync after the day's end: the match calls a bill "Không thấy trên iPOS" only after a succeeded run that covered that store and started once its day was over, so an incremental run of another store on the same iPOS account, or the store's invoices from earlier in the day, decide nothing. Managers should wait for the next successful sync (the time in "So với dữ liệu iPOS đồng bộ lúc …" at the top of the list, which is the store's own last sync) before acting on "Không thấy trên iPOS": "Đã kiểm tra" with the stamps reversed takes the customer's stamps back for good, and a number picked from the suggestions replaces the one staff typed, whatever the store's own data later show.
+
 **Verify.** `fnb status` shows a succeeded last run for each account and the freshness badge a recent time.
 
 ## 5. Maintenance calendar

@@ -335,6 +335,10 @@ select is((select bill_no || ':' || version from public.order_till_bills where o
   'the bill keeps its number and version');
 select is(pg_temp.seq((select id from e1)), (select seq from e1v), 'and nothing moved');
 select pg_temp.invoice('6234', 60000, 'completed', date '2026-12-01', '2026-12-01 10:40');
+-- the nightly run of A's account (an older row without stores: every store of the account), started after the day end:
+-- only a run of the store decides its day synced, so the typed number can be not_found from here on (337)
+insert into public.sync_runs (tenant_id, pos_account_id, kind, range_start, range_end, started_at, finished_at, status)
+select tenant_a, account_a, 'nightly', date '2026-12-01', date '2026-12-01', pg_temp.at('2026-12-02 02:00'), pg_temp.at('2026-12-02 02:05'), 'succeeded' from fx;
 select app.reconcile_order_bills((select tenant_a from fx), date '2026-12-01', pg_temp.at('2026-12-02 02:10'));
 select is((select match_state from public.order_till_bills where order_id = (select id from e1)), 'not_found',
   'the typed number is not on iPOS: the bill stays on the managers'' list');

@@ -63,9 +63,6 @@ async function expectAccessible(page: Page, scope = "#main") {
 		await page.emulateMedia({ colorScheme: scheme });
 		const results = await new AxeBuilder({ page })
 			.include(scope)
-			// "Bắt đầu pha" (button.warning) is ink on the warning fill at about 2.8:1: a known finding of the design review,
-			// fixed by another stream, so its buttons are left out here
-			.exclude('[data-testid="card-start"], [data-testid="act-start"]')
 			.withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
 			.analyze();
 		expect(

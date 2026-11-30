@@ -284,6 +284,10 @@ select is(pg_temp.ms('missing'), 'pending', 'no number yet during the day: pendi
 
 -- 2. After the nightly sync ------------------------------------------------------------------------------------------
 
+-- the nightly run of A's account (an older row without stores: every store of the account), started after the day end;
+-- a store's day counts as synced only through such a run of the store, never through its invoices (337)
+insert into public.sync_runs (tenant_id, pos_account_id, kind, range_start, range_end, started_at, finished_at, status)
+select tenant_a, account_a, 'nightly', date '2026-12-01', date '2026-12-01', pg_temp.at('2026-12-02 02:00'), pg_temp.at('2026-12-02 02:10'), 'succeeded' from fx;
 create temp table r2 as select app.reconcile_order_bills((select tenant_a from fx), date '2026-12-01', pg_temp.at('2026-12-02 02:10')) as r;
 select is(pg_temp.ms('not_found'), 'not_found', 'after the day''s end, with the day synced, a number iPOS does not have: not_found');
 select is(pg_temp.ms('missing'), 'missing', 'and an order released with "Nhập sau" and never given a number: missing');
@@ -297,7 +301,7 @@ select is((select version from public.order_till_bills where order_id = pg_temp.
 select is(pg_temp.call((select staff_u from fx), format($q$select app.counter_order(%L, %L)$q$, pg_temp.m('matched'), pg_temp.at('2026-12-02 08:00'))) #>> '{till_bill,match_state}',
   'matched', 'the counter''s order reads the match');
 
--- a store whose day has no sale of its own on iPOS: decided only once a sync of that day has finished after it
+-- a store with no sync of its own of the day: decided only once a sync of that day has run after it
 create temp table b1 as select pg_temp.oid(pg_temp.place(21, 'delivery', 2, 'tb-334-9')) as id;
 select pg_temp.call((select staff_b_u from fx), format($q$select app.counter_save_till_bill(%L, '9001', 60000, null, null, null, 0, %L)$q$, (select id from b1), pg_temp.at('2026-12-01 10:20')));
 select app.reconcile_order_bills((select tenant_b from fx), date '2026-12-01', pg_temp.at('2026-12-02 02:10'));
@@ -311,14 +315,12 @@ select is((select count(*)::integer from public.order_till_bills b where b.tenan
 
 -- 3. The managers' list -----------------------------------------------------------------------------------------------
 
-insert into public.sync_runs (tenant_id, pos_account_id, kind, range_start, range_end, started_at, finished_at, status)
-select tenant_a, account_a, 'nightly', date '2026-12-01', date '2026-12-01', pg_temp.at('2026-12-02 02:00'), pg_temp.at('2026-12-02 02:10'), 'succeeded' from fx;
 create function pg_temp.queue(p_user uuid, p_state text default 'open') returns jsonb language sql as $$
   select pg_temp.call(p_user, format($q$select app.manager_till_bill_queue(%L, %L, %L)$q$, (select store_a1 from fx), p_state, pg_temp.at('2026-12-02 08:00')));
 $$;
 create temp table q1 as select pg_temp.queue((select manager_u from fx)) as r;
 select is((select r -> 'counts' from q1), '{"open": 6, "checked": 0, "matched": 3, "pending": 0}'::jsonb, '"Cần xem · 6", "Khớp · 3"');
-select is((select r ->> 'last_sync_at' from q1), to_jsonb(pg_temp.at('2026-12-02 02:10')) #>> '{}', 'with the last sync of the store''s POS account');
+select is((select r ->> 'last_sync_at' from q1), to_jsonb(pg_temp.at('2026-12-02 02:10')) #>> '{}', 'with the store''s last sync (the nightly run of its account, which covered it)');
 select is((select jsonb_array_length(r -> 'items') from q1), 6, 'the open list holds the six to look at');
 select is((select x #>> '{invoice,difference}' from q1, jsonb_array_elements(r -> 'items') x where x ->> 'id' = pg_temp.bid('plus1001')::text), '1001',
   'an item says the iPOS net''s difference with the order');

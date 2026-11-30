@@ -290,6 +290,10 @@ select is((select state from pg_temp.cap((select id from r7)) x), 'confirmed', '
 
 -- 4. The nightly match and the stamps ------------------------------------------------------------------------------
 
+-- the nightly run of A's account (an older row without stores: every store of the account), started after the day end:
+-- only a run of the store decides its day synced, so a bill without an invoice is not_found from here on (337)
+insert into public.sync_runs (tenant_id, pos_account_id, kind, range_start, range_end, started_at, finished_at, status)
+select tenant_a, account_a, 'nightly', date '2026-12-01', date '2026-12-01', pg_temp.at('2026-12-02 02:00'), pg_temp.at('2026-12-02 02:05'), 'succeeded' from fx;
 create temp table i1 as select pg_temp.invoice('4001', 60000) as id;
 select pg_temp.invoice('4002', 60000);
 select pg_temp.invoice('4004', 50000, 'voided');
