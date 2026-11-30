@@ -1040,5 +1040,6 @@
 	"data.item.delivery": "Địa chỉ, người nhận và số điện thoại khi đặt giao hàng",
 	"data.item.deliveryWhy": "Để giao đơn đó. Nhân viên của quán xem được khi đơn còn mở và 24 giờ sau khi đơn kết thúc.",
 	"data.item.deliveryKeep": "Giữ: xóa 30 ngày sau khi đơn kết thúc. Thông tin giao lần trước chỉ lưu trên điện thoại này khi bạn chọn Lưu thông tin giao cho lần sau.",
-	"data.delete.delivery": "Địa chỉ, người nhận và số điện thoại giao hàng của các đơn, và thông tin giao lưu trên điện thoại này"
+	"data.delete.delivery": "Địa chỉ, người nhận và số điện thoại giao hàng của các đơn, và thông tin giao lưu trên điện thoại này",
+	"pay.body.expiredRefunded": "Hết thời gian thanh toán nên đơn đã được hủy. Quán đã hoàn tiền cho bạn."
 }

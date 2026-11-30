@@ -44,7 +44,15 @@ type Retry =
 	| { readonly state: "refused"; readonly refusal: string }
 	| { readonly state: "error"; readonly network: boolean };
 
-function bodyKey(state: ResultState, order: Order): string {
+/**
+ * C11's sentence for a result. An expired order that was paid late owes the money back until the shop hands it back
+ * (refund_pending: "Tiền đang được hoàn"), and says it is back once refunded: a VietQR refund settles at once, the shop
+ * transferring the amount back itself (migration delivery_review_fixes_2).
+ */
+export function bodyKey(
+	state: ResultState,
+	order: Pick<Order, "type" | "paymentDueAt" | "paymentStatus">,
+): string {
 	switch (state) {
 		case "failed":
 		case "left": {
@@ -60,7 +68,9 @@ function bodyKey(state: ResultState, order: Order): string {
 		case "expired":
 			return order.paymentStatus === "unpaid"
 				? "pay.body.expired"
-				: "pay.body.expiredRefund";
+				: order.paymentStatus === "refunded"
+					? "pay.body.expiredRefunded"
+					: "pay.body.expiredRefund";
 		case "cancelled":
 			return "pay.failed.body";
 		default:

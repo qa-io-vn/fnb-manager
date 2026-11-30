@@ -124,9 +124,12 @@ export function DeletionState({
 function MemberSettings({
 	wallet,
 	onChanged,
+	onDeletionRequested,
 }: {
 	readonly wallet: Wallet;
 	readonly onChanged: () => void;
+	/** after the deletion request is sent: what the build keeps on the phone goes with it (the delivery details) */
+	readonly onDeletionRequested?: () => void;
 }) {
 	const { t } = useI18n();
 	const {
@@ -183,6 +186,7 @@ function MemberSettings({
 		run(
 			async (active) => {
 				rememberDeletion(await active.requestDeletion());
+				onDeletionRequested?.();
 			},
 			() => {
 				setResult(t("settings.deleteSent"));
@@ -314,16 +318,30 @@ function MemberSettings({
 	);
 }
 
-function MemberPart() {
+function MemberPart({
+	onDeletionRequested,
+}: {
+	readonly onDeletionRequested?: () => void;
+}) {
 	const load = useCallback((client: LoyaltyClient) => client.wallet(), []);
 	const { state, reload } = useLoad(load);
 	if (state.status === "loading") return <Loading />;
 	if (state.status === "failed")
 		return <Failed failure={state.failure} onRetry={reload} />;
-	return <MemberSettings wallet={state.data} onChanged={reload} />;
+	return (
+		<MemberSettings
+			wallet={state.data}
+			onChanged={reload}
+			{...(onDeletionRequested === undefined ? {} : { onDeletionRequested })}
+		/>
+	);
 }
 
-function AccountPart() {
+function AccountPart({
+	onDeletionRequested,
+}: {
+	readonly onDeletionRequested?: () => void;
+}) {
 	const { t } = useI18n();
 	const { member, session, sessionState, retrySession } = useCustomerData();
 	if (sessionState.status === "failed")
@@ -334,7 +352,12 @@ function AccountPart() {
 			/>
 		);
 	if (session === null) return <Loading />;
-	if (member) return <MemberPart />;
+	if (member)
+		return (
+			<MemberPart
+				{...(onDeletionRequested === undefined ? {} : { onDeletionRequested })}
+			/>
+		);
 	return (
 		<Card testId="settings-visitor">
 			<p className="text-body text-ink">{t("settings.notMember")}</p>
@@ -343,12 +366,22 @@ function AccountPart() {
 	);
 }
 
-export function SettingsScreen() {
+/**
+ * The account settings. `onDeletionRequested` runs once the deletion request is sent, so a build forgets what it keeps
+ * on the phone with it (the ordering build: the last delivery's address, receiver and phone).
+ */
+export function SettingsScreen({
+	onDeletionRequested,
+}: {
+	readonly onDeletionRequested?: () => void;
+} = {}) {
 	const { t } = useI18n();
 	return (
 		<Screen testId="settings">
 			<h1 className="text-xl font-semibold text-ink">{t("settings.title")}</h1>
-			<AccountPart />
+			<AccountPart
+				{...(onDeletionRequested === undefined ? {} : { onDeletionRequested })}
+			/>
 			<p className="text-sm text-ink-muted">{t("settings.language")}</p>
 			<LegalButtons />
 		</Screen>

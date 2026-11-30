@@ -7,7 +7,7 @@ import { AccountIcon, HomeIcon } from "../icons";
 import { lazyScreen } from "../lazy";
 import { ActiveOrderStrip } from "./active-order-strip";
 import { OrderingHomeScreen } from "./home-screen";
-import { OrderingProvider } from "./ordering-data";
+import { OrderingProvider, useOrdering } from "./ordering-data";
 import { MenuIcon, StarIcon } from "./parts";
 import { tableLinkFromEvent } from "./table-link";
 
@@ -103,6 +103,12 @@ const SettingsScreen = lazyScreen(
 	() => import("./settings-route"),
 	(m) => m.OrderingSettingsScreen,
 );
+
+/** Tôi → Cài đặt: a deletion request sent there forgets the last delivery's details kept on the phone. */
+function SettingsRoute() {
+	const { forgetDeliveryDetails } = useOrdering();
+	return <SettingsScreen onDeletionRequested={forgetDeliveryDetails} />;
+}
 const WalletScreen = lazyScreen(
 	() => import("../wallet/wallet-screen"),
 	(m) => m.WalletScreen,
@@ -174,7 +180,7 @@ export const orderingRoutes: readonly MiniAppRoute[] = [
 		activeTab: null,
 		element: <SellerScreen />,
 	},
-	{ path: "/cai-dat", activeTab: null, element: <SettingsScreen /> },
+	{ path: "/cai-dat", activeTab: null, element: <SettingsRoute /> },
 	// the loyalty routes the ordering build keeps as they are (the store page, joining, claims, rewards, vouchers)
 	{ path: "/cua-hang/:code", activeTab: null, element: <StoreScreen /> },
 	{ path: "/tham-gia", activeTab: null, element: <JoinFlow /> },

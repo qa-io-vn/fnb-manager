@@ -756,46 +756,96 @@ describe("C19 and the delivery details", () => {
 		);
 	});
 
-	it("forgets the details kept on the phone when a member asks for the deletion", async () => {
-		renderOrderingApp({
-			search: "?route=/du-lieu",
-			settings: { ...ZONES, member: true },
-		});
-		nativeStorage.setItem(
-			DELIVERY_MEMORY_KEY,
-			JSON.stringify({
-				zone: null,
-				address: "Tòa Mẫu A",
-				receiverName: "Khách",
-				receiverPhone: "0912345678",
-				note: "",
+	/** a delivery with "Lưu thông tin giao cho lần sau" ticked, delivered so nothing is open, the details on the phone */
+	async function deliverySaved(member: boolean) {
+		const rendered = await toCheckout({ ...FREE, member });
+		fill("delivery-address", "Tòa Mẫu A, căn 12.05");
+		fill("delivery-phone", "0912345678");
+		fireEvent.click(screen.getByTestId("delivery-save"));
+		fireEvent.click(screen.getByTestId("checkout-submit"));
+		await screen.findByTestId("order");
+		for (const action of ["start", "done", "ship", "deliver"] as const)
+			rendered.till.act(action);
+		await waitFor(() =>
+			expect(screen.getByTestId("order")).toHaveAttribute(
+				"data-status",
+				"completed",
+			),
+		);
+		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).not.toBeNull();
+		return rendered;
+	}
+
+	async function openAccountRow(row: string) {
+		fireEvent.click(
+			within(screen.getByRole("navigation")).getByText("Tôi", { exact: true }),
+		);
+		const rows = await screen.findAllByTestId("account-row");
+		fireEvent.click(
+			rows.find(
+				(element) => element.getAttribute("data-row") === row,
+			) as HTMLElement,
+		);
+	}
+
+	/** after a deletion path: nothing on the phone, and the next delivery's form empty with the tick off */
+	async function expectFormEmpty() {
+		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).toBeNull();
+		fireEvent.click(
+			within(screen.getByRole("navigation")).getByText("Thực đơn", {
+				exact: true,
 			}),
 		);
+		await addCake();
+		fireEvent.click(within(screen.getByTestId("cart-bar")).getByRole("button"));
+		fireEvent.click(await screen.findByTestId("cart-continue"));
+		await screen.findByTestId("checkout-delivery");
+		expect(screen.getByTestId("delivery-address")).toHaveValue("");
+		expect(screen.getByTestId("delivery-phone")).toHaveValue("");
+		expect(screen.getByTestId("delivery-note")).toHaveValue("");
+		expect(screen.getByTestId("delivery-save")).not.toBeChecked();
+	}
+
+	it("forgets the details when a member asks for the deletion from C19 (Dữ liệu của bạn)", async () => {
+		await deliverySaved(true);
+		await openAccountRow("data");
 		fireEvent.click(await screen.findByTestId("data-delete"));
 		fireEvent.click(await screen.findByTestId("data-continue"));
 		fireEvent.click(await screen.findByTestId("data-confirm-check"));
 		fireEvent.click(screen.getByTestId("data-confirm-delete"));
 		expect(await screen.findByTestId("data-deletion-sent")).toBeInTheDocument();
-		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).toBeNull();
+		// C19 is a flow screen: back to Tôi, where the tabs are
+		fireEvent.click(screen.getByRole("button", { name: "Quay lại" }));
+		await screen.findByRole("navigation");
+		await expectFormEmpty();
 	});
 
-	it("forgets them when a visitor's login is deleted at once", async () => {
-		renderOrderingApp({ search: "?route=/du-lieu", settings: ZONES });
-		nativeStorage.setItem(
-			DELIVERY_MEMORY_KEY,
-			JSON.stringify({
-				zone: null,
-				address: "Tòa Mẫu A",
-				receiverName: "Khách",
-				receiverPhone: "0912345678",
-				note: "",
-			}),
-		);
+	it("forgets the details when a member asks for the deletion from Cài đặt", async () => {
+		const { world } = await deliverySaved(true);
+		await openAccountRow("settings");
+		const card = within(await screen.findByTestId("settings-delete"));
+		fireEvent.click(card.getByRole("button", { name: "Xóa dữ liệu của tôi" }));
+		const dialog = within(await screen.findByRole("dialog"));
+		fireEvent.click(dialog.getByRole("checkbox"));
+		fireEvent.click(dialog.getByRole("button", { name: "Gửi yêu cầu xóa" }));
+		expect(
+			await screen.findByText("Đã gửi yêu cầu xóa dữ liệu"),
+		).toBeInTheDocument();
+		expect(world.deletionRequested()).toBe(true);
+		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).toBeNull();
+		await expectFormEmpty();
+	});
+
+	it("forgets the details when a visitor's login is deleted at once from C19", async () => {
+		await deliverySaved(false);
+		await openAccountRow("data");
 		fireEvent.click(await screen.findByTestId("data-delete"));
 		fireEvent.click(await screen.findByTestId("data-continue"));
 		fireEvent.click(await screen.findByTestId("data-confirm-check"));
 		fireEvent.click(screen.getByTestId("data-confirm-delete"));
 		await screen.findByTestId("data-deleted");
-		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).toBeNull();
+		fireEvent.click(screen.getByTestId("data-deleted-menu"));
+		await screen.findByTestId("ordering-menu");
+		await expectFormEmpty();
 	});
 });

@@ -1040,5 +1040,6 @@
 	"data.item.delivery": "Address, receiver and phone when you order a delivery",
 	"data.item.deliveryWhy": "To deliver that order. The shop's staff can see them while the order is open and for 24 hours after it ends.",
 	"data.item.deliveryKeep": "Kept: deleted 30 days after the order ends. Your last delivery details stay on this phone only if you tick Save the delivery details for next time.",
-	"data.delete.delivery": "The delivery address, receiver and phone of your orders, and the delivery details kept on this phone"
+	"data.delete.delivery": "The delivery address, receiver and phone of your orders, and the delivery details kept on this phone",
+	"pay.body.expiredRefunded": "The time to pay ran out, so the order was cancelled. The shop has given the money back."
 }

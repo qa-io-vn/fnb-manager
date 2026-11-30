@@ -28,7 +28,9 @@ import { createDemoWorld, DEMO_DEFAULTS } from "./world";
 //   attempt resumed), a new key after a failure (a new attempt), the fourth after three failures (too_many_attempts),
 //   and each refusal (provider_off, method_differs, not_awaiting_payment, already_paid, order_cancelled, unknown_order
 //   for another customer's order: no IDOR); a malformed body (400) and no session (401);
-// - link: linked while pending, not_pending after, unknown_payment for another order's payment.
+// - link: linked while pending, not_pending after, unknown_payment for another order's payment;
+// - a refund goes back the way the order was paid and settles at once: a VietQR refund is the shop's own transfer
+//   (migration delivery_review_fixes_2), never left pending; cash stays cash.
 
 const START = Date.UTC(2026, 10, 27, 3, 0, 0);
 const CAKE = DEMO_SIZES.bananaCake;
@@ -186,6 +188,49 @@ describe("an order paid online in the demo world", () => {
 				idempotencyKey: "key-00000002",
 			}),
 		).toEqual({ state: "refused", refusal: "order_cancelled" });
+	});
+});
+
+describe("a refund in the demo world", () => {
+	it("hands a VietQR payment back at once, by transfer, and names the way in the inbox", async () => {
+		const demo = await setup();
+		const id = (await demo.place("vietqr")).order?.id ?? "";
+		const start = await demo.payments.start({
+			orderId: id,
+			method: "vietqr",
+			idempotencyKey: "key-00000001",
+		});
+		if (start.state !== "pending") throw new Error("not pending");
+		expect(demo.till.bankTransfer(start.payment.reference, 50000)).toBe("paid");
+		expect(demo.till.act("refund", id)).toBe("cancelled");
+		const order = await demo.client.order(id);
+		if (order.state !== "ok") throw new Error("no order");
+		expect(order.order.paymentStatus).toBe("refunded");
+		expect(order.order.money?.refundOpen).toBe(0);
+		expect(order.order.money?.refunds).toEqual([
+			expect.objectContaining({
+				method: "vietqr",
+				amount: 50000,
+				status: "succeeded",
+			}),
+		]);
+		const page = await demo.client.inbox("orders", null);
+		expect(
+			page.items.find((item) => item.kind === "order_refunded")?.params.method,
+		).toBe("vietqr");
+	});
+
+	it("hands cash back as cash", async () => {
+		const demo = await setup(false);
+		const id = (await demo.place("counter")).order?.id ?? "";
+		demo.till.act("pay", id);
+		expect(demo.till.act("refund", id)).toBe("cancelled");
+		const order = await demo.client.order(id);
+		if (order.state !== "ok") throw new Error("no order");
+		expect(order.order.money?.refunds[0]).toMatchObject({
+			method: "cash",
+			status: "succeeded",
+		});
 	});
 });
 

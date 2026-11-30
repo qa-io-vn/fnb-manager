@@ -217,7 +217,10 @@ export interface DemoTill extends DemoInvoiceTill, DemoMeTill {
 	setZoneActive(zoneId: string, active: boolean): void;
 	/** Delivery: an order out for delivery fails for a reason (the latest order when no id is given); answers its status */
 	failDelivery(reason: string, orderId?: string): string;
-	/** the counter hands back a refund that is due (the latest order's when no id is given); answers the payment status */
+	/**
+	 * the counter hands back a refund that is due (the latest order's when no id is given), at once whatever the way it
+	 * was paid (a VietQR refund is the shop's own transfer); answers the payment status
+	 */
 	settleRefund(orderId?: string): string;
 	/** the store takes "Trả tại quầy" (on) or not; without it no delivery is offered (app.delivery_offered) */
 	setCounterPayment(on: boolean): void;
@@ -1086,6 +1089,15 @@ export function createOrderingWorld(
 
 	const paymentsOf = (order: DemoOrder) =>
 		payments.filter((payment) => payment.orderId === order.id);
+	/**
+	 * How the money goes back: the way it was paid (the last payment that succeeded), cash by default. A refund the
+	 * counter records settles at once in this world: cash and card from the drawer, VietQR by the shop's own transfer
+	 * (migration delivery_review_fixes_2), and the wallet's through its gateway, which the demo answers at once.
+	 */
+	const refundMethodOf = (order: DemoOrder): string =>
+		[...paymentsOf(order)]
+			.reverse()
+			.find((payment) => payment.status === "succeeded")?.method ?? "cash";
 
 	const readyEstimate = (order: DemoOrder): string | null => {
 		const from =
@@ -1316,7 +1328,7 @@ export function createOrderingWorld(
 							order.paymentStatus === "refunded"
 								? [
 										{
-											method: "cash",
+											method: refundMethodOf(order),
 											amount: order.total,
 											status: "succeeded",
 											requested_at: order.refundAt ?? order.cancelledAt,
@@ -1327,7 +1339,7 @@ export function createOrderingWorld(
 										order.refundAt != null
 									? [
 											{
-												method: "cash",
+												method: refundMethodOf(order),
 												amount: order.total,
 												status: "due",
 												requested_at: order.refundAt,
@@ -2187,7 +2199,7 @@ export function createOrderingWorld(
 					orderId: order.id,
 					params: {
 						amount: order.total,
-						method: "cash",
+						method: refundMethodOf(order),
 						refunded_on: isoDateIn(now()),
 					},
 				});
@@ -2331,7 +2343,7 @@ export function createOrderingWorld(
 							orderId: order.id,
 							params: {
 								amount: order.total,
-								method: "cash",
+								method: refundMethodOf(order),
 								refunded_on: isoDateIn(now()),
 							},
 						});
