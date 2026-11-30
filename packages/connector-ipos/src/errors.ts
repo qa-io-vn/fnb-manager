@@ -79,8 +79,15 @@ export class IposSchemaError extends IposError {
 
 export class IposNetworkError extends IposError {
 	readonly endpoint: string;
+	/** no answer arrived within the request timeout; false when the connection itself failed (unreachable, reset) */
+	readonly timedOut: boolean;
 
-	constructor(endpoint: string, cause: unknown, detail?: string) {
+	constructor(
+		endpoint: string,
+		cause: unknown,
+		detail?: string,
+		timedOut = false,
+	) {
 		super(
 			`iPOS ${endpoint} could not be reached${detail ? `: ${detail}` : ""}`,
 			{
@@ -88,5 +95,6 @@ export class IposNetworkError extends IposError {
 			},
 		);
 		this.endpoint = endpoint;
+		this.timedOut = timedOut;
 	}
 }

@@ -2,6 +2,7 @@ import {
 	type AuthSession,
 	createAuthSession,
 	createMemoryTokenStore,
+	type LoginRetryPolicy,
 	type TokenStore,
 } from "./auth.js";
 import { createAccountingEndpoints } from "./endpoints/accounting.js";
@@ -38,6 +39,8 @@ export interface IposClientOptions {
 	logger?: IposLogger;
 	retry?: RetryOptions;
 	requestTimeoutMs?: number;
+	/** retries of a login that cannot reach iPOS (NIGHTLY_LOGIN_RETRY for the nightly sync); none by default */
+	loginRetry?: LoginRetryPolicy;
 }
 
 export function assertAppAccessToken(value: unknown): string {
@@ -112,6 +115,9 @@ export function createIposClient(options: IposClientOptions) {
 		tokenStore: options.tokenStore ?? createMemoryTokenStore(),
 		transport,
 		logger,
+		...(options.loginRetry === undefined
+			? {}
+			: { loginRetry: options.loginRetry }),
 	});
 	const call = createAuthorizedCall(session, transport, logger);
 

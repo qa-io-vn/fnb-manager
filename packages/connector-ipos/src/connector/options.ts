@@ -1,6 +1,6 @@
 import type { Channel, DataQualityFlag, PaymentKind } from "@fnb/core";
 import { assertTimezone, DEFAULT_SIZE_LABELS } from "@fnb/core";
-import type { TokenStore } from "../auth.js";
+import type { LoginRetryPolicy, TokenStore } from "../auth.js";
 import type { FetchLike, RetryOptions } from "../http.js";
 import type { IposLogger } from "../logger.js";
 
@@ -30,6 +30,8 @@ export interface IposConnectorOptions {
 	tokenStore?: TokenStore;
 	retry?: RetryOptions;
 	requestTimeoutMs?: number;
+	/** retries of a login that cannot reach iPOS (NIGHTLY_LOGIN_RETRY for the nightly sync); none by default */
+	loginRetry?: LoginRetryPolicy;
 }
 
 export interface ResolvedIposOptions {

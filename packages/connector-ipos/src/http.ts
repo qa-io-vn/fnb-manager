@@ -35,6 +35,8 @@ export interface RequestSpec<T> {
 	headers?: HeaderMap;
 	schema: ZodType<T>;
 	signal?: AbortSignal | undefined;
+	/** the most attempts this request makes, in place of the transport's retry policy (1: no quick retry) */
+	attempts?: number;
 }
 
 export interface Transport {
@@ -189,6 +191,8 @@ export function createTransport(options: TransportOptions): Transport {
 		if (spec.body !== undefined) {
 			init.body = JSON.stringify(spec.body);
 		}
+		const attempts =
+			spec.attempts === undefined ? maxAttempts : Math.max(1, spec.attempts);
 
 		for (let attempt = 1; ; attempt += 1) {
 			spec.signal?.throwIfAborted();
@@ -210,11 +214,12 @@ export function createTransport(options: TransportOptions): Transport {
 				if (isAbortError(error) && !timedOut) {
 					throw error;
 				}
-				if (attempt >= maxAttempts) {
+				if (attempt >= attempts) {
 					throw new IposNetworkError(
 						spec.path,
 						error,
 						timedOut ? `no answer within ${timeoutMs} ms` : undefined,
+						timedOut,
 					);
 				}
 				logger.warn("ipos request failed before a response arrived, retrying", {
@@ -245,7 +250,7 @@ export function createTransport(options: TransportOptions): Transport {
 			}
 
 			const failure = failureFromResponse(response.status, bodyText, spec.path);
-			if (isRetryableStatus(response.status) && attempt < maxAttempts) {
+			if (isRetryableStatus(response.status) && attempt < attempts) {
 				logger.warn("ipos request failed, retrying", {
 					method,
 					endpoint: spec.path,

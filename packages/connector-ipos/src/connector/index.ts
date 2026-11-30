@@ -156,6 +156,9 @@ export function createIposConnector(
 				...(options.requestTimeoutMs === undefined
 					? {}
 					: { requestTimeoutMs: options.requestTimeoutMs }),
+				...(options.loginRetry === undefined
+					? {}
+					: { loginRetry: options.loginRetry }),
 			});
 			const login = await translateErrors(() => client.login());
 			session = { client, login };

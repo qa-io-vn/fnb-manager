@@ -1,7 +1,10 @@
 import { ConnectorRegistry, type PosConnector } from "@fnb/connector-core";
 import {
 	type FetchLike,
+	type IposLogger,
 	iposConnectorFactory,
+	type LogContext,
+	type LoginRetryPolicy,
 	type TokenStore,
 	toStoredToken,
 } from "@fnb/connector-ipos";
@@ -101,6 +104,30 @@ export interface ConnectOptions {
 	tokenStore?: TokenStore;
 	fetch?: FetchLike;
 	snapshots?: IposSnapshots;
+	/**
+	 * Retries of an iPOS login that cannot reach iPOS (NIGHTLY_LOGIN_RETRY for the sync window the nightly job runs).
+	 * Left out (the Edge Function, the doctor, onboarding), the login keeps the transport's quick retries only, so a
+	 * run inside a wall-clock budget never waits minutes on it.
+	 */
+	loginRetry?: LoginRetryPolicy;
+	/** where the iPOS client's warnings go as lines (each login retry); nowhere when left out */
+	log?: (line: string) => void;
+}
+
+/**
+ * An iPOS logger that writes warnings and errors as one line each, the context as "name value" pairs; debug and info
+ * stay quiet. The client puts no credential, token or server message in a warning's context, so the lines are safe for
+ * a job's log (the CLI's output redacts them as well).
+ */
+export function lineLogger(log: (line: string) => void): IposLogger {
+	const write = (message: string, context?: LogContext) => {
+		const fields = Object.entries(context ?? {})
+			.filter(([, value]) => value !== undefined && value !== null)
+			.map(([name, value]) => `${name} ${String(value)}`);
+		log(fields.length === 0 ? message : `${message} (${fields.join(", ")})`);
+	};
+	const quiet = () => undefined;
+	return { debug: quiet, info: quiet, warn: write, error: write };
 }
 
 async function iposTransport(
@@ -156,6 +183,8 @@ export async function connectAccount(
 			: {
 					fetch: counted(transport),
 					...(options.tokenStore ? { tokenStore: options.tokenStore } : {}),
+					...(options.loginRetry ? { loginRetry: options.loginRetry } : {}),
+					...(options.log ? { logger: lineLogger(options.log) } : {}),
 				};
 	const connector = createConnectorRegistry().create(
 		entry.connector,
