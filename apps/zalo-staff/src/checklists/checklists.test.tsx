@@ -205,6 +205,12 @@ describe("Ca làm: running a checklist", () => {
 		).toHaveTextContent(
 			"Ảnh chưa tải lên được. Chưa gửi được vì mạng chập chờn.",
 		);
+		// the retry takes the focus, so the shell scrolls it clear of the finish bar it may land under
+		await waitFor(() =>
+			expect(
+				within(counter).getByRole("button", { name: "Thử lại" }),
+			).toHaveFocus(),
+		);
 		fireEvent.click(within(counter).getByRole("button", { name: "Thử lại" }));
 		await waitFor(() =>
 			expect(within(counter).getByRole("checkbox")).toBeChecked(),

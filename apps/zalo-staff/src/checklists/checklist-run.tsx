@@ -228,6 +228,15 @@ function ItemRow({
 	numberRef.current = number;
 	const desiredDone = useRef<boolean | null>(null);
 	const queue = useRef<Promise<unknown>>(Promise.resolve());
+	// A failure's "Thử lại" grows the item downwards and can land under the finish bar: focus moves to it, and the
+	// shell scrolls a focused control clear of the bars (WCAG 2.4.11), so the way out is never hidden.
+	const retryRef = useRef<HTMLButtonElement>(null);
+	const retryShown =
+		photoStep.kind === "failed" ||
+		(save.failure !== null && pendingPath !== null);
+	useEffect(() => {
+		if (retryShown) retryRef.current?.focus();
+	}, [retryShown]);
 
 	const enqueue = (work: () => Promise<boolean>): Promise<boolean> => {
 		const next = queue.current.then(work, work);
@@ -451,6 +460,7 @@ function ItemRow({
 								{t("ops.photo.uploadFailed")} {t(failureKey(photoStep.failure))}
 							</Alert>
 							<button
+								ref={retryRef}
 								type="button"
 								onClick={retry}
 								disabled={save.busy}
@@ -478,6 +488,7 @@ function ItemRow({
 					</Alert>
 					{pendingPath !== null ? (
 						<button
+							ref={retryRef}
 							type="button"
 							onClick={retry}
 							disabled={save.busy}

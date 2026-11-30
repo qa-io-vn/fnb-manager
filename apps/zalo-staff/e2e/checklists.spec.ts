@@ -196,6 +196,39 @@ test("a failed upload says so and the retry sends the same photo", async ({
 	await expect(counter.getByTestId("upload-failed")).toHaveCount(0);
 });
 
+// Boundary values of the screen's height: at 700 to 780 px the failure's "Thử lại" grew under the finish bar (CI's
+// fonts put the 844 px phone there too). The retry takes the focus and the shell scrolls it clear of the bar.
+for (const height of [700, 740, 780]) {
+	test(`a failed upload's retry is never hidden under the finish bar (${height} px high)`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 360, height });
+		await openShifts(page, "?role=staff&upload=fail-once");
+		await page.getByRole("button", { name: "Bắt đầu: Mở ca" }).click();
+		const counter = item(page, "Lau quầy, bàn ghế khu khách");
+		await takePhotoWith(
+			page,
+			counter.getByRole("button", { name: "Chụp ảnh" }),
+			photo,
+		);
+		const retry = counter.getByRole("button", { name: "Thử lại" });
+		await expect(retry).toBeFocused();
+		const bar = page.getByTestId("finish-bar");
+		await expect
+			.poll(async () => {
+				const [button, barBox] = await Promise.all([
+					retry.boundingBox(),
+					bar.boundingBox(),
+				]);
+				return button !== null && barBox !== null
+					? barBox.y - (button.y + button.height)
+					: -1;
+			})
+			.toBeGreaterThanOrEqual(0);
+		await checkScreen(page);
+	});
+}
+
 test("someone else's open run is shown read-only, and Đóng ca becomes the primary action", async ({
 	page,
 }) => {

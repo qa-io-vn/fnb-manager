@@ -3,7 +3,11 @@ import { relative } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { PRICE_PATTERN } from "../format/index";
-import { EXTERNAL_OPEN_APIS, MOCK_CALLS_GLOBAL } from "./constants";
+import {
+	BOTTOM_BAR_SELECTOR,
+	EXTERNAL_OPEN_APIS,
+	MOCK_CALLS_GLOBAL,
+} from "./constants";
 
 export const MINI_APP_VIEWPORT = { width: 360, height: 800 } as const;
 export const MIN_TARGET_PX = 44;
@@ -231,6 +235,47 @@ export async function expectNoWebStorage(page: Page): Promise<void> {
 	expect(touched, "LocalStorage, SessionStorage or cookie use").toEqual([]);
 }
 
+/**
+ * For each selector, whether a bottom bar covers that control (a control inside a bar is never counted as covered).
+ * The sticky and floating bars cover the page as it scrolls under them, so which control sits behind a bar depends on
+ * the scroll position and on the fonts. axe's target-size rule counts such a control as obscured, though scrolling
+ * brings it out. A control that must never end up under a bar, such as a focused one or a retry that just appeared,
+ * has a check of its own (WCAG 2.4.11 and the shell's focus scroll).
+ */
+async function coveredByBottomBars(
+	page: Page,
+	selectors: readonly (string | null)[],
+): Promise<boolean[]> {
+	return page.evaluate(
+		({ selectors, barSelector }) => {
+			const bars = [...document.querySelectorAll<HTMLElement>(barSelector)]
+				.map((bar) => bar.getBoundingClientRect())
+				.filter((box) => box.height > 0 && box.width > 0);
+			return selectors.map((selector) => {
+				if (selector === null) return false;
+				let element: Element | null;
+				try {
+					element = document.querySelector(selector);
+				} catch {
+					return false;
+				}
+				if (element === null || element.closest(barSelector) !== null) {
+					return false;
+				}
+				const box = element.getBoundingClientRect();
+				return bars.some(
+					(bar) =>
+						box.bottom > bar.top &&
+						box.top < bar.bottom &&
+						box.right > bar.left &&
+						box.left < bar.right,
+				);
+			});
+		},
+		{ selectors, barSelector: BOTTOM_BAR_SELECTOR },
+	);
+}
+
 export async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
 	const results = await new AxeBuilder({ page })
 		.withTags([
@@ -243,16 +288,28 @@ export async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
 			"best-practice",
 		])
 		.analyze();
-	const serious = results.violations
-		.filter(
-			(violation) =>
-				violation.impact === "serious" || violation.impact === "critical",
-		)
-		.map((violation) => ({
+	const serious: { id: string; impact: string; targets: string[] }[] = [];
+	for (const violation of results.violations) {
+		if (violation.impact !== "serious" && violation.impact !== "critical") {
+			continue;
+		}
+		let nodes = violation.nodes;
+		if (violation.id === "target-size") {
+			const selectors = nodes.map((node) =>
+				node.target.length === 1 && typeof node.target[0] === "string"
+					? node.target[0]
+					: null,
+			);
+			const covered = await coveredByBottomBars(page, selectors);
+			nodes = nodes.filter((_, index) => !covered[index]);
+		}
+		if (nodes.length === 0) continue;
+		serious.push({
 			id: violation.id,
 			impact: violation.impact,
-			targets: violation.nodes.slice(0, 5).map((node) => node.target.join(" ")),
-		}));
+			targets: nodes.slice(0, 5).map((node) => node.target.join(" ")),
+		});
+	}
 	expect(serious, "serious or critical axe violations").toEqual([]);
 }
 

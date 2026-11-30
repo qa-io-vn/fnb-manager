@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	BAR_SELECTOR,
 	FloatingBar,
 	focusScrollDelta,
 	MAX_BADGE,
@@ -15,6 +16,7 @@ import {
 	shellProblems,
 } from "../../src/react/index";
 import type { SessionClient } from "../../src/session/types";
+import { BOTTOM_BAR_SELECTOR } from "../../src/testing/constants";
 
 // Test design (ISTQB) for the route chrome and the bars at the bottom (design spec 6.0, 6.1, 7.4):
 // - a decision table of the route (tab route or flow route) against the slot above the tabs and a bar of the screen: which
@@ -575,6 +577,12 @@ describe("routeAt", () => {
 		expect(routeAt(routes, "/mon/c-01/them")).toBeUndefined();
 		expect(routeAt(routes, "/khong-co")).toBeUndefined();
 		expect(routeAt(routes, "/mon")).toBeUndefined();
+	});
+});
+
+describe("the bars the design checks know", () => {
+	it("are the shell's own bars, so a control scrolled under one is judged as the shell sees it", () => {
+		expect(BOTTOM_BAR_SELECTOR).toBe(BAR_SELECTOR);
 	});
 });
 

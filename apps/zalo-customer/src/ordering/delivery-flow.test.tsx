@@ -1,12 +1,12 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nativeStorage } from "zmp-sdk";
-import type { DemoTill } from "../demo/ordering-world";
 import {
 	DEMO_ITEMS,
 	DEMO_SIZES,
 	DEMO_ZONE_IDS,
 } from "../demo/ordering-fixtures";
+import type { DemoTill } from "../demo/ordering-world";
 import type { DemoSettings } from "../demo/world";
 import { renderOrderingApp } from "../test/render-ordering";
 import { DELIVERY_MEMORY_KEY } from "./delivery-memory";
