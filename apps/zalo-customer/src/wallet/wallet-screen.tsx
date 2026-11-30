@@ -15,6 +15,7 @@ import { BillsToConfirmCard } from "../bills/bill-confirm";
 import { claimReasonKey } from "../claim/model";
 import { useCustomerData, useLoad } from "../data/customer-data";
 import { shownDate, shownInstant } from "../data/dates";
+import { useOnline } from "../data/offline";
 import { useNow } from "../data/use-now";
 import { JoinActions } from "../home/join-actions";
 import {
@@ -482,9 +483,22 @@ export function JoinPrompt({ next }: { readonly next: "card" | "claim" }) {
 	);
 }
 
-function MemberWallet() {
+/**
+ * What a build shows in place of the loading or failed state while the phone is offline and nothing was read yet: the
+ * ordering build's offline state (C16, with the shop's Wi-Fi); the loyalty build passes none and keeps its own.
+ */
+export type OfflineFallback = (retry: () => void) => ReactNode;
+
+function MemberWallet({
+	offline,
+}: {
+	readonly offline?: OfflineFallback | undefined;
+}) {
 	const load = useCallback((client: LoyaltyClient) => client.wallet(), []);
 	const { state, reload } = useLoad(load);
+	const online = useOnline();
+	if (offline !== undefined && !online && state.status !== "ready")
+		return <>{offline(reload)}</>;
 	if (state.status === "loading") return <Loading />;
 	if (state.status === "failed")
 		return <Failed failure={state.failure} onRetry={reload} />;
@@ -494,11 +508,17 @@ function MemberWallet() {
 export function MemberOnly({
 	next,
 	children,
+	offline,
 }: {
 	readonly next: "card" | "claim";
 	readonly children: ReactNode;
+	/** the build's offline state, shown in place of a sign-in that has not come through while offline */
+	readonly offline?: OfflineFallback | undefined;
 }) {
 	const { member, session, sessionState, retrySession } = useCustomerData();
+	const online = useOnline();
+	if (offline !== undefined && !online && session === null)
+		return <>{offline(retrySession)}</>;
 	if (sessionState.status === "failed")
 		return (
 			<Failed
@@ -510,10 +530,14 @@ export function MemberOnly({
 	return member ? children : <JoinPrompt next={next} />;
 }
 
-export function WalletScreen() {
+export function WalletScreen({
+	offline,
+}: {
+	readonly offline?: OfflineFallback;
+} = {}) {
 	return (
-		<MemberOnly next="card">
-			<MemberWallet />
+		<MemberOnly next="card" offline={offline}>
+			<MemberWallet offline={offline} />
 		</MemberOnly>
 	);
 }

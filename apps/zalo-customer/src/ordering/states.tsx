@@ -2,8 +2,11 @@ import type { Menu, OrderingState } from "@fnb/zalo-mini/ordering";
 import { kitButton, useI18n } from "@fnb/zalo-mini/react";
 import { useState } from "react";
 import { deviceScan } from "../counter/scan";
+import { useCustomerData } from "../data/customer-data";
 import { addDays, isoDateIn, shownDate, weekdayOf } from "../data/dates";
+import { useOfflineScreen } from "../data/offline";
 import { spansText } from "../home/model";
+import { CopyAction } from "./copy-action";
 import { closedKind, deliveryReasonKey } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import {
@@ -14,8 +17,10 @@ import {
 	Problem,
 	ScanIcon,
 	ScooterIcon,
+	WifiIcon,
 	WifiOffIcon,
 } from "./parts";
+import { type OfflineWifi, wifiFor } from "./wifi-memory";
 
 // The states the ordering screens share: the shop closed (C15), offline without anything to show (C16), the table
 // context and its problems, and the scan of a table's code.
@@ -130,15 +135,60 @@ export function OrderingHeld({
 	);
 }
 
-/** C16: offline with nothing cached to show. */
+/**
+ * C16's Wi-Fi card: the shop's network kept from the last time the app was online, with its password to copy. It is
+ * "Wi-Fi quán" for the store the app orders from, and names the store ("Wi-Fi quán {store}") when the app does not know
+ * its store yet, so a network kept from another store's visit is never shown as this one's.
+ */
+function WifiCard({ wifi }: { readonly wifi: OfflineWifi }) {
+	const { t } = useI18n();
+	return (
+		<div
+			className="flex w-full flex-col gap-2 rounded-card-2xl bg-surface-raised px-4 py-3 text-left shadow-card"
+			data-testid="offline-wifi"
+			data-open={wifi.password === null}
+			data-named={wifi.named}
+		>
+			<p className="flex items-center gap-2 text-[15px] font-bold text-ink">
+				<span aria-hidden="true" className="text-highlight">
+					<WifiIcon />
+				</span>
+				<span className="min-w-0 break-words" data-testid="offline-wifi-title">
+					{wifi.named
+						? t("offline.wifiTitleStore", { store: wifi.storeName })
+						: t("offline.wifiTitle")}
+				</span>
+			</p>
+			<p
+				className="text-[13px] text-ink break-all whitespace-pre-wrap"
+				data-testid="offline-wifi-line"
+			>
+				{wifi.password === null
+					? t("offline.wifiOpen", { ssid: wifi.name })
+					: t("offline.wifi", { ssid: wifi.name, password: wifi.password })}
+			</p>
+			{wifi.password === null ? null : (
+				<CopyAction text={wifi.password} label={t("offline.wifiCopy")} />
+			)}
+		</div>
+	);
+}
+
+/**
+ * C16: offline with nothing cached to show. The shop's Wi-Fi card shows when the phone kept it the last time the app was
+ * online (wifi-memory.ts); while this state is on screen the offline banner stays away.
+ */
 export function OfflineState({
 	hasCart,
 	onRetry,
+	wifi = null,
 }: {
 	readonly hasCart: boolean;
 	readonly onRetry: () => void;
+	readonly wifi?: OfflineWifi | null;
 }) {
 	const { t } = useI18n();
+	useOfflineScreen();
 	return (
 		<section
 			className="flex flex-col items-center gap-3 px-4 py-8 text-center"
@@ -155,6 +205,7 @@ export function OfflineState({
 			<p className="max-w-xs text-body text-ink">
 				{t(hasCart ? "offline.bodyCart" : "offline.body")}
 			</p>
+			{wifi === null ? null : <WifiCard wifi={wifi} />}
 			<button
 				type="button"
 				className={`${kitButton.primary} w-full`}
@@ -164,6 +215,26 @@ export function OfflineState({
 				{t("customer.retry")}
 			</button>
 		</section>
+	);
+}
+
+/**
+ * C16 on a screen of the ordering build: the offline state with the basket's words and the Wi-Fi kept for the store the
+ * app orders from (named with its store while the app does not know its own). "Thử lại" signs in again when the sign-in itself failed, else reads the screen again (onRetry).
+ */
+export function OrderingOfflineState({
+	onRetry,
+}: {
+	readonly onRetry: () => void;
+}) {
+	const { cart, store } = useOrdering();
+	const { sessionState, retrySession } = useCustomerData();
+	return (
+		<OfflineState
+			hasCart={cart.lines.length > 0}
+			onRetry={sessionState.status === "failed" ? retrySession : onRetry}
+			wifi={wifiFor(store)}
+		/>
 	);
 }
 

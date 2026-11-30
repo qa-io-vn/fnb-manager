@@ -11,7 +11,7 @@ Last updated 2026-11-12
 | The connector | `createIposConnector`, `iposConnectorFactory`, `IPOS_CONNECTOR_ID` (`"ipos-fabi"`), `iposDescriptor`, `iposCredentialsSchema` (`email`, `password` and `appAccessToken`, the CMS application key that `@fnb/runner` takes from `IPOS_APP_KEY` or from the account entry), `FLAG_CODES`, the options `DEFAULT_BATCH_DAYS`, `DEFAULT_TIMEZONE`, `DEFAULT_SALE_TYPE_CHANNELS` |
 | The client | `createIposClient` with typed endpoint groups: accounting (daily sales, invoices), master data, POS CMS (edited and deleted sales, removed items, change log, sale snapshot, out of stock), reports (shifts) and sale summary; `DEFAULT_BASE_URL` |
 | Login tokens | `createMemoryTokenStore`, `decodeJwtPayload`, `isTokenFresh`, `TOKEN_REFRESH_WINDOW_MS`, `LOGIN_PATH` |
-| Errors and retries | `IposError`, `IposAuthError`, `IposHttpError`, `IposNetworkError`, `IposSchemaError`; `DEFAULT_RETRY_POLICY` |
+| Errors and retries | `IposError`, `IposAuthError`, `IposHttpError`, `IposNetworkError` (with `timedOut`), `IposSchemaError`; `DEFAULT_RETRY_POLICY`; the login's own retry `LoginRetryPolicy`, `NIGHTLY_LOGIN_RETRY`, `retryableLoginFailure` |
 | Vietnam time | `vietnamDateISO`, `vietnamDayRange`, `vietnamMidnight`, `vietnamRange`, `splitRangeByCalendarMonth`, `VIETNAM_TIMEZONE` |
 | `@fnb/connector-ipos/snapshot` | a separate entry point for the local iPOS snapshot: `createRecordingFetch`, `createSnapshotReplay`, `snapshotKey`, `writeSnapshot`, `createMemorySnapshotStorage` and the `SnapshotStorage` contract ([docs/connectors/ipos-fabi.md](../../docs/connectors/ipos-fabi.md#real-api-or-local-snapshot)) |
 

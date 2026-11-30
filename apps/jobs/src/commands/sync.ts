@@ -1,5 +1,7 @@
+import { NIGHTLY_LOGIN_RETRY } from "@fnb/connector-ipos";
 import {
 	type AccountEntry,
+	type ConnectOptions,
 	type ConnectorSession,
 	clearAuthFailure,
 	connectAccount,
@@ -50,6 +52,21 @@ import {
 	windowSummaryMarkdown,
 } from "./sync-report.js";
 import { selectedEntries, selectStores } from "./sync-selection.js";
+
+/**
+ * What a sync window and a master-data sync (the commands the nightly job runs) add to the connection: a login that
+ * cannot reach iPOS is tried three times over about two minutes (NIGHTLY_LOGIN_RETRY), each retry written to stderr
+ * under the account's label, without any credential. The Edge Function and the other commands keep the quick retries.
+ */
+export function jobConnectOptions(
+	context: Pick<CommandContext, "output">,
+	label: string,
+): Pick<ConnectOptions, "loginRetry" | "log"> {
+	return {
+		loginRetry: NIGHTLY_LOGIN_RETRY,
+		log: (line) => context.output.error(`${label}: ${line}`),
+	};
+}
 
 export interface WindowRequest {
 	window: { fromDate: string; toDate: string };
@@ -116,6 +133,7 @@ export async function syncAccountWindow(
 				? readOnlyTokenStore(repository, account.id)
 				: repositoryTokenStore(repository, account.id),
 			snapshots: iposSnapshots(context),
+			...jobConnectOptions(context, label),
 		});
 	} catch (error) {
 		if (!request.dryRun) {
@@ -250,6 +268,19 @@ async function syncMaster(
 		session = await connectAccount(entry, context.env, {
 			tokenStore: repositoryTokenStore(repository, account.id),
 			snapshots: iposSnapshots(context),
+			...jobConnectOptions(
+				context,
+				context.output.label(
+					"account",
+					Math.max(
+						0,
+						accountEntries(context.env).findIndex(
+							(candidate) => candidate.key === entry.key,
+						),
+					),
+					entry.key,
+				),
+			),
 		});
 	} catch (error) {
 		await reportAuthFailure(

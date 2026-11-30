@@ -4,6 +4,7 @@ import { ZALO_CARD_PATH } from "../loyalty-paths";
 import { WalletScreen } from "../wallet/wallet-screen";
 import { ChevronRight } from "./parts";
 import { useStampCard } from "./stamp-card";
+import { OrderingOfflineState } from "./states";
 
 // Tích điểm of the ordering build (B6): the phone programme's card, the brand's one stamp card (the owner's decision of
 // 2026-11-30), with its member code, receipt and counter claims, rewards and vouchers, exactly as the loyalty build's
@@ -39,7 +40,9 @@ export function OrderingCardScreen() {
 	const { load } = useStampCard();
 	return (
 		<>
-			<WalletScreen />
+			<WalletScreen
+				offline={(retry) => <OrderingOfflineState onRetry={retry} />}
+			/>
 			{load.status === "ready" && load.card.enabled ? <ZaloCardLink /> : null}
 		</>
 	);

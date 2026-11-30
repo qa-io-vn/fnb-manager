@@ -92,6 +92,36 @@ export const setPause = (
 		},
 	);
 
+/**
+ * Where an item stands on the Món tab (the design's "Hết hôm nay" / "Bán lại"): on sale; sold out for the rest of the
+ * business day (counter_set_sold_out's default, so it is on sale again when the next day starts); sold out until any
+ * other time set elsewhere (the server takes any time within 7 days, earlier or later than the day's end); or not
+ * offered at the store at all (no time to come back), which the counter cannot switch back on.
+ */
+export type SoldOutState = "available" | "today" | "until" | "not_offered";
+
+/**
+ * How far a sold-out time may sit from the day's end and still be "the rest of today": counter_set_sold_out writes the
+ * same instant counter_menu answers as day_ends_at (app.store_business_day_end), so only a rounding of the fraction of a
+ * second is allowed for.
+ */
+export const DAY_END_TOLERANCE_MS = 1000;
+
+export function soldOutState(
+	item: Pick<CounterMenuItem, "available" | "sold_out_until">,
+	dayEndsAt: string,
+): SoldOutState {
+	if (item.available) return "available";
+	if (item.sold_out_until === null) return "not_offered";
+	const until = Date.parse(item.sold_out_until);
+	const dayEnd = Date.parse(dayEndsAt);
+	// an unreadable time is shown as it is ("until"), never as today
+	if (Number.isNaN(until) || Number.isNaN(dayEnd)) return "until";
+	// only the day's end itself is "Hết hôm nay · sáng mai tự bán lại": an earlier time (14:00 today) is back on sale
+	// before tomorrow morning and a later one after it, so either is shown as its time ("Tạm hết đến 14:00")
+	return Math.abs(until - dayEnd) < DAY_END_TOLERANCE_MS ? "today" : "until";
+}
+
 /** The items grouped by category, in the order the menu answered them. */
 export function byCategory(
 	items: readonly CounterMenuItem[],

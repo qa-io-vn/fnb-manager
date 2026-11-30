@@ -22,12 +22,14 @@ import {
 import { useNavigate } from "react-router-dom";
 import { followOA } from "zmp-sdk";
 import { useCustomerData } from "../data/customer-data";
+import { useOnline } from "../data/offline";
 import type { Failure } from "../data/source";
 import { useNow } from "../data/use-now";
 import { useLegalPopup } from "../legal/legal-popups";
 import { Failed, failureKey, Loading } from "../ui";
 import { inboxAgo, inboxPath, inboxText, splitAtPrice } from "./inbox";
 import { useOrdering } from "./ordering-data";
+import { OrderingOfflineState } from "./states";
 import {
 	BellIcon,
 	CupIcon,
@@ -448,6 +450,7 @@ export function InboxScreen() {
 	const [read, setRead] = useState<ReadonlySet<string>>(new Set());
 	const [marketing, setMarketing] = useState<InboxMarketing | null>(null);
 	const now = useNow(30_000);
+	const online = useOnline();
 	const shown = useRef(filter);
 	shown.current = filter;
 
@@ -520,6 +523,18 @@ export function InboxScreen() {
 			: [];
 	const switchState =
 		marketing ?? (load.status === "ready" ? load.page.marketing : null);
+	// C16: offline with no list read yet, the screen is the offline state; a list read before stays with the banner
+	if (!online && load.status !== "ready")
+		return (
+			<section
+				className="flex flex-col gap-3 py-4"
+				data-testid="inbox"
+				data-offline="true"
+			>
+				<h1 className="px-4 text-xl font-bold text-ink">{t("inbox.title")}</h1>
+				<OrderingOfflineState onRetry={() => reload(filter)} />
+			</section>
+		);
 	return (
 		<section className="flex flex-col gap-3 py-4" data-testid="inbox">
 			<h1 className="px-4 text-xl font-bold text-ink">{t("inbox.title")}</h1>

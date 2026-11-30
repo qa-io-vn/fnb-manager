@@ -106,10 +106,16 @@ function AccountMenu({
 	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
 	const initial = [...member.display_name.trim()][0]?.toUpperCase() ?? "?";
+	// below the sm breakpoint only the initial shows (and it is hidden from assistive technology), so the button carries
+	// its name itself: the person and their role, the same words the wider screens show beside the initial
 	return (
 		<div className="relative">
 			<button
 				type="button"
+				aria-label={t("account.menu", {
+					name: member.display_name,
+					role: t(`role.${member.role}`),
+				})}
 				aria-expanded={open}
 				aria-haspopup="menu"
 				onClick={() => setOpen((value) => !value)}

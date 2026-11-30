@@ -18,6 +18,7 @@ The connector uses documented read endpoints only. It never calls CMS forwarding
 - Invoice-level reports accept `skip_limit=1&results_per_page=N` (5,000 works). They return `next_cursor` at the envelope top level — the epoch-ms `tran_date` of the last row. The server ignores `cursor`, `offset` and `page`; the resume parameter is `last_tran_date=<next_cursor>` and it is **inclusive**, so the boundary row repeats and the connector de-duplicates it by key at the boundary only (two legitimately equal payment rows on one bill are kept).
 - `/api/v3/reports/shifts` paginates with `page`; it honours `results_per_page` (the connector sends 500) and returns `page`, `num_results`, `total_pages` at the top level.
 - Retries: 429 and 5xx with exponential backoff; other 4xx are not retried; 401 triggers one re-login.
+- Login retries (`loginRetry`, off by default): with a policy, each login attempt is one request and only a network-level failure (no connection, a reset, no answer within the request timeout) or a 5xx is tried again after the policy's wait; 401, 403, any other 4xx and a body that is not the login's end it at once. `NIGHTLY_LOGIN_RETRY` (waits of 30 s and 90 s: three attempts over about two minutes) is what `fnb sync window` and `fnb sync master` use; each retry is logged at warn level with the endpoint, the attempt numbers, the reason and the wait only ([operations.md](../operations.md) 4.26).
 
 ## Endpoints used
 

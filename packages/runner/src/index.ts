@@ -29,6 +29,7 @@ export {
 	createConnectorRegistry,
 	credentialsFor,
 	IPOS_APP_KEY_VARIABLE,
+	lineLogger,
 	type RunnerEnvironment,
 	readOnlyTokenStore,
 	repositoryTokenStore,

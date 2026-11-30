@@ -98,11 +98,11 @@ Danh sách kiểm, làm đủ trước khi đưa một bản cập nhật cho qu
 **Các bước**:
 
 1. Trên máy tính bảng mở **Món** → **Còn / hết món**, tìm món X.
-2. Gạt món X sang **Hết** và bắt đầu bấm giờ cùng lúc.
+2. Bấm **Hết hôm nay** ở món X (dòng dưới tên đọc "Hết hôm nay · sáng mai tự bán lại") và bắt đầu bấm giờ cùng lúc.
 3. Nhìn iPhone: ghi thời điểm món X biến khỏi thực đơn (hoặc hiện "Tạm hết").
 4. Nhìn Android: mở giỏ. Dòng món X được đánh dấu, có nút **Bỏ món**; app không cho đặt khi còn món X.
 5. Bấm **Bỏ món**, đặt phần còn lại: được.
-6. Gạt món X lại **Còn**: trong vòng 5 giây món X hiện lại trên cả hai điện thoại.
+6. Bấm **Bán lại** ở món X: trong vòng 5 giây món X hiện lại trên cả hai điện thoại.
 7. Làm lại bước 1 đến 6 với điện thoại dùng 4G thay vì Wi-Fi của quán.
 
 **Kết quả mong đợi**: món X biến khỏi app khách trong vòng 5 giây trên cả hai điện thoại, cả Wi-Fi lẫn 4G; khách có món X trong giỏ được báo và không đặt được món đó.

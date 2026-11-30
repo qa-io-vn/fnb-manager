@@ -2,7 +2,7 @@
 
 This runbook is for whoever runs FNB Manager day to day: the owner, a manager the owner trusts with operations, and the developer on call. It lists the environments and who holds which credential, what runs when, how to see that everything is healthy, what to do when something breaks, the maintenance calendar and whom to call. It builds on [sync.md](sync.md) (sync engine and CLI reference), [go-live.md](go-live.md) (first deployment) and [secrets.md](secrets.md) (secrets contract); [security.md](security.md) describes the threats and controls, [development.md](development.md) the local setup and checks, and [requirements.md](requirements.md) the operational requirements behind this runbook (FR-OPS, NFR-AVL and NFR-OBS). Phase 12 parts are marked as verified locally (12a), in build (12b) or planned (12c).
 
-Last updated 2026-11-18
+Last updated 2026-12-01 (4.26: the nightly sync's login retries when iPOS cannot be reached)
 
 ## 0. Read first: the state on 2026-11-12
 
@@ -269,6 +269,7 @@ from public.sync_runs order by started_at desc limit 20;
 
 - `partial` with `stopped` = `store_busy`: another run held the store for more than 15 seconds; nothing is lost.
 - `partial` with `stopped` = `cpu_time` or `wall_time` (with `deadline_reached` when a POS call was cut off): the changed days did not fit the Edge Function's budget; the nightly covers them. If `wall_time` stops happen every day on a paid plan, raise the `FNB_INCREMENTAL_WALL_MS` function secret (at most 390000). The CPU limit is 2 seconds on every plan.
+- No new run at all, and the step's log ends with `account <n>: iPOS /api/accounts/v1/user/login could not be reached` (or `responded with HTTP 5xx`): the login could not reach iPOS on any of its three attempts (4.26).
 - `failed`: fix what the redacted error names (a refused login: 4.2; the database unreachable: 4.12 or the URL in the secret; a POS schema error: escalate to the delivery team, section 6), then run the window again. Start with a dry run:
 
 ```sh
@@ -825,6 +826,24 @@ Every paid order of a native store gets its invoice "made from a cash register" 
 **Every day:** a manager looks at the failing invoices (`manager_einvoices`; the alert `einvoice_failed` comes when one is given up). A `rejected_data` failure means the provider refused the data (a company's tax code it does not know, a setting): correct it, then `manager_retry_einvoice`. `rejected_auth` or `not_configured`: the credentials or the secret; the job keeps retrying for about four hours, then gives up. A company invoice email that fails five times shows in the list's count; the provider's portal can resend it.
 
 **Switching off:** the same call with `"mode": "off"`. Orders paid while it is off are not invoiced by the server later (issue them in the provider's portal); documents already queued wait until it is on again.
+
+### 4.26 The nightly sync cannot reach iPOS
+
+**Symptoms.** "Sync" is red on some nights and green on others with nothing changed. The "Sync the window" step's log shows `account <n>: iPOS /api/accounts/v1/user/login could not be reached` (or `… responded with HTTP 502`, `503`, `504`), and no `sync_runs` row was written for that night, because the run stops before any store-day. GitHub runs the job on a runner in the United States, and that network sometimes cannot reach the iPOS API for a minute or so; until 2026-12 the job failed on about half the nights this way.
+
+**What the job does on its own (since 2026-12-01).** `fnb sync window` and `fnb sync master` log in with the nightly retry (`NIGHTLY_LOGIN_RETRY` in `@fnb/connector-ipos`): three attempts over about two minutes, waiting 30 seconds and then 90 seconds. Each attempt is a single request (the transport's quick retries are off for the login), and a login that works at once makes no extra call. Only a failure at the network level is retried: no connection, a reset connection, no answer within the 30-second request timeout, or a 5xx answer. A refusal of the credentials (401, 403) is never retried, so a wrong password still marks the account `auth_failed` at once (4.2) and never risks a lock-out; no other 4xx (429 included) is retried either. Each retry writes one line to the step's log, for example `account 1: ipos login could not reach iPOS, retrying (endpoint /api/accounts/v1/user/login, attempt 1, attempts 3, reason unreachable, waitMs 30000)`, and the last failure `… on any attempt (…, attempts 3, reason …)` before the error. The lines carry no e-mail, password, application key, token or server message, and pass through the CLI's redaction as well. The Edge Function's incremental run, `fnb doctor` and `fnb onboard` keep the quick retries only (three attempts within about two seconds), so a run inside the Edge Function's wall-clock budget never waits minutes on a login.
+
+**Checks.** Read the retry lines in the step's log: `reason unreachable` or `timeout` is the network, `reason http 5xx` is iPOS itself. Three failed attempts on several nights in a row mean the outage is longer than the retry window.
+
+**Fix.** Nothing on a single night: the next nightly run syncs the 14 business dates ending yesterday, so the missed night's days come in then. For the data now, dispatch "Sync" by hand (`kind` nightly, the other fields empty), or run the window from a machine in Vietnam:
+
+```sh
+CI=1 pnpm --filter @fnb/jobs fnb -- sync window --all-accounts --from <YYYY-MM-DD> --to <YYYY-MM-DD> --kind nightly
+```
+
+Do not change the schedule or rotate the iPOS credentials for this: neither helps, and a rotated password has to be put in all three places (4.7). If iPOS answers 5xx for hours, ask the iPOS hotline.
+
+**Verify.** `fnb status` shows a succeeded last run for each account and the freshness badge a recent time.
 
 ## 5. Maintenance calendar
 

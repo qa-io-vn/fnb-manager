@@ -1,61 +1,11 @@
 import type { CustomerStore } from "@fnb/zalo-mini/loyalty";
-import { kitButton, Popup, useI18n } from "@fnb/zalo-mini/react";
-import { useState } from "react";
+import { Popup, useI18n } from "@fnb/zalo-mini/react";
+import { CopyAction } from "./copy-action";
 import { type OpenState, shownPhone } from "./me";
 
 // C08's three sheets (design spec C08, ADR-076): the address, the phone and the Wi-Fi of the store, each with a copy
 // action. Nothing here leaves the app: opening a map or a call is an outbound action the Mini App rules hold back, so
 // the customer copies and pastes. Everything a store typed is drawn as text.
-
-type Copied = "idle" | "done" | "failed";
-
-/** A button that copies a text and says so; the result is announced. */
-export function CopyAction({
-	text,
-	label,
-}: {
-	readonly text: string;
-	readonly label: string;
-}) {
-	const { t } = useI18n();
-	const [copied, setCopied] = useState<Copied>("idle");
-	const copy = () => {
-		const clipboard =
-			typeof navigator === "undefined" ? undefined : navigator.clipboard;
-		if (clipboard === undefined) {
-			setCopied("failed");
-			return;
-		}
-		clipboard.writeText(text).then(
-			() => setCopied("done"),
-			() => setCopied("failed"),
-		);
-	};
-	return (
-		<>
-			<button
-				type="button"
-				className={`${kitButton.secondary} w-full`}
-				onClick={copy}
-				data-testid="copy-action"
-			>
-				{label}
-			</button>
-			<p
-				role="status"
-				className="min-h-5 text-[13px] text-ink"
-				data-testid="copy-result"
-				data-state={copied}
-			>
-				{copied === "done"
-					? t("sheet.copied")
-					: copied === "failed"
-						? t("sheet.copyFailed")
-						: ""}
-			</p>
-		</>
-	);
-}
 
 export function AddressSheet({
 	store,
