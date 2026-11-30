@@ -181,7 +181,7 @@ describe("the form", () => {
 		const form = screen.getByTestId("till-bill-card");
 		expect(form.getAttribute("data-state")).toBe("form");
 		expect(screen.getByTestId("till-how-to").textContent).toBe(
-			"Bấm đơn này trên iPOS, chọn nguồn đơn “Mini App”, in bill rồi nhập số in trên bill.",
+			"Bấm đơn này trên iPOS, chọn nguồn đơn “Mini App”, đóng bill ngay bằng “Thu khi giao”, in bill rồi nhập số in trên bill.",
 		);
 		expect(within(form).getByText("“Mini App”").className).toContain(
 			"font-bold",

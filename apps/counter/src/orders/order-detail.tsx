@@ -39,6 +39,7 @@ import { OrderTotals } from "./order-totals";
 import { PaymentDialog } from "./payment-dialog";
 import { TillBillCard, TillBillChip, TillGate } from "./till-bill-ui";
 import {
+	billReloadKey,
 	deliveryCardFirst,
 	gateOf,
 	hasTillBill,
@@ -158,6 +159,8 @@ export function OrderDetailPage() {
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
 	const boardVersion = state.orders.get(id)?.version;
+	// a bill saved, released or matched on another device reaches the board without a new order version (ADR-079)
+	const boardBill = billReloadKey(state.orders.get(id));
 
 	const load = useCallback(async () => {
 		try {
@@ -167,10 +170,10 @@ export function OrderDetailPage() {
 		}
 	}, [client, id]);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the detail is read again when the board sees a new version
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the detail is read again when the board sees a new version or a changed bill
 	useEffect(() => {
 		void load();
-	}, [load, boardVersion]);
+	}, [load, boardVersion, boardBill]);
 	useEffect(() => {
 		rosterNames(client).then((map) =>
 			setNames(new Map([...map, [userId, member.display_name]])),

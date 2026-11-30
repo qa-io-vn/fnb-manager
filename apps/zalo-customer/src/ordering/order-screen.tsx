@@ -26,6 +26,7 @@ import {
 	isTerminal,
 	orderStage,
 	readyLine,
+	takeawayAtCounter,
 	timelineSteps,
 } from "./order-view";
 import { useOrdering } from "./ordering-data";
@@ -290,7 +291,9 @@ function StatusCard({
 				<DeliveryLines order={order} now={now} />
 			) : stage === "pay_at_counter" ? (
 				<p className="text-[13px] text-ink">{t("order.line.pay_at_counter")}</p>
-			) : stage === "preparing" && order.paymentStatus === "unpaid" ? (
+			) : stage === "preparing" &&
+				order.paymentStatus === "unpaid" &&
+				!takeawayAtCounter(order) ? (
 				<p className="text-[13px] text-ink" data-testid="order-unpaid">
 					{t("order.line.unpaid")}
 				</p>
@@ -348,6 +351,14 @@ function StatusCard({
 					})}
 				</p>
 			)}
+			{/* a takeaway of the iPOS bill step (ADR-079): made at once, paid at the counter when it is picked up */}
+			{takeawayAtCounter(order) &&
+			order.paymentStatus === "unpaid" &&
+			!isTerminal(order) ? (
+				<p className="text-[13px] text-ink" data-testid="order-takeaway-pay">
+					{t("order.line.takeawayPay")}
+				</p>
+			) : null}
 		</Panel>
 	);
 }

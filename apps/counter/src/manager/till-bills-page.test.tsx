@@ -359,6 +359,38 @@ describe("Sửa số hóa đơn", () => {
 		).toBe("true");
 	});
 
+	it("says a bill another earn holds, and marks a suggestion that already earned (review fix 8)", async () => {
+		state.answers.set("manager_till_bill_candidates", [
+			{
+				...candidates,
+				candidates: [
+					{ ...candidates.candidates[0], earned_elsewhere: true },
+					{
+						invoice_id: "i44",
+						receipt_no: "001244",
+						sold_at: "2026-11-30T07:12:00Z",
+						net_amount: 75_000,
+						source_name: "Mini App",
+						linked_here: false,
+						earned_elsewhere: false,
+					},
+				],
+			},
+		]);
+		fix(itemOf({ photo: false, match_state: "earned_elsewhere" }));
+		expect(screen.getByTestId("till-fix-lead").textContent).toBe(
+			"Đã nhập #001234 · tổng đơn 75.000đ · Thu ngân mẫu, 30/11 14:12. Đơn đã tích dấu, và bill này cũng đã tích dấu theo cách khác (quét mã thành viên hoặc hóa đơn có số điện thoại). Thu hồi dấu của đơn nếu trùng.",
+		);
+		const [first, second] = await screen.findAllByTestId("till-fix-candidate");
+		expect(first?.closest("label")?.textContent).toBe(
+			"#001243 · 14:10 · 75.000đđã tích dấu theo cách khácMini App",
+		);
+		expect(second?.closest("label")?.textContent).toBe(
+			"#001244 · 14:12 · 75.000đMini App",
+		);
+		expect(screen.getAllByTestId("till-fix-candidate-earned")).toHaveLength(1);
+	});
+
 	it("says a photo deleted after 30 days, and suggestions that did not load", async () => {
 		state.answers.set("manager_till_bill_candidates", [
 			{ __error: { message: "Failed to fetch" } },
@@ -470,6 +502,17 @@ describe("Sửa số hóa đơn", () => {
 			},
 			"page",
 			"Hóa đơn vừa được sửa ở máy khác. Danh sách đã tải lại.",
+		],
+		// review fix 8: one sale, one earn
+		[
+			{
+				state: "refused",
+				refusal: "bill_earned_elsewhere",
+				replayed: false,
+				bill: itemOf(),
+			},
+			"message",
+			"Bill 001243 đã tích dấu theo cách khác. Bấm Đã kiểm tra và thu hồi dấu của đơn trước, rồi mới sửa sang số này.",
 		],
 	])("answers %j", async (answer, where, words) => {
 		state.answers.set("manager_till_bill_candidates", [candidates]);

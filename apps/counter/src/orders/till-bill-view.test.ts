@@ -6,6 +6,7 @@ import {
 	tillOrderOf,
 } from "../test/board-fixture";
 import {
+	billReloadKey,
 	boardChip,
 	cardMode,
 	deliveryCardFirst,
@@ -18,8 +19,12 @@ import {
 	payableNow,
 	signedVnd,
 	tillPayMethods,
+	tillPaymentToUndo,
 	totalText,
 	typedBillNo,
+	UNDO_WINDOW_MS,
+	undoAllowed,
+	voidOnIposReminder,
 } from "./till-bill-view";
 import type { Money, OrderStatus } from "./types";
 
@@ -277,5 +282,161 @@ describe("Design 1's layout and the door", () => {
 			method: "cash",
 			amount: 29_000,
 		});
+	});
+});
+
+// counter:unit/till-review (the fixes of the iPOS bill step's review, ADR-079):
+// - "Bỏ khoản đã thu": equivalence partitions of the order (no step, completed, unpaid, paid, a voided payment) and of
+//   the payment's method; boundary values of the recorder's 10 minutes (9:59 yes, 10:00 a manager), decision table of
+//   who (the recorder, another staff member, a manager);
+// - the order page's reload: the key moves with the bill's state, version and match, not otherwise;
+// - the reminder to void the bill on iPOS: decision table of state (cancelled, failed, out, completed) × bill (saved,
+//   later, missing) × match (pending, not_voided, matched, checked).
+
+describe("Bỏ khoản đã thu", () => {
+	const ME = "u1";
+	const settled = "2026-11-28T08:00:00Z";
+	const money = (
+		...payments: { method: string; status: string; recorded_by?: string }[]
+	): Money => ({
+		paid: 29_000,
+		refunded: 0,
+		refund_open: 0,
+		payments: payments.map((each, index) => ({
+			id: `p${index}`,
+			amount: 29_000,
+			settled_at: settled,
+			recorded_by: ME,
+			...each,
+		})),
+		refunds: [],
+	});
+
+	it("undoes the last money that went through on an order of the step not completed", () => {
+		const paid = tillOrderOf("o", "out_for_delivery", {
+			payment_status: "paid",
+			money: money(
+				{ method: "cash", status: "voided" },
+				{ method: "transfer", status: "succeeded" },
+			),
+		});
+		expect(tillPaymentToUndo(paid)?.id).toBe("p1");
+		expect(tillPaymentToUndo({ ...paid, status: "accepted" })?.id).toBe("p1");
+		// the server's order_completed: never once the order completed
+		expect(tillPaymentToUndo({ ...paid, status: "completed" })).toBeNull();
+		// nothing went through, or nothing recorded at all
+		expect(
+			tillPaymentToUndo({
+				...paid,
+				money: money({ method: "cash", status: "voided" }),
+			}),
+		).toBeNull();
+		const { money: _none, ...unread } = paid;
+		expect(tillPaymentToUndo(unread)).toBeNull();
+		// an order without the step is undone elsewhere (the payment dialog's own rules)
+		expect(
+			tillPaymentToUndo(
+				orderOf("n", "accepted", {
+					money: money({ method: "cash", status: "succeeded" }),
+				}),
+			),
+		).toBeNull();
+		// an online payment is never this money
+		expect(
+			tillPaymentToUndo({
+				...paid,
+				money: money({ method: "vietqr", status: "succeeded" }),
+			}),
+		).toBeNull();
+	});
+
+	it.each([
+		["the recorder at 0:00", ME, 0, false, "yes"],
+		["the recorder at 9:59", ME, UNDO_WINDOW_MS - 1, false, "yes"],
+		["the recorder at 10:00", ME, UNDO_WINDOW_MS, false, "manager"],
+		["another staff member at once", "u2", 0, false, "manager"],
+		["a manager at 10:00", "u2", UNDO_WINDOW_MS, true, "yes"],
+		["a manager hours later", "u2", 5 * 3_600_000, true, "yes"],
+	] as const)("%s: %s", (_case, who, after, manager, expected) => {
+		expect(
+			undoAllowed(
+				{ recorded_by: ME, settled_at: settled },
+				manager,
+				who,
+				Date.parse(settled) + after,
+			),
+		).toBe(expected);
+	});
+
+	it("asks a manager when the payment's time or recorder is unknown (error guessing)", () => {
+		expect(
+			undoAllowed({ recorded_by: ME, settled_at: null }, false, ME, 0),
+		).toBe("manager");
+		expect(
+			undoAllowed({ settled_at: settled }, false, ME, Date.parse(settled)),
+		).toBe("manager");
+	});
+});
+
+describe("the order page's reload when the board's bill changes", () => {
+	it("moves with the bill's state, version and match, and only then", () => {
+		const missing = tillOrderOf("o", "ready");
+		const saved = tillOrderOf("o", "ready", { till_bill: savedBillOf() });
+		const edited = tillOrderOf("o", "ready", {
+			till_bill: savedBillOf({ version: 2 }),
+		});
+		const matched = tillOrderOf("o", "ready", {
+			till_bill: savedBillOf({ version: 3, match_state: "matched" }),
+		});
+		const later = tillOrderOf("o", "ready", {
+			till_bill: tillBillOf({ state: "later", version: 1 }),
+		});
+		const keys = [missing, saved, edited, matched, later].map(billReloadKey);
+		expect(new Set(keys).size).toBe(5);
+		// the same bill read again: the same key, no reload
+		expect(
+			billReloadKey(
+				tillOrderOf("o", "out_for_delivery", { till_bill: savedBillOf() }),
+			),
+		).toBe(billReloadKey(saved));
+		// an order without the step, or not on the board
+		expect(billReloadKey(orderOf("n", "ready"))).toBeNull();
+		expect(billReloadKey(undefined)).toBeNull();
+	});
+});
+
+describe("the reminder to void the bill on iPOS", () => {
+	const cases: readonly [
+		OrderStatus,
+		"saved" | "later" | "missing",
+		"pending" | "not_voided" | "matched" | "checked",
+		string | null,
+	][] = [
+		["cancelled", "saved", "pending", "cancelled"],
+		["cancelled", "saved", "not_voided", "cancelled"],
+		["delivery_failed", "saved", "pending", "failed"],
+		["cancelled", "saved", "matched", null],
+		["cancelled", "saved", "checked", null],
+		["cancelled", "later", "pending", null],
+		["cancelled", "missing", "pending", null],
+		["out_for_delivery", "saved", "pending", null],
+		["completed", "saved", "pending", null],
+	];
+	it.each(cases)(
+		"%s with a bill %s, matched %s: %s",
+		(status, bill, match, expected) => {
+			const order = tillOrderOf("o", status, {
+				till_bill:
+					bill === "saved"
+						? savedBillOf({ match_state: match })
+						: tillBillOf({ state: bill, match_state: match }),
+			});
+			const reminder = voidOnIposReminder(order);
+			expect(reminder?.kind ?? null).toBe(expected);
+			if (reminder !== null) expect(reminder.billNo).toBe("001234");
+		},
+	);
+	it("says nothing for an order without the step", () => {
+		expect(voidOnIposReminder(orderOf("n", "cancelled"))).toBeNull();
 	});
 });

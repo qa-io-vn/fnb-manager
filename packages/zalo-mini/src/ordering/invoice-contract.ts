@@ -196,7 +196,10 @@ export const EINVOICE_STATES = [
 ] as const;
 export type EInvoiceState = (typeof EINVOICE_STATES)[number];
 
-/** The order's e-invoice as the counter's pill and the customer read it (app.einvoice_pill). */
+/**
+ * The order's e-invoice as the counter's pill and the customer read it (app.einvoice_pill); till: an order of the iPOS
+ * bill step (ADR-079), whose e-invoice the shop's iPOS till issues, never this platform.
+ */
 export const EINVOICE_PILL_STATES = [
 	"pending",
 	"issued",
@@ -205,6 +208,7 @@ export const EINVOICE_PILL_STATES = [
 	"cancelled",
 	"off",
 	"none",
+	"till",
 ] as const;
 export type EInvoicePillState = (typeof EINVOICE_PILL_STATES)[number];
 
@@ -218,7 +222,11 @@ export const INVOICE_REQUEST_STATUSES = [
 ] as const;
 export type InvoiceRequestStatus = (typeof INVOICE_REQUEST_STATUSES)[number];
 
-/** Why a company invoice cannot be asked now (app.einvoice_request_refusal, and unknown_order for another's order). */
+/**
+ * Why a company invoice cannot be asked now (app.einvoice_request_refusal, and unknown_order for another's order);
+ * invoice_by_till: an order of the iPOS bill step (ADR-079), invoiced by the shop's iPOS till, so one sale never gets
+ * two invoices.
+ */
 export const INVOICE_REFUSALS = [
 	"unknown_order",
 	"already_requested",
@@ -227,6 +235,7 @@ export const INVOICE_REFUSALS = [
 	"refunded",
 	"nothing_to_invoice",
 	"window_passed",
+	"invoice_by_till",
 ] as const;
 export type InvoiceRefusal = (typeof INVOICE_REFUSALS)[number];
 

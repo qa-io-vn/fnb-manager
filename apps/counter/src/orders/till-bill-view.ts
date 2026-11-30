@@ -176,3 +176,82 @@ export function payableNow(
 	if (!hasTillBill(order) || order.type !== "delivery") return true;
 	return order.status === "out_for_delivery";
 }
+
+/** How long the person who recorded the money may undo it alone (counter_void_payment: 9:59 yes, 10:00 a manager). */
+export const UNDO_WINDOW_MS = 10 * 60_000;
+
+/**
+ * The money recorded for an order's iPOS bill that "Bỏ khoản đã thu" undoes: the last payment that went through, while
+ * the order is not completed (the server's order_completed); null for an order without the step or with none.
+ */
+export function tillPaymentToUndo(
+	order: Pick<Order, "till_bill_required" | "status" | "money">,
+): NonNullable<Order["money"]>["payments"][number] | null {
+	if (!hasTillBill(order) || order.status === "completed") return null;
+	const paid = (order.money?.payments ?? []).filter(
+		(each) =>
+			each.status === "succeeded" &&
+			(each.method === "cash" ||
+				each.method === "card" ||
+				each.method === "transfer"),
+	);
+	return paid.at(-1) ?? null;
+}
+
+/**
+ * Who may undo that money now, as the server decides it: an owner or manager at any time ("yes"); the person who
+ * recorded it until 10 minutes after it was recorded ("yes"), then only a manager ("manager"); anyone else "manager".
+ */
+export function undoAllowed(
+	payment: {
+		readonly recorded_by?: string | null;
+		readonly settled_at: string | null;
+	},
+	manager: boolean,
+	userId: string,
+	now: number,
+): "yes" | "manager" {
+	if (manager) return "yes";
+	const at =
+		payment.settled_at === null ? Number.NaN : Date.parse(payment.settled_at);
+	return payment.recorded_by === userId &&
+		Number.isFinite(at) &&
+		now < at + UNDO_WINDOW_MS
+		? "yes"
+		: "manager";
+}
+
+/**
+ * What tells the order's page to read the order again when the board's copy of its bill changes: a bill saved,
+ * released ("Nhập sau"), fixed or matched on another device moves the order on the board without a new order version.
+ * Null for an order without the step (or not on the board).
+ */
+export function billReloadKey(
+	order: Pick<Order, "till_bill_required" | "till_bill"> | undefined,
+): string | null {
+	if (order === undefined || !hasTillBill(order) || order.till_bill == null)
+		return null;
+	return `${order.till_bill.state}:${order.till_bill.version}:${order.till_bill.match_state}`;
+}
+
+/**
+ * The reminder on an order that ended unsold with a bill saved: its bill is still a sale on iPOS until someone voids
+ * it there. Shown until the nightly match finds the bill voided (or absent) on iPOS, or a manager checked it; null for
+ * any other order.
+ */
+export function voidOnIposReminder(
+	order: Pick<Order, "till_bill_required" | "till_bill" | "status">,
+): { readonly billNo: string; readonly kind: "cancelled" | "failed" } | null {
+	if (!hasTillBill(order)) return null;
+	if (order.status !== "cancelled" && order.status !== "delivery_failed")
+		return null;
+	const bill = order.till_bill;
+	if (bill == null || bill.state !== "saved" || bill.bill_no === null)
+		return null;
+	if (bill.match_state === "matched" || bill.match_state === "checked")
+		return null;
+	return {
+		billNo: bill.bill_no,
+		kind: order.status === "cancelled" ? "cancelled" : "failed",
+	};
+}

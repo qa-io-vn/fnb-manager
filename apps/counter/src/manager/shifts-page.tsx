@@ -21,6 +21,7 @@ import {
 	managerShifts,
 	mayReadReconciliation,
 	type Shift,
+	tillDayLines,
 	workedDays,
 } from "../shift/api";
 import { ReconciliationDialog } from "../shift/reconciliation";
@@ -384,7 +385,8 @@ function ShiftRow({
 	);
 }
 
-function Reconciliation({ date }: { readonly date: string }) {
+/** "Đối soát ngày": the day of a store (manager_day_reconciliation), with its app orders of the iPOS bill step apart. */
+export function Reconciliation({ date }: { readonly date: string }) {
 	const { t } = useI18n();
 	const { client } = useSession();
 	const { store } = useStore();
@@ -394,6 +396,8 @@ function Reconciliation({ date }: { readonly date: string }) {
 	});
 	if (day.data === undefined) return <Loading label={t("app.loading")} />;
 	const value = day.data;
+	// the app orders rung up on iPOS (ADR-079): iPOS's sales, shown apart, never in the app's revenue or the drawer
+	const till = tillDayLines(value);
 	// A day of refunds handed back for earlier days reads negative (ADR-071): written with its minus sign.
 	const line = (label: string, amount: number, testId?: string) => (
 		<p className="flex justify-between gap-3">
@@ -451,6 +455,33 @@ function Reconciliation({ date }: { readonly date: string }) {
 						"reconciliation-refund-owed",
 					)
 				: null}
+			{till === null ? null : (
+				<div
+					className="flex flex-col gap-2 border-t border-line pt-2"
+					data-testid="reconciliation-till"
+				>
+					{line(
+						t("managerShifts.tillWaiting", { count: till.waiting.count }),
+						till.waiting.total,
+						"reconciliation-till-waiting",
+					)}
+					{line(
+						t("managerShifts.tillLinked", { count: till.linked.count }),
+						till.linked.net,
+						"reconciliation-till-linked",
+					)}
+					{till.collected > 0
+						? line(
+								t("managerShifts.tillCollected"),
+								till.collected,
+								"reconciliation-till-collected",
+							)
+						: null}
+					<p className="text-sm text-ink-muted">
+						{t("managerShifts.tillNote")}
+					</p>
+				</div>
+			)}
 			{value.shifts_open + value.shifts_awaiting_confirmation > 0 ? (
 				<PlainNote tone="warning">
 					{t("managerShifts.shiftsPending", {

@@ -7,8 +7,10 @@
 // with the stamps waiting for the bill, and sees the stamps credited once delivered), state transitions of the stamps'
 // line (waiting → credited; held → credited), the gate seen from the customer's side (the order stays "Món xong, chờ
 // giao" until the shop saves its bill), equivalence partition of the customer (T-E2: a visitor is told they have not
-// joined), and each frame checked by the shared screen checks (targets of 44 px, axe, no horizontal overflow, no
-// outbound link, no web storage, prices only in PriceText). With TILL_SHOTS_DIR set, the 360 px light project (made 390
+// joined), a takeaway at the same store (T-E3, review fix 1: offered in this build without online payment, paid at the
+// counter when it is picked up, followed through the counter's steps to "Hoàn thành"), and each frame checked by the
+// shared screen checks (targets of 44 px, axe, no horizontal overflow, no outbound link, no web storage, prices only in
+// PriceText). With TILL_SHOTS_DIR set, the 360 px light project (made 390
 // wide) and the 390 px dark project save screen 15 for the review.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -167,6 +169,86 @@ test.describe("the iPOS bill step, from the customer's side", () => {
 		await expect(line).toHaveText(
 			"Quán đang đối chiếu hóa đơn của đơn này. Dấu vào Thẻ tích dấu khi quán xác nhận.",
 		);
+		await checkOrderingScreen(page);
+	});
+
+	test("T-E3: a member's takeaway: offered without online payment, paid at the counter on pick-up, followed to Hoàn thành", async ({
+		page,
+	}) => {
+		await page.goto("./?takeaway=on&till=ipos&member=1");
+		const tile = page.getByTestId("home-tile-takeaway");
+		await expect(tile).toContainText("Mang đi");
+		await tile.click();
+		await expect(page.getByTestId("ordering-menu")).toBeVisible();
+		await page.getByRole("button", { name: "Thêm Cà phê đen vào giỏ" }).click();
+		await page.getByTestId("cart-bar").getByRole("button").click();
+		await expect(page.getByTestId("cart-takeaway")).toHaveText(
+			"Mang đi · Lấy tại quầy",
+		);
+		await page.getByTestId("cart-continue").click();
+		await expect(page.getByTestId("checkout")).toBeVisible();
+		// the counter is the only way, chosen, worded for the pick-up; nothing online is offered or promised
+		const ways = page.locator("[data-testid=payment-method]");
+		await expect(ways).toHaveCount(1);
+		await expect(ways.first()).toHaveAttribute("data-method", "counter");
+		await expect(ways.first()).toHaveAttribute("data-selected", "true");
+		await expect(ways.first()).toContainText(
+			"Trả khi đến lấy món: tiền mặt, thẻ hoặc chuyển khoản.",
+		);
+		await expect(page.getByTestId("checkout-takeaway-at-counter")).toHaveText(
+			"Quán nhận đơn và pha ngay. Bạn trả tiền tại quầy khi đến lấy món.",
+		);
+		await expect(page.getByTestId("checkout-takeaway-prepaid")).toHaveCount(0);
+		await checkOrderingScreen(page);
+		await page.getByTestId("checkout-pickup-change").click();
+		await expect(page.getByTestId("pickup-prepay")).toHaveAttribute(
+			"data-pay",
+			"counter",
+		);
+		await expect(page.getByTestId("pickup-prepay")).toHaveText(
+			"Trả tiền tại quầy khi lấy món. Quán pha kịp giờ bạn chọn.",
+		);
+		await page.getByTestId("pickup-asap").click();
+		await page.getByTestId("pickup-continue").click();
+		const submit = page.getByTestId("checkout-submit");
+		await expect(submit).toBeEnabled();
+		await expect(submit).toContainText("Đặt món");
+		await checkOrderingScreen(page);
+		await submit.click();
+
+		const order = page.getByTestId("order");
+		await expect(order).toHaveAttribute("data-status", "accepted");
+		await expect(order).toHaveAttribute("data-payment", "unpaid");
+		await expect(page.getByTestId("pay-step")).toHaveCount(0);
+		await expect(page.getByTestId("order-takeaway-pay")).toHaveText(
+			"Trả tại quầy khi lấy món: tiền mặt, thẻ hoặc chuyển khoản.",
+		);
+		const line = page.getByTestId("order-stamps-line");
+		await expect(line).toHaveAttribute("data-state", "waiting");
+		await expect(line).toHaveText(
+			"Dấu của đơn này vào Thẻ tích dấu sau khi bạn nhận đơn và quán khớp hóa đơn.",
+		);
+		await checkOrderingScreen(page);
+
+		// the counter: started unpaid, made; "Hoàn thành" waits for the bill and the money taken at the till
+		await till(page, "act", "start");
+		await till(page, "act", "done");
+		expect(await till(page, "act", "complete")).toBe("ready");
+		await expect(order).toHaveAttribute("data-status", "ready", POLLED);
+		expect(await till(page, "saveBill", "001235")).toBe(true);
+		await till(page, "act", "pay");
+		expect(await till(page, "act", "complete")).toBe("completed");
+		await expect(order).toHaveAttribute("data-status", "completed", POLLED);
+		await expect(order).toHaveAttribute("data-payment", "paid");
+		await expect(page.getByTestId("order-takeaway-pay")).toHaveCount(0);
+		await expect(line).toHaveAttribute("data-state", "credited", POLLED);
+		await expect(line).toHaveText("Đã cộng 1 dấu vào Thẻ tích dấu.");
+		// the customer never reads the bill, and the shop's till issues its invoice (no company invoice of the app's)
+		await expect(order).not.toContainText("001235");
+		await expect(page.getByTestId("order-invoice-till")).toHaveText(
+			"Hóa đơn của đơn này do máy tính tiền của quán xuất. Cần hóa đơn công ty, bạn hỏi nhân viên ở quầy.",
+		);
+		await expect(page.getByTestId("order-invoice-ask")).toHaveCount(0);
 		await checkOrderingScreen(page);
 	});
 

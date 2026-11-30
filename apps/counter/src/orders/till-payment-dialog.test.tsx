@@ -111,8 +111,13 @@ describe("the door money of an order of the step", () => {
 		expect(screen.queryByTestId("pay-need-shift")).toBeNull();
 		expect(screen.queryByTestId("pay-vietqr")).toBeNull();
 		expect(state.shiftRead).toBe(0);
+		// the owner's flow: the bill was closed on iPOS at once with "Thu khi giao"; the dialog says only where the money
+		// goes, never to pay the bill again (review fix 4)
 		expect(screen.getByTestId("till-pay-belongs").textContent).toBe(
-			"Tiền này thuộc bill iPOS #001234• Không cộng vào két của ca trong ứng dụng.• Về quán: đưa tiền cho thu ngân, thanh toán bill #001234 trên iPOS bằng tiền mặt.",
+			"Tiền này thuộc bill iPOS #001234• Không cộng vào két của ca trong ứng dụng.• Về quán: đưa tiền mặt cho thu ngân bỏ vào két iPOS.• Bill #001234 đã đóng trên iPOS bằng “Thu khi giao”: không thanh toán lại trên iPOS.",
+		);
+		expect(screen.getByTestId("till-pay-belongs").textContent).not.toMatch(
+			/thanh toán bill/i,
 		);
 	});
 
@@ -127,7 +132,18 @@ describe("the door money of an order of the step", () => {
 		]);
 		fireEvent.click(screen.getByTestId("till-pay-card"));
 		expect(screen.getByTestId("till-pay-at-shop").textContent).toBe(
-			"• Thanh toán bill #001234 trên iPOS bằng thẻ.",
+			"• Tiền thẻ về tài khoản của quán qua máy POS.",
+		);
+		fireEvent.click(screen.getByTestId("till-pay-cash"));
+		expect(screen.getByTestId("till-pay-at-shop").textContent).toBe(
+			"• Tiền mặt bỏ vào két iPOS.",
+		);
+		fireEvent.click(screen.getByTestId("till-pay-transfer"));
+		expect(screen.getByTestId("till-pay-at-shop").textContent).toBe(
+			"• Tiền đã vào tài khoản của quán.",
+		);
+		expect(screen.getByTestId("till-pay-closed").textContent).toBe(
+			"• Bill #001234 đã đóng trên iPOS bằng “Thu khi giao”: không thanh toán lại trên iPOS.",
 		);
 	});
 
@@ -140,8 +156,9 @@ describe("the door money of an order of the step", () => {
 		expect(screen.getByTestId("till-pay-belongs").textContent).toContain(
 			"Tiền này thuộc bill iPOS của đơn (chưa nhập số)",
 		);
-		expect(screen.getByTestId("till-pay-at-shop").textContent).toContain(
-			"thanh toán bill của đơn trên iPOS",
+		// no number yet: when the bill is rung up, it is closed at once with "Thu khi giao"
+		expect(screen.getByTestId("till-pay-closed").textContent).toBe(
+			"• Khi bấm bill trên iPOS, đóng bill ngay bằng “Thu khi giao”, rồi nhập số bill vào đơn.",
 		);
 	});
 
@@ -172,8 +189,8 @@ describe("the door money of an order of the step", () => {
 		];
 		const { paid } = open(atTheDoor());
 		fireEvent.click(screen.getByTestId("till-pay-transfer"));
-		expect(screen.getByTestId("till-pay-at-shop").textContent).toContain(
-			"bằng chuyển khoản",
+		expect(screen.getByTestId("till-pay-at-shop").textContent).toBe(
+			"• Tiền đã vào tài khoản của quán: không phải đưa tiền mặt.",
 		);
 		const submit = screen.getByTestId("till-pay-submit");
 		expect(submit.textContent).toBe("Đã nhận chuyển khoản · 29.000đ");

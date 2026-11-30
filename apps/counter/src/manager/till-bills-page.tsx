@@ -87,7 +87,7 @@ function refusalWords(
 					order: answer.taken_by.display_no,
 				})
 			: t("tillBills.refusal.bill_no_takenUnknown", { billNo: billNo ?? "" });
-	return t(`tillBills.refusal.${refusal}`);
+	return t(`tillBills.refusal.${refusal}`, { billNo: billNo ?? "" });
 }
 
 function failureWords(error: unknown, t: Translate): string {
@@ -663,7 +663,10 @@ export function FixDialog({
 				? t("tillBills.why.amount_differs", {
 						amount: formatVnd(item.invoice.net_amount),
 					})
-				: state === "voided" || state === "missing" || state === "not_voided"
+				: state === "voided" ||
+						state === "missing" ||
+						state === "not_voided" ||
+						state === "earned_elsewhere"
 					? t(`tillBills.why.${state}`)
 					: null;
 	return (
@@ -759,6 +762,14 @@ export function FixDialog({
 										{each.linked_here
 											? ` · ${t("tillBills.candidateHere")}`
 											: ""}
+										{each.earned_elsewhere === true ? (
+											<span
+												className="block text-sm font-bold text-ink"
+												data-testid="till-fix-candidate-earned"
+											>
+												{t("tillBills.candidateEarned")}
+											</span>
+										) : null}
 									</span>
 									{each.source_name === null ? null : (
 										<StatusPill tone="positive">{each.source_name}</StatusPill>

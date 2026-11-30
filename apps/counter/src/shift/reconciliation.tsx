@@ -21,9 +21,10 @@ import {
 
 // Q02 "Đối chiếu" (native-till.md 18.4): the drawer's breakdown after the count (opening cash, cash sales, cash
 // refunds, paid-outs, what it should hold, what was counted, the difference) and what is not in the drawer (card,
-// card refunds, VietQR, the Zalo wallet). The count stays blind: a screen asks for the person's own shift only once it
-// is counted (mayReadReconciliation), so no expected figure is fetched before; owners and managers open another
-// person's shift from Quản lý → Ca làm. Every figure is the server's; nothing is computed here.
+// card refunds, VietQR, the Zalo wallet, and the money taken for iPOS bills, ADR-079). The count stays blind: a screen
+// asks for the person's own shift only once it is counted (mayReadReconciliation), so no expected figure is fetched
+// before; owners and managers open another person's shift from Quản lý → Ca làm. Every figure is the server's; nothing
+// is computed here.
 
 type T = (key: string, params?: Record<string, string | number>) => string;
 
@@ -41,6 +42,7 @@ const LABEL: Readonly<Record<ReconciliationLine["key"], string>> = {
 	vietqr: "shift.recon.vietqr",
 	vietqrRefunds: "shift.recon.vietqrRefunds",
 	zaloCheckout: "shift.recon.zaloCheckout",
+	till: "shift.recon.till",
 };
 
 const MOVES_DRAWER: ReadonlySet<ReconciliationLine["key"]> = new Set([

@@ -279,7 +279,7 @@ describe("the delivery's steps", () => {
 		],
 		[
 			"till_payment_recorded",
-			"Đơn đã ghi thu tiền cho bill iPOS: nhờ quản lý bỏ khoản đã thu và hủy bill trên iPOS trước.",
+			"Đơn đã ghi thu tiền cho bill iPOS: bấm “Bỏ khoản đã thu” trên đơn trước (quá 10 phút thì nhờ quản lý), rồi hủy bill trên iPOS.",
 		],
 	])("words the server's %s", async (refusal, words) => {
 		// the screen saw a saved bill; another device's answer says otherwise
@@ -298,7 +298,9 @@ describe("the delivery's steps", () => {
 });
 
 describe("a failed delivery of the step", () => {
-	it("offers no refund of the money taken for iPOS, and words the server's refusal", async () => {
+	// review fix 3 and 6 (ADR-079): money recorded for the bill is undone first ("Bỏ khoản đã thu"), so the dialog holds
+	// the failure while it stands; a saved bill is voided on iPOS, which the dialog reminds of
+	it("offers no refund of the money taken for iPOS and holds the failure until the money is undone", () => {
 		const paid = ship("o1", "out_for_delivery", {
 			payment_status: "paid",
 			till_bill: savedBillOf(),
@@ -318,12 +320,6 @@ describe("a failed delivery of the step", () => {
 				refunds: [],
 			},
 		});
-		board.answer = {
-			state: "refused",
-			refusal: "till_payment_recorded",
-			replayed: false,
-			order: paid,
-		};
 		render(
 			<I18nProvider language="vi" catalogs={catalogs}>
 				<MemoryRouter>
@@ -336,19 +332,93 @@ describe("a failed delivery of the step", () => {
 			</I18nProvider>,
 		);
 		expect(screen.queryByTestId("delivery-failed-refund")).toBeNull();
-		expect(screen.getByTestId("delivery-failed-submit").textContent).toBe(
-			"Báo giao không thành công",
+		const submit = screen.getByTestId("delivery-failed-submit");
+		expect(submit.textContent).toBe("Báo giao không thành công");
+		fireEvent.click(screen.getByTestId("delivery-failed-reason-refused"));
+		expect(submit).toHaveProperty("disabled", true);
+		const note = screen.getByTestId("delivery-failed-till-paid");
+		expect(note.textContent).toBe(
+			"Đơn đã ghi thu 29.000đ cho bill iPOS: bấm “Bỏ khoản đã thu” trên đơn trước rồi mới báo giao không thành công.",
+		);
+		expect(submit.getAttribute("aria-describedby")).toBe(note.id);
+		expect(screen.getByTestId("delivery-failed-till-bill").textContent).toBe(
+			"Đơn có bill iPOS #001234: báo giao không thành công xong, hủy bill này trên iPOS.",
+		);
+		fireEvent.click(submit);
+		// nothing was sent, nothing refunded
+		expect(board.calls).toEqual([]);
+	});
+
+	it("once the money is undone, reports the failure, reminds to void the bill and words the server's refusal", async () => {
+		const undone = ship("o2", "out_for_delivery", {
+			payment_status: "unpaid",
+			till_bill: savedBillOf(),
+			money: {
+				paid: 0,
+				refunded: 0,
+				refund_open: 0,
+				payments: [
+					{
+						id: "p",
+						method: "cash",
+						amount: 29_000,
+						status: "voided",
+						settled_at: "2026-11-28T08:00:00Z",
+					},
+				],
+				refunds: [],
+			},
+		});
+		// another device recorded money again meanwhile: the server's refusal in words
+		board.answer = {
+			state: "refused",
+			refusal: "till_payment_recorded",
+			replayed: false,
+			order: undone,
+		};
+		render(
+			<I18nProvider language="vi" catalogs={catalogs}>
+				<MemoryRouter>
+					<DeliveryFailedDialog
+						order={undone}
+						onClose={() => undefined}
+						onDone={() => undefined}
+					/>
+				</MemoryRouter>
+			</I18nProvider>,
+		);
+		expect(screen.queryByTestId("delivery-failed-till-paid")).toBeNull();
+		expect(screen.getByTestId("delivery-failed-till-bill").textContent).toBe(
+			"Đơn có bill iPOS #001234: báo giao không thành công xong, hủy bill này trên iPOS.",
 		);
 		fireEvent.click(screen.getByTestId("delivery-failed-reason-refused"));
 		fireEvent.click(screen.getByTestId("delivery-failed-submit"));
 		expect(
 			(await screen.findByTestId("delivery-failed-message")).textContent,
 		).toBe(
-			"Đơn đã ghi thu tiền cho bill iPOS: nhờ quản lý bỏ khoản đã thu và hủy bill trên iPOS trước.",
+			"Đơn đã ghi thu tiền cho bill iPOS: bấm “Bỏ khoản đã thu” trên đơn trước (quá 10 phút thì nhờ quản lý), rồi hủy bill trên iPOS.",
 		);
-		// nothing was refunded
 		expect(board.calls.map((call) => call.fn)).toEqual([
 			"counter_delivery_act",
 		]);
+	});
+
+	it("without a saved bill, says nothing of voiding one", () => {
+		render(
+			<I18nProvider language="vi" catalogs={catalogs}>
+				<MemoryRouter>
+					<DeliveryFailedDialog
+						order={ship("o3", "out_for_delivery", {
+							payment_status: "unpaid",
+							till_bill: tillBillOf({ state: "later", version: 1 }),
+						})}
+						onClose={() => undefined}
+						onDone={() => undefined}
+					/>
+				</MemoryRouter>
+			</I18nProvider>,
+		);
+		expect(screen.queryByTestId("delivery-failed-till-bill")).toBeNull();
+		expect(screen.queryByTestId("delivery-failed-till-paid")).toBeNull();
 	});
 });

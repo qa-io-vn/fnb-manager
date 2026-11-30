@@ -20,7 +20,9 @@ type Method = "cash" | "transfer" | "card";
  * account at the door (a card too at the counter), the order's total as the customer was shown it. The money belongs
  * to the iPOS bill: the dialog says so, needs no shift (it never enters the app's drawer), offers no VietQR (the app's
  * VietQR refuses these orders) and records only that it was taken and how (counter_record_payment, settled at the
- * till). Back at the shop the bill is paid on iPOS with the same method.
+ * till). The bill itself was closed on iPOS at once with "Thu khi giao" when it was rung up (the owner's flow): the dialog
+ * says only where the money goes (the cash to the cashier for the iPOS drawer, a transfer already in the shop's
+ * account), never to pay the bill again.
  */
 export function TillPaymentDialog({
 	order,
@@ -48,7 +50,7 @@ export function TillPaymentDialog({
 	// cash needs what the customer handed over (the change is said); a transfer or a card is confirmed as it is
 	const ready = method !== "cash" || change !== null;
 	const billNo = order.till_bill?.bill_no ?? null;
-	const billWords = billNo === null ? t("till.pay.billOfOrder") : `#${billNo}`;
+
 	const submit = async () => {
 		setBusy(true);
 		setMessage(null);
@@ -139,14 +141,14 @@ export function TillPaymentDialog({
 						<li data-testid="till-pay-at-shop">
 							•{" "}
 							{t(
-								order.type === "delivery"
-									? "till.pay.atShop"
-									: "till.pay.atTill",
-								{
-									bill: billWords,
-									method: t(`till.pay.method.${method}`),
-								},
+								`till.pay.where.${order.type === "delivery" ? "door" : "till"}.${method}`,
 							)}
+						</li>
+						<li data-testid="till-pay-closed">
+							•{" "}
+							{billNo === null
+								? t("till.pay.closedNoNumber")
+								: t("till.pay.closed", { bill: `#${billNo}` })}
 						</li>
 					</ul>
 				</div>

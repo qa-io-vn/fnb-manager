@@ -40,6 +40,7 @@ describe("a bill's state", () => {
 		"voided",
 		"missing",
 		"not_voided",
+		"earned_elsewhere",
 		"checked",
 	];
 	it.each(all)("%s has a word, a tone and its actions", (state) => {
@@ -54,6 +55,7 @@ describe("a bill's state", () => {
 				"voided",
 				"missing",
 				"not_voided",
+				"earned_elsewhere",
 			].includes(state),
 		);
 	});

@@ -48,6 +48,7 @@ const TONES: Readonly<Record<TillBillMatchState, StatusPillTone>> = {
 	voided: "negative",
 	missing: "warning",
 	not_voided: "negative",
+	earned_elsewhere: "warning",
 	checked: "neutral",
 };
 
@@ -192,7 +193,8 @@ export function checkable(item: Pick<TillBillItem, "match_state">): boolean {
 		item.match_state === "amount_differs" ||
 		item.match_state === "voided" ||
 		item.match_state === "missing" ||
-		item.match_state === "not_voided"
+		item.match_state === "not_voided" ||
+		item.match_state === "earned_elsewhere"
 	);
 }
 

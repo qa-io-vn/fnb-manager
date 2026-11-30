@@ -56,8 +56,11 @@ export function orderStage(order: Order): OrderStage {
 		case "awaiting_payment":
 			return "awaiting_payment";
 		case "accepted":
+			// a table order paid at the counter is made once paid; a takeaway of the iPOS bill step (ADR-079) is made at
+			// once and paid when it is picked up
 			return order.paymentStatus === "unpaid" &&
-				order.paymentMethod === "counter"
+				order.paymentMethod === "counter" &&
+				!takeawayAtCounter(order)
 				? "pay_at_counter"
 				: "accepted";
 		case "preparing":
@@ -71,6 +74,20 @@ export function orderStage(order: Order): OrderStage {
 		default:
 			return "cancelled";
 	}
+}
+
+/**
+ * A takeaway of a store of the iPOS bill step (ADR-079), still unpaid: made at once, paid at the counter when it is
+ * picked up ("Trả tại quầy khi lấy món"), never asked to pay first.
+ */
+export function takeawayAtCounter(
+	order: Pick<Order, "type" | "paymentMethod" | "tillBillRequired">,
+): boolean {
+	return (
+		order.type === "takeaway" &&
+		order.paymentMethod === "counter" &&
+		order.tillBillRequired === true
+	);
 }
 
 export function isTerminal(order: Pick<Order, "status">): boolean {
@@ -262,7 +279,12 @@ function openOrderStatusKey(order: OrderSummary): string {
 		(order.status === "accepted" || order.status === "ready")
 	)
 		return `strip.status.delivery_${order.status}`;
-	if (order.status === "accepted" && order.paymentStatus === "unpaid")
+	// an unpaid takeaway accepted is one of a store of the iPOS bill step (elsewhere it is paid first): made at once
+	if (
+		order.status === "accepted" &&
+		order.paymentStatus === "unpaid" &&
+		order.type !== "takeaway"
+	)
 		return "strip.status.pay_at_counter";
 	return `strip.status.${order.status}`;
 }

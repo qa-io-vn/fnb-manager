@@ -9,8 +9,8 @@ import { Notice, Panel } from "./parts";
 
 // The way into C18 from an order (C06, reached from the history C14 or after a payment): only once the order is paid,
 // and only what customer_invoice_status allows: "Xin hóa đơn công ty" inside the window, the request already made, or
-// "Đã quá hạn…" after it. An order the server says nothing about (e-invoicing off, refunded, another customer's) shows
-// nothing here.
+// "Đã quá hạn…" after it; for an order rung up on the shop's iPOS till (ADR-079), that the till issues its invoice. An
+// order the server says nothing about (e-invoicing off, refunded, another customer's) shows nothing here.
 
 export function InvoiceEntryCard({ order }: { readonly order: Order }) {
 	const { t } = useI18n();
@@ -40,6 +40,9 @@ export function InvoiceEntryCard({ order }: { readonly order: Order }) {
 		return null;
 	if (entry.kind === "late")
 		return <Notice testId="order-invoice-late">{t("invoice.late")}</Notice>;
+	// the shop's iPOS till issues the invoice of an order rung up there (ADR-079): one sale, one invoice
+	if (entry.kind === "till")
+		return <Notice testId="order-invoice-till">{t("invoice.till")}</Notice>;
 	const open = () => navigate(`/hoa-don-cong-ty/${order.id}`);
 	return (
 		<Panel testId="order-invoice" labelledBy="order-invoice-title">

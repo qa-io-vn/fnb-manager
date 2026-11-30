@@ -277,13 +277,14 @@ describe("the edit window", () => {
 });
 
 describe("the managers' list", () => {
-	it("looks at five problem states", () => {
+	it("looks at six problem states, earned_elsewhere among them (one sale, one earn)", () => {
 		expect(PROBLEM_STATES).toEqual([
 			"not_found",
 			"amount_differs",
 			"voided",
 			"missing",
 			"not_voided",
+			"earned_elsewhere",
 		]);
 	});
 });

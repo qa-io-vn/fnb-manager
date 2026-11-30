@@ -107,6 +107,8 @@ export type InvoiceEntry =
 	| { readonly kind: "ask"; readonly lastDay: string | null }
 	| { readonly kind: "requested"; readonly request: InvoiceRequest }
 	| { readonly kind: "late" }
+	/** an order of the iPOS bill step (ADR-079): the shop's till issues its invoice */
+	| { readonly kind: "till" }
 	| null;
 
 export function invoiceEntry(status: InvoiceStatus): InvoiceEntry {
@@ -115,6 +117,7 @@ export function invoiceEntry(status: InvoiceStatus): InvoiceEntry {
 		return { kind: "requested", request: status.request };
 	if (status.eligible) return { kind: "ask", lastDay: status.lastDay };
 	if (status.refusal === "window_passed") return { kind: "late" };
+	if (status.refusal === "invoice_by_till") return { kind: "till" };
 	return null;
 }
 

@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { COFFEE_M } from "../test/support/seed";
 import { moveOrder } from "./support/delivery";
 import {
+	asMember,
 	clearQueue,
 	expect,
 	expectNoHorizontalScroll,
@@ -34,6 +35,12 @@ import {
 //   completed;
 // - the managers' list as a table: the bills the nightly match flagged, each with its state, the totals and who typed
 //   it, the actions per row;
+// - two counters (review fix 2): a bill saved on one tablet clears the chip and opens the gate on the other's board
+//   within a poll, and a manager's "Nhập sau" opens the gate on an order another tablet holds open, with no reload
+//   and no conflict;
+// - "Bỏ khoản đã thu" (review fixes 3 and 6): a takeaway paid while still Mới cannot be cancelled while the money
+//   stands; undone with a reason, it is cancelled, and its saved bill is to be voided on iPOS until the nightly match
+//   finds it voided;
 // - accessibility: axe (WCAG 2.2 A/AA) light and dark, no horizontal scroll at 1024.
 // The screens for the review are taken in tablet-1024-chromium when TILL_SHOTS_DIR is set.
 
@@ -204,7 +211,10 @@ test("a takeaway of the step: made, “Hoàn thành” held until the bill, paid
 	]);
 	await page.getByTestId("till-pay-transfer").click();
 	await expect(page.getByTestId("till-pay-at-shop")).toHaveText(
-		"• Thanh toán bill #0007 trên iPOS bằng chuyển khoản.",
+		"• Tiền đã vào tài khoản của quán.",
+	);
+	await expect(page.getByTestId("till-pay-closed")).toHaveText(
+		"• Bill #0007 đã đóng trên iPOS bằng “Thu khi giao”: không thanh toán lại trên iPOS.",
 	);
 	await expectAccessible(page, '[data-testid="till-payment-dialog"]');
 	await page.getByTestId("till-pay-submit").click();
@@ -222,6 +232,137 @@ test("a takeaway of the step: made, “Hoàn thành” held until the bill, paid
 	expect(await billRow(db, takeaway.id)).toMatchObject({ bill_no: "0007" });
 	// no e-invoice card: iPOS issues the e-invoice of the sale
 	await expect(page.getByTestId("einvoice-card")).toHaveCount(0);
+});
+
+test("two counters: a bill saved on one tablet reaches the other's board, and a release reaches an order held open, without a reload", async ({
+	page,
+	browser,
+	seeded,
+	db,
+}) => {
+	const held = await placeTillDelivery(db, seeded, zone);
+	const released = await placeTillDelivery(db, seeded, zone);
+	await moveOrder(db, seeded, held.id, ["start", "done"]);
+	await moveOrder(db, seeded, released.id, ["start", "done"]);
+	// the first tablet shows the board
+	await signIn(page, seeded.people.staff);
+	await expect(cardOf(page, held.id).getByTestId("till-chip")).toHaveText(
+		"Chưa nhập iPOS",
+	);
+	await expect(
+		cardOf(page, held.id).getByTestId("card-out_for_delivery"),
+	).toBeDisabled();
+	// the second tablet saves the bill from the order
+	const context = await browser.newContext({
+		viewport: { width: 1280, height: 800 },
+	});
+	const other = await context.newPage();
+	await signIn(other, seeded.people.staff2);
+	await other.goto(`/#/don/${held.id}`);
+	await other.getByTestId("till-bill-no").fill("001270");
+	await other.getByTestId("till-save").click();
+	await expect(other.getByTestId("till-bill-card")).toHaveAttribute(
+		"data-state",
+		"saved",
+	);
+	// the first tablet's next poll brings it: the chip clears and the gate opens, with no reload
+	await expect(cardOf(page, held.id).getByTestId("till-chip")).toHaveText(
+		"Đã nhập HĐ #001270",
+	);
+	await expect(
+		cardOf(page, held.id).getByTestId("card-out_for_delivery"),
+	).toBeEnabled();
+	await expect(cardOf(page, held.id).getByTestId("till-gate")).toHaveCount(0);
+
+	// the second tablet holds another order open; a manager lets it go with "Nhập sau" from a third device
+	await other.goto(`/#/don/${released.id}`);
+	await expect(other.getByTestId("act-out_for_delivery")).toBeDisabled();
+	await asMember(db, seeded.people.manager.id, async (tx) => {
+		await tx`select public.counter_till_bill_later(${released.id}::uuid, 'iPOS đang lỗi')`;
+	});
+	await expect(other.getByTestId("till-later-line")).toBeVisible();
+	await expect(other.getByTestId("act-out_for_delivery")).toBeEnabled();
+	// the order's version did not move: "Bắt đầu giao" goes through at once, no conflict
+	await other.getByTestId("act-out_for_delivery").click();
+	await expect(other.getByTestId("order-detail")).toHaveAttribute(
+		"data-order-status",
+		"out_for_delivery",
+	);
+	await expect(other.getByTestId("toast")).not.toContainText("máy khác");
+	await context.close();
+});
+
+test("Bỏ khoản đã thu: a takeaway paid while still Mới is undone, then cancelled, with its bill to void on iPOS", async ({
+	page,
+	seeded,
+	db,
+}) => {
+	const takeaway = await placeTillTakeaway(db, seeded);
+	await saveBillAs(
+		db,
+		seeded.people.staff2.id,
+		takeaway.id,
+		"001260",
+		COFFEE_M,
+	);
+	await signIn(page, seeded.people.staff);
+	await page.goto(`/#/don/${takeaway.id}`);
+	// paid at the till while still Mới
+	await page.getByTestId("open-pay").click();
+	await page.getByTestId("till-pay-given").fill(String(COFFEE_M));
+	await page.getByTestId("till-pay-submit").click();
+	await expect(page.getByTestId("till-door-paid")).toBeVisible();
+	expect(await paymentsOf(db, takeaway.id)).toEqual([
+		{ method: "cash", settled_in: "till" },
+	]);
+	// the cancellation is held while the money stands, and says why
+	await page.getByTestId("open-cancel").click();
+	await page.getByTestId("cancel-reason-store_busy").check();
+	await expect(page.getByTestId("cancel-submit")).toBeDisabled();
+	await expect(page.getByTestId("cancel-till-paid")).toHaveText(
+		"Đơn đã ghi thu 29.000đ cho bill iPOS: bấm “Bỏ khoản đã thu” trên đơn trước rồi mới hủy.",
+	);
+	await expectAccessible(page, '[data-testid="cancel-dialog"]');
+	await page
+		.getByTestId("cancel-dialog")
+		.getByRole("button", { name: "Quay lại" })
+		.click();
+	// the person who recorded it undoes it within 10 minutes, with a reason
+	await page.getByTestId("till-undo-open").click();
+	await expect(page.getByTestId("till-undo-ipos")).toHaveText(
+		"Đơn không bán thì hủy bill #001260 trên iPOS và trả lại tiền cho khách.",
+	);
+	await expectAccessible(page, '[data-testid="till-undo-dialog"]');
+	await page.getByTestId("till-undo-reason").fill("Khách đổi ý, không lấy đơn");
+	await page.getByTestId("till-undo-submit").click();
+	await expect(page.getByTestId("toast")).toHaveText(
+		"Đã bỏ khoản 29.000đ. Đơn không bán thì hủy bill #001260 trên iPOS.",
+	);
+	await expect(page.getByTestId("till-door-paid")).toHaveCount(0);
+	expect(await paymentsOf(db, takeaway.id)).toEqual([]);
+	// now it cancels, reminding to void the bill on iPOS
+	await page.getByTestId("open-cancel").click();
+	await page.getByTestId("cancel-reason-store_busy").check();
+	await expect(page.getByTestId("cancel-till-paid")).toHaveCount(0);
+	await expect(page.getByTestId("cancel-till-bill")).toHaveText(
+		"Đơn có bill iPOS #001260: hủy đơn xong, hủy bill này trên iPOS.",
+	);
+	await page.getByTestId("cancel-submit").click();
+	await expect(page.getByTestId("order-detail")).toHaveAttribute(
+		"data-order-status",
+		"cancelled",
+	);
+	await expect(page.getByTestId("till-void-reminder")).toHaveText(
+		"Đơn đã hủy: hủy bill #001260 trên iPOS.",
+	);
+	await expectAccessible(page);
+	// the nightly match finds the bill voided on iPOS: the reminder goes on its own (the board brings the change)
+	await syncedInvoice(db, seeded, "1260", COFFEE_M, "voided");
+	await matchBills(db, seeded);
+	await expect(page.getByTestId("till-void-reminder")).toHaveCount(0);
+	expect(await billRow(db, takeaway.id)).toMatchObject({
+		match_state: "matched",
+	});
 });
 
 test("the managers' list on the tablet is a table of the flagged bills with their state, totals, who typed them and the actions", async ({

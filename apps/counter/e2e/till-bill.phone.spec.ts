@@ -133,7 +133,7 @@ test("a member's delivery goes from new to delivered: made, rung up on iPOS, the
 	// Design 1: before it leaves, the lines and the bill come first, the delivery card last
 	expect(await above(bill, page.getByTestId("delivery-card"))).toBe(true);
 	await expect(page.getByTestId("till-how-to")).toHaveText(
-		"Bấm đơn này trên iPOS, chọn nguồn đơn “Mini App”, in bill rồi nhập số in trên bill.",
+		"Bấm đơn này trên iPOS, chọn nguồn đơn “Mini App”, đóng bill ngay bằng “Thu khi giao”, in bill rồi nhập số in trên bill.",
 	);
 	await expect(page.getByTestId("till-total")).toHaveValue("29.000");
 	await expect(page.getByTestId("till-member-line")).toHaveText(
@@ -246,8 +246,12 @@ test("a member's delivery goes from new to delivered: made, rung up on iPOS, the
 	await expect(page.getByTestId("till-pay-belongs")).toContainText(
 		`Tiền này thuộc bill iPOS #${BILL}`,
 	);
+	// the bill was closed on iPOS at once with "Thu khi giao": the dialog says where the cash goes, never to pay again
 	await expect(page.getByTestId("till-pay-at-shop")).toHaveText(
-		`• Về quán: đưa tiền cho thu ngân, thanh toán bill #${BILL} trên iPOS bằng tiền mặt.`,
+		"• Về quán: đưa tiền mặt cho thu ngân bỏ vào két iPOS.",
+	);
+	await expect(page.getByTestId("till-pay-closed")).toHaveText(
+		`• Bill #${BILL} đã đóng trên iPOS bằng “Thu khi giao”: không thanh toán lại trên iPOS.`,
 	);
 	await expect(page.getByTestId("till-pay-submit")).toBeDisabled();
 	await page.getByTestId("till-pay-given").fill("50000");

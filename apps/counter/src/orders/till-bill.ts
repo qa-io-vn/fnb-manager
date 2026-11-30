@@ -40,6 +40,8 @@ export type TillBillMatchState =
 	| "voided"
 	| "missing"
 	| "not_voided"
+	/** the order's stamps stand and another earn holds the same bill (a scan's capture, a phone path's earn) */
+	| "earned_elsewhere"
 	| "checked";
 
 /** The states a manager must look at ("Cần xem"). */
@@ -49,6 +51,7 @@ export const PROBLEM_STATES: readonly TillBillMatchState[] = [
 	"voided",
 	"missing",
 	"not_voided",
+	"earned_elsewhere",
 ];
 
 /** The stamps of an order of the step on the one card, the phone programme ("Thẻ tích dấu"). */
@@ -114,6 +117,8 @@ export type SaveTillBillRefusal =
 	| "note_invalid"
 	| "photo_missing"
 	| "bill_no_taken"
+	/** the order's stamps stand and another earn already holds the corrected number */
+	| "bill_earned_elsewhere"
 	| "manager_required"
 	| "conflict";
 
@@ -234,6 +239,8 @@ export interface TillBillCandidates {
 		readonly net_amount: number;
 		readonly source_name: string | null;
 		readonly linked_here: boolean;
+		/** another earn already holds this invoice (a scan's capture, a phone path's earn): one sale earns once */
+		readonly earned_elsewhere?: boolean;
 	}[];
 }
 
@@ -241,6 +248,7 @@ export interface ManagerBillAnswer {
 	readonly state: "fixed" | "checked" | "refused" | "conflict";
 	readonly refusal:
 		| "bill_no_taken"
+		| "bill_earned_elsewhere"
 		| "conflict"
 		| "already_checked"
 		| "nothing_to_check"
@@ -465,6 +473,33 @@ export const recordTillPayment = (
 		p_method: method,
 		p_amount: order.total,
 		p_expected_version: order.version,
+	});
+
+export interface VoidTillPaymentAnswer {
+	readonly state: "voided" | "refused";
+	readonly refusal:
+		| "not_voidable"
+		| "order_completed"
+		| "has_refunds"
+		| "manager_required"
+		| null;
+	readonly replayed?: boolean;
+	readonly order: Order;
+}
+
+/**
+ * "Bỏ khoản đã thu": undoes the money recorded for an order's iPOS bill (counter_void_payment, with a reason): the person
+ * who recorded it within 10 minutes, an owner or manager after that; never once the order completed. The order is
+ * unpaid again, so it may be cancelled or its delivery reported as failed; the bill itself is voided on iPOS.
+ */
+export const voidTillPayment = (
+	client: SupabaseClient,
+	payment: string,
+	reason: string,
+) =>
+	rpc<VoidTillPaymentAnswer>(client, "counter_void_payment", {
+		p_payment: payment,
+		p_reason: reason,
 	});
 
 /** Where to upload the bill photo (a fresh name each time); then storage.from(bucket).upload(path, jpeg). */

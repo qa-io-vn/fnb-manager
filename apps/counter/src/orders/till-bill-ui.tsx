@@ -31,6 +31,7 @@ import {
 	saveTillBill,
 	TILL_TEXT_MAX,
 	type TillBill,
+	voidTillPayment,
 } from "./till-bill";
 import {
 	boardChip,
@@ -41,8 +42,11 @@ import {
 	hasTillBill,
 	parseTotal,
 	signedVnd,
+	tillPaymentToUndo,
 	totalText,
 	typedBillNo,
+	undoAllowed,
+	voidOnIposReminder,
 } from "./till-bill-view";
 import { type PhotoProblem, preparePhoto, uploadBillPhoto } from "./till-photo";
 import type { Order } from "./types";
@@ -125,20 +129,224 @@ export function TillBillChip({
 	);
 }
 
-/** "Đã thu tiền mặt 75.000đ · tiền vào két iPOS": the money taken for the bill, never the app's drawer. */
-export function DoorMoneyLine({ order }: { readonly order: Order }) {
+/**
+ * "Đã thu tiền mặt 75.000đ · tiền vào két iPOS": the money taken for the bill, never the app's drawer. With onChanged,
+ * "Bỏ khoản đã thu" undoes it (counter_void_payment) for the person who recorded it within 10 minutes or an owner or
+ * manager, until the order completes; anyone else is told to ask a manager. Undone, the order may be cancelled or its
+ * delivery reported as failed (the server refuses both while the money stands).
+ */
+export function DoorMoneyLine({
+	order,
+	onChanged,
+}: {
+	readonly order: Order;
+	readonly onChanged?: (order: Order, message?: string) => void;
+}) {
 	const { t } = useI18n();
+	const { member, userId } = useMember();
+	const now = useNow(30_000);
+	const [undoing, setUndoing] = useState(false);
 	const paid = doorPayment(order);
 	if (paid === null || order.payment_status === "unpaid") return null;
+	const payment = onChanged === undefined ? null : tillPaymentToUndo(order);
+	const allowed =
+		payment === null
+			? null
+			: undoAllowed(payment, isManager(member), userId, now);
 	return (
-		<p
-			className="flex items-center gap-2 rounded-card-xl bg-positive-soft px-4 py-3 text-body font-bold"
-			data-testid="till-door-paid"
-			data-method={paid.method}
+		<div className="flex flex-col gap-2">
+			<p
+				className="flex items-center gap-2 rounded-card-xl bg-positive-soft px-4 py-3 text-body font-bold"
+				data-testid="till-door-paid"
+				data-method={paid.method}
+			>
+				{paid.method === "transfer" ? <BankIcon /> : <CashIcon />}
+				{t(`till.doorPaid.${paid.method}`, { amount: formatVnd(paid.amount) })}
+			</p>
+			{allowed === "yes" ? (
+				<button
+					type="button"
+					className={`${kitButton.secondary} self-start px-4`}
+					onClick={() => setUndoing(true)}
+					data-testid="till-undo-open"
+				>
+					<TrashIcon size={20} />
+					{t("till.undo.open")}
+				</button>
+			) : allowed === "manager" ? (
+				<p className="text-sm text-ink-muted" data-testid="till-undo-manager">
+					{t("till.undo.managerOnly")}
+				</p>
+			) : null}
+			{undoing && payment !== null && onChanged !== undefined ? (
+				<TillUndoDialog
+					order={order}
+					payment={payment}
+					onClose={() => setUndoing(false)}
+					onDone={(next, words) => {
+						setUndoing(false);
+						onChanged(next, words);
+					}}
+				/>
+			) : null}
+		</div>
+	);
+}
+
+/**
+ * "Bỏ khoản đã thu": the reason (one line, 1 to 200 characters, never a phone number), what happens to the order, and
+ * the reminder that a bill not sold is voided on iPOS; the server decides who may (manager_required) and when.
+ */
+export function TillUndoDialog({
+	order,
+	payment,
+	onClose,
+	onDone,
+}: {
+	readonly order: Order;
+	readonly payment: { readonly id: string; readonly amount: number };
+	readonly onClose: () => void;
+	readonly onDone: (order: Order, message: string) => void;
+}) {
+	const { t } = useI18n();
+	const { client } = useSession();
+	const { member } = useMember();
+	const id = useId();
+	const [reason, setReason] = useState("");
+	const [tried, setTried] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [message, setMessage] = useState<string | null>(null);
+	const input = useRef<HTMLInputElement>(null);
+	const check = checkTillText(reason, TILL_TEXT_MAX);
+	const error =
+		!check.ok && (tried || check.error !== "required")
+			? t(`till.undo.error.${check.error}`)
+			: null;
+	const amount = formatVnd(payment.amount);
+	const billNo =
+		order.till_bill?.state === "saved" ? order.till_bill.bill_no : null;
+	const submit = async () => {
+		setTried(true);
+		setMessage(null);
+		if (!check.ok) {
+			input.current?.focus();
+			return;
+		}
+		setBusy(true);
+		try {
+			const answer = await voidTillPayment(client, payment.id, check.text);
+			if (answer.state === "voided") {
+				onDone(
+					answer.order,
+					billNo === null
+						? t("till.undo.toastNoNumber", { amount })
+						: t("till.undo.toast", { amount, billNo }),
+				);
+				return;
+			}
+			setMessage(t(`till.undo.refusal.${answer.refusal ?? "failed"}`));
+		} catch (failure) {
+			setMessage(
+				failure instanceof RpcError && failure.code === "22023"
+					? t("till.undo.error.oneLine")
+					: failureWords(failure, t, "till.undo.refusal"),
+			);
+		} finally {
+			setBusy(false);
+		}
+	};
+	return (
+		<Dialog
+			title={t("till.undo.title", { order: order.display_no ?? "" })}
+			onClose={onClose}
+			closeLabel={t("common.close")}
+			busy={busy}
+			size="sm"
+			testId="till-undo-dialog"
+			footer={
+				<>
+					<button
+						type="button"
+						className={button.secondary}
+						onClick={onClose}
+						disabled={busy}
+					>
+						{t("common.back")}
+					</button>
+					<button
+						type="button"
+						className={button.destructive}
+						onClick={() => void submit()}
+						disabled={busy}
+						aria-busy={busy}
+						data-testid="till-undo-submit"
+					>
+						{t("till.undo.submit", { amount })}
+					</button>
+				</>
+			}
 		>
-			{paid.method === "transfer" ? <BankIcon /> : <CashIcon />}
-			{t(`till.doorPaid.${paid.method}`, { amount: formatVnd(paid.amount) })}
-		</p>
+			<div className="flex flex-col gap-4">
+				<p className="text-body">{t("till.undo.lead", { amount })}</p>
+				<div className="flex flex-col gap-1">
+					<label htmlFor={`${id}-reason`} className="font-bold">
+						{t("till.undo.reason")}
+					</label>
+					<input
+						id={`${id}-reason`}
+						ref={input}
+						className={`${field} ${error === null ? "" : "border-2 border-negative"}`}
+						value={reason}
+						autoComplete="off"
+						maxLength={TILL_TEXT_MAX + 40}
+						onChange={(event) => setReason(event.target.value)}
+						onKeyDown={(event) => {
+							if (event.key === "Enter") {
+								event.preventDefault();
+								void submit();
+							}
+						}}
+						aria-invalid={error !== null}
+						aria-describedby={
+							error === null
+								? `${id}-reason-hint`
+								: `${id}-reason-hint ${id}-reason-error`
+						}
+						data-testid="till-undo-reason"
+						data-autofocus
+					/>
+					<p id={`${id}-reason-hint`} className="text-sm text-ink-muted">
+						{t("till.undo.reasonHint")}
+					</p>
+					{error === null ? null : (
+						<p
+							id={`${id}-reason-error`}
+							className="flex items-start gap-1 text-sm font-bold text-negative"
+							data-testid="till-undo-error"
+						>
+							<AlertIcon size={16} />
+							<span>{error}</span>
+						</p>
+					)}
+				</div>
+				<p
+					className="rounded-card-xl bg-warning-soft px-4 py-3 text-body break-words"
+					data-testid="till-undo-ipos"
+				>
+					{billNo === null
+						? t("till.undo.iposNoNumber")
+						: t("till.undo.ipos", { billNo })}
+				</p>
+				<p className="text-sm text-ink-muted">
+					{t("till.undo.audit", { name: member.display_name })}
+				</p>
+				{message === null ? null : (
+					<PlainNote tone="negative" testId="till-undo-message">
+						{message}
+					</PlainNote>
+				)}
+			</div>
+		</Dialog>
 	);
 }
 
@@ -192,6 +400,7 @@ export function TillBillCard({
 				manager={manager}
 				now={now}
 				onEdit={() => setEditing(true)}
+				onChanged={onChanged}
 			/>
 		);
 	return (
@@ -215,6 +424,7 @@ function SavedBill({
 	manager,
 	now,
 	onEdit,
+	onChanged,
 }: {
 	readonly order: Order;
 	readonly bill: TillBill;
@@ -222,6 +432,7 @@ function SavedBill({
 	readonly manager: boolean;
 	readonly now: number;
 	readonly onEdit: () => void;
+	readonly onChanged: (order: Order, message?: string) => void;
 }) {
 	const { t } = useI18n();
 	const id = useId();
@@ -229,6 +440,8 @@ function SavedBill({
 	const inWindow = now < Date.parse(bill.editable_until);
 	const unsold =
 		order.status === "cancelled" || order.status === "delivery_failed";
+	// an order that ended unsold: its bill is still a sale on iPOS until someone voids it there
+	const reminder = voidOnIposReminder(order);
 	const who = [
 		bill.captured_at === null
 			? null
@@ -290,7 +503,21 @@ function SavedBill({
 					})}
 				</p>
 			)}
-			<DoorMoneyLine order={order} />
+			{reminder === null ? null : (
+				<p
+					className="flex items-start gap-2 rounded-card-xl bg-warning-soft px-4 py-3 text-body font-bold break-words"
+					data-testid="till-void-reminder"
+					data-kind={reminder.kind}
+				>
+					<AlertIcon />
+					<span>
+						{t(`till.voidReminder.${reminder.kind}`, {
+							billNo: reminder.billNo,
+						})}
+					</span>
+				</p>
+			)}
+			<DoorMoneyLine order={order} onChanged={onChanged} />
 			{unsold ? null : <StampsLine bill={bill} />}
 			{unsold ? null : (
 				<div className="flex flex-wrap items-center gap-3">
@@ -522,7 +749,7 @@ function BillForm({
 			if (refusal === "reason_required") refs.reason.current?.focus();
 			if (refusal === "note_required" || refusal === "note_invalid")
 				refs.note.current?.focus();
-			setMessage(t(`till.refusal.${refusal}`));
+			setMessage(t(`till.refusal.${refusal}`, { billNo: check.billNo }));
 		} catch (error) {
 			setMessage(failureWords(error, t, "till.refusal"));
 		} finally {
@@ -577,6 +804,8 @@ function BillForm({
 			<p className="text-body" data-testid="till-how-to">
 				{withBold(t, "till.howTo", "source", t("till.source"))}
 			</p>
+			{/* money taken before the number is typed (a takeaway paid at the counter while still Mới) */}
+			<DoorMoneyLine order={order} onChanged={onSaved} />
 			<div className="grid gap-4 sm:grid-cols-2">
 				<div className="flex flex-col gap-1">
 					<label htmlFor={`${id}-billNo`} className="font-bold">

@@ -283,10 +283,11 @@ select tenant_b, account_b, 'SM121-G', 'SM121-OPT' from fx;
 insert into public.item_option_group_targets (tenant_id, pos_account_id, group_external_id, item_external_id)
 select tenant_a, account_a, 'SM121-G', 'SM121-ITEM' from fx union all
 select tenant_b, account_b, 'SM121-G', 'SM121-ITEM' from fx;
-insert into public.store_ordering_settings (store_id, tenant_id, till_mode, ordering_enabled)
-select store_a1, tenant_a, 'native', true from fx union all
-select store_a2, tenant_a, 'ipos', false from fx union all
-select store_b1, tenant_b, 'native', true from fx;
+-- store A2's till is iPOS with the bill step (ADR-079): an app order of an iPOS store exists only under the step
+insert into public.store_ordering_settings (store_id, tenant_id, till_mode, ordering_enabled, till_bill)
+select store_a1, tenant_a, 'native', true, 'off' from fx union all
+select store_a2, tenant_a, 'ipos', false, 'required' from fx union all
+select store_b1, tenant_b, 'native', true, 'off' from fx;
 insert into public.delivery_zones (tenant_id, store_id, name, area_names, fee) select tenant_a, store_a1, 'Vùng A1', array['Phường Một'], 15000 from fx union all
 select tenant_a, store_a2, 'Vùng A2', array['Phường Hai'], 15000 from fx union all
 select tenant_b, store_b1, 'Vùng B1', array['Phường Ba'], 15000 from fx;

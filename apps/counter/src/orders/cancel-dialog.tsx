@@ -6,7 +6,7 @@ import { RpcError } from "../lib/rpc";
 import { isManager, useMember, useSession } from "../lib/session";
 import { useShift } from "../shift/shift-context";
 import { Dialog } from "../ui/dialog";
-import { LockIcon, TrashIcon } from "../ui/icons";
+import { AlertIcon, LockIcon, TrashIcon } from "../ui/icons";
 import { button, field, PlainNote } from "../ui/kit";
 import {
 	act,
@@ -18,12 +18,15 @@ import {
 	refundMethod,
 	refundOffer,
 } from "./api";
+import { hasTillBill, tillPaymentToUndo } from "./till-bill-view";
 import type { Order } from "./types";
 
 /**
  * Q03: cancel an order before it is made, with a reason; when it was paid at the counter, the whole amount goes back
  * in the same step (staff settle the due refund in full; a part is for managers, after completion). Every step is
- * written to the order's log with who, when, why and how much.
+ * written to the order's log with who, when, why and how much. An order of the iPOS bill step (ADR-079) holds no app
+ * money to hand back: money recorded for its bill is undone first ("Bỏ khoản đã thu" on the order; the server refuses
+ * the cancellation until then), and a bill already saved is voided on iPOS, which the dialog reminds of.
  */
 export function CancelDialog({
 	order,
@@ -43,7 +46,12 @@ export function CancelDialog({
 	const [text, setText] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
-	const due = refundable(order);
+	// the iPOS bill step: its money is iPOS's (undone, never refunded here), and a saved bill is voided on iPOS
+	const till = hasTillBill(order);
+	const due = till ? 0 : refundable(order);
+	const tillPaid = till ? tillPaymentToUndo(order) : null;
+	const tillBillNo =
+		till && order.till_bill?.state === "saved" ? order.till_bill.bill_no : null;
 	const code = reason === null ? null : cancelReasonCode(reason, text);
 	const submit = async () => {
 		if (code === null || reason === null) return;
@@ -123,7 +131,10 @@ export function CancelDialog({
 					<button
 						type="button"
 						className={button.destructive}
-						disabled={code === null || busy}
+						disabled={code === null || busy || tillPaid !== null}
+						aria-describedby={
+							tillPaid === null ? undefined : "cancel-till-paid"
+						}
 						onClick={() => void submit()}
 						data-testid="cancel-submit"
 					>
@@ -194,6 +205,26 @@ export function CancelDialog({
 						</p>
 					</section>
 				) : null}
+				{tillPaid === null ? null : (
+					<p
+						id="cancel-till-paid"
+						className="flex items-start gap-2 rounded-card-xl bg-warning-soft px-4 py-3 text-body font-bold"
+						data-testid="cancel-till-paid"
+					>
+						<AlertIcon />
+						<span>
+							{t("cancel.tillPaid", { amount: formatVnd(tillPaid.amount) })}
+						</span>
+					</p>
+				)}
+				{tillBillNo === null ? null : (
+					<p
+						className="rounded-card-xl bg-warning-soft px-4 py-3 text-body"
+						data-testid="cancel-till-bill"
+					>
+						{t("cancel.tillBill", { billNo: tillBillNo })}
+					</p>
+				)}
 				<p className="text-sm text-ink-muted">
 					{t("cancel.audit", { name: member.display_name })}
 				</p>

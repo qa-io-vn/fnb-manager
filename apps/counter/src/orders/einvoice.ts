@@ -81,6 +81,8 @@ export const PILL_TONE: Readonly<
 	// nothing to show: e-invoicing is off at the store, or the order holds nothing to invoice
 	off: null,
 	none: null,
+	// an order of the iPOS bill step (ADR-079): the shop's iPOS till issues its e-invoice; its card is not shown
+	till: null,
 };
 
 /**

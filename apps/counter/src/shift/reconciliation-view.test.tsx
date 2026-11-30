@@ -233,6 +233,29 @@ describe("the breakdown (EP of the answer)", () => {
 		);
 	});
 
+	it("lists the money taken for iPOS bills outside the drawer, not in its expected cash (review fix 7)", async () => {
+		state.answers = [
+			ok(
+				reconciliation({
+					not_in_drawer: {
+						...reconciliation().not_in_drawer,
+						till: { count: 2, total: 58_000 },
+					},
+				}),
+			),
+		];
+		wrap(<ReconciliationPanel shift={shift()} userId={null} />);
+		await screen.findByTestId("reconciliation-view");
+		const till = screen.getByTestId("recon-till");
+		expect(till).toHaveTextContent(
+			"Thu cho bill iPOS (không vào két) · 2 đơn58.000đ",
+		);
+		expect(screen.getByTestId("recon-outside")).toContainElement(till);
+		expect(screen.getByTestId("recon-expected")).toHaveTextContent(
+			"3.333.000đ",
+		);
+	});
+
 	it("words a matched drawer", async () => {
 		state.answers = [
 			ok(
