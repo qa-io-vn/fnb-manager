@@ -1022,7 +1022,7 @@ The address and phone stay visible on the counter while the order is open and fo
 
 ## Hết hôm nay (Sold out today, in the counter app)
 
-In the counter app, **Món** lists the store's items with one button each. **Hết hôm nay** takes an item off sale for the rest of the business day: the customer app hides it within a few seconds, and it is on sale again by itself when the next business day starts; the item then reads "Hết hôm nay · sáng mai tự bán lại". **Bán lại** puts it back on sale at once. An item the store does not offer at all reads "Quán không bán món này" and has no button. Anyone on the store's staff can use them.
+In the counter app, **Món** lists the store's items with one button each. **Hết hôm nay** takes an item off sale for the rest of the business day: the customer app hides it within a few seconds, and it is on sale again by itself when the next business day starts; the item then reads "Hết hôm nay · sáng mai tự bán lại". An item taken off sale until another time (set outside the counter) reads "Tạm hết đến" and that time instead. **Bán lại** puts it back on sale at once. An item the store does not offer at all reads "Quán không bán món này" and has no button. Anyone on the store's staff can use them.
 
 ## What is coming next
 

@@ -243,6 +243,7 @@
 	"offline.bodyCart": "Your basket is kept. Check Wi‑Fi or mobile data and try again.",
 	"offline.body": "Check Wi‑Fi or mobile data and try again.",
 	"offline.wifiTitle": "The shop's Wi-Fi",
+	"offline.wifiTitleStore": "The Wi-Fi of {store}",
 	"offline.wifi": "Name: {ssid} · Password: {password}",
 	"offline.wifiOpen": "Name: {ssid} · No password needed",
 	"offline.wifiCopy": "Copy the password",

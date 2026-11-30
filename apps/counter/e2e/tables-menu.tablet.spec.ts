@@ -18,8 +18,10 @@ import {
 
 // counter:e2e/tables-menu (S05, the plan's notifications; acceptance criterion 2): a customer's "Gọi nhân viên" turns
 // the table red with words and rings, "Tới ngay" answers it with who and when; an item switched sold out at the
-// counter is gone from the customer app's menu poll within 5 seconds and back when switched on; pausing app orders
-// refuses new ones; staff may not pause beyond an hour.
+// counter is gone from the customer app's menu poll within 5 seconds and back when switched on; an item sold out
+// through the API until a time earlier than the business day's end reads "Tạm hết đến {time}", never "sáng mai" (a
+// boundary of soldOutState against the real counter_menu); pausing app orders refuses new ones; staff may not pause
+// beyond an hour.
 
 test.beforeEach(async ({ db, seeded }) => {
 	await clearQueue(db, seeded);
@@ -107,6 +109,35 @@ test("criterion 2: an item switched sold out disappears from the customer app wi
 		})
 		.not.toContain(seeded.items.tea);
 	await expect(row.getByTestId("sold-out-action")).toHaveText("Hết hôm nay");
+});
+
+test("an item sold out through the API until earlier than the day's end reads 'Tạm hết đến {time}', never 'sáng mai'", async ({
+	page,
+	seeded,
+	db,
+}) => {
+	// halfway between now and the end of the store's business day: a time counter_set_sold_out takes (later than now,
+	// within 7 days) that is not the day's end, as a manager may send it through the API
+	const [bounds] = await db<{ until: string; clock: string }[]>`
+		with t as (
+			select now() + (app.store_business_day_end(${seeded.storeA}::uuid, now()) - now()) / 2 as until
+		)
+		select until::text, to_char(until at time zone 'Asia/Ho_Chi_Minh', 'HH24:MI') as clock from t`;
+	if (bounds === undefined) throw new Error("no business day end");
+	await asMember(
+		db,
+		seeded.people.manager.id,
+		(tx) =>
+			tx`select app.counter_set_sold_out(${seeded.storeA}::uuid, ${seeded.items.tea}::uuid, true, ${bounds.until}::timestamptz)`,
+	);
+	await signIn(page, seeded.people.staff);
+	await nav(page, "menu").click();
+	const row = page.locator('[data-testid="menu-row"][data-item="Trà đào"]');
+	await expect(row).toHaveAttribute("data-state", "until");
+	await expect(row).toContainText(`Tạm hết đến ${bounds.clock}`);
+	await expect(row).not.toContainText("sáng mai");
+	await expect(row.getByTestId("sold-out-today")).toHaveCount(0);
+	await expect(row.getByTestId("sold-out-action")).toHaveText("Bán lại");
 });
 
 test("pausing app orders refuses new ones until the counter resumes", async ({

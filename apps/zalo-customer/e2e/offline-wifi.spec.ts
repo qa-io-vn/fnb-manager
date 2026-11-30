@@ -5,9 +5,13 @@
 //   (C12, C07) is the offline state with the shop's Wi-Fi and its copy action, no banner → back online, the screen
 //   reads its data;
 // - equivalence partitions of the store's Wi-Fi: with a password, none published (no card offline);
+// - decision table of the card's title, the row this build can reach: the app's store known (the home named it) and the
+//   kept entry its own, "Wi-Fi quán" without a store's name (data-named false). The rows of an unknown store ("Wi-Fi
+//   quán {store}", its own entry or another store's) need an entry kept before the page loads, which the mock's
+//   in-memory Native Storage cannot hold across a load: unit/wifi-memory and component/offline-wifi cover them;
 // - error guessing: the app opened offline with nothing kept: C01 is the offline state, no card, no banner;
-// - security: only the store's code, the network and its password are kept on the phone; the password reaches the
-//   clipboard only through the button.
+// - security: only the store's code and name, the network and its password are kept on the phone; the password
+//   reaches the clipboard only through the button.
 // Every frame goes through the screen checks (axe contrast, 44 px targets, text from 12 px). The screens for the review
 // are written to C13_SHOTS_DIR when it is set.
 import {
@@ -90,7 +94,9 @@ test("C13: the home keeps the shop's Wi-Fi; offline, Thông báo never read is C
 	const inbox = page.getByTestId("inbox");
 	await expect(inbox).toHaveAttribute("data-offline", "true");
 	const card = inbox.getByTestId("offline-wifi");
-	await expect(card).toContainText("Wi-Fi quán");
+	// the app's store is known and the entry is its own: the card as designed, no store's name in the title
+	await expect(card).toHaveAttribute("data-named", "false");
+	await expect(card.getByTestId("offline-wifi-title")).toHaveText("Wi-Fi quán");
 	await expect(card.getByTestId("offline-wifi-line")).toHaveText(
 		`Tên: ${WIFI.name} · Mật khẩu: ${WIFI.password}`,
 	);

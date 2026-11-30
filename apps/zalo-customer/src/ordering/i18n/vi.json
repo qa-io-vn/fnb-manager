@@ -243,6 +243,7 @@
 	"offline.bodyCart": "Giỏ hàng của bạn vẫn được giữ. Kiểm tra Wi‑Fi hoặc dữ liệu di động rồi thử lại.",
 	"offline.body": "Kiểm tra Wi‑Fi hoặc dữ liệu di động rồi thử lại.",
 	"offline.wifiTitle": "Wi-Fi quán",
+	"offline.wifiTitleStore": "Wi-Fi quán {store}",
 	"offline.wifi": "Tên: {ssid} · Mật khẩu: {password}",
 	"offline.wifiOpen": "Tên: {ssid} · Không cần mật khẩu",
 	"offline.wifiCopy": "Sao chép mật khẩu",

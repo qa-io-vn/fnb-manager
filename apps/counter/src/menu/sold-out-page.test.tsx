@@ -10,7 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { catalogs } from "../i18n/catalog";
-import { soldOutState } from "./menu-api";
+import { DAY_END_TOLERANCE_MS, soldOutState } from "./menu-api";
 import { SoldOutPage } from "./sold-out-page";
 
 // counter:component/sold-out-page (the Món tab's wording of the design for the owner's approval of 2026-11-30, screen
@@ -18,8 +18,9 @@ import { SoldOutPage } from "./sold-out-page";
 // client.rpc:
 // - equivalence partitions of an item: on sale, sold out for the rest of the business day, sold out until a later time,
 //   not offered at the store; each with its line and its action ("Hết hôm nay", "Bán lại", none);
-// - boundary values of soldOutState: sold out until one millisecond before, exactly at and one after the day's end; an
-//   unreadable time;
+// - boundary values of soldOutState: "Hết hôm nay" only for the day's end itself (within a second either side: 999 ms
+//   is today, 1 s is not), an hour before it or 14:00 of the same day "Tạm hết đến {time}" (an earlier time set
+//   through the API must not promise "sáng mai"), days later; an unreadable time;
 // - state transitions: "Hết hôm nay" sends sold out (true), the toast says the app hides it, the menu is read again and
 //   the row shows "Bán lại"; "Bán lại" sends false; a double tap while it runs sends once; a failure says so in words;
 // - accessibility: each action is a button named by its words and the item ("Hết hôm nay: Trà đào": the visible words
@@ -185,13 +186,30 @@ describe("soldOutState: partitions and boundaries", () => {
 			"available",
 		],
 		["not offered", { available: false, sold_out_until: null }, "not_offered"],
-		["one ms before the day ends", at("2026-11-29T16:59:59.999Z"), "today"],
+		// "today" is the day's end itself (what counter_set_sold_out writes by default), give or take a rounding of
+		// the fraction of a second (DAY_END_TOLERANCE_MS); any other time is shown as its time
 		["exactly when the day ends", at("2026-11-29T17:00:00.000Z"), "today"],
-		["one ms after the day ends", at("2026-11-29T17:00:00.001Z"), "until"],
+		[
+			"the day's end as the server writes it",
+			at("2026-11-29T17:00:00.000000+00:00"),
+			"today",
+		],
+		["one ms before the day ends", at("2026-11-29T16:59:59.999Z"), "today"],
+		["999 ms before the day ends", at("2026-11-29T16:59:59.001Z"), "today"],
+		["one second before the day ends", at("2026-11-29T16:59:59.000Z"), "until"],
+		["one hour before the day ends", at("2026-11-29T16:00:00.000Z"), "until"],
+		["14:00 of the same day", at("2026-11-29T14:00:00+07:00"), "until"],
+		["one ms after the day ends", at("2026-11-29T17:00:00.001Z"), "today"],
+		["999 ms after the day ends", at("2026-11-29T17:00:00.999Z"), "today"],
+		["one second after the day ends", at("2026-11-29T17:00:01.000Z"), "until"],
 		["days later", at("2026-12-05T08:00:00+07:00"), "until"],
 		["an unreadable time", at("soon"), "until"],
 	] as const)("%s", (_label, value, expected) => {
 		expect(soldOutState(value, DAY_ENDS)).toBe(expected);
+	});
+
+	it("the tolerance is under a second", () => {
+		expect(DAY_END_TOLERANCE_MS).toBe(1000);
 	});
 
 	it("an unreadable day end never reads as today", () => {
@@ -232,6 +250,33 @@ describe("the Món tab's sold-out actions", () => {
 		// the old switch and its words are gone
 		expect(screen.queryByRole("switch")).toBeNull();
 		expect(screen.queryByText("Còn", { exact: true })).toBeNull();
+	});
+
+	it("an item sold out until 14:00 of the same day (set through the API) reads 'Tạm hết đến 14:00', never 'sáng mai'", async () => {
+		state.menu = menuOf([
+			item("Trà gừng", {
+				available: false,
+				sold_out_until: "2026-11-29T14:00:00+07:00",
+			}),
+			item("Trà quế", {
+				available: false,
+				sold_out_until: "2026-11-29T23:00:00+07:00",
+			}),
+		]);
+		wrap();
+		for (const [name, time] of [
+			["Trà gừng", "14:00"],
+			["Trà quế", "23:00"],
+		] as const) {
+			const earlier = await row(name);
+			expect(earlier.getAttribute("data-state")).toBe("until");
+			expect(earlier).toHaveTextContent(`Tạm hết đến ${time}`);
+			expect(earlier).not.toHaveTextContent("sáng mai");
+			expect(within(earlier).queryByTestId("sold-out-today")).toBeNull();
+			expect(
+				within(earlier).getByRole("button", { name: `Bán lại: ${name}` }),
+			).toBeInTheDocument();
+		}
 	});
 
 	it("says what the action does, with its word in bold", async () => {

@@ -20,7 +20,7 @@ import {
 	WifiIcon,
 	WifiOffIcon,
 } from "./parts";
-import { type CachedWifi, wifiFor } from "./wifi-memory";
+import { type OfflineWifi, wifiFor } from "./wifi-memory";
 
 // The states the ordering screens share: the shop closed (C15), offline without anything to show (C16), the table
 // context and its problems, and the scan of a table's code.
@@ -135,20 +135,29 @@ export function OrderingHeld({
 	);
 }
 
-/** C16's Wi-Fi card: the shop's network kept from the last time the app was online, with its password to copy. */
-function WifiCard({ wifi }: { readonly wifi: CachedWifi }) {
+/**
+ * C16's Wi-Fi card: the shop's network kept from the last time the app was online, with its password to copy. It is
+ * "Wi-Fi quán" for the store the app orders from, and names the store ("Wi-Fi quán {store}") when the app does not know
+ * its store yet, so a network kept from another store's visit is never shown as this one's.
+ */
+function WifiCard({ wifi }: { readonly wifi: OfflineWifi }) {
 	const { t } = useI18n();
 	return (
 		<div
 			className="flex w-full flex-col gap-2 rounded-card-2xl bg-surface-raised px-4 py-3 text-left shadow-card"
 			data-testid="offline-wifi"
 			data-open={wifi.password === null}
+			data-named={wifi.named}
 		>
 			<p className="flex items-center gap-2 text-[15px] font-bold text-ink">
 				<span aria-hidden="true" className="text-highlight">
 					<WifiIcon />
 				</span>
-				{t("offline.wifiTitle")}
+				<span className="min-w-0 break-words" data-testid="offline-wifi-title">
+					{wifi.named
+						? t("offline.wifiTitleStore", { store: wifi.storeName })
+						: t("offline.wifiTitle")}
+				</span>
 			</p>
 			<p
 				className="text-[13px] text-ink break-all whitespace-pre-wrap"
@@ -176,7 +185,7 @@ export function OfflineState({
 }: {
 	readonly hasCart: boolean;
 	readonly onRetry: () => void;
-	readonly wifi?: CachedWifi | null;
+	readonly wifi?: OfflineWifi | null;
 }) {
 	const { t } = useI18n();
 	useOfflineScreen();
@@ -211,7 +220,7 @@ export function OfflineState({
 
 /**
  * C16 on a screen of the ordering build: the offline state with the basket's words and the Wi-Fi kept for the store the
- * app orders from. "Thử lại" signs in again when the sign-in itself failed, else reads the screen again (onRetry).
+ * app orders from (named with its store while the app does not know its own). "Thử lại" signs in again when the sign-in itself failed, else reads the screen again (onRetry).
  */
 export function OrderingOfflineState({
 	onRetry,

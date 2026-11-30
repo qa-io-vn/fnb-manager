@@ -21,9 +21,14 @@ import { cachedWifi, WIFI_MEMORY_KEY } from "./wifi-memory";
 //   content);
 // - decision table per screen (C01, C07, C12, C14) x read before or not, offline: the offline state or the screen with
 //   the banner; the banner and the offline state never together;
-// - error guessing: the app opened offline with nothing kept (no card), with an entry from an earlier visit (the card),
-//   with another store's entry (no card: never another store's Wi-Fi), with a malformed entry (no card, no crash);
-// - security: the password is drawn as text and copied only by the button; nothing but the store's Wi-Fi is kept.
+// - decision table of the card's title: the app's store known and the same as the kept entry's ("Wi-Fi quán"), unknown
+//   (opened offline without a link: "Wi-Fi quán {store}" with the kept entry's store, its own or another's);
+// - error guessing: the app opened offline with nothing kept (no card), with an entry from an earlier visit (the card,
+//   named with its store), with another store's entry at a table of mau-1 (no card: never another store's Wi-Fi as
+//   this one's), with another store's entry and no link (the card named with that store, never unnamed), with a
+//   malformed entry or one written before the store's name was kept (no card, no crash);
+// - security: the password and the store's name are drawn as text and the password copied only by the button; nothing
+//   but the store's code and name and its Wi-Fi is kept.
 
 function goOnline(online: boolean): void {
 	Object.defineProperty(window.navigator, "onLine", {
@@ -37,8 +42,17 @@ function goOnline(online: boolean): void {
 
 const KEPT = JSON.stringify({
 	store: "mau-1",
+	storeName: "Cửa hàng Mẫu 1",
 	name: DEMO_WIFI.name,
 	password: DEMO_WIFI.password,
+});
+
+/** mau-2's Wi-Fi, kept from an earlier visit through one of its tables. */
+const KEPT_OTHER = JSON.stringify({
+	store: "mau-2",
+	storeName: "Cửa hàng Mẫu 2",
+	name: "Mang-Khac",
+	password: "khac12345",
 });
 
 afterEach(() => {
@@ -58,13 +72,14 @@ describe("online: the home keeps the store's Wi-Fi", () => {
 		await waitFor(() =>
 			expect(cachedWifi()).toEqual({
 				store: "mau-1",
+				storeName: "Cửa hàng Mẫu 1",
 				name: DEMO_WIFI.name,
 				password: DEMO_WIFI.password,
 			}),
 		);
 		expect(
 			Object.keys(JSON.parse(nativeStorage.getItem(WIFI_MEMORY_KEY))).sort(),
-		).toEqual(["name", "password", "store"]);
+		).toEqual(["name", "password", "store", "storeName"]);
 	});
 
 	it("forgets an earlier entry when the store publishes no Wi-Fi", async () => {
@@ -95,7 +110,11 @@ describe("offline after the home was read", () => {
 			"Mất kết nối mạng",
 		);
 		const card = within(state).getByTestId("offline-wifi");
-		expect(card).toHaveTextContent("Wi-Fi quán");
+		// the app knows its store (the home named it) and the entry is that store's: the card as designed
+		expect(card).toHaveAttribute("data-named", "false");
+		expect(within(card).getByTestId("offline-wifi-title").textContent).toBe(
+			"Wi-Fi quán",
+		);
 		expect(within(card).getByTestId("offline-wifi-line")).toHaveTextContent(
 			`Tên: ${DEMO_WIFI.name} · Mật khẩu: ${DEMO_WIFI.password}`,
 		);
@@ -216,12 +235,46 @@ describe("opened offline", () => {
 		expect(screen.queryByTestId("offline")).toBeNull();
 	});
 
-	it("C01 with the Wi-Fi kept from an earlier visit: the card", async () => {
+	it("C01 with the Wi-Fi kept from an earlier visit: the card, named with its store (the app's store is not known)", async () => {
 		openOffline({ storage: { [WIFI_MEMORY_KEY]: KEPT } });
 		const state = await screen.findByTestId("offline-screen");
+		const card = within(state).getByTestId("offline-wifi");
+		expect(card).toHaveAttribute("data-named", "true");
+		expect(within(card).getByTestId("offline-wifi-title").textContent).toBe(
+			"Wi-Fi quán Cửa hàng Mẫu 1",
+		);
 		expect(within(state).getByTestId("offline-wifi-line")).toHaveTextContent(
 			`Tên: ${DEMO_WIFI.name} · Mật khẩu: ${DEMO_WIFI.password}`,
 		);
+	});
+
+	it("C01 with another store's Wi-Fi kept (a visit through its table) and no link: the card names that store", async () => {
+		openOffline({ storage: { [WIFI_MEMORY_KEY]: KEPT_OTHER } });
+		const state = await screen.findByTestId("offline-screen");
+		const card = within(state).getByTestId("offline-wifi");
+		expect(within(card).getByTestId("offline-wifi-title").textContent).toBe(
+			"Wi-Fi quán Cửa hàng Mẫu 2",
+		);
+		expect(within(card).getByTestId("offline-wifi-line")).toHaveTextContent(
+			"Tên: Mang-Khac · Mật khẩu: khac12345",
+		);
+		// never the unnamed title, which would read as the store the app orders from
+		expect(within(state).queryByText("Wi-Fi quán", { exact: true })).toBeNull();
+	});
+
+	it("an entry written before the store's name was kept: no card, no crash", async () => {
+		openOffline({
+			storage: {
+				[WIFI_MEMORY_KEY]: JSON.stringify({
+					store: "mau-2",
+					name: "Mang-Khac",
+					password: "khac12345",
+				}),
+			},
+		});
+		const state = await screen.findByTestId("offline-screen");
+		expect(within(state).queryByTestId("offline-wifi")).toBeNull();
+		expect(document.body).not.toHaveTextContent("khac12345");
 	});
 
 	it("C14 with the Wi-Fi kept: the offline state with the card, never the spinner", async () => {
@@ -238,13 +291,7 @@ describe("opened offline", () => {
 	it("another store's Wi-Fi is never shown: a table of mau-1 with mau-2's entry kept", async () => {
 		openOffline({
 			search: "?store=mau-1&src=table&t=demo-table-12&route=/thong-bao",
-			storage: {
-				[WIFI_MEMORY_KEY]: JSON.stringify({
-					store: "mau-2",
-					name: "Mang-Khac",
-					password: "khac12345",
-				}),
-			},
+			storage: { [WIFI_MEMORY_KEY]: KEPT_OTHER },
 		});
 		const state = await screen.findByTestId("offline-screen");
 		expect(within(state).queryByTestId("offline-wifi")).toBeNull();
@@ -255,21 +302,35 @@ describe("opened offline", () => {
 		["text that is not JSON", "{not json"],
 		[
 			"a name too long for the database",
-			JSON.stringify({ store: "mau-1", name: "x".repeat(65), password: null }),
+			JSON.stringify({
+				store: "mau-1",
+				storeName: "Cửa hàng Mẫu 1",
+				name: "x".repeat(65),
+				password: null,
+			}),
 		],
 		[
 			"markup in the name",
-			JSON.stringify({ store: "mau-1", name: "<b>Mang</b>", password: "p" }),
+			JSON.stringify({
+				store: "mau-1",
+				storeName: "<i>Mẫu</i>",
+				name: "<b>Mang</b>",
+				password: "p",
+			}),
 		],
 	])("an entry of %s: no crash", async (label, value) => {
 		openOffline({ storage: { [WIFI_MEMORY_KEY]: value } });
 		const state = await screen.findByTestId("offline-screen");
 		if (label === "markup in the name") {
-			// kept (the database allows it) and drawn as text, never as markup
+			// kept (the database allows it) and drawn as text, never as markup, the store's name too
 			expect(within(state).getByTestId("offline-wifi-line")).toHaveTextContent(
 				"Tên: <b>Mang</b>",
 			);
+			expect(within(state).getByTestId("offline-wifi-title")).toHaveTextContent(
+				"Wi-Fi quán <i>Mẫu</i>",
+			);
 			expect(state.querySelector("b")).toBeNull();
+			expect(state.querySelector("i")).toBeNull();
 		} else {
 			expect(within(state).queryByTestId("offline-wifi")).toBeNull();
 		}
