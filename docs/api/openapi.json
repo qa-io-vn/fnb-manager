@@ -8085,7 +8085,7 @@
 					"type": "integer"
 				},
 				"voucher_id": {
-					"description": "the voucher (C13) the order used, set at placement; at most one order that is not cancelled per voucher (orders_voucher_key); null after the customer's login and its vouchers are deleted\n\nNote:\nThis is a Foreign Key to `offer_vouchers.id`.<fk table='offer_vouchers' column='id'/>",
+					"description": "the voucher (C13) the order used, set at placement; at most one order that is neither cancelled nor a failed delivery per voucher (orders_voucher_key); null after the customer's login and its vouchers are deleted\n\nNote:\nThis is a Foreign Key to `offer_vouchers.id`.<fk table='offer_vouchers' column='id'/>",
 					"format": "uuid",
 					"type": "string"
 				}
@@ -21453,7 +21453,7 @@
 			"type": "string"
 		},
 		"rowFilter.orders.voucher_id": {
-			"description": "the voucher (C13) the order used, set at placement; at most one order that is not cancelled per voucher (orders_voucher_key); null after the customer's login and its vouchers are deleted",
+			"description": "the voucher (C13) the order used, set at placement; at most one order that is neither cancelled nor a failed delivery per voucher (orders_voucher_key); null after the customer's login and its vouchers are deleted",
 			"in": "query",
 			"name": "voucher_id",
 			"required": false,
