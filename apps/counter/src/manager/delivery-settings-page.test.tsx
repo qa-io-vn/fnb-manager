@@ -17,7 +17,8 @@ import { DeliverySettingsPage } from "./delivery-settings-page";
 // - use case: the switch "Nhận đơn giao hàng" writes the store's order types; a zone is added (the exact row sent:
 //   the tenant, the store, the trimmed name and areas, the fee, never-free as null, the minimum, the minutes, active,
 //   its place), edited, switched off and on;
-// - decision table of the warning: on without an active zone → "Khách chưa thấy giao hàng: thêm hoặc bật một khu vực";
+// - decision table of the warnings: on without an active zone → "Khách chưa thấy giao hàng: thêm hoặc bật một khu vực";
+//   on without the counter among the store's ways to pay → "Khách chưa đặt được đơn giao hàng…"; both; none while off;
 // - the owner's wording in the list: a fee of 0 is "Miễn phí giao" with no "Miễn phí giao từ"; a minimum of 0 none;
 // - boundary values in the form: the name of 61 and the fee of 1.5 and 4 minutes refused under their fields, the first
 //   focused, nothing sent, a refusal gone once its field changes; a name an active zone holds refused before the server's 23505;
@@ -45,6 +46,7 @@ type Op = readonly [string, ...unknown[]];
 
 const db = vi.hoisted(() => ({
 	orderTypes: null as string[] | null,
+	paymentMethods: ["counter"] as string[],
 	zones: [] as Zone[],
 	writes: [] as { table: string; ops: Op[] }[],
 	/** the next write's answer instead of the fake table's: an error, or no row (RLS) */
@@ -69,7 +71,10 @@ function answer(table: string, ops: Op[]): { data: unknown; error: unknown } {
 			return { data: [{ order_types: db.orderTypes }], error: null };
 		}
 		return {
-			data: db.orderTypes === null ? null : { order_types: db.orderTypes },
+			data:
+				db.orderTypes === null
+					? null
+					: { order_types: db.orderTypes, payment_methods: db.paymentMethods },
 			error: null,
 		};
 	}
@@ -174,6 +179,7 @@ function rows(): HTMLElement[] {
 
 beforeEach(() => {
 	db.orderTypes = ["table", "takeaway", "delivery"];
+	db.paymentMethods = ["counter"];
 	db.zones = [];
 	db.writes = [];
 	db.fail = null;
@@ -244,6 +250,30 @@ describe("Quản lý → Giao hàng", () => {
 		expect(screen.getByTestId("delivery-switch-state")).toHaveTextContent(
 			"Chưa nhận đơn giao hàng.",
 		);
+	});
+
+	it("warns that customers cannot order deliveries while the store does not take payment at the counter, beside the zone warning", async () => {
+		db.paymentMethods = ["vietqr"];
+		db.zones = [zone()];
+		await open();
+		expect(screen.getByTestId("delivery-no-counter-payment")).toHaveTextContent(
+			"Khách chưa đặt được đơn giao hàng: cửa hàng chưa nhận trả tiền tại quầy, mà đơn giao hàng trả tiền khi nhận.",
+		);
+		expect(screen.queryByTestId("delivery-no-zone")).toBeNull();
+		cleanup();
+		// both at once: no zone on and no counter way to pay
+		db.zones = [zone({ active: false })];
+		await open();
+		expect(screen.getByTestId("delivery-no-zone")).toBeInTheDocument();
+		expect(
+			screen.getByTestId("delivery-no-counter-payment"),
+		).toBeInTheDocument();
+		cleanup();
+		// delivery off: nothing to warn about
+		db.orderTypes = ["table", "takeaway"];
+		await open();
+		expect(screen.queryByTestId("delivery-no-counter-payment")).toBeNull();
+		expect(screen.queryByTestId("delivery-no-zone")).toBeNull();
 	});
 
 	it("switches delivery on and off by the store's order types, and says when RLS wrote nothing", async () => {

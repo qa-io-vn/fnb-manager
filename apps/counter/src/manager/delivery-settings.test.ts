@@ -10,7 +10,7 @@ import {
 	checkZoneValues,
 	type DeliveryZone,
 	deliveryOn,
-	deliveryWarning,
+	deliveryWarnings,
 	deliveryWriteError,
 	dongOf,
 	EMPTY_ZONE_FORM,
@@ -38,8 +38,10 @@ import {
 // - error guessing: spaces at both ends taken off, a tab or another control character refused (one line), the same
 //   area twice in another case, an empty line between areas, a name taken by another active zone (and not by a
 //   switched-off one, nor by the zone being edited);
-// - decision table of the warning: delivery on or off × an active zone or not → "Khách chưa thấy giao hàng" only when
-//   on without an active zone; the switch keeps the other order types in the table's order;
+// - decision table of the warnings: delivery on or off × an active zone or not × the counter among the store's ways to
+//   pay or not → "Khách chưa thấy giao hàng" when on without an active zone, "Khách chưa đặt được đơn giao hàng" when on
+//   without the counter method (a delivery is paid at the door), both, or none while off; the switch keeps the other
+//   order types in the table's order;
 // - the owner's wording: a fee of 0 is "Miễn phí giao" and then no "Miễn phí giao từ"; a minimum of 0 shows none;
 // - the server's refusals in words: 42501 and RLS, 23514, 23505, the network, anything else.
 
@@ -366,15 +368,39 @@ describe("the owner's wording of a zone", () => {
 });
 
 describe("the delivery switch", () => {
-	it.each<[readonly string[], boolean, string | null]>([
-		[["table", "takeaway", "delivery"], true, "noActiveZone"],
-		[["table", "takeaway", "delivery"], false, null],
-		[["table", "takeaway"], true, null],
-		[["table", "takeaway"], false, null],
-	])("types %j with no active zone %s warns %j", (types, none, warning) => {
-		const zones = none ? [zone({ active: false })] : [zone()];
-		expect(deliveryWarning(types, zones)).toBe(warning);
-		expect(deliveryWarning(types, none ? [] : zones)).toBe(warning);
+	// decision table: delivery on × an active zone × the counter among the ways to pay → the warnings shown
+	it.each<[boolean, boolean, boolean, readonly string[]]>([
+		[true, true, true, []],
+		[true, false, true, ["noActiveZone"]],
+		[true, true, false, ["noCounterPayment"]],
+		[true, false, false, ["noActiveZone", "noCounterPayment"]],
+		[false, true, true, []],
+		[false, false, false, []],
+	])(
+		"delivery on %s, an active zone %s, the counter way to pay %s: %j",
+		(on, active, counter, warnings) => {
+			const settings = {
+				orderTypes: on
+					? ["table", "takeaway", "delivery"]
+					: ["table", "takeaway"],
+				paymentMethods: counter ? ["counter", "vietqr"] : ["vietqr"],
+			};
+			const zones = active
+				? [zone(), zone({ id: "z2", active: false })]
+				: [zone({ active: false })];
+			expect(deliveryWarnings(settings, zones)).toEqual(warnings);
+			// no zone at all is the same as none active
+			if (!active) expect(deliveryWarnings(settings, [])).toEqual(warnings);
+		},
+	);
+
+	it("words each warning", () => {
+		expect(t("deliverySettings.noActiveZone")).toBe(
+			"Khách chưa thấy giao hàng: thêm hoặc bật một khu vực.",
+		);
+		expect(t("deliverySettings.noCounterPayment")).toMatch(
+			/^Khách chưa đặt được đơn giao hàng: cửa hàng chưa nhận trả tiền tại quầy/,
+		);
 	});
 
 	it("adds or takes delivery away and keeps the other types in the table's order", () => {

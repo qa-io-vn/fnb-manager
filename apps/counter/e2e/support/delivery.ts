@@ -70,6 +70,40 @@ export async function moveOrder(
 	}
 }
 
+/**
+ * The cash a shipper took at the door, recorded by another staff member of the store from their own device (on shift,
+ * as counter_record_payment requires): the order is paid, and the person signed in on the test's device has no shift.
+ */
+export async function paidAtTheDoor(
+	db: Sql,
+	seeded: SeededTenant,
+	id: string,
+): Promise<void> {
+	const payer = seeded.people.staff2.id;
+	await db`delete from public.staff_shifts where user_id = ${payer} and status <> 'closed'`;
+	await db`insert into public.staff_shifts (tenant_id, store_id, user_id, business_date, clock_in_at, opening_cash)
+		values (${seeded.tenantId}, ${seeded.storeA}, ${payer}, (now() at time zone 'Asia/Ho_Chi_Minh')::date, now() - interval '1 minute', 0)`;
+	await asMember(db, payer, async (tx) => {
+		const [row] = await tx<
+			{ version: number; total: number }[]
+		>`select version, total::int as total from public.orders where id = ${id}`;
+		const [answer] = await tx<
+			{ r: { state: string } }[]
+		>`select app.counter_record_payment(${id}::uuid, 'cash', ${row?.total ?? 0}::numeric, ${row?.version ?? 0}::int, now()) as r`;
+		if (answer?.r.state !== "paid")
+			throw new Error(`not paid: ${JSON.stringify(answer?.r)}`);
+	});
+}
+
+/** The refunds of an order as the database holds them. */
+export async function refundsOf(
+	db: Sql,
+	id: string,
+): Promise<{ readonly status: string; readonly amount: number }[]> {
+	return await db<{ status: string; amount: number }[]>`
+		select status::text as status, amount::int as amount from public.order_refunds where order_id = ${id} order by requested_at`;
+}
+
 /** The order as the database holds it. */
 export async function orderRow(
 	db: Sql,

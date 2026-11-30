@@ -18,6 +18,7 @@ import { act, deliveryAct } from "./api";
 import { useBoard } from "./board-context";
 import {
 	closedOrders,
+	deliverable,
 	deliveryStep,
 	isClosed,
 	isScheduled,
@@ -196,7 +197,13 @@ function OrderCard({
 					<button
 						type="button"
 						className={`${step === "out_for_delivery" ? button.primary : button.positive} min-h-12 flex-1`}
-						disabled={busy}
+						// an unpaid delivery opens "Thu tiền" first; one with a refund still open waits for it
+						disabled={
+							busy ||
+							(step === "delivered" &&
+								order.payment_status !== "unpaid" &&
+								!deliverable(order))
+						}
 						onClick={() => void quick()}
 						data-testid={`card-${step}`}
 					>

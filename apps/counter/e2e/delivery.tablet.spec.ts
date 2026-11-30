@@ -8,9 +8,12 @@ import {
 } from "../test/support/seed";
 import {
 	ADDRESS,
+	moveOrder,
 	orderRow,
+	paidAtTheDoor,
 	placeDelivery,
 	RECEIVER,
+	refundsOf,
 	tapTargets,
 } from "./support/delivery";
 import {
@@ -35,7 +38,9 @@ import {
 // - use case (manager): the "Giao hàng" card on Thực đơn và giá leads to the settings; the boundary values refused under
 //   their fields (a fee of 1.5, 241 minutes, 51 areas), the bounds saved (fee 1,000,000, 240 minutes); a zone switched
 //   off and on; the keyboard reaches every field; readable in light and dark;
-// - authorisation: staff write no zone and no order type (RLS: no row), whatever the page shows.
+// - authorisation: staff write no zone and no order type (RLS: no row), whatever the page shows;
+// - state transition of the money (ADR-078 amended): a delivery paid at the door then failed by a cashier on shift is
+//   refunded in the same step (the due refund settled in cash) → "Đã hoàn tiền", and listed among the day's closed orders.
 
 let zone = "";
 
@@ -129,6 +134,51 @@ test("a delivery goes through the lanes to 'Đang giao' and is delivered once pa
 		status: "completed",
 		payment_status: "paid",
 	});
+});
+
+test("a delivery paid at the door then failed is refunded in the same step by a cashier on shift", async ({
+	page,
+	seeded,
+	db,
+}) => {
+	const placed = await placeDelivery(db, seeded, zone);
+	await moveOrder(db, seeded, placed.id, ["start", "done", "out_for_delivery"]);
+	await paidAtTheDoor(db, seeded, placed.id);
+	await openShiftFor(db, seeded, seeded.people.staff.id);
+	await signIn(page, seeded.people.staff);
+	await card(page, placed.id).getByTestId("open-order").click();
+	await page.getByTestId("open-delivery-failed").click();
+	const dialog = page.getByTestId("delivery-failed-dialog");
+	await expect(dialog.getByTestId("delivery-failed-refund")).toBeVisible();
+	await dialog.getByTestId("delivery-failed-reason-address_wrong").check();
+	await dialog.getByTestId("delivery-failed-submit").click();
+	await expect(page.getByTestId("toast")).toContainText(
+		"giao không thành công và hoàn 44.000đ.",
+	);
+	await expect(page.getByTestId("order-detail")).toHaveAttribute(
+		"data-order-status",
+		"delivery_failed",
+	);
+	await expect(page.getByTestId("payment-status")).toHaveText("Đã hoàn tiền");
+	await expect(page.getByTestId("delivery-failure")).toHaveText(
+		"Giao không thành công · Sai địa chỉ, không tìm được",
+	);
+	await expect(page.getByTestId("delivery-refund-owed")).toHaveCount(0);
+	await expect(page.getByTestId("open-refund")).toHaveCount(0);
+	expect(await orderRow(db, placed.id)).toMatchObject({
+		status: "delivery_failed",
+		payment_status: "refunded",
+	});
+	expect(await refundsOf(db, placed.id)).toEqual([
+		{ status: "succeeded", amount: COFFEE_M + DEFAULT_ZONE.fee },
+	]);
+	await page.getByTestId("back-to-queue").click();
+	await page.getByTestId("closed-today").locator("summary").click();
+	await expect(page.getByTestId("closed-today")).toContainText(
+		`Giao hàng ${placed.displayNo}`,
+	);
+	await expect(page.getByTestId("closed-today")).toContainText("Đã hoàn tiền");
+	await expectNoHorizontalScroll(page);
 });
 
 test("the order shows the contact while open, the hints 24 hours after the end, that it was deleted once purged", async ({

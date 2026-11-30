@@ -235,6 +235,21 @@ describe("deliveries in the queue", () => {
 		expect(board.calls[0]?.args.p_action).toBe("delivered");
 	});
 
+	it("keeps 'Đã giao' on a card closed while a refund of the order is open, and open when it was partly refunded", () => {
+		queue(
+			boardOf([
+				shipping("p1", "out_for_delivery", {
+					payment_status: "refund_pending",
+				}),
+				shipping("p2", "out_for_delivery", {
+					payment_status: "partially_refunded",
+				}),
+			]),
+		);
+		expect(within(card("p1")).getByTestId("card-delivered")).toBeDisabled();
+		expect(within(card("p2")).getByTestId("card-delivered")).toBeEnabled();
+	});
+
 	it("lists a failed delivery among the day's closed orders, in words", () => {
 		queue(
 			boardOf([

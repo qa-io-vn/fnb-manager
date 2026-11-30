@@ -1,5 +1,6 @@
+import { formatVnd } from "@fnb/zalo-mini/format";
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { RpcError } from "../lib/rpc";
 import { useMember, useSession } from "../lib/session";
 import { useStore } from "../lib/store";
@@ -19,10 +20,14 @@ import {
 	type DeliveryShippers,
 	deliveryAct,
 	deliveryShippers,
+	refund,
+	refundable,
 } from "./api";
-import { deliveryFailable, deliveryStep } from "./board-model";
+import { deliverable, deliveryFailable, deliveryStep } from "./board-model";
 import {
 	checkFailureReason,
+	contactAt,
+	contactReloadAt,
 	contactVisible,
 	DELIVERY_FAILURE_REASONS,
 	deliveryPlace,
@@ -31,6 +36,7 @@ import {
 	FAILURE_TEXT_MAX,
 	failureWords,
 	mapsUrl,
+	moneyHeld,
 	phoneToCopy,
 	phoneWords,
 	telHref,
@@ -129,10 +135,14 @@ export function DeliveryCard({
 	const id = useId();
 	const copy = useCopy();
 	if (order.type !== "delivery") return null;
-	const contact = order.delivery_contact;
+	// past visible_until on the counter's clock the contact hides, even before the order is read again
+	const contact = contactAt(order.delivery_contact, now);
 	const facts = deliveryFacts(order, now, t);
 	const failure = failureWords(order, t);
 	const visible = contactVisible(contact) ? contact : null;
+	// a failed delivery that held money owes it back: said here, settled with "Hoàn tiền" (the due refund)
+	const owed =
+		order.payment_status === "refund_pending" ? refundable(order) : 0;
 	const map = visible === null ? null : mapsUrl(visible.address);
 	const tel = visible === null ? null : telHref(visible.receiver_phone);
 	const phoneCopy =
@@ -167,6 +177,14 @@ export function DeliveryCard({
 					{t("delivery.failedReason", { reason: failure })}
 				</p>
 			)}
+			{owed > 0 ? (
+				<p
+					className="rounded-card-xl bg-warning-soft px-4 py-3 text-body font-bold"
+					data-testid="delivery-refund-owed"
+				>
+					{t("delivery.refundOwed", { amount: formatVnd(owed) })}
+				</p>
+			) : null}
 			{visible !== null ? (
 				<>
 					<div className="flex flex-col gap-2">
@@ -290,6 +308,27 @@ export function DeliveryCard({
 	);
 }
 
+/**
+ * Reads the order again one second after its contact's visible_until (24 hours after it ended), so a detail left open
+ * hides the address and the phone as the server does; the timer goes with the page or a new contact.
+ */
+export function useContactReload(
+	contact: Order["delivery_contact"],
+	load: () => unknown,
+): void {
+	const reload = useRef(load);
+	reload.current = load;
+	const at = contactReloadAt(contact);
+	useEffect(() => {
+		if (at === null) return;
+		const timer = setTimeout(
+			() => void reload.current(),
+			Math.min(2_147_483_647, Math.max(0, at - Date.now())),
+		);
+		return () => clearTimeout(timer);
+	}, [at]);
+}
+
 function answerWords(answer: ActAnswer, t: Translate): string {
 	return answer.state === "conflict"
 		? t("order.conflict")
@@ -317,7 +356,12 @@ export function DeliveryActions({
 	const payFirstId = useId();
 	const step = deliveryStep(order);
 	if (step === null && !deliveryFailable(order)) return null;
-	const unpaid = order.payment_status === "unpaid";
+	// "Đã giao" once the money is taken (whole, or partly refunded since); why not, in words, otherwise
+	const blocked = step === "delivered" && !deliverable(order);
+	const why =
+		order.payment_status === "unpaid"
+			? "delivery.payFirst"
+			: "delivery.refundFirst";
 	const run = async (action: DeliveryAction) => {
 		setBusy(true);
 		setMessage(null);
@@ -378,20 +422,20 @@ export function DeliveryActions({
 					<button
 						type="button"
 						className={button.positive}
-						disabled={busy || unpaid}
+						disabled={busy || blocked}
 						onClick={() => void run("delivered")}
 						data-testid="act-delivered"
-						aria-describedby={unpaid ? payFirstId : undefined}
+						aria-describedby={blocked ? payFirstId : undefined}
 					>
 						{t("delivery.delivered")}
 					</button>
-					{unpaid ? (
+					{blocked ? (
 						<p
 							id={payFirstId}
 							className="rounded-card-xl bg-warning-soft px-4 py-3 text-body"
 							data-testid="delivery-pay-first"
 						>
-							{t("delivery.payFirst")}
+							{t(why)}
 						</p>
 					) : null}
 				</>
@@ -591,8 +635,11 @@ export function ShipperDialog({
 
 /**
  * "Giao không thành công": one of four reasons, "Lý do khác" with the shipper's words (at most 100 characters on one
- * line, never a phone number or the address), refused while money is recorded on the order (payment_recorded: a
- * manager voids it first) or a transfer is still open (payment_pending). Written to the order's log with who and when.
+ * line, never a phone number or the address), refused while a transfer is still open (payment_pending). Money taken
+ * at the door is owed back: the server opens a due refund, and the dialog settles it in the same step as a paid
+ * cancellation does (counter_refund of the whole amount held; cash from the drawer needs the person's shift). When it
+ * cannot be settled now, the order says what is still owed and "Hoàn tiền" settles it later. Written to the order's
+ * log with who and when.
  */
 export function DeliveryFailedDialog({
 	order,
@@ -613,6 +660,9 @@ export function DeliveryFailedDialog({
 	const [tried, setTried] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
+	// what the order still holds: the due refund the failure opens
+	const held = moneyHeld(seen);
+	const amount = formatVnd(held);
 	const check = checkFailureReason(reason, text);
 	const textError =
 		!check.ok && reason === "other" && (tried || check.error !== "required")
@@ -627,14 +677,42 @@ export function DeliveryFailedDialog({
 			const answer = await deliveryAct(client, seen, "delivery_failed", {
 				reason: check.code,
 			});
-			if (answer.state === "ok")
-				onDone(
-					answer.order,
-					t("delivery.failedToast", { order: answer.order.display_no ?? "" }),
-				);
-			else if (answer.state === "conflict")
+			const number = answer.order.display_no ?? "";
+			if (answer.state === "conflict") {
 				onDone(answer.order, t("order.conflict"));
-			else setMessage(answerWords(answer, t));
+				return;
+			}
+			if (answer.state !== "ok") {
+				setMessage(answerWords(answer, t));
+				return;
+			}
+			if (held > 0 && answer.order.payment_status === "refund_pending") {
+				const why =
+					reason === "other" && check.code.startsWith("other:")
+						? check.code.slice(6)
+						: t(`delivery.failReason.${reason ?? "other"}`);
+				const open = t("delivery.failedRefundOpen", { order: number, amount });
+				try {
+					const refunded = await refund(
+						client,
+						seen.id,
+						held,
+						[...t("delivery.refundReason", { reason: why })]
+							.slice(0, 200)
+							.join(""),
+					);
+					onDone(
+						refunded.state === "refused" ? answer.order : refunded.order,
+						refunded.state === "refused"
+							? open
+							: t("delivery.failedRefunded", { order: number, amount }),
+					);
+				} catch {
+					onDone(answer.order, open);
+				}
+				return;
+			}
+			onDone(answer.order, t("delivery.failedToast", { order: number }));
 		} catch (error) {
 			setMessage(
 				t(
@@ -673,17 +751,14 @@ export function DeliveryFailedDialog({
 						data-testid="delivery-failed-submit"
 					>
 						<TrashIcon />
-						{t("delivery.failSubmit")}
+						{held > 0
+							? t("delivery.failSubmitRefund", { amount })
+							: t("delivery.failSubmit")}
 					</button>
 				</>
 			}
 		>
 			<div className="flex flex-col gap-4">
-				{order.payment_status === "unpaid" ? null : (
-					<PlainNote tone="warning" testId="delivery-failed-paid">
-						{t("delivery.failPaid")}
-					</PlainNote>
-				)}
 				<fieldset className="flex flex-col gap-1">
 					<legend className="pb-2 font-extrabold">
 						{t("delivery.failLegend")}
@@ -753,6 +828,16 @@ export function DeliveryFailedDialog({
 					<p className="text-sm font-bold text-negative">
 						{t("delivery.failError.reason")}
 					</p>
+				) : null}
+				{held > 0 ? (
+					<section
+						className="flex flex-col gap-2 rounded-card-xl border-card border-line p-4"
+						data-testid="delivery-failed-refund"
+					>
+						<h3 className="font-extrabold">{t("delivery.refundTitle")}</h3>
+						<p className="font-bold">{t("delivery.refundAll", { amount })}</p>
+						<p className="text-sm text-ink-muted">{t("delivery.refundHint")}</p>
+					</section>
 				) : null}
 				<p className="text-sm text-ink-muted">
 					{t("delivery.failAudit", { name: member.display_name })}

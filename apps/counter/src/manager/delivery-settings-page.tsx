@@ -19,12 +19,13 @@ import {
 	checkZone,
 	type DeliveryZone,
 	deliveryOn,
-	deliveryWarning,
+	deliveryWarnings,
 	deliveryWriteError,
 	EMPTY_ZONE_FORM,
 	insertZone,
-	loadOrderTypes,
+	loadOrderingSettings,
 	loadZones,
+	type OrderingSettings,
 	saveDeliveryOn,
 	updateZone,
 	withDelivery,
@@ -42,7 +43,7 @@ type Load =
 	| { readonly status: "none" }
 	| {
 			readonly status: "ready";
-			readonly orderTypes: readonly string[];
+			readonly settings: OrderingSettings;
 			readonly zones: readonly DeliveryZone[];
 	  };
 
@@ -55,8 +56,9 @@ interface Editor {
 
 /**
  * Quản lý → Thực đơn và giá → Giao hàng (ADR-078), for owners and managers of the store this device works for, on the
- * tablet and the phone: the switch "Nhận đơn giao hàng" (delivery among the store's order types), the warning that
- * customers do not see delivery while no zone is on, and the zones: each with its areas, its fee or "Miễn phí giao",
+ * tablet and the phone: the switch "Nhận đơn giao hàng" (delivery among the store's order types), the warnings that
+ * customers do not see delivery while no zone is on or the store does not take payment at the counter (a delivery is
+ * paid at the door), and the zones: each with its areas, its fee or "Miễn phí giao",
  * "Miễn phí giao từ …", the minimum and the minutes, edited in a form that refuses in words under each field what the
  * table would, and switched off or on (a zone is never deleted). The server's refusals (another store's, a bound, a
  * name taken by an active zone) are said in words. Only managers reach the page; RLS is the control.
@@ -74,14 +76,14 @@ export function DeliverySettingsPage() {
 
 	const read = useCallback(async () => {
 		try {
-			const [orderTypes, zones] = await Promise.all([
-				loadOrderTypes(client, store.id),
+			const [settings, zones] = await Promise.all([
+				loadOrderingSettings(client, store.id),
 				loadZones(client, store.id),
 			]);
 			setLoad(
-				orderTypes === null
+				settings === null
 					? { status: "none" }
-					: { status: "ready", orderTypes, zones },
+					: { status: "ready", settings, zones },
 			);
 		} catch {
 			setLoad({ status: "failed" });
@@ -112,18 +114,18 @@ export function DeliverySettingsPage() {
 	if (load.status === "loading") return <Loading label={t("app.loading")} />;
 
 	const ready = load.status === "ready" ? load : null;
-	const on = ready !== null && deliveryOn(ready.orderTypes);
-	const warning =
-		ready === null ? null : deliveryWarning(ready.orderTypes, ready.zones);
+	const on = ready !== null && deliveryOn(ready.settings.orderTypes);
+	const warnings =
+		ready === null ? [] : deliveryWarnings(ready.settings, ready.zones);
 
 	const toggleDelivery = () => {
 		if (ready === null) return;
-		if (on && withDelivery(ready.orderTypes, false).length === 0) {
+		if (on && withDelivery(ready.settings.orderTypes, false).length === 0) {
 			setMessage(t("deliverySettings.onlyType"));
 			return;
 		}
 		void write(async () => {
-			await saveDeliveryOn(client, store.id, ready.orderTypes, !on);
+			await saveDeliveryOn(client, store.id, ready.settings.orderTypes, !on);
 			return t(on ? "deliverySettings.turnedOff" : "deliverySettings.turnedOn");
 		});
 	};
@@ -228,11 +230,16 @@ export function DeliverySettingsPage() {
 							)}
 						</p>
 					</section>
-					{warning === null ? null : (
+					{warnings.includes("noActiveZone") ? (
 						<PlainNote tone="warning" testId="delivery-no-zone">
 							{t("deliverySettings.noActiveZone")}
 						</PlainNote>
-					)}
+					) : null}
+					{warnings.includes("noCounterPayment") ? (
+						<PlainNote tone="warning" testId="delivery-no-counter-payment">
+							{t("deliverySettings.noCounterPayment")}
+						</PlainNote>
+					) : null}
 					{message === null ? null : (
 						<PlainNote tone="negative" testId="delivery-settings-message">
 							{message}

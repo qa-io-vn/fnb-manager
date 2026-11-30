@@ -282,7 +282,7 @@ test("criterion 6: Đối soát ngày explains a day's difference by the cash of
 		"29.000đ",
 	);
 	await expect(day).toContainText(
-		"Tiền mặt còn nợ khách (đơn đã hủy, chưa hoàn)",
+		"Tiền mặt còn nợ khách (đơn đã hủy hoặc giao không thành công, chưa hoàn)",
 	);
 	await expect(page.getByTestId("reconciliation-refund-owed")).toContainText(
 		"29.000đ",

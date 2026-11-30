@@ -3,6 +3,7 @@ import {
 	cleanup,
 	fireEvent,
 	render,
+	renderHook,
 	screen,
 	waitFor,
 	within,
@@ -15,6 +16,7 @@ import {
 	DeliveryCard,
 	DeliveryChip,
 	DeliveryFailedDialog,
+	useContactReload,
 } from "./delivery-ui";
 import { OrderTotals } from "./order-totals";
 import type {
@@ -35,7 +37,12 @@ import type {
 //   "Người khác đi giao" (the roster, the caller chosen first; oneself sends none, another sends their entry); on its
 //   way → "Đã giao" disabled with the reason while unpaid, enabled once paid; "Giao không thành công"; closed → none;
 // - the failure's dialog: the four reasons, "other" with its words checked as the server does (a phone number, 101
-//   characters), each refusal in words (payment_recorded, payment_pending), a conflict handing the order back;
+//   characters), each refusal in words (payment_pending, already_failed), a conflict handing the order back; a paid
+//   delivery fails with its money owed back: the refund settled in the same step (counter_refund of what is held), or
+//   kept owed when it is refused or unanswered, never a word of voiding the payment;
+// - boundary values of the contact's window on the counter's clock: a second before visible_until (shown with its links),
+//   at and after it (masked, no link, no copy); the order read again one second after it (fake timers), never before,
+//   never once the page is gone;
 // - the fee line: "Phí giao hàng" with its amount between the subtotal and the total, "Miễn phí giao" for 0, none for a
 //   table order; the zone chip of a queue card.
 
@@ -55,7 +62,13 @@ const state = vi.hoisted(() => {
 	const client = {
 		rpc: async (fn: string, args: Record<string, unknown>) => {
 			shared.calls.push({ fn, args });
-			return { data: shared.answers.shift() ?? null, error: null };
+			const next = shared.answers.shift() ?? null;
+			// an answer marked __error is a call that got no answer (the network)
+			return next !== null &&
+				typeof next === "object" &&
+				"__error" in (next as object)
+				? { data: null, error: { message: "Failed to fetch" } }
+				: { data: next, error: null };
 		},
 	};
 	return Object.assign(shared, { client });
@@ -259,6 +272,79 @@ describe("the delivery card of an order", () => {
 		expect(screen.getByTestId("delivery-visible-until")).toHaveTextContent(
 			"Địa chỉ và số điện thoại ẩn lúc 01/12 10:00, 24 giờ sau khi đơn kết thúc.",
 		);
+	});
+
+	it("hides the contact left on screen at visible_until on the counter's clock: shown a second before, masked at and after", () => {
+		const until = "2026-12-01T03:00:00Z";
+		const ended = shipping("completed", {
+			delivery_contact: { ...VISIBLE, visible_until: until },
+		});
+		show(<DeliveryCard order={ended} now={Date.parse(until) - 1_000} />);
+		expect(screen.getByTestId("delivery-card")).toHaveAttribute(
+			"data-contact",
+			"visible",
+		);
+		expect(screen.getByTestId("delivery-call")).toBeInTheDocument();
+		expect(screen.getByTestId("delivery-map")).toBeInTheDocument();
+		for (const now of [Date.parse(until), Date.parse(until) + 5 * 60_000]) {
+			cleanup();
+			show(<DeliveryCard order={ended} now={now} />);
+			const card = screen.getByTestId("delivery-card");
+			expect(card).toHaveAttribute("data-contact", "masked");
+			expect(screen.getByTestId("delivery-masked")).toHaveTextContent(
+				"Người nhận C… · số máy …678",
+			);
+			expect(card.querySelector("a")).toBeNull();
+			for (const id of [
+				"delivery-address",
+				"delivery-phone",
+				"delivery-note",
+				"delivery-copy-address",
+				"delivery-copy-phone",
+				"delivery-visible-until",
+			])
+				expect(screen.queryByTestId(id), id).toBeNull();
+			expect(card).not.toHaveTextContent("ngõ Mẫu");
+			expect(card).not.toHaveTextContent("912 345");
+		}
+	});
+
+	it("says what a failed paid delivery still owes back, and nothing once refunded", () => {
+		const money = (refunded: number, open: number) => ({
+			paid: 45_000,
+			refunded,
+			refund_open: open,
+			payments: [],
+			refunds: [],
+		});
+		show(
+			<DeliveryCard
+				order={shipping("delivery_failed", {
+					payment_status: "refund_pending",
+					money: money(0, 45_000),
+					delivery: delivery({
+						failed_reason: "refused",
+						failed_at: "2026-11-30T03:30:00Z",
+						eta_at: null,
+					}),
+				})}
+				now={NOW}
+			/>,
+		);
+		expect(screen.getByTestId("delivery-refund-owed")).toHaveTextContent(
+			"Còn phải hoàn 45.000đ cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
+		);
+		cleanup();
+		show(
+			<DeliveryCard
+				order={shipping("delivery_failed", {
+					payment_status: "refunded",
+					money: money(45_000, 0),
+				})}
+				now={NOW}
+			/>,
+		);
+		expect(screen.queryByTestId("delivery-refund-owed")).toBeNull();
 	});
 
 	it("shows only the hints when masked: no address, no link, no copy", () => {
@@ -518,6 +604,40 @@ describe("the delivery's steps", () => {
 		);
 	});
 
+	it.each<[Order["payment_status"], boolean, string | null]>([
+		["paid", true, null],
+		["partially_refunded", true, null],
+		[
+			"unpaid",
+			false,
+			"Chưa thu tiền: thu tiền khách trả rồi mới bấm Đã giao được.",
+		],
+		[
+			"refund_pending",
+			false,
+			"Đơn đang có khoản hoàn tiền chưa xong: chưa bấm Đã giao được.",
+		],
+	])(
+		"with the payment %s, 'Đã giao' is enabled %s (decision table)",
+		(payment_status, enabled, why) => {
+			show(
+				<DeliveryActions
+					order={shipping("out_for_delivery", { payment_status })}
+					onChanged={vi.fn()}
+				/>,
+			);
+			const delivered = screen.getByTestId("act-delivered");
+			if (enabled) expect(delivered).toBeEnabled();
+			else expect(delivered).toBeDisabled();
+			if (why === null)
+				expect(screen.queryByTestId("delivery-pay-first")).toBeNull();
+			else
+				expect(screen.getByTestId("delivery-pay-first")).toHaveTextContent(why);
+			// a paid delivery may still fail: its money is owed back
+			expect(screen.getByTestId("open-delivery-failed")).toBeEnabled();
+		},
+	);
+
 	it("keeps 'Đã giao' disabled with the reason while unpaid, and enables it once paid", async () => {
 		show(
 			<DeliveryActions
@@ -703,10 +823,6 @@ describe("'Giao không thành công'", () => {
 
 	it.each([
 		[
-			"payment_recorded",
-			"Đơn đã ghi nhận tiền nên không báo giao không thành công được. Nhờ quản lý hủy lần thu tiền trước.",
-		],
-		[
 			"payment_pending",
 			"Khách đang chuyển khoản: mã VietQR còn hiệu lực. Chờ tiền về hoặc mã hết hạn rồi thử lại.",
 		],
@@ -729,16 +845,188 @@ describe("'Giao không thành công'", () => {
 		expect(done).not.toHaveBeenCalled();
 	});
 
-	it("warns when money is recorded on the order", () => {
+	const PAID = {
+		payment_status: "paid" as const,
+		money: {
+			paid: 45_000,
+			refunded: 0,
+			refund_open: 0,
+			payments: [],
+			refunds: [],
+		},
+	};
+
+	function failedPaid() {
+		const done = vi.fn();
 		show(
 			<DeliveryFailedDialog
-				order={shipping("out_for_delivery", { payment_status: "paid" })}
+				order={shipping("out_for_delivery", PAID)}
 				onClose={vi.fn()}
-				onDone={vi.fn()}
+				onDone={done}
 			/>,
 		);
-		expect(screen.getByTestId("delivery-failed-paid")).toHaveTextContent(
-			"Đơn đã ghi nhận tiền",
+		return done;
+	}
+
+	it("says a paid delivery's money goes back, with no word of voiding the payment", () => {
+		failedPaid();
+		const dialog = screen.getByTestId("delivery-failed-dialog");
+		expect(screen.getByTestId("delivery-failed-refund")).toHaveTextContent(
+			"Đơn đã thu 45.000đ: hoàn toàn bộ cho khách ngay trong bước này.",
 		);
+		expect(screen.getByTestId("delivery-failed-submit")).toHaveTextContent(
+			"Báo không thành công và hoàn 45.000đ",
+		);
+		expect(dialog).not.toHaveTextContent(/hủy lần thu tiền|Nhờ quản lý/);
+		expect(screen.queryByTestId("delivery-failed-paid")).toBeNull();
+	});
+
+	it("fails a paid delivery and settles its due refund in the same step, as a paid cancellation does", async () => {
+		const done = failedPaid();
+		state.answers = [
+			{
+				state: "ok",
+				refusal: null,
+				replayed: false,
+				order: shipping("delivery_failed", {
+					payment_status: "refund_pending",
+				}),
+			},
+			{
+				state: "succeeded",
+				refusal: null,
+				amount: 45_000,
+				order: shipping("delivery_failed", { payment_status: "refunded" }),
+			},
+		];
+		fireEvent.click(screen.getByTestId("delivery-failed-reason-refused"));
+		fireEvent.click(screen.getByTestId("delivery-failed-submit"));
+		await waitFor(() => expect(done).toHaveBeenCalled());
+		expect(state.calls.map((call) => call.fn)).toEqual([
+			"counter_delivery_act",
+			"counter_refund",
+		]);
+		expect(state.calls[1]?.args).toEqual({
+			p_order: "dddddddd-0000-4000-8000-000000000001",
+			p_amount: 45_000,
+			p_reason: "Giao không thành công: Khách không nhận đơn",
+		});
+		expect(done.mock.calls[0]?.[0].payment_status).toBe("refunded");
+		expect(done.mock.calls[0]?.[1]).toBe(
+			"Đã ghi đơn #A12 giao không thành công và hoàn 45.000đ.",
+		);
+	});
+
+	it.each([
+		[
+			"refused (no shift for the cash)",
+			{ state: "refused", refusal: "shift_required" },
+		],
+		["unanswered", new Error("network")],
+	])(
+		"keeps the refund owed when it is %s: the order is failed and says what is still owed",
+		async (_what, refundAnswer) => {
+			const done = failedPaid();
+			const failedOrder = shipping("delivery_failed", {
+				payment_status: "refund_pending",
+			});
+			state.answers = [
+				{ state: "ok", refusal: null, replayed: false, order: failedOrder },
+				refundAnswer instanceof Error
+					? { __error: true }
+					: { ...refundAnswer, order: failedOrder },
+			];
+			fireEvent.click(
+				screen.getByTestId("delivery-failed-reason-not_reachable"),
+			);
+			fireEvent.click(screen.getByTestId("delivery-failed-submit"));
+			await waitFor(() => expect(done).toHaveBeenCalled());
+			expect(done).toHaveBeenCalledWith(
+				failedOrder,
+				"Đã ghi đơn #A12 giao không thành công. Còn phải hoàn 45.000đ: mở đơn để hoàn.",
+			);
+		},
+	);
+
+	it("asks no refund of an unpaid delivery", async () => {
+		const done = failed();
+		expect(screen.queryByTestId("delivery-failed-refund")).toBeNull();
+		expect(screen.getByTestId("delivery-failed-submit")).toHaveTextContent(
+			/^Báo giao không thành công$/,
+		);
+		state.answers = [
+			{
+				state: "ok",
+				refusal: null,
+				replayed: false,
+				order: shipping("delivery_failed"),
+			},
+		];
+		fireEvent.click(screen.getByTestId("delivery-failed-reason-refused"));
+		fireEvent.click(screen.getByTestId("delivery-failed-submit"));
+		await waitFor(() => expect(done).toHaveBeenCalled());
+		expect(state.calls.map((call) => call.fn)).toEqual([
+			"counter_delivery_act",
+		]);
+	});
+});
+
+describe("the order read again when its contact hides", () => {
+	const UNTIL = "2026-12-01T03:00:00Z";
+	const ended: DeliveryContact = { ...VISIBLE, visible_until: UNTIL };
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("reads the order once, one second after visible_until, and not a second before", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(Date.parse(UNTIL) - 60_000);
+		const load = vi.fn();
+		renderHook(() => useContactReload(ended, load));
+		vi.advanceTimersByTime(60_000);
+		expect(load).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(999);
+		expect(load).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(load).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(24 * 3_600_000);
+		expect(load).toHaveBeenCalledTimes(1);
+	});
+
+	it("reads it at once when visible_until has already passed, and never once the page is gone", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(Date.parse(UNTIL) + 3_600_000);
+		const late = vi.fn();
+		renderHook(() => useContactReload(ended, late));
+		vi.advanceTimersByTime(0);
+		expect(late).toHaveBeenCalledTimes(1);
+
+		vi.setSystemTime(Date.parse(UNTIL) - 10_000);
+		const gone = vi.fn();
+		const { unmount } = renderHook(() => useContactReload(ended, gone));
+		unmount();
+		vi.advanceTimersByTime(60_000);
+		expect(gone).not.toHaveBeenCalled();
+	});
+
+	it("sets no timer for an open order, a masked or blanked contact, or none", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(Date.parse(UNTIL));
+		const load = vi.fn();
+		for (const contact of [
+			{ ...VISIBLE, visible_until: null },
+			{
+				state: "masked",
+				receiver_name_hint: "C…",
+				receiver_phone_hint: "…678",
+			},
+			{ state: "blanked" },
+			null,
+			undefined,
+		] as const)
+			renderHook(() => useContactReload(contact, load));
+		vi.advanceTimersByTime(48 * 3_600_000);
+		expect(load).not.toHaveBeenCalled();
 	});
 });

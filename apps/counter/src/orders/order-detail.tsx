@@ -23,7 +23,7 @@ import { useBoard } from "./board-context";
 import { cancellable, nextAction, payable } from "./board-model";
 import { CancelDialog, RefundDialog } from "./cancel-dialog";
 import { CustomerPreview, previewShown, TableLine } from "./customer-preview";
-import { DeliveryActions, DeliveryCard } from "./delivery-ui";
+import { DeliveryActions, DeliveryCard, useContactReload } from "./delivery-ui";
 import { EInvoiceCard } from "./einvoice-ui";
 import { attachable } from "./member";
 import { MemberDialog } from "./member-dialog";
@@ -127,6 +127,9 @@ export function OrderDetailPage() {
 			setNames(new Map([...map, [userId, member.display_name]])),
 		);
 	}, [client, userId, member.display_name]);
+
+	// a contact shown while the order ended hides 24 hours later: read the order again then
+	useContactReload(order?.delivery_contact, load);
 
 	const changed = (next: Order, text?: string) => {
 		update(next);

@@ -18,8 +18,10 @@ import {
 	orderRow,
 	PHONE_E164,
 	PLAIN_ADDRESS,
+	paidAtTheDoor,
 	placeDelivery,
 	RECEIVER,
+	refundsOf,
 	shot,
 	tapTargets,
 } from "./support/delivery";
@@ -48,7 +50,10 @@ import {
 // - use case (manager): Quản lý → Thực đơn và giá → Giao hàng: the switch, the warning without a zone, a free zone shown
 //   "Miễn phí giao", the form's refusals under their fields (61 characters, 4 minutes), a second zone;
 // - accessibility on the phone: no horizontal scroll, every button and link of the delivery card and the settings 44 px
-//   or more, axe finds no WCAG A/AA violation, the words readable (4.5:1); markup in the address shown as text.
+//   or more, axe finds no WCAG A/AA violation, the words readable (4.5:1); markup in the address shown as text;
+// - state transition of the money (ADR-078 amended): a delivery paid at the door then failed owes its money back: the
+//   dialog says so and tries the refund at once; off shift it stays owed ("Còn phải hoàn …" on the order, "Chờ hoàn
+//   tiền"), and "Hoàn tiền" settles it once the person is on shift → refunded.
 // The screens for the review are taken in phone-chromium when DELIVERY_SHOTS_DIR is set.
 
 let zone = "";
@@ -331,6 +336,73 @@ test("'Giao không thành công' refuses a phone number in the words and records
 	const [cancelled] = await db<{ cancel_reason: string }[]>`
 		select cancel_reason from public.orders where id = ${outside.id}`;
 	expect(cancelled?.cancel_reason).toBe("outside_delivery_area");
+});
+
+test("a delivery paid at the door then failed owes its money back: kept owed off shift, settled with 'Hoàn tiền' on shift", async ({
+	page,
+	seeded,
+	db,
+}, info) => {
+	const placed = await placeDelivery(db, seeded, zone, PLAIN_ADDRESS);
+	await moveOrder(db, seeded, placed.id, ["start", "done", "out_for_delivery"]);
+	await paidAtTheDoor(db, seeded, placed.id);
+	await signIn(page, seeded.people.staff);
+	const card = await openFromLane(page, "Đang giao", placed.id);
+	await card.getByTestId("open-order").click();
+	await expect(page.getByTestId("act-delivered")).toBeEnabled();
+	await page.getByTestId("open-delivery-failed").click();
+	const dialog = page.getByTestId("delivery-failed-dialog");
+	const total = COFFEE_M + DEFAULT_ZONE.fee;
+	await expect(dialog.getByTestId("delivery-failed-refund")).toContainText(
+		"Đơn đã thu 44.000đ: hoàn toàn bộ cho khách ngay trong bước này.",
+	);
+	await expect(dialog).not.toContainText("hủy lần thu tiền");
+	await dialog.getByText("Khách không nhận đơn").click();
+	await expect(dialog.getByTestId("delivery-failed-submit")).toHaveText(
+		"Báo không thành công và hoàn 44.000đ",
+	);
+	await expectNoHorizontalScroll(page);
+	await dialog.getByTestId("delivery-failed-submit").click();
+	await expect(page.getByTestId("order-detail")).toHaveAttribute(
+		"data-order-status",
+		"delivery_failed",
+	);
+	// no shift on this phone: the cash could not leave a drawer, so the refund stays owed
+	await expect(page.getByTestId("toast")).toContainText(
+		"Còn phải hoàn 44.000đ: mở đơn để hoàn.",
+	);
+	await expect(page.getByTestId("payment-status")).toHaveText("Chờ hoàn tiền");
+	await expect(page.getByTestId("delivery-refund-owed")).toHaveText(
+		"Còn phải hoàn 44.000đ cho khách. Bấm “Hoàn tiền” khi trả lại tiền.",
+	);
+	await expect(page.getByTestId("open-refund")).toHaveText("Hoàn tiền 44.000đ");
+	expect(await refundsOf(db, placed.id)).toEqual([
+		{ status: "due", amount: total },
+	]);
+	expect(await tapTargets(page, '[data-testid="delivery-card"]')).toEqual([]);
+	await expectAccessible(page, '[data-testid="delivery-card"]');
+	await shot(page, info, "counter-delivery-failed-refund.png", {
+		at: "delivery-card",
+	});
+
+	// on shift, "Hoàn tiền" settles the due refund in full
+	await openShiftFor(db, seeded, seeded.people.staff.id);
+	await page.getByTestId("open-refund").click();
+	const refundDialog = page.getByTestId("refund-dialog");
+	await expect(refundDialog.getByTestId("refund-amount")).toHaveValue(
+		String(total),
+	);
+	await refundDialog.getByTestId("refund-reason").fill("Khách không nhận đơn");
+	await refundDialog.getByTestId("refund-submit").click();
+	await expect(page.getByTestId("payment-status")).toHaveText("Đã hoàn tiền");
+	await expect(page.getByTestId("delivery-refund-owed")).toHaveCount(0);
+	expect(await orderRow(db, placed.id)).toMatchObject({
+		status: "delivery_failed",
+		payment_status: "refunded",
+	});
+	expect(await refundsOf(db, placed.id)).toEqual([
+		{ status: "succeeded", amount: total },
+	]);
 });
 
 test("a manager sets delivery on the phone: the switch, the warning, a free zone shown 'Miễn phí giao', the form's refusals and a second zone", async ({

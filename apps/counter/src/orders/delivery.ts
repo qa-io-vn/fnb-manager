@@ -166,7 +166,6 @@ const DELIVERY_REFUSALS = new Set([
 	"already_completed",
 	"already_failed",
 	"payment_required",
-	"payment_recorded",
 	"payment_pending",
 	"shipper_unknown",
 ]);
@@ -177,9 +176,56 @@ export function deliveryRefusalKey(refusal: string | null): string {
 		: "delivery.refusal.failed";
 }
 
-/** Whether the contact may be acted on (called, mapped, copied): only while the privacy window keeps it visible. */
+type VisibleContact = Extract<DeliveryContact, { state: "visible" }>;
+
+/** Whether the server answered the contact as visible (the privacy window was open when the order was read). */
 export function contactVisible(
 	contact: DeliveryContact | null | undefined,
-): contact is Extract<DeliveryContact, { state: "visible" }> {
+): contact is VisibleContact {
 	return contact?.state === "visible";
+}
+
+/**
+ * The contact as the screen may still show it at `now`: visible only while the privacy window is open on the
+ * counter's clock too. An order read while open and kept on screen past its visible_until (24 hours after it ended)
+ * shows the masked hints instead: no address, no link, no copy, as the server would answer it then.
+ */
+export function contactAt(
+	contact: DeliveryContact | null | undefined,
+	now: number,
+): DeliveryContact | null {
+	if (contact === null || contact === undefined) return null;
+	if (contact.state !== "visible" || contact.visible_until === null)
+		return contact;
+	const until = Date.parse(contact.visible_until);
+	if (!Number.isFinite(until) || now < until) return contact;
+	return {
+		state: "masked",
+		receiver_name_hint: `${[...contact.receiver_name][0] ?? ""}…`,
+		receiver_phone_hint: `…${contact.receiver_phone.slice(-3)}`,
+	};
+}
+
+/**
+ * The money an order still holds: paid, less what was refunded and what is already on its way back (the due refund a
+ * failed delivery or a cancellation opens is that amount). Without the order's money (a board copy) a paid order holds
+ * its total and any other none.
+ */
+export function moneyHeld(
+	order: Pick<Order, "money" | "payment_status" | "total">,
+): number {
+	const money = order.money;
+	if (money === undefined)
+		return order.payment_status === "paid" ? order.total : 0;
+	return Math.max(0, money.paid - money.refunded - money.refund_open);
+}
+
+/** When the screen should read the order again for its contact to hide: one second after visible_until; else null. */
+export function contactReloadAt(
+	contact: DeliveryContact | null | undefined,
+): number | null {
+	if (contact?.state !== "visible" || contact.visible_until === null)
+		return null;
+	const until = Date.parse(contact.visible_until);
+	return Number.isFinite(until) ? until + 1_000 : null;
 }

@@ -131,9 +131,9 @@ export interface DayReconciliation {
 	readonly shifts_open: number;
 	readonly shifts_awaiting_confirmation: number;
 	readonly paid_not_completed: number;
-	/** Cash still owed back for the day's cancelled paid orders (a refund due, not handed back yet). */
+	/** Cash still owed back for the day's cancelled paid orders and failed deliveries (a refund due, not handed back yet). */
 	readonly cash_refund_owed: number;
-	/** The net cash of cancelled orders in the day's drawers: taken for them less handed back (ADR-071). */
+	/** The net cash of cancelled orders and failed deliveries in the day's drawers: taken less handed back (ADR-071, ADR-078). */
 	readonly cancelled_cash: number;
 	readonly difference: number;
 	readonly matched: boolean;

@@ -6,11 +6,11 @@ import { RpcError, rpc } from "../../src/lib/rpc";
 import {
 	checkZone,
 	checkZoneValues,
-	deliveryWarning,
+	deliveryWarnings,
 	deliveryWriteError,
 	EMPTY_ZONE_FORM,
 	insertZone,
-	loadOrderTypes,
+	loadOrderingSettings,
 	loadZones,
 	saveDeliveryOn,
 	updateZone,
@@ -22,15 +22,22 @@ import {
 	deliveryShippers,
 	orderDetail,
 	recordPayment,
+	refund,
+	refundable,
 } from "../../src/orders/api";
 import {
 	applyBoard,
 	closedOrders,
+	deliverable,
 	deliveryStep,
 	EMPTY_BOARD,
 	laneOrders,
 } from "../../src/orders/board-model";
-import { checkFailureReason, telHref } from "../../src/orders/delivery";
+import {
+	checkFailureReason,
+	moneyHeld,
+	telHref,
+} from "../../src/orders/delivery";
 import type { BoardAnswer, Order } from "../../src/orders/types";
 import {
 	allowDelivery,
@@ -63,7 +70,10 @@ import {
 //   (the person who pressed it is the shipper; another from the roster; one of another store refused) → delivered only
 //   once paid (payment_required, then cash on shift) → completed; and → delivery_failed (a reason with a phone number
 //   refused 22023 as the client refuses it, then a reason), the payment refused on it; "complete" refused for a
-//   delivery; a failure refused while money is recorded; the queue's model fed the real answers;
+//   delivery; the queue's model fed the real answers;
+// - state transition of the money (the review's migration): a paid delivery fails → refund_pending with a due refund of
+//   what it held ("delivery failed: <code>"), settled by counter_refund as the dialog settles it (shift_required off
+//   shift, then succeeded on shift) → refunded; a manager's part refund on the way → partially_refunded → "Đã giao";
 // - privacy (the contact window via counter_order): the board never carries the address, receiver or phone; the order
 //   shows them while open and 24 hours after it ended (visible_until), masked after, blanked once purged; staff of
 //   another store read nothing (42501).
@@ -181,7 +191,9 @@ describe.skipIf(stack === null)("delivery at the counter", () => {
 		const otherManager = await as(managerB);
 
 		// the owner switches delivery off and on again
-		const types = (await loadOrderTypes(owner, seeded.storeA)) ?? [];
+		const settings = await loadOrderingSettings(owner, seeded.storeA);
+		expect(settings?.paymentMethods).toEqual(["counter"]);
+		const types = [...(settings?.orderTypes ?? [])];
 		expect(types).toEqual(["table", "takeaway", "delivery"]);
 		expect(await saveDeliveryOn(owner, seeded.storeA, types, false)).toEqual([
 			"table",
@@ -192,7 +204,7 @@ describe.skipIf(stack === null)("delivery at the counter", () => {
 		).toEqual(["table", "takeaway", "delivery"]);
 
 		// staff read no settings row; their write, a viewer's and another store's manager's touch nothing
-		expect(await loadOrderTypes(staff, seeded.storeA)).toBeNull();
+		expect(await loadOrderingSettings(staff, seeded.storeA)).toBeNull();
 		for (const [who, client] of [
 			["staff", staff],
 			["viewer", viewing],
@@ -402,11 +414,30 @@ describe.skipIf(stack === null)("delivery at the counter", () => {
 		// on with no active zone: the warning the page shows
 		await sql`update public.delivery_zones set active = false where store_id = ${seeded.storeA}`;
 		expect(
-			deliveryWarning(
-				(await loadOrderTypes(manager, seeded.storeA)) ?? [],
+			deliveryWarnings(
+				(await loadOrderingSettings(manager, seeded.storeA)) ?? {
+					orderTypes: [],
+					paymentMethods: [],
+				},
 				await loadZones(manager, seeded.storeA),
 			),
-		).toBe("noActiveZone");
+		).toEqual(["noActiveZone"]);
+		// without the counter among the ways to pay the store offers no delivery either (app.delivery_offered): the
+		// page says so beside the zone warning
+		await sql`update public.store_ordering_settings set payment_methods = array['vietqr'] where store_id = ${seeded.storeA}`;
+		try {
+			expect(
+				deliveryWarnings(
+					(await loadOrderingSettings(manager, seeded.storeA)) ?? {
+						orderTypes: [],
+						paymentMethods: [],
+					},
+					await loadZones(manager, seeded.storeA),
+				),
+			).toEqual(["noActiveZone", "noCounterPayment"]);
+		} finally {
+			await sql`update public.store_ordering_settings set payment_methods = array['counter'] where store_id = ${seeded.storeA}`;
+		}
 	});
 
 	it("a delivery goes ready → out (its shipper the person who pressed it) → paid → delivered, the board never carrying the contact", async () => {
@@ -586,7 +617,7 @@ describe.skipIf(stack === null)("delivery at the counter", () => {
 		});
 	});
 
-	it("a failure is refused while money is recorded; a delivery is cancelled as outside the area, a table order never is", async () => {
+	it("a paid delivery fails with its money owed back, settled by the due refund; a VietQR still open holds the failure; a delivery is cancelled as outside the area, a table order never is", async () => {
 		const staff = await as(seeded.people.staff);
 		await openShift(seeded.people.staff.id);
 		const placed = await delivery();
@@ -599,13 +630,58 @@ describe.skipIf(stack === null)("delivery at the counter", () => {
 		).order;
 		const paid = await recordPayment(staff, out, "cash");
 		expect(paid.state).toBe("paid");
-		const refused = await deliveryAct(staff, paid.order, "delivery_failed", {
+		const held = await orderDetail(staff, placed.id);
+		expect(moneyHeld(held)).toBe(placed.total);
+		const failed = await deliveryAct(staff, paid.order, "delivery_failed", {
 			reason: "refused",
 		});
-		expect(refused).toMatchObject({
-			state: "refused",
-			refusal: "payment_recorded",
+		expect(failed.state).toBe("ok");
+		expect(failed.order).toMatchObject({
+			status: "delivery_failed",
+			payment_status: "refund_pending",
 		});
+		const [due] = await sql<
+			{ status: string; amount: number; reason: string }[]
+		>`
+			select status::text as status, amount::int as amount, reason from public.order_refunds where order_id = ${placed.id}`;
+		expect(due).toEqual({
+			status: "due",
+			amount: placed.total,
+			reason: "delivery failed: refused",
+		});
+		// what the detail says is owed is what the due refund holds
+		const owing = await orderDetail(staff, placed.id);
+		expect(owing.money?.refund_open).toBe(placed.total);
+		expect(refundable(owing)).toBe(placed.total);
+		// the due refund as the dialog settles it: cash needs the person's shift, so a member off shift is refused …
+		const offShift = await as(seeded.people.staff2);
+		await sql`delete from public.staff_shifts where user_id = ${seeded.people.staff2.id} and status <> 'closed'`;
+		const noShift = await refund(
+			offShift,
+			placed.id,
+			placed.total,
+			"Giao không thành công: Khách không nhận đơn",
+		);
+		expect(noShift).toMatchObject({
+			state: "refused",
+			refusal: "shift_required",
+		});
+		// … a staff member on shift settles it in full, and the order is refunded
+		const settled = await refund(
+			staff,
+			placed.id,
+			placed.total,
+			"Giao không thành công: Khách không nhận đơn",
+		);
+		expect(settled.state).toBe("succeeded");
+		expect(settled.order).toMatchObject({
+			status: "delivery_failed",
+			payment_status: "refunded",
+		});
+		const [refunded] = await sql<{ status: string }[]>`
+			select status::text as status from public.order_refunds where order_id = ${placed.id}`;
+		expect(refunded?.status).toBe("succeeded");
+		expect(moneyHeld(await orderDetail(staff, placed.id))).toBe(0);
 
 		// a VietQR still open at the door holds the failure too
 		const second = await delivery();
@@ -655,10 +731,46 @@ describe.skipIf(stack === null)("delivery at the counter", () => {
 		expect(
 			(await deliveryAct(staff, counter.order, "out_for_delivery")).refusal,
 		).toBe("not_delivery");
-		// a version that moved since (the payment) is a conflict that hands back the current order
+		// a version that moved since (the payment, the failure) is a conflict that hands back the current order
 		const stale = await deliveryAct(staff, out, "delivered");
 		expect(stale.state).toBe("conflict");
-		expect(stale.order.version).toBe(paid.order.version);
+		expect(stale.order.version).toBe(
+			(await orderDetail(staff, placed.id)).version,
+		);
+	});
+
+	it("'Đã giao' closes a delivery a manager partly refunded on its way, and refuses one whose refund is still open", async () => {
+		const staff = await as(seeded.people.staff);
+		const manager = await as(seeded.people.manager);
+		await openShift(seeded.people.staff.id);
+		await openShift(seeded.people.manager.id);
+		const placed = await delivery();
+		const out = (
+			await deliveryAct(
+				staff,
+				await ready(staff, placed.id),
+				"out_for_delivery",
+			)
+		).order;
+		const paid = await recordPayment(staff, out, "cash");
+		expect(paid.state).toBe("paid");
+		// a part handed back at the door (a missing item, say): only a manager refunds a part
+		const part = await refund(staff, placed.id, 10_000, "Thiếu món");
+		expect(part).toMatchObject({
+			state: "refused",
+			refusal: "manager_required",
+		});
+		const partial = await refund(manager, placed.id, 10_000, "Thiếu món");
+		expect(partial.state).toBe("succeeded");
+		expect(partial.order.payment_status).toBe("partially_refunded");
+		const current = await orderDetail(staff, placed.id);
+		expect(deliverable(current)).toBe(true);
+		const done = await deliveryAct(staff, current, "delivered");
+		expect(done.state).toBe("ok");
+		expect(done.order).toMatchObject({
+			status: "completed",
+			payment_status: "partially_refunded",
+		});
 	});
 
 	it("the contact is visible while open and 24 hours after, masked after, blanked once purged; another store's staff read nothing", async () => {

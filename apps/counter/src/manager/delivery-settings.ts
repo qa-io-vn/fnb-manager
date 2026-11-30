@@ -318,17 +318,26 @@ export function deliveryOn(orderTypes: readonly string[]): boolean {
 	return orderTypes.includes("delivery");
 }
 
+export type DeliveryWarning = "noActiveZone" | "noCounterPayment";
+
 /**
- * Why customers do not see delivery although the owner switched it on: no active zone (the store offers delivery only
- * with 'delivery' among its types and an active zone, app.delivery_offered). Null when nothing is missing.
+ * Why customers do not see delivery although the owner switched it on (app.delivery_offered): no active zone, and the
+ * store not taking payment at the counter (a delivery is paid at the door, so without the counter method every
+ * delivery would be refused). Empty when nothing is missing or delivery is off.
  */
-export function deliveryWarning(
-	orderTypes: readonly string[],
+export function deliveryWarnings(
+	settings: {
+		readonly orderTypes: readonly string[];
+		readonly paymentMethods: readonly string[];
+	},
 	zones: readonly Pick<DeliveryZone, "active">[],
-): "noActiveZone" | null {
-	return deliveryOn(orderTypes) && !zones.some((zone) => zone.active)
-		? "noActiveZone"
-		: null;
+): DeliveryWarning[] {
+	if (!deliveryOn(settings.orderTypes)) return [];
+	const warnings: DeliveryWarning[] = [];
+	if (!zones.some((zone) => zone.active)) warnings.push("noActiveZone");
+	if (!settings.paymentMethods.includes("counter"))
+		warnings.push("noCounterPayment");
+	return warnings;
 }
 
 const TYPE_ORDER = ["table", "takeaway", "delivery"] as const;
@@ -366,19 +375,33 @@ function zoneOf(row: Record<string, unknown>): DeliveryZone {
 const ZONE_COLUMNS =
 	"id, name, area_names, fee, free_from, min_order, eta_minutes, active, sort_order";
 
-/** The store's order types, or null for a store without ordering settings (an iPOS store, or no row this person reads). */
-export async function loadOrderTypes(
+/** What the delivery page reads of the store's ordering settings: the order types it takes and the ways customers pay. */
+export interface OrderingSettings {
+	readonly orderTypes: readonly string[];
+	readonly paymentMethods: readonly string[];
+}
+
+/** The store's order types and payment methods, or null for a store without ordering settings (an iPOS store, or no row this person reads). */
+export async function loadOrderingSettings(
 	client: SupabaseClient,
 	storeId: string,
-): Promise<string[] | null> {
-	const row = await query<{ order_types: string[] } | null>(
+): Promise<OrderingSettings | null> {
+	const row = await query<{
+		order_types: string[];
+		payment_methods: string[] | null;
+	} | null>(
 		client
 			.from("store_ordering_settings")
-			.select("order_types")
+			.select("order_types, payment_methods")
 			.eq("store_id", storeId)
 			.maybeSingle(),
 	);
-	return row === null ? null : [...row.order_types];
+	return row === null
+		? null
+		: {
+				orderTypes: [...row.order_types],
+				paymentMethods: [...(row.payment_methods ?? [])],
+			};
 }
 
 /**

@@ -302,7 +302,21 @@ export function deliveryStep(order: Order): DeliveryStep | null {
 	return null;
 }
 
-/** Whether a delivery may be reported as failed now: only while it is on its way (the server decides the money). */
+/**
+ * Whether "Đã giao" may close a delivery on its way: its money is taken, whole or partly refunded since (the server's
+ * rule); unpaid it waits for "Thu tiền", with a refund still open it waits for the refund.
+ */
+export function deliverable(order: Pick<Order, "payment_status">): boolean {
+	return (
+		order.payment_status === "paid" ||
+		order.payment_status === "partially_refunded"
+	);
+}
+
+/**
+ * Whether a delivery may be reported as failed now: only while it is on its way. Money taken at the door is owed back
+ * as a due refund (the server opens it), so a paid delivery may fail too.
+ */
 export function deliveryFailable(order: Order): boolean {
 	return order.type === "delivery" && order.status === "out_for_delivery";
 }

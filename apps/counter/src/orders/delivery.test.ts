@@ -8,6 +8,7 @@ import {
 	applyBoard,
 	cancellable,
 	closedOrders,
+	deliverable,
 	deliveryFailable,
 	deliveryStep,
 	EMPTY_BOARD,
@@ -20,6 +21,8 @@ import {
 } from "./board-model";
 import {
 	checkFailureReason,
+	contactAt,
+	contactReloadAt,
 	DELIVERY_FAILURE_REASONS,
 	deliveryFeeOf,
 	deliveryPlace,
@@ -29,6 +32,7 @@ import {
 	failureWords,
 	feeWords,
 	mapsUrl,
+	moneyHeld,
 	phoneToCopy,
 	phoneWords,
 	telHref,
@@ -56,7 +60,12 @@ import type {
 //   character between them (a phone, refused) against eight, or digits two characters apart (kept), the server's rule;
 // - the owner's wording: a fee of 0 is "Miễn phí giao", never "0đ"; the ticket names the zone and the fee and never the
 //   address, the receiver, the phone or the shipper's note; the log names a failure's reason as a delivery reason;
-// - equivalence partitions of the cancel reasons: "Ngoài khu vực giao" for a delivery only.
+// - equivalence partitions of the cancel reasons: "Ngoài khu vực giao" for a delivery only;
+// - decision table of the money: "Đã giao" with the payment paid or partly refunded only; what an order still holds
+//   (the due refund a failed paid delivery opens); no payment once failed;
+// - boundary values of the contact's window on the counter's clock: a second before visible_until (shown), at it and
+//   after (masked: the initial and the last three digits, nothing else), an open order (no visible_until), and the
+//   reload one second after it.
 
 const t = createTranslator(catalogs.vi);
 // the country prefix apart from its digits: the public-safety scan reads a run of them as a real phone number
@@ -459,7 +468,6 @@ describe("the words of a failed delivery", () => {
 			"already_completed",
 			"already_failed",
 			"payment_required",
-			"payment_recorded",
 			"payment_pending",
 			"shipper_unknown",
 		]) {
@@ -468,7 +476,142 @@ describe("the words of a failed delivery", () => {
 			expect(t(key)).not.toBe(key);
 		}
 		expect(deliveryRefusalKey("made_up")).toBe("delivery.refusal.failed");
+		// a paid delivery may fail now (its money is owed back): the old refusal is gone from the words
+		expect(deliveryRefusalKey("payment_recorded")).toBe(
+			"delivery.refusal.failed",
+		);
+		expect(
+			Object.hasOwn(catalogs.vi, "delivery.refusal.payment_recorded"),
+		).toBe(false);
+		expect(Object.hasOwn(catalogs.vi, "delivery.failPaid")).toBe(false);
 		expect(deliveryRefusalKey(null)).toBe("delivery.refusal.failed");
+	});
+});
+
+describe("the money of a delivery", () => {
+	it.each<[Order["payment_status"], boolean]>([
+		["unpaid", false],
+		["paid", true],
+		["partially_refunded", true],
+		["refund_pending", false],
+		["refunded", false],
+	])(
+		"with the payment %s may be delivered: %s (decision table)",
+		(payment_status, may) => {
+			expect(deliverable({ payment_status })).toBe(may);
+		},
+	);
+
+	it("takes no payment once failed, whatever it owes back", () => {
+		for (const payment_status of [
+			"unpaid",
+			"refund_pending",
+			"refunded",
+		] as const)
+			expect(
+				payable(shipping("d", "delivery_failed", { payment_status })),
+			).toBe(false);
+	});
+
+	it("holds what was paid less what was refunded and what is on its way back (the due refund's amount)", () => {
+		const money = (paid: number, refunded: number, open: number) => ({
+			paid,
+			refunded,
+			refund_open: open,
+			payments: [],
+			refunds: [],
+		});
+		expect(
+			moneyHeld({
+				...shipping("d", "out_for_delivery", { payment_status: "paid" }),
+				money: money(45_000, 0, 0),
+			}),
+		).toBe(45_000);
+		expect(
+			moneyHeld({
+				...shipping("d", "out_for_delivery"),
+				money: money(45_000, 10_000, 0),
+			}),
+		).toBe(35_000);
+		expect(
+			moneyHeld({
+				...shipping("d", "delivery_failed"),
+				money: money(45_000, 0, 45_000),
+			}),
+		).toBe(0);
+		expect(
+			moneyHeld({
+				...shipping("d", "delivery_failed"),
+				money: money(45_000, 45_000, 0),
+			}),
+		).toBe(0);
+		// a board copy carries no money: a paid order holds its total, any other none
+		expect(
+			moneyHeld(shipping("d", "out_for_delivery", { payment_status: "paid" })),
+		).toBe(45_000);
+		expect(moneyHeld(shipping("d", "out_for_delivery"))).toBe(0);
+	});
+});
+
+describe("the contact's window on the counter's clock", () => {
+	const UNTIL = "2026-12-01T03:00:00Z";
+	const visible: DeliveryContact = {
+		state: "visible",
+		address: "Số 12 ngõ Mẫu",
+		note: null,
+		receiver_name: "Chị Mẫu Một",
+		receiver_phone: `${VN}912345678`,
+		visible_until: UNTIL,
+	};
+
+	it("keeps it visible a second before visible_until and hides it at and after (boundary values)", () => {
+		expect(contactAt(visible, Date.parse(UNTIL) - 1_000)).toBe(visible);
+		const masked = {
+			state: "masked",
+			receiver_name_hint: "C…",
+			receiver_phone_hint: "…678",
+		};
+		expect(contactAt(visible, Date.parse(UNTIL))).toEqual(masked);
+		expect(contactAt(visible, Date.parse(UNTIL) + 60_000)).toEqual(masked);
+		// nothing of the address, the note or the full phone is left in what is shown
+		expect(JSON.stringify(contactAt(visible, Date.parse(UNTIL)))).not.toMatch(
+			/ngõ|912345/,
+		);
+	});
+
+	it("keeps an open order's contact visible (no visible_until) and passes masked and blanked through", () => {
+		const open = { ...visible, visible_until: null };
+		expect(contactAt(open, Date.parse(UNTIL) + 1e9)).toBe(open);
+		const masked: DeliveryContact = {
+			state: "masked",
+			receiver_name_hint: "C…",
+			receiver_phone_hint: "…678",
+		};
+		expect(contactAt(masked, 0)).toBe(masked);
+		expect(contactAt({ state: "blanked" }, 0)).toEqual({ state: "blanked" });
+		expect(contactAt(null, 0)).toBeNull();
+		expect(contactAt(undefined, 0)).toBeNull();
+		// an initial that is two UTF-16 units stays whole
+		expect(
+			contactAt({ ...visible, receiver_name: "😀 Mẫu" }, Date.parse(UNTIL)),
+		).toMatchObject({ receiver_name_hint: "😀…" });
+	});
+
+	it("reads the order again one second after visible_until, and never for an open, masked or blanked contact", () => {
+		expect(contactReloadAt(visible)).toBe(Date.parse(UNTIL) + 1_000);
+		expect(contactReloadAt({ ...visible, visible_until: null })).toBeNull();
+		expect(
+			contactReloadAt({ ...visible, visible_until: "not a time" }),
+		).toBeNull();
+		expect(
+			contactReloadAt({
+				state: "masked",
+				receiver_name_hint: "C…",
+				receiver_phone_hint: "…678",
+			}),
+		).toBeNull();
+		expect(contactReloadAt({ state: "blanked" })).toBeNull();
+		expect(contactReloadAt(null)).toBeNull();
 	});
 });
 

@@ -189,7 +189,8 @@ export function CancelDialog({
 }
 
 /**
- * A refund by an owner or manager (a completed order, a part), or the due refund of a cancelled paid order. A refund
+ * A refund by an owner or manager (a completed order, a part), or the due refund of a cancelled paid order or of a
+ * failed delivery that was paid (ADR-078: the order's detail offers it while the payment is refund_pending). A refund
  * settled in cash needs the person's open shift at the order's store (counter_refund's shift_required, native-till.md
  * 18.3): the refusal is worded with "Vào ca", as the payment dialog does, and the shift is read again. The submit stays
  * open, so a refund after clocking in on another device is one tap; the server decides again.
