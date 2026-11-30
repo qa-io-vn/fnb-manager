@@ -994,6 +994,32 @@ The demo shows the app with sample numbers and no login.
 ![The demo banner](user-guide/demo-banner.png)
 - After go-live the Pages address serves the real app. "Xem bản demo" on the login page opens the demo for that browser session, and "Thoát bản demo" in the top bar returns to the login page.
 
+## Giao hàng (Delivery, in the counter app and the customer app)
+
+Customers of a store on the platform's own till can order for delivery in the customer Mini App: they choose a delivery area, type the address, the receiver's name and phone, and pay the shop's shipper when the order arrives (cash or a transfer). The shop's own staff deliver. Nothing here is in the web app: delivery is set up and run in the counter app.
+
+### For the owner or a manager: setting delivery up
+
+Open the counter app, **Quản lý → Thực đơn và giá → Giao hàng** (managers and owners of the store only).
+
+- **Nhận đơn giao hàng** switches delivery on or off for the store. Customers see "Giao hàng" in the app only while it is on **and** at least one area is switched on; until then the page says "Khách chưa thấy giao hàng: thêm hoặc bật một khu vực."
+- **Thêm khu vực** adds a delivery area: its name (for example the residential area you serve), the places it covers (one ward, street or building a line; customers choose the area by these names), the fee in đồng (0 is free delivery, shown to customers as "Miễn phí giao"), "Miễn phí giao từ" (an order from this amount, before offers, pays no fee; leave it empty for never), the smallest order (0 for none) and how many minutes a delivery takes once it leaves.
+- With one area only, customers see it as a fixed line and do not have to choose. To stop delivering to an area, switch it off (**Tắt**); areas are never deleted, because past orders name them. **Sửa** changes an area; the change reaches customers within seconds.
+- A delivery also needs the privacy notice published (Cài đặt → Pháp lý, [above](#publishing-the-privacy-notice)): customers are told in one line that the address and phone are used only to deliver their order, with a link to the notice.
+
+### For staff: handling a delivery order
+
+A delivery order arrives in the queue like any other, with the chip "Giao hàng · {area}". It is not paid yet: the customer pays the person who delivers it.
+
+1. Prepare it as usual: "Bắt đầu pha", then "Xong, chờ giao". The printed ticket says "Giao hàng · {area}" and never the address or the phone.
+2. Open the order: the address and the receiver are shown large, with **Gọi** (calls the receiver), **Mở bản đồ** (opens the address in Google Maps in a new tab), **Chép địa chỉ**, **Chép số** and the customer's note for the shipper.
+3. **Bắt đầu giao** when the order leaves: whoever presses it is recorded as the person delivering; **Người khác đi giao** chooses someone else from the store's staff. The order moves to "Đang giao" and the customer sees it in the app.
+4. When the shipper is back, **Thu tiền** records the money as usual (cash needs your shift to be open; a transfer can be taken with the VietQR on the phone at the door), then **Đã giao**. "Đã giao" works only once the money is recorded.
+5. If it could not be delivered, **Giao không thành công** with the reason: the receiver could not be reached, refused the order, the address was wrong, or another reason in one short line (do not write a phone number or the address). The order ends there; nothing is charged and the customer's offer comes back to them. If money was already recorded on the order, ask a manager to undo that payment first.
+6. Before it is started, a delivery may be cancelled like any order; "Ngoài khu vực giao" is one of the reasons.
+
+The address and phone stay visible on the counter while the order is open and for 24 hours after it ends; after that the counter shows only the receiver's initial and the phone's last three digits, and 30 days after the order ended they are deleted. The customer sees their own address on their order in the app until then.
+
 ## What is coming next
 
 No dates are promised here; [roadmap.md](roadmap.md) holds the plan and [status.md](status.md) the progress. A page that is not built yet looks like this:

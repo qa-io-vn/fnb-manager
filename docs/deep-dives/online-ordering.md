@@ -580,7 +580,19 @@ iPOS has no public write API, so staff key each order into the till:
 
 The seam, not the build: a connector capability `orderPush` (ADR-012) with `pushOrder(order) → {posOrderRef}`; an `order_pos_pushes` outbox drained like the checkout jobs; `till_state = pushed`; and matching by `posOrderRef` on the synced sale payload before any other rule. iPOS FoodHub brings channels into FABi and its administration moved into the FABi CMS on 25/11/2026 **[medium, our notes]**; Foodbook Hub reportedly syncs orders both ways after a contract **[medium, third party]**; terms are by quote. Nothing in the status machine changes when the push arrives: staff simply stop keying.
 
-## 8. Delivery (built last)
+## 8. Delivery (as built 2026-11-30)
+
+**As built (2026-11-30, ADR-078).** The first brand sells by delivery only, so delivery was built on the native till (native-till.md section 23) rather than last. What differs from the design below:
+
+- **The lifecycle is the native one.** A delivery is accepted and numbered at placement, unpaid; staff start it, mark it done (`ready`), take it out (`out_for_delivery`, "Bắt đầu giao", the shipper by default the person who pressed it), and end it delivered (`completed`, only once paid) or failed (`delivery_failed`: `not_reachable`, `refused`, `address_wrong`, `other` with a text). `counter_delivery_act` makes the three steps; T13, T16 and T17 of section 5.4 map to them. Before it is started a delivery is cancelled like any order, `outside_delivery_area` among the reasons.
+- **Paid at the door only.** The method is `counter`: the store's own shipper collects cash or a transfer (the counter's VietQR on a staff phone works while the order is out) and the counter records it when the shipper is back; `delivery_requires_prepay` is a seam (a comment where the method is checked), not a setting. A delivery cannot fail while money is recorded, so no refund flow is needed.
+- **Zones without hours or kinds.** `delivery_zones` has the name, 1 to 50 typed areas, the fee (0 is free delivery), `free_from`, `min_order`, `eta_minutes`, active and order; the store's opening hours and ordering state decide when it delivers; no delivery is booked for later. Zones are switched off, never deleted.
+- **No saved addresses.** `customer_addresses` is not built; the customer app remembers the last details on the phone only. The receiver's phone is typed; `zalo-phone` does not fill it.
+- **The personal data is a table of its own.** `app.order_deliveries` (no API role reads it) holds the address, note, receiver's name and phone (a Vietnamese mobile in E.164) and the privacy notice's version the customer was shown; a delivery needs the published privacy notice (`privacy_notice_missing`, `policy_outdated`). Staff read it through `counter_order` while the order is open and 24 hours after it ended, masked afterwards; the job `delivery-contacts-purge` blanks it 30 days after the order ended (or after it was placed, for an order that never ended); deleting the customer's login blanks it at once.
+- **Money and reports.** The fee is `orders.delivery_fee`, computed in SQL after the discount (`total = subtotal + delivery_fee − discount_amount`); the sale is `sale_type` `delivery` with the fee as `shipping_fee_amount`, and the e-invoice has a "Phí giao hàng" line.
+- **Where it is used.** The customer Mini App's C05 offers "Giao hàng" (one zone a fixed line, a fee of 0 read "Miễn phí giao"); the counter shows the delivery with "Gọi" and "Mở bản đồ" while the details are visible, and the owner sets delivery up in the counter's Quản lý → Giao hàng (counter-app.md section 11).
+
+The design of 2026-11-26 follows, kept for the record.
 
 **Zones.** `delivery_zones` per store: `name` (≤ 60), `kind` (`area` in the first build: a list of ward or street names the owner types; `radius` later), `area_names` (1–50 names), `fee`, `free_from` (null for never), `min_order`, `eta_minutes`, `hours` (the opening-hours shape; null for the store's hours), `active`, `sort_order`. The customer picks the zone from the store's list and types the address; the database checks the zone belongs to the store and is active and in hours, computes the fee (0 at or above `free_from`), refuses below `min_order` (`below_minimum`) and outside a zone (`zone_not_served`). A radius or polygon needs the customer's location: Zalo's location permission needs approval and the user's consent, and location data is treated as sensitive in our reading of the personal-data law (10.4), so the first build uses areas only.
 
@@ -848,6 +860,8 @@ Ordered simple to complex within the dependencies. **Sonnet** marks mechanical w
 
 ### Phase 12 — Delivery · stronger model (screens Sonnet)
 
+Built 2026-11-30 on the native till (ADR-078; section 8 as built, native-till.md section 23): migrations `delivery_states`, `delivery_zones`, `delivery_orders` and `delivery_privacy`, pgTAP `323` to `326`; the customer Mini App's C05, C06, C14 and C12 and the counter's queue, detail and Quản lý → Giao hàng. Not built from this plan: `customer_addresses` and saved addresses, the web zones page (the zones are set on the counter), the staff Mini App's delivery path (the counter replaced it). The plan as written:
+
 - **Migration `delivery`**: `delivery_zones`, `customer_addresses`, the delivery columns and checks, T13, T16, T17, the receiver-data window, blanking and deletion.
 - **Apps**: zone pick, address, receiver, saved addresses; staff out-for-delivery and delivered; the web zones page.
 - **Tests**: `pgtap:273`, `271` (the window and blanking), `124`, `zalo-customer:e2e/delivery`, `zalo-staff:e2e/orders` (delivery path).
@@ -871,6 +885,7 @@ Business decisions only; each has a default the build uses until answered.
 - **Pick-up time (6):** as soon as possible only; no chosen time and no ordering while closed in v1.
 - **Tables (phase 4):** named tables (for example "Sofa 1", "Cửa sổ 2"), entered by the owner on the web page Bàn & mã QR; no numbering scheme is imposed.
 - **Delivery (13):** wanted, built last; its areas, fees, minimum and courier are asked before phase 12.
+- **Delivery (13), answered on 2026-11-30:** the shop's own staff deliver; the customer pays the shipper (cash or a transfer); the first setup is one area for the whole residential area the shop serves, with free delivery and no minimum (data the owner enters, not code); delivery hours are the opening hours.
 
 1. **Which store goes first, and with which order types?** Default: one store, takeaway and table.
 2. **Table orders: pay first or on leaving?** Customers order from the table and either pay at the counter before preparation or when they leave. Default: on leaving (staff record "Đã thu" then).
