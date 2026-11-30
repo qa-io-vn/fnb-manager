@@ -52,7 +52,7 @@ test("an open order moves from the strip to the basket bar with the first item, 
 	const link = bar.getByRole("link");
 	await expect(link).toHaveAttribute("data-order-id", orderId ?? "");
 	await expect(link).toHaveAccessibleName(
-		/^Đơn #\d+, Mời thanh toán tại quầy$/,
+		/^Đơn #\d+\s*,\s*Mời thanh toán tại quầy$/,
 	);
 	await expect(bar.getByRole("button")).toHaveCount(1);
 	await expect(page.getByTestId("shell")).toHaveAttribute(

@@ -166,7 +166,6 @@ function OpenOrderLink() {
 		<button
 			type="button"
 			role="link"
-			aria-label={second === null ? first : `${first}, ${second}`}
 			onClick={() => navigate(`/don/${latest.id}`)}
 			className="flex max-w-[44%] min-w-0 shrink-0 flex-col items-start justify-center gap-0.5 rounded-control border-r border-inverse-ink/25 py-1.5 pr-3 pl-4 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 			data-testid="cart-bar-order"
@@ -174,7 +173,11 @@ function OpenOrderLink() {
 		>
 			<span className="w-full truncate font-bold">{first}</span>
 			{second === null ? null : (
-				<span className="w-full truncate">{second}</span>
+				<>
+					{/* the name is the visible words, read as "Đơn #012, Đang pha" */}
+					<span className="sr-only">, </span>
+					<span className="w-full truncate">{second}</span>
+				</>
 			)}
 		</button>
 	);

@@ -60,8 +60,12 @@ describe("the basket bar with an order open (C12)", () => {
 		const link = await within(bar).findByRole("link");
 		expect(link).toHaveAttribute("data-testid", "cart-bar-order");
 		expect(link).toHaveAttribute("data-order-id", orderId ?? "");
-		expect(link.textContent).toMatch(/^Đơn #\d+Mời thanh toán tại quầy$/);
-		expect(link).toHaveAccessibleName(/^Đơn #\d+, Mời thanh toán tại quầy$/);
+		expect(link.textContent).toMatch(/^Đơn #\d+, Mời thanh toán tại quầy$/);
+		// the accessible name is the visible words (axe: label-content-name-mismatch)
+		expect(link).toHaveAccessibleName(
+			/^Đơn #\d+\s*,\s*Mời thanh toán tại quầy$/,
+		);
+		expect(link).not.toHaveAttribute("aria-label");
 		expect(screen.getByTestId("above-tabs")).not.toBeVisible();
 		expect(screen.getByTestId("shell")).toHaveAttribute(
 			"data-bottom-bars",
