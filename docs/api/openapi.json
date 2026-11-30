@@ -1518,6 +1518,11 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"order_id": {
+					"description": "source online_order (ADR-079): the app order whose iPOS bill this is; its stamps come from the bill once, credited to the order's membership when the order completes",
+					"format": "uuid",
+					"type": "string"
+				},
 				"photo_hash": {
 					"format": "text",
 					"type": "string"
@@ -1531,6 +1536,7 @@
 					"type": "string"
 				},
 				"queue_reason": {
+					"description": "why a bill waits for a manager: over_approval, disagreement (the two readings differ; for an online order the bill's total and the order's), or till_bill (the nightly match found the iPOS bill missing, voided or with another total)",
 					"format": "text",
 					"type": "string"
 				},
@@ -1634,6 +1640,7 @@
 					"format": "jsonb"
 				},
 				"source": {
+					"description": "whose reading: the staff member's typed total, the customer's blind total, the photo reader's reading, or for an online order the order's total the database priced (order, the customer's side)",
 					"format": "text",
 					"type": "string"
 				},
@@ -7660,6 +7667,12 @@
 					"format": "timestamp with time zone",
 					"type": "string"
 				},
+				"settled_in": {
+					"default": "app",
+					"description": "app: money the app holds (the shift's drawer, the card terminal, a provider); till (ADR-079): money taken for the iPOS bill of an order of the bill step, recorded on the order only, never in a drawer, the sales facts or the day's app revenue; transfer (a transfer to the shop's account at the till or the door) is a till method only",
+					"format": "text",
+					"type": "string"
+				},
 				"status": {
 					"format": "text",
 					"type": "string"
@@ -7694,7 +7707,8 @@
 				"method",
 				"amount",
 				"status",
-				"requested_at"
+				"requested_at",
+				"settled_in"
 			],
 			"type": "object"
 		},
@@ -7771,6 +7785,224 @@
 				"status",
 				"reason",
 				"requested_at"
+			],
+			"type": "object"
+		},
+		"order_till_bill_events": {
+			"description": "the append-only audit of every iPOS bill (ADR-079): each save, edit, \"Nhập sau\", manager's fix and check, each match decision and each stamp decision, with who (staff with the user, or the system), when, and the values before and after (number, totals, reason, note, whether a photo was attached, the match state; never the photo's path or hash); no role changes or deletes a row",
+			"properties": {
+				"action": {
+					"format": "text",
+					"type": "string"
+				},
+				"actor_kind": {
+					"format": "text",
+					"type": "string"
+				},
+				"actor_user_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"bill_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"id": {
+					"description": "Note:\nThis is a Primary Key.<pk/>",
+					"format": "int64",
+					"type": "integer"
+				},
+				"new_values": {
+					"format": "jsonb"
+				},
+				"note": {
+					"format": "text",
+					"type": "string"
+				},
+				"occurred_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"old_values": {
+					"format": "jsonb"
+				},
+				"order_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"store_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"tenant_id": {
+					"description": "Note:\nThis is a Foreign Key to `tenants.id`.<fk table='tenants' column='id'/>",
+					"format": "uuid",
+					"type": "string"
+				}
+			},
+			"required": [
+				"id",
+				"tenant_id",
+				"store_id",
+				"bill_id",
+				"order_id",
+				"action",
+				"actor_kind",
+				"occurred_at"
+			],
+			"type": "object"
+		},
+		"order_till_bills": {
+			"description": "the iPOS bill of an order of the bill step (ADR-079): its number as printed and its key without leading zeros (unique per store and business date), the bill's total against the order's, the reason and note of a difference above 1.000đ, the optional photo (path and hash in the brand's private bucket, kept 30 days), who saved and edited it, a manager's \"Nhập sau\" (released without a bill, with a reason), the synced invoice it matched and the match state (pending, matched, not_found, amount_differs, voided, missing, not_voided, checked by a manager with a note); written only by the counter and manager functions and the reconcile; owners and managers of the store read it",
+			"properties": {
+				"bill_key": {
+					"description": "app.bill_key(bill_no): the matching form of the number (leading zeros dropped), as receipt claims and bill captures match; store + business date + key is unique",
+					"format": "text",
+					"type": "string"
+				},
+				"bill_no": {
+					"format": "text",
+					"type": "string"
+				},
+				"bill_total": {
+					"format": "numeric",
+					"type": "number"
+				},
+				"business_date": {
+					"format": "date",
+					"type": "string"
+				},
+				"captured_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"captured_by": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"check_note": {
+					"format": "text",
+					"type": "string"
+				},
+				"checked_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"checked_by": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"checked_state": {
+					"format": "text",
+					"type": "string"
+				},
+				"created_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"difference_note": {
+					"format": "text",
+					"type": "string"
+				},
+				"difference_reason": {
+					"format": "text",
+					"type": "string"
+				},
+				"edited_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"edited_by": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"id": {
+					"default": "gen_random_uuid()",
+					"description": "Note:\nThis is a Primary Key.<pk/>",
+					"format": "uuid",
+					"type": "string"
+				},
+				"invoice_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"later_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"later_by": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"later_reason": {
+					"format": "text",
+					"type": "string"
+				},
+				"match_state": {
+					"default": "pending",
+					"description": "pending until the store's day is over and synced; matched (the invoice is there with the order's total within 1.000đ, or an order that ended unsold has no live sale); not_found; amount_differs (the invoice's net differs from the order's total by more than 1.000đ); voided (the invoice was voided on iPOS); missing (released with \"Nhập sau\" and never given a number); not_voided (the order was cancelled or failed but the iPOS bill is a sale); earned_elsewhere (the order's stamps stand and another earn holds the same bill: a capture of the phone programme on its key or invoice, or a phone path's earn of its invoice); checked (a manager looked at one of those and wrote a note; checked_state keeps which)",
+					"format": "text",
+					"type": "string"
+				},
+				"matched_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"order_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"order_total": {
+					"description": "the order's total when the bill was first written: what the customer was shown and pays",
+					"format": "numeric",
+					"type": "number"
+				},
+				"photo_bucket": {
+					"format": "text",
+					"type": "string"
+				},
+				"photo_hash": {
+					"format": "text",
+					"type": "string"
+				},
+				"photo_path": {
+					"format": "text",
+					"type": "string"
+				},
+				"photo_removed_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"store_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"tenant_id": {
+					"description": "Note:\nThis is a Foreign Key to `tenants.id`.<fk table='tenants' column='id'/>",
+					"format": "uuid",
+					"type": "string"
+				},
+				"updated_at": {
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"version": {
+					"default": 1,
+					"format": "int32",
+					"type": "integer"
+				}
+			},
+			"required": [
+				"id",
+				"tenant_id",
+				"store_id",
+				"order_id",
+				"business_date",
+				"order_total",
+				"match_state",
+				"version",
+				"created_at",
+				"updated_at"
 			],
 			"type": "object"
 		},
@@ -8069,6 +8301,12 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"till_bill": {
+					"default": false,
+					"description": "the order was placed through the app while its store's iPOS bill step was required (ADR-079): it is rung up on iPOS, leaves only with a saved bill (or a manager's \"Nhập sau\"), its money is settled at the till, and it writes no native invoice, no e-invoice and no native stamps; set once at placement",
+					"format": "boolean",
+					"type": "boolean"
+				},
 				"total": {
 					"format": "numeric",
 					"type": "number"
@@ -8112,7 +8350,8 @@
 				"placed_at",
 				"created_at",
 				"updated_at",
-				"delivery_fee"
+				"delivery_fee",
+				"till_bill"
 			],
 			"type": "object"
 		},
@@ -10403,9 +10642,20 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"till_bill": {
+					"default": "off",
+					"description": "the iPOS bill step (ADR-079): off, or required for a store whose till is iPOS: app orders are taken there, rung up on iPOS and leave only with a saved bill number (or a manager's \"Nhập sau\"); written only through set_store_till_bill by an owner with every store; switching the store to native turns it off",
+					"format": "text",
+					"type": "string"
+				},
 				"till_mode": {
 					"default": "ipos",
 					"description": "ipos (the POS is the till, the default) or native (orders, payments and the menu live in this platform); written only through set_store_till_mode by an owner with every store",
+					"format": "text",
+					"type": "string"
+				},
+				"till_source": {
+					"description": "the order source staff choose on iPOS for app orders (for example \"Mini App\"), matched against invoices.source_name or source_external_id when a manager looks for the right bill; null matches any source",
 					"format": "text",
 					"type": "string"
 				},
@@ -10443,7 +10693,8 @@
 				"standard_month_days",
 				"company_invoice_days",
 				"takeaway_slot_minutes",
-				"takeaway_slot_limit"
+				"takeaway_slot_limit",
+				"till_bill"
 			],
 			"type": "object"
 		},
@@ -12595,6 +12846,24 @@
 				"$ref": "#/definitions/order_refunds"
 			}
 		},
+		"body.order_till_bill_events": {
+			"description": "order_till_bill_events",
+			"in": "body",
+			"name": "order_till_bill_events",
+			"required": false,
+			"schema": {
+				"$ref": "#/definitions/order_till_bill_events"
+			}
+		},
+		"body.order_till_bills": {
+			"description": "order_till_bills",
+			"in": "body",
+			"name": "order_till_bills",
+			"required": false,
+			"schema": {
+				"$ref": "#/definitions/order_till_bills"
+			}
+		},
 		"body.ordering_closures": {
 			"description": "ordering_closures",
 			"in": "body",
@@ -14585,6 +14854,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.bill_captures.order_id": {
+			"description": "source online_order (ADR-079): the app order whose iPOS bill this is; its stamps come from the bill once, credited to the order's membership when the order completes",
+			"in": "query",
+			"name": "order_id",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.bill_captures.photo_hash": {
 			"in": "query",
 			"name": "photo_hash",
@@ -14604,6 +14880,7 @@
 			"type": "string"
 		},
 		"rowFilter.bill_captures.queue_reason": {
+			"description": "why a bill waits for a manager: over_approval, disagreement (the two readings differ; for an online order the bill's total and the order's), or till_bill (the nightly match found the iPOS bill missing, voided or with another total)",
 			"in": "query",
 			"name": "queue_reason",
 			"required": false,
@@ -14720,6 +14997,7 @@
 			"type": "string"
 		},
 		"rowFilter.bill_confirmations.source": {
+			"description": "whose reading: the staff member's typed total, the customer's blind total, the photo reader's reading, or for an online order the order's total the database priced (order, the customer's side)",
 			"in": "query",
 			"name": "source",
 			"required": false,
@@ -20954,6 +21232,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.order_payments.settled_in": {
+			"description": "app: money the app holds (the shift's drawer, the card terminal, a provider); till (ADR-079): money taken for the iPOS bill of an order of the bill step, recorded on the order only, never in a drawer, the sales facts or the day's app revenue; transfer (a transfer to the shop's account at the till or the door) is a till method only",
+			"in": "query",
+			"name": "settled_in",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.order_payments.status": {
 			"in": "query",
 			"name": "status",
@@ -21071,6 +21356,273 @@
 		"rowFilter.order_refunds.tenant_id": {
 			"in": "query",
 			"name": "tenant_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.action": {
+			"in": "query",
+			"name": "action",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.actor_kind": {
+			"in": "query",
+			"name": "actor_kind",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.actor_user_id": {
+			"in": "query",
+			"name": "actor_user_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.bill_id": {
+			"in": "query",
+			"name": "bill_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.id": {
+			"in": "query",
+			"name": "id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.new_values": {
+			"in": "query",
+			"name": "new_values",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.note": {
+			"in": "query",
+			"name": "note",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.occurred_at": {
+			"in": "query",
+			"name": "occurred_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.old_values": {
+			"in": "query",
+			"name": "old_values",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.order_id": {
+			"in": "query",
+			"name": "order_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.store_id": {
+			"in": "query",
+			"name": "store_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bill_events.tenant_id": {
+			"in": "query",
+			"name": "tenant_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.bill_key": {
+			"description": "app.bill_key(bill_no): the matching form of the number (leading zeros dropped), as receipt claims and bill captures match; store + business date + key is unique",
+			"in": "query",
+			"name": "bill_key",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.bill_no": {
+			"in": "query",
+			"name": "bill_no",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.bill_total": {
+			"in": "query",
+			"name": "bill_total",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.business_date": {
+			"in": "query",
+			"name": "business_date",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.captured_at": {
+			"in": "query",
+			"name": "captured_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.captured_by": {
+			"in": "query",
+			"name": "captured_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.check_note": {
+			"in": "query",
+			"name": "check_note",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.checked_at": {
+			"in": "query",
+			"name": "checked_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.checked_by": {
+			"in": "query",
+			"name": "checked_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.checked_state": {
+			"in": "query",
+			"name": "checked_state",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.created_at": {
+			"in": "query",
+			"name": "created_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.difference_note": {
+			"in": "query",
+			"name": "difference_note",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.difference_reason": {
+			"in": "query",
+			"name": "difference_reason",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.edited_at": {
+			"in": "query",
+			"name": "edited_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.edited_by": {
+			"in": "query",
+			"name": "edited_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.id": {
+			"in": "query",
+			"name": "id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.invoice_id": {
+			"in": "query",
+			"name": "invoice_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.later_at": {
+			"in": "query",
+			"name": "later_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.later_by": {
+			"in": "query",
+			"name": "later_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.later_reason": {
+			"in": "query",
+			"name": "later_reason",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.match_state": {
+			"description": "pending until the store's day is over and synced; matched (the invoice is there with the order's total within 1.000đ, or an order that ended unsold has no live sale); not_found; amount_differs (the invoice's net differs from the order's total by more than 1.000đ); voided (the invoice was voided on iPOS); missing (released with \"Nhập sau\" and never given a number); not_voided (the order was cancelled or failed but the iPOS bill is a sale); earned_elsewhere (the order's stamps stand and another earn holds the same bill: a capture of the phone programme on its key or invoice, or a phone path's earn of its invoice); checked (a manager looked at one of those and wrote a note; checked_state keeps which)",
+			"in": "query",
+			"name": "match_state",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.matched_at": {
+			"in": "query",
+			"name": "matched_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.order_id": {
+			"in": "query",
+			"name": "order_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.order_total": {
+			"description": "the order's total when the bill was first written: what the customer was shown and pays",
+			"in": "query",
+			"name": "order_total",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.photo_bucket": {
+			"in": "query",
+			"name": "photo_bucket",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.photo_hash": {
+			"in": "query",
+			"name": "photo_hash",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.photo_path": {
+			"in": "query",
+			"name": "photo_path",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.photo_removed_at": {
+			"in": "query",
+			"name": "photo_removed_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.store_id": {
+			"in": "query",
+			"name": "store_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.tenant_id": {
+			"in": "query",
+			"name": "tenant_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.updated_at": {
+			"in": "query",
+			"name": "updated_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_till_bills.version": {
+			"in": "query",
+			"name": "version",
 			"required": false,
 			"type": "string"
 		},
@@ -21430,6 +21982,13 @@
 		"rowFilter.orders.tenant_id": {
 			"in": "query",
 			"name": "tenant_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.orders.till_bill": {
+			"description": "the order was placed through the app while its store's iPOS bill step was required (ADR-079): it is rung up on iPOS, leaves only with a saved bill (or a manager's \"Nhập sau\"), its money is settled at the till, and it writes no native invoice, no e-invoice and no native stamps; set once at placement",
+			"in": "query",
+			"name": "till_bill",
 			"required": false,
 			"type": "string"
 		},
@@ -23867,10 +24426,24 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.store_ordering_settings.till_bill": {
+			"description": "the iPOS bill step (ADR-079): off, or required for a store whose till is iPOS: app orders are taken there, rung up on iPOS and leave only with a saved bill number (or a manager's \"Nhập sau\"); written only through set_store_till_bill by an owner with every store; switching the store to native turns it off",
+			"in": "query",
+			"name": "till_bill",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.store_ordering_settings.till_mode": {
 			"description": "ipos (the POS is the till, the default) or native (orders, payments and the menu live in this platform); written only through set_store_till_mode by an owner with every store",
 			"in": "query",
 			"name": "till_mode",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.store_ordering_settings.till_source": {
+			"description": "the order source staff choose on iPOS for app orders (for example \"Mini App\"), matched against invoices.source_name or source_external_id when a manager looks for the right bill; null matches any source",
+			"in": "query",
+			"name": "till_source",
 			"required": false,
 			"type": "string"
 		},
@@ -29243,6 +29816,9 @@
 						"$ref": "#/parameters/rowFilter.bill_captures.created_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.bill_captures.order_id"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -29351,6 +29927,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.bill_captures.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.bill_captures.order_id"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -29488,6 +30067,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.bill_captures.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.bill_captures.order_id"
 					},
 					{
 						"$ref": "#/parameters/body.bill_captures"
@@ -45303,6 +45885,9 @@
 						"$ref": "#/parameters/rowFilter.order_payments.void_reason"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.order_payments.settled_in"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -45366,6 +45951,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.order_payments.void_reason"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_payments.settled_in"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -45458,6 +46046,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.order_payments.void_reason"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_payments.settled_in"
 					},
 					{
 						"$ref": "#/parameters/body.order_payments"
@@ -45713,6 +46304,590 @@
 				},
 				"summary": "every refund of a native order with its amount, reason, who asked and who recorded it (ADR-061: every cancel and refund is logged): due when a paid order is cancelled, succeeded at once for cash and card handed back at the counter, pending for an online payment until the provider's confirmation",
 				"tags": ["order_refunds"]
+			}
+		},
+		"/order_till_bill_events": {
+			"delete": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.bill_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.action"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.actor_kind"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.actor_user_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.old_values"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.new_values"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.occurred_at"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the append-only audit of every iPOS bill (ADR-079): each save, edit, \"Nhập sau\", manager's fix and check, each match decision and each stamp decision, with who (staff with the user, or the system), when, and the values before and after (number, totals, reason, note, whether a photo was attached, the match state; never the photo's path or hash); no role changes or deletes a row",
+				"tags": ["order_till_bill_events"]
+			},
+			"get": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.bill_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.action"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.actor_kind"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.actor_user_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.old_values"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.new_values"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.occurred_at"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/order"
+					},
+					{
+						"$ref": "#/parameters/range"
+					},
+					{
+						"$ref": "#/parameters/rangeUnit"
+					},
+					{
+						"$ref": "#/parameters/offset"
+					},
+					{
+						"$ref": "#/parameters/limit"
+					},
+					{
+						"$ref": "#/parameters/preferCount"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"items": {
+								"$ref": "#/definitions/order_till_bill_events"
+							},
+							"type": "array"
+						}
+					},
+					"206": {
+						"description": "Partial Content"
+					}
+				},
+				"summary": "the append-only audit of every iPOS bill (ADR-079): each save, edit, \"Nhập sau\", manager's fix and check, each match decision and each stamp decision, with who (staff with the user, or the system), when, and the values before and after (number, totals, reason, note, whether a photo was attached, the match state; never the photo's path or hash); no role changes or deletes a row",
+				"tags": ["order_till_bill_events"]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.bill_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.action"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.actor_kind"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.actor_user_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.old_values"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.new_values"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bill_events.occurred_at"
+					},
+					{
+						"$ref": "#/parameters/body.order_till_bill_events"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the append-only audit of every iPOS bill (ADR-079): each save, edit, \"Nhập sau\", manager's fix and check, each match decision and each stamp decision, with who (staff with the user, or the system), when, and the values before and after (number, totals, reason, note, whether a photo was attached, the match state; never the photo's path or hash); no role changes or deletes a row",
+				"tags": ["order_till_bill_events"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/body.order_till_bill_events"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/preferPost"
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created"
+					}
+				},
+				"summary": "the append-only audit of every iPOS bill (ADR-079): each save, edit, \"Nhập sau\", manager's fix and check, each match decision and each stamp decision, with who (staff with the user, or the system), when, and the values before and after (number, totals, reason, note, whether a photo was attached, the match state; never the photo's path or hash); no role changes or deletes a row",
+				"tags": ["order_till_bill_events"]
+			}
+		},
+		"/order_till_bills": {
+			"delete": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.business_date"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_no"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_key"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_total"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.order_total"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.difference_reason"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.difference_note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_bucket"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_path"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_hash"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_removed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.captured_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.captured_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.edited_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.edited_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_reason"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.invoice_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.match_state"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.matched_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_state"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.check_note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.version"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.updated_at"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the iPOS bill of an order of the bill step (ADR-079): its number as printed and its key without leading zeros (unique per store and business date), the bill's total against the order's, the reason and note of a difference above 1.000đ, the optional photo (path and hash in the brand's private bucket, kept 30 days), who saved and edited it, a manager's \"Nhập sau\" (released without a bill, with a reason), the synced invoice it matched and the match state (pending, matched, not_found, amount_differs, voided, missing, not_voided, checked by a manager with a note); written only by the counter and manager functions and the reconcile; owners and managers of the store read it",
+				"tags": ["order_till_bills"]
+			},
+			"get": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.business_date"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_no"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_key"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_total"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.order_total"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.difference_reason"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.difference_note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_bucket"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_path"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_hash"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_removed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.captured_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.captured_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.edited_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.edited_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_reason"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.invoice_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.match_state"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.matched_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_state"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.check_note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.version"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.updated_at"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/order"
+					},
+					{
+						"$ref": "#/parameters/range"
+					},
+					{
+						"$ref": "#/parameters/rangeUnit"
+					},
+					{
+						"$ref": "#/parameters/offset"
+					},
+					{
+						"$ref": "#/parameters/limit"
+					},
+					{
+						"$ref": "#/parameters/preferCount"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"items": {
+								"$ref": "#/definitions/order_till_bills"
+							},
+							"type": "array"
+						}
+					},
+					"206": {
+						"description": "Partial Content"
+					}
+				},
+				"summary": "the iPOS bill of an order of the bill step (ADR-079): its number as printed and its key without leading zeros (unique per store and business date), the bill's total against the order's, the reason and note of a difference above 1.000đ, the optional photo (path and hash in the brand's private bucket, kept 30 days), who saved and edited it, a manager's \"Nhập sau\" (released without a bill, with a reason), the synced invoice it matched and the match state (pending, matched, not_found, amount_differs, voided, missing, not_voided, checked by a manager with a note); written only by the counter and manager functions and the reconcile; owners and managers of the store read it",
+				"tags": ["order_till_bills"]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.order_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.business_date"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_no"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_key"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.bill_total"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.order_total"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.difference_reason"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.difference_note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_bucket"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_path"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_hash"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.photo_removed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.captured_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.captured_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.edited_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.edited_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.later_reason"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.invoice_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.match_state"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.matched_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_state"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.checked_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.check_note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.version"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_till_bills.updated_at"
+					},
+					{
+						"$ref": "#/parameters/body.order_till_bills"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the iPOS bill of an order of the bill step (ADR-079): its number as printed and its key without leading zeros (unique per store and business date), the bill's total against the order's, the reason and note of a difference above 1.000đ, the optional photo (path and hash in the brand's private bucket, kept 30 days), who saved and edited it, a manager's \"Nhập sau\" (released without a bill, with a reason), the synced invoice it matched and the match state (pending, matched, not_found, amount_differs, voided, missing, not_voided, checked by a manager with a note); written only by the counter and manager functions and the reconcile; owners and managers of the store read it",
+				"tags": ["order_till_bills"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/body.order_till_bills"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/preferPost"
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created"
+					}
+				},
+				"summary": "the iPOS bill of an order of the bill step (ADR-079): its number as printed and its key without leading zeros (unique per store and business date), the bill's total against the order's, the reason and note of a difference above 1.000đ, the optional photo (path and hash in the brand's private bucket, kept 30 days), who saved and edited it, a manager's \"Nhập sau\" (released without a bill, with a reason), the synced invoice it matched and the match state (pending, matched, not_found, amount_differs, voided, missing, not_voided, checked by a manager with a note); written only by the counter and manager functions and the reconcile; owners and managers of the store read it",
+				"tags": ["order_till_bills"]
 			}
 		},
 		"/ordering_closures": {
@@ -46059,6 +47234,9 @@
 						"$ref": "#/parameters/rowFilter.orders.delivery_shipper_id"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.orders.till_bill"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -46227,6 +47405,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.orders.delivery_shipper_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.orders.till_bill"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -46424,6 +47605,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.orders.delivery_shipper_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.orders.till_bill"
 					},
 					{
 						"$ref": "#/parameters/body.orders"
@@ -51955,6 +53139,66 @@
 				"tags": ["(rpc) counter_request_invoice"]
 			}
 		},
+		"/rpc/counter_save_till_bill": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.counter_save_till_bill at the current time",
+							"properties": {
+								"p_bill_no": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_expected_version": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_note": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_order": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_photo": {
+									"format": "jsonb"
+								},
+								"p_reason": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_total": {
+									"format": "numeric",
+									"type": "number"
+								}
+							},
+							"required": ["p_order", "p_bill_no", "p_total"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_save_till_bill at the current time",
+				"tags": ["(rpc) counter_save_till_bill"]
+			}
+		},
 		"/rpc/counter_set_pause": {
 			"post": {
 				"parameters": [
@@ -52107,6 +53351,107 @@
 				},
 				"summary": "RPC for the counter web app: app.counter_table_map at the current time",
 				"tags": ["(rpc) counter_table_map"]
+			}
+		},
+		"/rpc/counter_till_bill_later": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.counter_till_bill_later at the current time",
+							"properties": {
+								"p_order": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_reason": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_order", "p_reason"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_till_bill_later at the current time",
+				"tags": ["(rpc) counter_till_bill_later"]
+			}
+		},
+		"/rpc/counter_till_bill_photo_path": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_order",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_till_bill_photo_path",
+				"tags": ["(rpc) counter_till_bill_photo_path"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.counter_till_bill_photo_path",
+							"properties": {
+								"p_order": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_order"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_till_bill_photo_path",
+				"tags": ["(rpc) counter_till_bill_photo_path"]
 			}
 		},
 		"/rpc/counter_void_payment": {
@@ -57153,6 +58498,55 @@
 				"tags": ["(rpc) manager_blocked_signins"]
 			}
 		},
+		"/rpc/manager_check_till_bill": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.manager_check_till_bill at the current time",
+							"properties": {
+								"p_bill": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_expected_version": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_note": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_stamps": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_bill", "p_note"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.manager_check_till_bill at the current time",
+				"tags": ["(rpc) manager_check_till_bill"]
+			}
+		},
 		"/rpc/manager_close_shift": {
 			"post": {
 				"parameters": [
@@ -57643,6 +59037,51 @@
 				},
 				"summary": "RPC for the counter's Quản lý → Góp ý: app.manager_feedback at the current time",
 				"tags": ["(rpc) manager_feedback"]
+			}
+		},
+		"/rpc/manager_fix_till_bill": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.manager_fix_till_bill at the current time",
+							"properties": {
+								"p_bill": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_bill_no": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_expected_version": {
+									"format": "int32",
+									"type": "integer"
+								}
+							},
+							"required": ["p_bill", "p_bill_no", "p_expected_version"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.manager_fix_till_bill at the current time",
+				"tags": ["(rpc) manager_fix_till_bill"]
 			}
 		},
 		"/rpc/manager_offers": {
@@ -58246,6 +59685,197 @@
 				},
 				"summary": "RPC for S13's switch: app.manager_switch_offer at the current time",
 				"tags": ["(rpc) manager_switch_offer"]
+			}
+		},
+		"/rpc/manager_till_bill_candidates": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_bill",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.manager_till_bill_candidates",
+				"tags": ["(rpc) manager_till_bill_candidates"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.manager_till_bill_candidates",
+							"properties": {
+								"p_bill": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_bill"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.manager_till_bill_candidates",
+				"tags": ["(rpc) manager_till_bill_candidates"]
+			}
+		},
+		"/rpc/manager_till_bill_photo": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_bill",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.manager_till_bill_photo",
+				"tags": ["(rpc) manager_till_bill_photo"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.manager_till_bill_photo",
+							"properties": {
+								"p_bill": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_bill"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.manager_till_bill_photo",
+				"tags": ["(rpc) manager_till_bill_photo"]
+			}
+		},
+		"/rpc/manager_till_bill_queue": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					},
+					{
+						"format": "text",
+						"in": "query",
+						"name": "p_state",
+						"required": false,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.manager_till_bill_queue",
+				"tags": ["(rpc) manager_till_bill_queue"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.manager_till_bill_queue",
+							"properties": {
+								"p_state": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.manager_till_bill_queue",
+				"tags": ["(rpc) manager_till_bill_queue"]
 			}
 		},
 		"/rpc/manager_worked_days": {
@@ -62281,6 +63911,51 @@
 				},
 				"summary": "RPC: app.set_staff_revenue_visibility",
 				"tags": ["(rpc) set_staff_revenue_visibility"]
+			}
+		},
+		"/rpc/set_store_till_bill": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC: app.set_store_till_bill",
+							"properties": {
+								"p_mode": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_source": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store", "p_mode"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.set_store_till_bill",
+				"tags": ["(rpc) set_store_till_bill"]
 			}
 		},
 		"/rpc/set_store_till_mode": {
@@ -67060,6 +68735,12 @@
 						"$ref": "#/parameters/rowFilter.store_ordering_settings.takeaway_slot_limit"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.till_bill"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.till_source"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -67156,6 +68837,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.store_ordering_settings.takeaway_slot_limit"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.till_bill"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.till_source"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -67281,6 +68968,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.store_ordering_settings.takeaway_slot_limit"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.till_bill"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.till_source"
 					},
 					{
 						"$ref": "#/parameters/body.store_ordering_settings"
