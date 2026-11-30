@@ -4,7 +4,7 @@
 -- values to the second (last orders, presence 179/180 s, pause end, closure dates with a 04:00 business-day start),
 -- equivalence partitions of every settings range (each end and one past it) and of the callers (role x scope).
 begin;
-select plan(90);
+select plan(91);
 
 create temp table fx as
 select
@@ -178,7 +178,7 @@ from (values
   ('last_order_minutes', '120', 'ok'), ('last_order_minutes', '121', '23514'),
   ('max_order_amount', '50000', 'ok'), ('max_order_amount', '49999', '23514'), ('max_order_amount', '20000000', 'ok'), ('max_order_amount', '20000001', '23514'), ('max_order_amount', '60000.5', '23514'),
   ('max_waiting_orders', '3', 'ok'), ('max_waiting_orders', '2', '23514'), ('max_waiting_orders', '200', 'ok'), ('max_waiting_orders', '201', '23514'),
-  ('order_types', 'array[''table'', ''takeaway'']', 'ok'), ('order_types', 'array[''delivery'']', '23514'), ('order_types', 'array[''table'', ''table'']', '23514'), ('order_types', '''{}''', '23514'),
+  ('order_types', 'array[''table'', ''takeaway'']', 'ok'), ('order_types', 'array[''delivery'']', 'ok'), ('order_types', 'array[''bike'']', '23514'), ('order_types', 'array[''table'', ''table'']', '23514'), ('order_types', '''{}''', '23514'),
   ('payment_methods', 'array[''counter'', ''zalo_checkout'', ''vietqr'']', 'ok'), ('payment_methods', 'array[''card'']', '23514'),
   ('till_mode', '''cash''', '23514'),
   ('paused_reason', 'repeat(''x'', 81)', '23514')

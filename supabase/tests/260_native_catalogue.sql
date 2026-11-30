@@ -258,7 +258,7 @@ from (values
   ($$update public.menu_items set labels = array['hot'] where name = 'Cà phê đen'$$, '23514', 'an unknown label is refused'),
   ($$update public.menu_items set labels = array['new', 'new'] where name = 'Cà phê đen'$$, '23514', 'a label twice is refused'),
   ($$update public.menu_items set visible = true where name = 'Bia lon'$$, '23514', 'a restricted item can never be on sale'),
-  ($$update public.menu_items set order_types = array['delivery'] where name = 'Cà phê đen'$$, '23514', 'delivery is not an order type of the native till yet'),
+  ($$update public.menu_items set order_types = array['bike'] where name = 'Cà phê đen'$$, '23514', 'an unknown order type is refused (delivery is one since ADR-078)'),
   ($$update public.menu_item_sizes set price = 1 where label = 'L'$$, 'ok', 'a price of 1 dong is kept'),
   ($$update public.menu_item_sizes set price = 0 where label = 'L'$$, '23514', 'a price of 0 is refused'),
   ($$update public.menu_item_sizes set price = 100000000 where label = 'L'$$, 'ok', 'a price of 100,000,000 is kept'),
@@ -366,7 +366,7 @@ select is(
 select is((select m -> 'ordering' ->> 'accepting' from menu_any), 'true', 'the menu carries the ordering state');
 select is((select jsonb_array_length(m -> 'categories') || '/' || jsonb_array_length(m -> 'unavailable_items') from menu_ipos), '0/0', 'an ipos store answers no item');
 select is((select m -> 'ordering' ->> 'reason' from menu_ipos), 'ordering_off', 'an ipos store takes no order');
-select is(pg_temp.as_user((select customer_u from fx), $$select public.customer_menu('sa-1', 'delivery')::text$$, (select tenant_a from fx)), '22023', 'a malformed order type is 22023');
+select is(pg_temp.as_user((select customer_u from fx), $$select public.customer_menu('sa-1', 'bike')::text$$, (select tenant_a from fx)), '22023', 'a malformed order type is 22023');
 select is(pg_temp.as_user((select customer_u from fx), $$select public.customer_menu('sb-1')::text$$, (select tenant_a from fx)), '22023', 'a store of another brand is 22023');
 select is(pg_temp.as_user((select customer_b_u from fx), $$select public.customer_menu('sa-1')::text$$, (select tenant_b from fx)), '22023', 'a customer of another tenant''s app is 22023');
 select is(pg_temp.as_user((select manager_u from fx), $$select public.customer_menu('sa-1')::text$$), '42501', 'a member of the tenant is not a customer session');

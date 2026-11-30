@@ -682,6 +682,17 @@ insert into matrix (fn, label, statement, expect) values
 ('counter_order_act', 'counter_order_act on an unknown order',
   $$select public.counter_order_act('aaaaaaaa-aaaa-4aaa-8aaa-000000012096', 'start', 1, null)::text$$,
   '{"*": "DENY"}'),
+-- ADR-078: delivery. The steps on an order for staff of its store (an unknown order is 42501 for everyone); the
+-- shippers of a store for its owners, managers and staff (the roster's names, never a phone).
+('counter_delivery_act', 'counter_delivery_act on an unknown order',
+  $$select public.counter_delivery_act('aaaaaaaa-aaaa-4aaa-8aaa-000000012096', 'out_for_delivery', 1, null, null)::text$$,
+  '{"*": "DENY"}'),
+('counter_delivery_shippers', 'counter_delivery_shippers at A1',
+  $$select jsonb_array_length(public.counter_delivery_shippers('{store_a1}') -> 'shippers')$$,
+  '{"*": "DENY", "owner": "^ok:1$", "owner_a1": "^ok:1$", "manager": "^ok:1$", "manager_a1": "^ok:1$", "staff": "^ok:1$"}'),
+('counter_delivery_shippers', 'counter_delivery_shippers at A2',
+  $$select jsonb_array_length(public.counter_delivery_shippers('{store_a2}') -> 'shippers')$$,
+  '{"*": "DENY", "owner": "^ok:0$", "manager": "^ok:0$", "staff_a2": "^ok:0$"}'),
 -- ADR-062 step 4: payments and refunds. The counter's for staff of the order's store (an unknown order is 42501 for
 -- everyone); the online seams only for the service role, called by the payment Edge Functions after they verified.
 ('counter_record_payment', 'counter_record_payment of an unknown order',

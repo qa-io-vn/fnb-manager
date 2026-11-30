@@ -287,6 +287,9 @@ insert into public.store_ordering_settings (store_id, tenant_id, till_mode, orde
 select store_a1, tenant_a, 'native', true from fx union all
 select store_a2, tenant_a, 'ipos', false from fx union all
 select store_b1, tenant_b, 'native', true from fx;
+insert into public.delivery_zones (tenant_id, store_id, name, area_names, fee) select tenant_a, store_a1, 'Vùng A1', array['Phường Một'], 15000 from fx union all
+select tenant_a, store_a2, 'Vùng A2', array['Phường Hai'], 15000 from fx union all
+select tenant_b, store_b1, 'Vùng B1', array['Phường Ba'], 15000 from fx;
 insert into public.ordering_closures (tenant_id, store_id, starts_on, ends_on, reason)
 select tenant_a, store_a1, date '2027-01-01', date '2027-01-02', 'Nghỉ' from fx union all
 select tenant_a, store_a2, date '2027-01-01', date '2027-01-02', 'Nghỉ' from fx union all
@@ -464,6 +467,8 @@ insert into tables_in_scope (tbl, readers, scoped, own, writers) values
   ('item_option_group_targets', 'data', false, null, '{}'),
   ('store_ordering_settings', 'omv', true, null, '{owner,owner_a1,manager,manager_a1}'),
   ('ordering_closures', 'omv', true, null, '{owner,owner_a1,manager,manager_a1}'),
+  -- ADR-078: a store's delivery zones, read by every member of the store, written by its owners and managers.
+  ('delivery_zones', 'data', true, null, '{owner,owner_a1,manager,manager_a1}'),
   ('menu_categories', 'omv', false, null, '{owner,manager}'),
   ('menu_items', 'omv', false, null, '{owner,manager}'),
   ('menu_item_sizes', 'omv', false, null, '{owner,manager}'),
@@ -627,7 +632,7 @@ create temp table tables_found as
 select c.relname::text as tbl
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relkind in ('r', 'p', 'v')
-  and c.relname ~ '(loyalty|coupon|membership|stamps|checkin|claim|redemption|customer|consent|data_subject|outbound|notification|^oa|zalo|mini_app|brand|zbs|^bill_|^menu_|ordering|order|store_tables|item_option|table_calls|^stamp_|store_requests|staff_shifts|^payment_providers$|^payment_provider_changes$|^payment_exceptions$|^einvoice_provider|^e_invoices$|^invoice_requests$|^saved_companies$|^promo_codes$|^offer_vouchers$)';
+  and c.relname ~ '(loyalty|coupon|membership|stamps|checkin|claim|redemption|customer|consent|data_subject|outbound|notification|^oa|zalo|mini_app|brand|zbs|^bill_|^menu_|ordering|order|store_tables|item_option|table_calls|^stamp_|store_requests|staff_shifts|^payment_providers$|^payment_provider_changes$|^payment_exceptions$|^einvoice_provider|^e_invoices$|^invoice_requests$|^saved_companies$|^promo_codes$|^offer_vouchers$|^delivery_zones$)';
 
 select plan((select count(*)::integer from read_cells) + (select count(*)::integer from write_cells) + 4);
 
