@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	brandImportAccess,
+	brandsPageAccess,
 	type SettingsArea,
 	settingsAccess,
 	staffPageAccess,
@@ -326,6 +328,16 @@ describe("settingsAccess", () => {
 			viewer: "ownerOnly ownerOnly ownerOnly",
 			publisher: "ownerOnly ownerOnly ownerOnly",
 		},
+		// brands_update_for_owners: has_store_scope(tenant, null, owner), so an owner with every store only
+		brandName: {
+			owner: "write write write",
+			"store-limited owner": "ownerOnly ownerOnly ownerOnly",
+			manager: "ownerOnly ownerOnly ownerOnly",
+			"store-limited manager": "ownerOnly ownerOnly ownerOnly",
+			staff: "ownerOnly ownerOnly ownerOnly",
+			viewer: "ownerOnly ownerOnly ownerOnly",
+			publisher: "ownerOnly ownerOnly ownerOnly",
+		},
 	};
 
 	it.each(
@@ -402,6 +414,62 @@ describe("settingsAccess", () => {
 			expect(access.canWrite ? "write" : access.reason).toBe(outcome);
 		},
 	);
+
+	// Decision table of the Thương hiệu page (brands_select_for_managers: owners and managers of the tenant, any scope).
+	it.each([
+		["owner", "write"],
+		["store-limited owner", "write"],
+		["manager", "write"],
+		["store-limited manager", "write"],
+		["staff", "role"],
+		["viewer", "role"],
+		["publisher", "role"],
+	] as const)("opens the Thương hiệu page to the %s: %s", (login, outcome) => {
+		const access = brandsPageAccess(logins[login]);
+		expect(access.canWrite ? "write" : access.reason).toBe(outcome);
+	});
+
+	// Decision table of the one-time menu import (app.brand_in_scope with the owner's role): the role x whether the
+	// login's scope holds every store of the brand; boundary values of the brand's stores (one in scope, one more than
+	// the scope, none).
+	it.each([
+		["owner", [store, other], "write"],
+		["owner", [store], "write"],
+		["store-limited owner", [store], "write"],
+		["store-limited owner", [store, other], "scope"],
+		["store-limited owner", [other], "scope"],
+		["store-limited owner", [], "scope"],
+		["manager", [store], "ownerOnly"],
+		["store-limited manager", [store], "ownerOnly"],
+		["staff", [store], "ownerOnly"],
+		["viewer", [store], "ownerOnly"],
+		["publisher", [store], "ownerOnly"],
+	] as const)(
+		"lets the %s import the menu of a brand of the stores %j: %s",
+		(login, storeIds, outcome) => {
+			const access = brandImportAccess(logins[login], storeIds);
+			expect(access.canWrite ? "write" : access.reason).toBe(outcome);
+		},
+	);
+
+	it("keeps the Thương hiệu page and the import from a login without membership and while it loads", () => {
+		expect(brandsPageAccess(null)).toEqual({
+			canWrite: false,
+			reason: "notMember",
+		});
+		expect(brandsPageAccess(undefined)).toEqual({
+			canWrite: false,
+			reason: "unknown",
+		});
+		expect(brandImportAccess(null, [store])).toEqual({
+			canWrite: false,
+			reason: "notMember",
+		});
+		expect(brandImportAccess(undefined, [store])).toEqual({
+			canWrite: false,
+			reason: "unknown",
+		});
+	});
 
 	it("keeps the Nhân viên page from a login without membership and while it loads", () => {
 		expect(staffPageAccess(null)).toEqual({
