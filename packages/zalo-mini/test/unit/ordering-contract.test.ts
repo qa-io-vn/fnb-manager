@@ -491,14 +491,16 @@ describe("the ordering contract readers", () => {
 		expect(() => readStampCard({ ...card, stamps_per_reward: 0 })).toThrow();
 	});
 
-	it("know the open statuses of the lifecycle", () => {
+	it("know the open statuses of the lifecycle: a delivery on its way is open, a failed one has ended", () => {
 		expect(ORDER_STATUSES.filter(isOpenStatus)).toEqual([
 			"awaiting_payment",
 			"accepted",
 			"preparing",
 			"ready",
 			"serving",
+			"out_for_delivery",
 		]);
+		expect(isOpenStatus("delivery_failed")).toBe(false);
 	});
 });
 

@@ -1,5 +1,6 @@
 export * from "./account-contract";
 export * from "./contract";
+export * from "./delivery-contract";
 export {
 	createPaymentClient,
 	PAYMENT_NETWORK_FAILURE,

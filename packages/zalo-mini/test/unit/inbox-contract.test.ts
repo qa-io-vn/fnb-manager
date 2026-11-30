@@ -21,7 +21,10 @@ import { createRestOrderingClient } from "../../src/ordering/rest-ordering-clien
 // - boundary values: 20 items accepted and 21 refused; the cursor 1 accepted, 0 refused; 1 and 100 ids accepted, 0
 //   and 101 refused; a title of 80 characters accepted and 81 refused;
 // - error guessing on the reader: an order kind without its order id, a topic that is not the kind's, items out of
-//   order, an unknown kind, a malformed refund day, a phone-shaped extra key never read;
+//   order, an unknown kind (refused by the item reader, left out of a page so an older app keeps working when a newer
+//   server writes a new kind), a malformed refund day, a phone-shaped extra key never read;
+// - delivery (ADR-078): the kinds order_out_for_delivery (with its minutes), order_delivered and
+//   order_delivery_failed (with its reason code) on a delivery order, which carries no address;
 // - the REST client's calls carry the function and parameter names the SQL declares.
 
 const ORDER = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
@@ -186,6 +189,90 @@ describe("a page", () => {
 	it("refuses items out of order and an unknown filter", () => {
 		expect(() => readInboxPage(page([orderItem(1), orderItem(2)]))).toThrow();
 		expect(() => readInboxPage(page([], { filter: "events" }))).toThrow();
+	});
+
+	it("leaves out an item of a kind a newer server writes, and still refuses a malformed kind", () => {
+		const read = readInboxPage(
+			page([
+				orderItem(3),
+				orderItem(2, { kind: "order_picked_up_by_robot", params: { x: 1 } }),
+				orderItem(1),
+			]),
+		);
+		expect(read.items.map((item) => item.cursor)).toEqual([3, 1]);
+		expect(() =>
+			readInboxPage(page([orderItem(2, { kind: "Order Ready" })])),
+		).toThrow();
+		expect(() => readInboxPage(page([orderItem(2, { kind: 7 })]))).toThrow();
+	});
+});
+
+// Delivery's three kinds (ADR-078): equivalence partitions of each kind with its parameters, a delivery order, and the
+// failure's reason code; the address and the phone are never on an item (error guessing: a key named like them).
+describe("a delivery item", () => {
+	const delivery = (
+		cursor: number,
+		kind: string,
+		params: Record<string, unknown>,
+	) =>
+		orderItem(cursor, {
+			kind,
+			params,
+			order: {
+				display_no: "#012",
+				type: "delivery",
+				table_label: null,
+				status: "out_for_delivery",
+				payment_status: "unpaid",
+				total: 95000,
+				pickup_at: null,
+				cancel_reason: null,
+				first_item: "Trà đào",
+				items: 2,
+				address: "should never be read",
+			},
+		});
+
+	it("reads out for delivery with its minutes, delivered, and a failure with its reason", () => {
+		const out = readInboxItem(
+			delivery(3, "order_out_for_delivery", {
+				order_type: "delivery",
+				eta_minutes: 25,
+			}),
+		);
+		expect(out).toMatchObject({
+			kind: "order_out_for_delivery",
+			topic: "orders",
+			order: { type: "delivery", status: "out_for_delivery" },
+			params: { orderType: "delivery", etaMinutes: 25 },
+		});
+		expect(
+			readInboxItem(delivery(2, "order_delivered", { order_type: "delivery" }))
+				.params.etaMinutes,
+		).toBeNull();
+		expect(
+			readInboxItem(
+				delivery(1, "order_delivery_failed", {
+					order_type: "delivery",
+					reason: "not_reachable",
+				}),
+			).params.reason,
+		).toBe("not_reachable");
+		expect(JSON.stringify(out)).not.toContain("should never be read");
+	});
+
+	it("refuses negative minutes, an unknown order type and a reason that is not a code", () => {
+		expect(() =>
+			readInboxItem(delivery(1, "order_out_for_delivery", { eta_minutes: -5 })),
+		).toThrow();
+		expect(() =>
+			readInboxItem(delivery(1, "order_delivered", { order_type: "drone" })),
+		).toThrow();
+		expect(() =>
+			readInboxItem(
+				delivery(1, "order_delivery_failed", { reason: "<b>x</b>" }),
+			),
+		).toThrow();
 	});
 
 	it("reads the bell's count", () => {

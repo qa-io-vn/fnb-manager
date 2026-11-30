@@ -27,11 +27,22 @@ export const INBOX_KINDS = [
 	"order_receipt",
 	"order_cancelled",
 	"order_refunded",
+	"order_out_for_delivery",
+	"order_delivered",
+	"order_delivery_failed",
 	"stamp",
 	"reward",
 	"offer",
 ] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
+
+/** The order types an item may name. */
+export type InboxOrderType = "table" | "takeaway" | "delivery";
+const INBOX_ORDER_TYPES: readonly InboxOrderType[] = [
+	"table",
+	"takeaway",
+	"delivery",
+];
 
 /** Where tapping an item leads: the order (C06), the stamp card (C07) or the offers. */
 export const INBOX_TARGETS = ["order", "stamps", "offers"] as const;
@@ -41,7 +52,7 @@ export type InboxTarget = (typeof INBOX_TARGETS)[number];
 export interface InboxOrder {
 	/** "#007", null for an order cancelled before it had a number */
 	readonly displayNo: string | null;
-	readonly type: "table" | "takeaway";
+	readonly type: InboxOrderType;
 	readonly tableLabel: string | null;
 	readonly status: string;
 	readonly paymentStatus: string;
@@ -56,7 +67,7 @@ export interface InboxOrder {
 
 /** The count-only facts of the event; each only for the kinds that carry it. */
 export interface InboxParams {
-	readonly orderType: "table" | "takeaway" | null;
+	readonly orderType: InboxOrderType | null;
 	readonly amount: number | null;
 	readonly method: string | null;
 	readonly reason: string | null;
@@ -70,6 +81,8 @@ export interface InboxParams {
 	readonly rewards: number | null;
 	readonly offer: string | null;
 	readonly inactiveDays: number | null;
+	/** a delivery on its way: the zone's minutes */
+	readonly etaMinutes: number | null;
 }
 
 export interface InboxItem {
@@ -203,7 +216,7 @@ function readOrder(value: unknown): InboxOrder | null {
 	const row = record(value, "order");
 	return {
 		displayNo: optionalText(row.display_no, "order number", 10),
-		type: oneOf(["table", "takeaway"] as const, row.type, "order type"),
+		type: oneOf(INBOX_ORDER_TYPES, row.type, "order type"),
 		tableLabel: optionalText(row.table_label, "table", 40),
 		status: optionalCode(row.status, "order status") ?? invalid("order status"),
 		paymentStatus:
@@ -224,7 +237,7 @@ function readParams(value: unknown): InboxParams {
 		orderType:
 			row.order_type === null || row.order_type === undefined
 				? null
-				: oneOf(["table", "takeaway"] as const, row.order_type, "order type"),
+				: oneOf(INBOX_ORDER_TYPES, row.order_type, "order type"),
 		amount: optionalCount(row.amount, "amount"),
 		method: optionalCode(row.method, "method"),
 		reason: optionalCode(row.reason, "reason"),
@@ -243,7 +256,23 @@ function readParams(value: unknown): InboxParams {
 		rewards: optionalCount(row.rewards, "rewards"),
 		offer: optionalCode(row.offer, "offer"),
 		inactiveDays: optionalCount(row.inactive_days, "inactive days"),
+		etaMinutes: optionalCount(row.eta_minutes, "delivery minutes"),
 	};
+}
+
+/**
+ * Whether an item is of a kind this app knows. A newer server may write kinds an older app has no words for: the
+ * page leaves those out instead of failing, while a malformed kind is still refused.
+ */
+function unknownKind(value: unknown): boolean {
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		return false;
+	const kind = (value as Row).kind;
+	return (
+		typeof kind === "string" &&
+		CODE_PATTERN.test(kind) &&
+		!(INBOX_KINDS as readonly string[]).includes(kind)
+	);
 }
 
 export function readInboxItem(value: unknown): InboxItem {
@@ -288,7 +317,7 @@ export function readInboxPage(value: unknown): InboxPage {
 	const row = record(value, "page");
 	const items = Array.isArray(row.items) ? row.items : invalid("items");
 	if (items.length > INBOX_PAGE_SIZE) invalid("page size");
-	const read = items.map(readInboxItem);
+	const read = items.filter((item) => !unknownKind(item)).map(readInboxItem);
 	for (let index = 1; index < read.length; index += 1)
 		if ((read[index]?.cursor ?? 0) >= (read[index - 1]?.cursor ?? 0))
 			invalid("order of the items");

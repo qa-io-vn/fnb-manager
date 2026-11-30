@@ -12,6 +12,11 @@ import type {
 	DeleteAccountAnswer,
 	StampCodeAnswer,
 } from "./account-contract";
+import {
+	DELIVERY_CHECK_STATES,
+	type DeliveryCheckState,
+	type DeliveryRequest,
+} from "./delivery-contract";
 import type {
 	InboxFilter,
 	InboxPage,
@@ -75,7 +80,7 @@ export const TABLE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ORDER_ID_PATTERN =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const ORDER_TYPES = ["table", "takeaway"] as const;
+export const ORDER_TYPES = ["table", "takeaway", "delivery"] as const;
 export type OrderType = (typeof ORDER_TYPES)[number];
 
 export const PAYMENT_METHODS = ["counter", "zalo_checkout", "vietqr"] as const;
@@ -87,17 +92,21 @@ export const ORDER_STATUSES = [
 	"preparing",
 	"ready",
 	"serving",
+	"out_for_delivery",
 	"completed",
 	"cancelled",
+	"delivery_failed",
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+/** The states of an open order (app.order_open_statuses): a delivery on its way is open; a failed one has ended. */
 export const OPEN_ORDER_STATUSES: readonly OrderStatus[] = [
 	"awaiting_payment",
 	"accepted",
 	"preparing",
 	"ready",
 	"serving",
+	"out_for_delivery",
 ];
 
 export const PAYMENT_STATUSES = [
@@ -144,6 +153,15 @@ export const PLACE_REFUSALS = [
 	"slot_full",
 	// a voucher on the order (C13): the server's check at placement, on its clock
 	...VOUCHER_REFUSALS,
+	// a delivery (ADR-078): the privacy notice shown, the zone, the fields and the zone's minimum
+	"privacy_notice_missing",
+	"policy_outdated",
+	"zone_not_served",
+	"delivery_address_invalid",
+	"receiver_name_invalid",
+	"receiver_phone_invalid",
+	"delivery_note_invalid",
+	"below_minimum",
 ] as const;
 export type PlaceRefusal = (typeof PLACE_REFUSALS)[number];
 
@@ -261,10 +279,36 @@ export interface MenuStore {
 	readonly openingHours: OpeningHours;
 }
 
+/**
+ * A delivery zone of the store (app.delivery_zone_json): the areas the owner typed, the fee (0 is free delivery), the
+ * subtotal from which delivery is free (null for never), the smallest subtotal delivered (0 for none) and the minutes a
+ * delivery takes once it leaves. Whole đồng.
+ */
+export interface DeliveryZone {
+	readonly id: string;
+	readonly name: string;
+	readonly areaNames: readonly string[];
+	readonly fee: number;
+	readonly freeFrom: number | null;
+	readonly minOrder: number;
+	readonly etaMinutes: number;
+}
+
+/**
+ * Delivery as customer_menu answers it: offered (a native store taking orders, delivery among its types and an active
+ * zone), whether it takes a delivery now (its ordering state for delivery) and the active zones in the owner's order.
+ */
+export interface MenuDelivery {
+	readonly offered: boolean;
+	readonly ordering: OrderingState;
+	readonly zones: readonly DeliveryZone[];
+}
+
 export interface Menu {
 	readonly store: MenuStore;
 	readonly orderType: OrderType | null;
 	readonly ordering: OrderingState;
+	readonly delivery: MenuDelivery;
 	readonly menuVersion: number;
 	readonly categories: readonly MenuCategory[];
 	readonly optionGroups: readonly OptionGroup[];
@@ -340,8 +384,21 @@ export interface CartCheck {
 	readonly voucherDetail: VoucherDetail;
 	/** the offer that took the discount off: the voucher or the stamp reward */
 	readonly offer: AppliedOffer | null;
+	/** a delivery's fee for this subtotal (0 for another type, before a zone is chosen, or from the zone's free_from) */
+	readonly deliveryFee: number;
+	/** a delivery basket's zone and state; null for another type */
+	readonly delivery: CartDelivery | null;
 	readonly menuVersion: number;
 	readonly ordering: OrderingState;
+}
+
+/** customer_check_cart's delivery: the zone chosen, whether it is served, the minimum and the fee for this subtotal. */
+export interface CartDelivery {
+	readonly state: DeliveryCheckState;
+	readonly zone: DeliveryZone | null;
+	readonly fee: number;
+	readonly minOrder: number | null;
+	readonly offered: boolean;
 }
 
 export interface TimelineEvent {
@@ -379,6 +436,38 @@ export interface OrderMoney {
 	readonly refunds: readonly OrderRefund[];
 }
 
+/** An order's delivery without personal data (app.order_delivery_json): the zone, the fee, the minutes and the times. */
+export interface OrderDelivery {
+	/** null once the zone is gone with its store */
+	readonly zoneId: string | null;
+	readonly zoneName: string;
+	readonly fee: number;
+	readonly etaMinutes: number | null;
+	/** when it should arrive: from the ready estimate, the ready time or the departure; null once it ended */
+	readonly etaAt: string | null;
+	readonly outForDeliveryAt: string | null;
+	readonly failedAt: string | null;
+	/** not_reachable, refused, address_wrong, other (DELIVERY_FAILURE_REASONS), or a code the app words as other */
+	readonly failedReason: string | null;
+}
+
+/**
+ * The customer's own address, receiver and note on their delivery order (app.delivery_contact_json): visible while
+ * kept, blanked 30 days after the order ended. The screens write every field as text, never as markup.
+ */
+export type DeliveryContact =
+	| {
+			readonly state: "visible";
+			readonly address: string;
+			readonly note: string | null;
+			readonly receiverName: string;
+			/** E.164 */
+			readonly receiverPhone: string;
+			readonly visibleUntil: string | null;
+	  }
+	| { readonly state: "masked" }
+	| { readonly state: "blanked" };
+
 export interface Order {
 	readonly id: string;
 	readonly orderNo: number | null;
@@ -398,6 +487,8 @@ export interface Order {
 	readonly paymentMethod: PaymentMethod;
 	readonly version: number;
 	readonly subtotal: number;
+	/** the delivery fee the server computed (0 for another type); total = subtotal + deliveryFee - discountAmount */
+	readonly deliveryFee: number;
 	readonly discountAmount: number;
 	/** the offer that made discountAmount (C13): a voucher with its name, or the stamp reward */
 	readonly offer: AppliedOffer | null;
@@ -420,6 +511,10 @@ export interface Order {
 	 * store's settings only); the order screen shows an estimate only with it.
 	 */
 	readonly readyEstimateAt: string | null;
+	/** a delivery's zone, fee and times; null for another type */
+	readonly delivery: OrderDelivery | null;
+	/** the customer's own delivery contact; null for another type */
+	readonly deliveryContact: DeliveryContact | null;
 }
 
 export type OrderAnswer =
@@ -447,13 +542,17 @@ export interface PlaceRequest {
 	readonly use_reward?: boolean;
 	/** one of the customer's vouchers on this order (C13; never with use_reward) */
 	readonly voucher?: string;
+	/** a delivery's zone, address, receiver, phone, note and the privacy notice's version (only with type delivery) */
+	readonly delivery?: DeliveryRequest;
 }
 
 export type CheckRequest = Omit<
 	PlaceRequest,
-	"request_id" | "payment" | "expected_total"
+	"request_id" | "payment" | "expected_total" | "delivery"
 > & {
 	readonly payment?: PaymentMethod;
+	/** a delivery basket's zone, for its fee and minimum (the address and receiver are not needed to price it) */
+	readonly delivery?: { readonly zone: string | null };
 };
 
 export interface PlaceAnswer {
@@ -476,6 +575,11 @@ export interface PlaceAnswer {
 	readonly pickupAt: string | null;
 	/** a voucher refusal: its minimum bill, its window or the order holding it */
 	readonly voucherDetail: VoucherDetail;
+	/** below_minimum: the zone's minimum and the basket's subtotal */
+	readonly minOrder: number | null;
+	readonly subtotal: number | null;
+	/** price_changed: the delivery fee within the total the server would charge */
+	readonly deliveryFee: number | null;
 }
 
 export type CancelAnswer =
@@ -505,6 +609,9 @@ export interface OrderSummary {
 	readonly readyEstimateAt: string | null;
 	/** a takeaway's pick-up time (C17), null for "Càng sớm" and a table */
 	readonly pickupAt: string | null;
+	/** a delivery's zone name (never the address); null for another type */
+	readonly deliveryZone: string | null;
+	readonly deliveryFee: number;
 }
 
 export interface OrderList {
@@ -815,9 +922,60 @@ function menuVersionOf(value: unknown): number {
 	return amount(value, "menu version");
 }
 
+const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
+
+function readDeliveryZone(value: unknown): DeliveryZone {
+	const row = record(value, "delivery zone");
+	const etaMinutes = amount(row.eta_minutes, "delivery minutes");
+	if (etaMinutes < 1) invalid("delivery minutes");
+	return {
+		id: id(row.id, "delivery zone id"),
+		name: text(row.name, "delivery zone name"),
+		areaNames: list(row.area_names, "delivery areas").map((area) =>
+			text(area, "delivery area"),
+		),
+		fee: amount(row.fee, "delivery fee"),
+		freeFrom: optionalAmount(row.free_from, "delivery free from"),
+		minOrder: amount(row.min_order ?? 0, "delivery minimum"),
+		etaMinutes,
+	};
+}
+
+/**
+ * customer_menu's delivery. An answer without it (a server before delivery) offers none. Offered needs a zone: an
+ * answer that offers delivery without one reads as not offered, and zones of a store that does not offer it are not
+ * shown. Two zones with one id are refused.
+ */
+function readMenuDelivery(
+	value: unknown,
+	fallback: OrderingState,
+): MenuDelivery {
+	if (value === null || value === undefined)
+		return {
+			offered: false,
+			ordering: {
+				...fallback,
+				accepting: false,
+				reason: fallback.reason ?? "ordering_off",
+			},
+			zones: [],
+		};
+	const row = record(value, "delivery");
+	const zones = optionalList(row.zones, "delivery zones").map(readDeliveryZone);
+	if (new Set(zones.map((zone) => zone.id)).size !== zones.length)
+		invalid("delivery zones");
+	const offered = flag(row.offered, "delivery offered") && zones.length > 0;
+	return {
+		offered,
+		ordering: readOrderingState(row.ordering),
+		zones: offered ? zones : [],
+	};
+}
+
 export function readMenu(value: unknown): Menu {
 	const row = record(value, "menu");
 	const store = record(row.store, "store");
+	const ordering = readOrderingState(row.ordering);
 	return {
 		store: {
 			code: text(store.code, "store code"),
@@ -829,7 +987,8 @@ export function readMenu(value: unknown): Menu {
 			row.order_type === null || row.order_type === undefined
 				? null
 				: oneOf(ORDER_TYPES, row.order_type, "order type"),
-		ordering: readOrderingState(row.ordering),
+		ordering,
+		delivery: readMenuDelivery(row.delivery, ordering),
 		menuVersion: menuVersionOf(row.menu_version),
 		categories: list(row.categories, "categories").map(readCategory),
 		optionGroups: optionalList(row.option_groups, "option groups").map(
@@ -920,6 +1079,21 @@ function badLinesOf(value: unknown): readonly number[] {
 	);
 }
 
+function readCartDelivery(value: unknown): CartDelivery | null {
+	if (value === null || value === undefined) return null;
+	const row = record(value, "cart delivery");
+	return {
+		state: oneOf(DELIVERY_CHECK_STATES, row.state, "cart delivery state"),
+		zone:
+			row.zone === null || row.zone === undefined
+				? null
+				: readDeliveryZone(row.zone),
+		fee: amount(row.fee ?? 0, "cart delivery fee"),
+		minOrder: optionalAmount(row.min_order, "cart delivery minimum"),
+		offered: flag(row.offered, "cart delivery offered"),
+	};
+}
+
 export function readCartCheck(value: unknown): CartCheck {
 	const row = record(value, "cart check");
 	return {
@@ -935,6 +1109,8 @@ export function readCartCheck(value: unknown): CartCheck {
 		voucher: optionalCode(row.voucher, "voucher"),
 		voucherDetail: readVoucherDetail(row.voucher_detail),
 		offer: readAppliedOffer(row.offer),
+		deliveryFee: amount(row.delivery_fee ?? 0, "delivery fee"),
+		delivery: readCartDelivery(row.delivery),
 		menuVersion: menuVersionOf(row.menu_version),
 		ordering: readOrderingState(row.ordering),
 	};
@@ -983,6 +1159,46 @@ function readMoney(value: unknown): OrderMoney | null {
 	};
 }
 
+function readOrderDelivery(value: unknown): OrderDelivery | null {
+	if (value === null || value === undefined) return null;
+	const row = record(value, "order delivery");
+	return {
+		zoneId: optionalId(row.zone_id, "delivery zone id"),
+		zoneName: text(row.zone_name, "delivery zone name"),
+		fee: amount(row.fee ?? 0, "delivery fee"),
+		etaMinutes: optionalAmount(row.eta_minutes, "delivery minutes"),
+		etaAt: optionalInstant(row.eta_at, "delivery estimate"),
+		outForDeliveryAt: optionalInstant(
+			row.out_for_delivery_at,
+			"out_for_delivery_at",
+		),
+		failedAt: optionalInstant(row.failed_at, "delivery failed_at"),
+		failedReason: optionalCode(row.failed_reason, "delivery failed reason"),
+	};
+}
+
+function readDeliveryContact(value: unknown): DeliveryContact | null {
+	if (value === null || value === undefined) return null;
+	const row = record(value, "delivery contact");
+	if (row.state === "blanked") return { state: "blanked" };
+	if (row.state === "masked") return { state: "masked" };
+	if (row.state !== "visible") invalid("delivery contact state");
+	const phone = row.receiver_phone;
+	return {
+		state: "visible",
+		// the customer's own words, as typed: the screens write them as text, never as markup
+		address: text(row.address, "delivery address"),
+		note:
+			typeof row.note === "string" && row.note.trim() !== "" ? row.note : null,
+		receiverName: text(row.receiver_name, "receiver name"),
+		receiverPhone:
+			typeof phone === "string" && E164_PATTERN.test(phone)
+				? phone
+				: invalid("receiver phone"),
+		visibleUntil: optionalInstant(row.visible_until, "visible_until"),
+	};
+}
+
 export function readOrder(value: unknown): Order {
 	const row = record(value, "order");
 	const table =
@@ -1010,6 +1226,7 @@ export function readOrder(value: unknown): Order {
 		paymentMethod: oneOf(PAYMENT_METHODS, row.payment_method, "payment method"),
 		version: amount(row.version, "order version"),
 		subtotal: amount(row.subtotal, "subtotal"),
+		deliveryFee: amount(row.delivery_fee ?? 0, "delivery fee"),
 		discountAmount: amount(row.discount_amount ?? 0, "discount"),
 		offer: readAppliedOffer(row.offer),
 		total: amount(row.total, "total"),
@@ -1030,6 +1247,8 @@ export function readOrder(value: unknown): Order {
 			row.ready_estimate_at,
 			"ready_estimate_at",
 		),
+		delivery: readOrderDelivery(row.delivery),
+		deliveryContact: readDeliveryContact(row.delivery_contact),
 	};
 }
 
@@ -1070,6 +1289,11 @@ export function readPlaceAnswer(value: unknown): PlaceAnswer {
 		menuVersion: optionalAmount(row.menu_version, "menu version"),
 		pickupAt: optionalInstant(row.pickup_at, "pickup time"),
 		voucherDetail: readVoucherDetail(refused ? row : null),
+		minOrder: refused ? optionalAmount(row.min_order, "minimum order") : null,
+		subtotal: refused ? optionalAmount(row.subtotal, "subtotal") : null,
+		deliveryFee: refused
+			? optionalAmount(row.delivery_fee, "delivery fee")
+			: null,
 	};
 }
 
@@ -1184,6 +1408,8 @@ function readOrderSummary(value: unknown): OrderSummary {
 			"ready_estimate_at",
 		),
 		pickupAt: optionalInstant(row.pickup_at, "pickup time"),
+		deliveryZone: optionalText(row.delivery_zone, "delivery zone"),
+		deliveryFee: amount(row.delivery_fee ?? 0, "delivery fee"),
 	};
 }
 
