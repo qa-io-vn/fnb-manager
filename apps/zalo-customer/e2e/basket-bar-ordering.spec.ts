@@ -55,6 +55,35 @@ test("an open order moves from the strip to the basket bar with the first item, 
 		/^Đơn #\d+\s*,\s*Mời thanh toán tại quầy$/,
 	);
 	await expect(bar.getByRole("button")).toHaveCount(1);
+	// beside the order, the basket's words stack: the order, the count and total, and "Xem giỏ" never overlap or clip
+	await expect(bar.getByRole("button")).toHaveAttribute(
+		"data-layout",
+		"stacked",
+	);
+	const layout = await bar.evaluate((element) => {
+		const parts = [
+			element.querySelector('[data-testid="cart-bar-order"]'),
+			...element.querySelectorAll("button[data-layout] > span"),
+		].filter((part): part is Element => part !== null);
+		const boxes = parts.map((part) => part.getBoundingClientRect());
+		const overlapping = boxes.flatMap((box, index) =>
+			boxes
+				.slice(index + 1)
+				.filter(
+					(other) =>
+						box.left < other.right - 0.5 &&
+						other.left < box.right - 0.5 &&
+						box.top < other.bottom - 0.5 &&
+						other.top < box.bottom - 0.5,
+				)
+				.map(() => index),
+		);
+		const clipped = parts
+			.slice(1)
+			.filter((part) => part.scrollWidth > part.clientWidth + 1).length;
+		return { parts: parts.length, overlapping, clipped };
+	});
+	expect(layout).toEqual({ parts: 3, overlapping: [], clipped: 0 });
 	await expect(page.getByTestId("shell")).toHaveAttribute(
 		"data-bottom-bars",
 		"2",

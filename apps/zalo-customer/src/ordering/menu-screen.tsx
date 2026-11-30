@@ -151,15 +151,9 @@ export function openOrderLines(
  * without a number yet reads "Đơn đang chờ thanh toán". It is a link (it opens another screen), so the bar keeps one
  * button, the basket's.
  */
-function OpenOrderLink() {
+function OpenOrderLink({ order: latest }: { readonly order: OrderSummary }) {
 	const { t } = useI18n();
 	const navigate = useNavigate();
-	const { orders } = useOrdering();
-	const latest =
-		orders.status === "ready"
-			? (openOrders(orders.data.orders)[0] ?? null)
-			: null;
-	if (latest === null) return null;
 	const [first, second] = openOrderLines(latest, t);
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: the Mini App routes in memory, so a real href would point outside it; a button that says it opens another screen
@@ -167,7 +161,7 @@ function OpenOrderLink() {
 			type="button"
 			role="link"
 			onClick={() => navigate(`/don/${latest.id}`)}
-			className="flex max-w-[44%] min-w-0 shrink-0 flex-col items-start justify-center gap-0.5 rounded-control border-r border-inverse-ink/25 py-1.5 pr-3 pl-4 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+			className="flex max-w-[42%] min-w-0 shrink-0 flex-col items-start justify-center gap-0.5 rounded-control border-r border-inverse-ink/25 py-1.5 pr-3 pl-4 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 			data-testid="cart-bar-order"
 			data-order-id={latest.id}
 		>
@@ -186,8 +180,13 @@ function OpenOrderLink() {
 function ReadyMenu({ menu }: { readonly menu: Menu }) {
 	const { t } = useI18n();
 	const navigate = useNavigate();
-	const { add, cart, store, unavailable, fulfilment, setFulfilment } =
+	const { add, cart, store, unavailable, fulfilment, setFulfilment, orders } =
 		useOrdering();
+	// the open order the basket bar carries while the strip is hidden (C12)
+	const openOrder =
+		orders.status === "ready"
+			? (openOrders(orders.data.orders)[0] ?? null)
+			: null;
 	const [query, setQuery] = useState("");
 	const [toast, setToast] = useState<string | null>(null);
 	const searchId = useId();
@@ -373,13 +372,19 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 			</div>
 			<FloatingBar kind="cart" testId="cart-bar" show={inCart > 0}>
 				<div className="flex min-h-14 w-full items-stretch rounded-control bg-inverse text-inverse-ink shadow-card">
-					<OpenOrderLink />
+					{openOrder === null ? null : <OpenOrderLink order={openOrder} />}
+					{/* beside an order the basket's words stack in two lines, so nothing overlaps at 360 px */}
 					<button
 						type="button"
 						onClick={() => navigate("/gio-hang")}
-						className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-control px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+						className={`flex min-w-0 flex-1 rounded-control px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+							openOrder === null
+								? "items-center justify-between gap-3"
+								: "flex-col items-end justify-center gap-0.5 py-1.5"
+						}`}
+						data-layout={openOrder === null ? "row" : "stacked"}
 					>
-						<span className="flex min-w-0 items-center gap-2 text-[15px] font-bold">
+						<span className="flex max-w-full min-w-0 items-center gap-2 overflow-hidden text-[15px] font-bold whitespace-nowrap">
 							<span data-testid="cart-bar-count" className="shrink-0">
 								{t("menu.cartBar", { count: inCart })}
 							</span>
@@ -391,7 +396,9 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 								testId="cart-bar-total"
 							/>
 						</span>
-						<span className="shrink-0 text-[15px] font-bold">
+						<span
+							className={`shrink-0 font-bold whitespace-nowrap ${openOrder === null ? "text-[15px]" : "text-sm"}`}
+						>
 							{t("menu.cartBarOpen")} ›
 						</span>
 					</button>

@@ -71,8 +71,12 @@ describe("the basket bar with an order open (C12)", () => {
 			"data-bottom-bars",
 			"2",
 		);
-		// the basket keeps one button of its own
+		// the basket keeps one button of its own, its words stacked beside the order
 		expect(within(bar).getAllByRole("button")).toHaveLength(1);
+		expect(within(bar).getByRole("button")).toHaveAttribute(
+			"data-layout",
+			"stacked",
+		);
 		expect(
 			errors.mock.calls.filter((call) =>
 				String(call[0]).includes("bars at the bottom"),
@@ -89,6 +93,10 @@ describe("the basket bar with an order open (C12)", () => {
 		const bar = await addBlackCoffee();
 		expect(within(bar).queryByRole("link")).not.toBeInTheDocument();
 		expect(within(bar).getAllByRole("button")).toHaveLength(1);
+		expect(within(bar).getByRole("button")).toHaveAttribute(
+			"data-layout",
+			"row",
+		);
 		expect(screen.queryByTestId("above-tabs")).not.toBeVisible();
 	});
 });
