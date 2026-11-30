@@ -973,7 +973,6 @@
 	"checkout.addMore": "Thêm món",
 	"checkout.deliveryPay": "Trả khi nhận hàng",
 	"checkout.deliveryPaySub": "Tiền mặt hoặc chuyển khoản cho người giao",
-	"checkout.deliveryPayOnly": "Đơn giao hàng chỉ trả khi nhận hàng. Bạn bấm Đặt món lại giúp em.",
 	"delivery.reason.ordering_off": "Hiện chưa nhận đơn giao hàng.",
 	"delivery.reason.hours_unknown": "Chưa có giờ nhận đơn giao hàng.",
 	"delivery.reason.closed_today": "Hôm nay quán nghỉ.",
@@ -1033,5 +1032,13 @@
 	"inbox.deliveryFailed.titleNoNumber": "Đơn của bạn giao không thành công",
 	"ordering.deliveryBanner": "Giao hàng tận nơi",
 	"cart.deliveryContext": "Giao hàng · Giao tới địa chỉ của bạn",
-	"cart.deliveryContextSub": "Bạn chọn khu vực và nhập địa chỉ ở bước xác nhận đơn."
+	"cart.deliveryContextSub": "Bạn chọn khu vực và nhập địa chỉ ở bước xác nhận đơn.",
+	"checkout.deliverySave": "Lưu thông tin giao cho lần sau",
+	"checkout.deliverySaveHint": "Chỉ lưu trên điện thoại này. Bỏ chọn là xóa.",
+	"checkout.deliveryPayNotAllowed": "Quán chưa bật trả tiền khi nhận hàng nên chưa nhận đơn giao hàng. Bạn liên hệ quán giúp em.",
+	"order.cancelReason.outside_delivery_area": "Địa chỉ nằm ngoài khu vực giao của quán.",
+	"data.item.delivery": "Địa chỉ, người nhận và số điện thoại khi đặt giao hàng",
+	"data.item.deliveryWhy": "Để giao đơn đó. Nhân viên của quán xem được khi đơn còn mở và 24 giờ sau khi đơn kết thúc.",
+	"data.item.deliveryKeep": "Giữ: xóa 30 ngày sau khi đơn kết thúc. Thông tin giao lần trước chỉ lưu trên điện thoại này khi bạn chọn Lưu thông tin giao cho lần sau.",
+	"data.delete.delivery": "Địa chỉ, người nhận và số điện thoại giao hàng của các đơn, và thông tin giao lưu trên điện thoại này"
 }

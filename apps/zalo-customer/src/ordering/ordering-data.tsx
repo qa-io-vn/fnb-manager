@@ -35,7 +35,17 @@ import {
 	requestLines,
 	setQuantity,
 } from "./cart";
-import { type DeliveryDetails, rememberedDelivery } from "./delivery-memory";
+import { deliveryAvailable } from "./delivery";
+import {
+	type DeliveryDetails,
+	deliveryRemembered,
+	detailsOfAnotherLogin,
+	EMPTY_DELIVERY,
+	forgetDelivery,
+	rememberedDelivery,
+	rememberedLogin,
+	sessionLogin,
+} from "./delivery-memory";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import type { CartOffer } from "./offers";
 import type { CheckoutPort } from "./payment-port";
@@ -126,7 +136,10 @@ export interface OrderingValue {
 	readonly fulfilment: Fulfilment;
 	/** whether the store offers takeaway to this build now */
 	readonly takeaway: boolean;
-	/** whether the store offers delivery at all (it may still not take one now: its ordering state for delivery) */
+	/**
+	 * whether the store offers delivery at all, paid at the door (the counter method; it may still not take one now:
+	 * its ordering state for delivery)
+	 */
 	readonly delivery: boolean;
 	setFulfilment(fulfilment: Fulfilment): void;
 	/**
@@ -135,6 +148,16 @@ export interface OrderingValue {
 	 */
 	readonly deliveryDraft: DeliveryDetails;
 	setDeliveryDraft(draft: DeliveryDetails): void;
+	/**
+	 * "Lưu thông tin giao cho lần sau": unticked unless the customer kept their details before; unticking forgets them
+	 * from the phone at once, ticking keeps the next delivery's when it is placed
+	 */
+	readonly deliverySave: boolean;
+	setDeliverySave(save: boolean): void;
+	/** the login of the session (its token's subject), whose details the phone keeps; null when unknown */
+	readonly login: string | null;
+	/** forgets every delivery detail of this phone and of this screen (the account deleted or asked to be deleted) */
+	forgetDeliveryDetails(): void;
 	/** the pick-up chosen on C17, kept while the customer goes back and forth (C17-E4) until the order is placed */
 	readonly pickup: PickupChoice | null;
 	setPickup(pickup: PickupChoice | null): void;
@@ -246,6 +269,28 @@ export function OrderingProvider({
 	const [deliveryDraft, setDeliveryDraft] = useState<DeliveryDetails>(() =>
 		rememberedDelivery(),
 	);
+	const [deliverySave, setSave] = useState(() => deliveryRemembered());
+	const setDeliverySave = useCallback((save: boolean) => {
+		setSave(save);
+		// unticked: the details kept on the phone go at once (this order's form keeps what was typed)
+		if (!save) forgetDelivery();
+	}, []);
+	const forgetDeliveryDetails = useCallback(() => {
+		forgetDelivery();
+		setSave(false);
+		setDeliveryDraft(EMPTY_DELIVERY);
+	}, []);
+	// the details belong to the login that kept them: another login on this phone (the old one deleted, or another
+	// person's) starts empty, and so does a login that changes while the app runs
+	const login = session === null ? null : sessionLogin(session.accessToken);
+	const lastLogin = useRef<string | null>(null);
+	useEffect(() => {
+		if (login === null) return;
+		const before = lastLogin.current;
+		lastLogin.current = login;
+		if (detailsOfAnotherLogin(before, login, rememberedLogin()))
+			forgetDeliveryDetails();
+	}, [login, forgetDeliveryDetails]);
 	// a new table link (opened or scanned) starts on the table again
 	useEffect(() => {
 		if (tableLink !== null) setChosenFulfilment(null);
@@ -484,10 +529,11 @@ export function OrderingProvider({
 	const takeaway =
 		menu.status === "ready" &&
 		takeawayOffered(menu.data.ordering, ONLINE_PAYMENT_ENABLED);
-	const delivery = menu.status === "ready" && menu.data.delivery.offered;
+	const delivery = menu.status === "ready" && deliveryAvailable(menu.data);
 	const atTable = table !== null && table.state !== "refused";
 	const fulfilment = fulfilmentOf(chosenFulfilment, {
 		atTable,
+		tableLink: table !== null,
 		takeaway,
 		delivery,
 	});
@@ -510,6 +556,10 @@ export function OrderingProvider({
 			setFulfilment: setChosenFulfilment,
 			deliveryDraft,
 			setDeliveryDraft,
+			deliverySave,
+			setDeliverySave,
+			login,
+			forgetDeliveryDetails,
 			pickup,
 			setPickup,
 			reloadMenu,
@@ -549,6 +599,10 @@ export function OrderingProvider({
 			takeaway,
 			delivery,
 			deliveryDraft,
+			deliverySave,
+			setDeliverySave,
+			login,
+			forgetDeliveryDetails,
 			pickup,
 			reloadMenu,
 			add,
@@ -569,23 +623,26 @@ export function OrderingProvider({
 }
 
 /**
- * How the order is received: the customer's choice while the store still offers it (delivery only away from a table),
- * else the table the app is at, else takeaway where offered, else delivery where offered, else the table (C05).
+ * How the order is received: the customer's choice while the store still offers it, else the table the app is at,
+ * else takeaway where offered, else delivery where offered, else the table (C05). Delivery is never the way while a
+ * table's link is there, even one the server refused or could not check: the table's problem and its scan stay on show.
  */
 export function fulfilmentOf(
 	chosen: Fulfilment | null,
 	offered: {
 		readonly atTable: boolean;
+		/** a table's link opened or scanned, whatever its state (checking, ok, refused, failed) */
+		readonly tableLink: boolean;
 		readonly takeaway: boolean;
 		readonly delivery: boolean;
 	},
 ): Fulfilment {
+	const delivery = offered.delivery && !offered.tableLink;
 	if (chosen === "takeaway" && offered.takeaway) return "takeaway";
-	if (chosen === "delivery" && offered.delivery && !offered.atTable)
-		return "delivery";
+	if (chosen === "delivery" && delivery) return "delivery";
 	if (chosen === "table" || offered.atTable) return "table";
 	if (offered.takeaway) return "takeaway";
-	if (offered.delivery) return "delivery";
+	if (delivery) return "delivery";
 	return "table";
 }
 

@@ -410,6 +410,11 @@ export interface DemoWorld {
 	setMarketing(on: boolean): void;
 	deletionRequested(): boolean;
 	setOffline(offline: boolean): void;
+	/**
+	 * For tests: holds each answer of the Data API, already computed, until the gate's promise settles (null: answer at
+	 * once), so a test can return two answers in the order it chooses
+	 */
+	setGate(gate: ((fn: string) => Promise<void>) | null): void;
 	/** adds the functions of an extension (once; a second call replaces the first) */
 	extend(extension: DemoExtension): void;
 	/** the world's clock */
@@ -510,6 +515,7 @@ export function createDemoWorld(
 					now() - DAY_MS,
 				);
 	let offline = false;
+	let gate: ((fn: string) => Promise<void>) | null = null;
 	let faultSpent = false;
 	const strict = settings.network !== "none";
 	let extension: DemoExtension | null = null;
@@ -1599,6 +1605,7 @@ export function createDemoWorld(
 						throw new RestError(500, "XX000");
 					}
 					const reply = JSON.parse(JSON.stringify(answer(fn, args, member)));
+					if (gate !== null) await gate(fn);
 					if (settings.answerDelayMs > 0)
 						await new Promise((resolve) =>
 							setTimeout(resolve, settings.answerDelayMs),
@@ -1619,6 +1626,9 @@ export function createDemoWorld(
 		now,
 		setOffline(value) {
 			offline = value;
+		},
+		setGate(next) {
+			gate = next;
 		},
 		marketing: () => marketing,
 		setMarketing(on) {

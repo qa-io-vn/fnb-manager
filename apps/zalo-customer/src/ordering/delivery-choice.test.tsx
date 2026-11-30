@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO_ITEMS, DEMO_ZONE_IDS } from "../demo/ordering-fixtures";
+import type { DemoTill } from "../demo/ordering-world";
 import type { DemoSettings } from "../demo/world";
 import { renderOrderingApp } from "../test/render-ordering";
 
@@ -8,6 +9,7 @@ import { renderOrderingApp } from "../test/render-ordering";
 // VITE_ONLINE_PAYMENT=on, mocked here), on the demo world. A decision table of the options away from a table:
 // takeaway offered x delivery offered (and taken now) → which options show, which can be chosen and the way to pay:
 // - takeaway and no delivery: "Mang đi" chosen, "Giao hàng" shown disabled with "Chưa nhận giao hàng";
+// - takeaway and zones, but no counter method (a delivery is paid at the door): the same, never the default;
 // - takeaway and delivery: the customer chooses "Giao hàng" over "Mang đi", the delivery block replaces the pick-up
 //   time and the online ways, and the order is paid at the door (counter), never online;
 // - regression: a table's QR shows the table and takeaway only (delivery is not a table's order).
@@ -29,11 +31,14 @@ afterEach(() => {
 async function toCheckout(
 	settings: Partial<DemoSettings>,
 	search = "?payments=online&takeaway=on",
+	prepare: (till: DemoTill) => void = () => undefined,
 ) {
 	const rendered = renderOrderingApp({
 		search,
 		settings: { onlinePayments: true, takeaway: true, ...settings },
 	});
+	// before the first menu is read
+	prepare(rendered.till);
 	await screen.findByTestId("home");
 	fireEvent.click(await screen.findByTestId("home-tile-takeaway"));
 	await screen.findByTestId("ordering-menu");
@@ -68,6 +73,24 @@ describe("C05 away from a table, with takeaway", () => {
 			/^Chưa nhận giao hàng$/,
 		);
 		expect(screen.queryByTestId("checkout-delivery")).toBeNull();
+	});
+
+	it("shows Giao hàng disabled, never chosen, where the store has zones but does not take the counter method", async () => {
+		await toCheckout(
+			{ delivery: "zones" },
+			"?payments=online&takeaway=on",
+			(till) => till.setCounterPayment(false),
+		);
+		expect(screen.getByTestId("fulfilment")).toHaveAttribute(
+			"data-mode",
+			"takeaway",
+		);
+		const delivery = screen.getByTestId("fulfilment-delivery");
+		expect(delivery).toHaveAttribute("data-disabled", "true");
+		expect(within(delivery).getByRole("radio")).toBeDisabled();
+		expect(screen.getByTestId("fulfilment-delivery-off")).toHaveTextContent(
+			/^Chưa nhận giao hàng$/,
+		);
 	});
 
 	it("lets the customer choose Giao hàng over Mang đi, paid at the door and never online", async () => {

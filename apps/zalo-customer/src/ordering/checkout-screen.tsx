@@ -27,7 +27,9 @@ import { Loading } from "../ui";
 import { requestLines } from "./cart";
 import {
 	chosenZone,
+	deliveryAvailable,
 	deliveryHoldKey,
+	latestOnly,
 	orderingFor,
 	refusalField,
 } from "./delivery";
@@ -207,6 +209,9 @@ export function CheckoutScreen() {
 		setOffer,
 		deliveryDraft,
 		setDeliveryDraft,
+		deliverySave,
+		setDeliverySave,
+		login,
 	} = useOrdering();
 	const forTakeaway = fulfilment === "takeaway";
 	const forDelivery = fulfilment === "delivery";
@@ -250,8 +255,11 @@ export function CheckoutScreen() {
 	const tableToken = table?.state === "ok" ? table.token : null;
 	const menuVersion = menu.status === "ready" ? menu.data.menuVersion : null;
 
+	// only the last check asked counts: an answer that comes back after a newer question (another zone) is dropped
+	const checks = useRef(latestOnly());
 	const runCheck = useCallback(() => {
 		if (client === null || store === null || cart.lines.length === 0) return;
+		const question = checks.current.next();
 		setCheck({ status: "checking" });
 		client
 			.checkCart({
@@ -267,6 +275,7 @@ export function CheckoutScreen() {
 			})
 			.then(
 				(answer) => {
+					if (!checks.current.latest(question)) return;
 					setCheck({ status: "ready", check: answer });
 					if (answer.state === "refused") {
 						setProblem({ kind: "check", refusal: answer.refusal });
@@ -289,6 +298,7 @@ export function CheckoutScreen() {
 						});
 				},
 				(error: unknown) => {
+					if (!checks.current.latest(question)) return;
 					recover(error);
 					setCheck({ status: "failed" });
 				},
@@ -360,7 +370,12 @@ export function CheckoutScreen() {
 				? chosen
 				: "counter";
 	// delivery's own ordering state: the check's for a delivery basket, else the menu's
-	const deliveryOffered = menu.status === "ready" && menu.data.delivery.offered;
+	// delivery is paid at the door: a store without the counter method offers none
+	const deliveryOffered =
+		menu.status === "ready" &&
+		deliveryAvailable(menu.data) &&
+		(check.status !== "ready" ||
+			check.check.ordering.paymentMethods.includes("counter"));
 	const deliveryOrdering =
 		forDelivery && check.status === "ready"
 			? check.check.ordering
@@ -478,14 +493,18 @@ export function CheckoutScreen() {
 				settlePlacement(answer);
 				if (answer.state !== "refused" && answer.order !== null) {
 					// the details start the next delivery filled in (kept on this phone only)
-					if (delivery !== null)
-						rememberDelivery({
-							zone: delivery.zone,
-							address: delivery.address ?? "",
-							receiverName: delivery.receiver_name ?? "",
-							receiverPhone: deliveryDraft.receiverPhone.trim(),
-							note: delivery.note ?? "",
-						});
+					// only when the customer ticked "Lưu thông tin giao cho lần sau", for this login
+					if (delivery !== null && deliverySave)
+						rememberDelivery(
+							{
+								zone: delivery.zone,
+								address: delivery.address ?? "",
+								receiverName: delivery.receiver_name ?? "",
+								receiverPhone: deliveryDraft.receiverPhone.trim(),
+								note: delivery.note ?? "",
+							},
+							login,
+						);
 					// an order paid online waits for its payment: the payment step opens it
 					navigate(
 						answer.order.status === "awaiting_payment"
@@ -560,7 +579,7 @@ export function CheckoutScreen() {
 		(ORDERING_REASONS as readonly string[]).includes(code)
 			? deliveryReasonKey(code)
 			: forDelivery && code === "payment_not_allowed"
-				? "checkout.deliveryPayOnly"
+				? "checkout.deliveryPayNotAllowed"
 				: refusalKey(code);
 	const minimum =
 		problem?.kind === "refused" && problem.answer.refusal === "below_minimum"
@@ -571,7 +590,7 @@ export function CheckoutScreen() {
 	const modes: readonly Fulfilment[] = [
 		...(seated ? (["table"] as const) : []),
 		"takeaway",
-		...(seated ? [] : (["delivery"] as const)),
+		...(table === null ? (["delivery"] as const) : []),
 	];
 	const deliveryOff = (
 		<p
@@ -709,7 +728,7 @@ export function CheckoutScreen() {
 									{t("checkout.deliverySub")}
 								</p>
 							) : null}
-							{!seated && !deliveryAccepting ? (
+							{table === null && !deliveryAccepting ? (
 								<div id={`${paymentId}-delivery-off`}>{deliveryOff}</div>
 							) : null}
 						</Panel>
@@ -776,6 +795,8 @@ export function CheckoutScreen() {
 						policyMissing={home.status === "ready" && policyVersion === null}
 						fieldRef={fieldRef}
 						onPrivacy={() => open("privacy_notice")}
+						save={deliverySave}
+						onSave={setDeliverySave}
 					/>
 				) : null}
 				{forTakeaway ? (

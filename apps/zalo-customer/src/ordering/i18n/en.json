@@ -973,7 +973,6 @@
 	"checkout.addMore": "Add more",
 	"checkout.deliveryPay": "Pay on delivery",
 	"checkout.deliveryPaySub": "Cash or bank transfer to the delivery person",
-	"checkout.deliveryPayOnly": "A delivery is paid on delivery only. Please tap Order again.",
 	"delivery.reason.ordering_off": "Delivery orders are not being taken.",
 	"delivery.reason.hours_unknown": "Delivery hours are not set yet.",
 	"delivery.reason.closed_today": "The shop is closed today.",
@@ -1033,5 +1032,13 @@
 	"inbox.deliveryFailed.titleNoNumber": "Your order could not be delivered",
 	"ordering.deliveryBanner": "Delivered to your door",
 	"cart.deliveryContext": "Delivery · To your address",
-	"cart.deliveryContextSub": "Choose the area and enter the address when you confirm the order."
+	"cart.deliveryContextSub": "Choose the area and enter the address when you confirm the order.",
+	"checkout.deliverySave": "Save the delivery details for next time",
+	"checkout.deliverySaveHint": "Kept on this phone only. Untick to delete them.",
+	"checkout.deliveryPayNotAllowed": "The shop has not switched on paying on delivery, so it takes no delivery order yet. Please contact the shop.",
+	"order.cancelReason.outside_delivery_area": "The address is outside the shop's delivery area.",
+	"data.item.delivery": "Address, receiver and phone when you order a delivery",
+	"data.item.deliveryWhy": "To deliver that order. The shop's staff can see them while the order is open and for 24 hours after it ends.",
+	"data.item.deliveryKeep": "Kept: deleted 30 days after the order ends. Your last delivery details stay on this phone only if you tick Save the delivery details for next time.",
+	"data.delete.delivery": "The delivery address, receiver and phone of your orders, and the delivery details kept on this phone"
 }

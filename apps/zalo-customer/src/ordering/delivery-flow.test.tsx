@@ -211,6 +211,8 @@ describe("C05 delivery with three zones", () => {
 		fill("delivery-phone", "0912 345 678");
 		fill("delivery-note", "Gọi trước khi tới");
 		expect(screen.queryByTestId("delivery-receiverPhone-error")).toBeNull();
+		// the save tick is unticked by default: nothing is kept on the phone
+		expect(screen.getByTestId("delivery-save")).not.toBeChecked();
 		fireEvent.click(submit);
 
 		const order = await screen.findByTestId("order");
@@ -243,6 +245,7 @@ describe("C05 delivery with three zones", () => {
 			"40000",
 		);
 		expect(till.placements()).toBe(1);
+		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).toBeNull();
 		// one line, the phone in E.164 and the notice's version reached the server
 		expect(till.deliveryOf()).toMatchObject({
 			zone: DEMO_ZONE_IDS.near,
@@ -405,8 +408,10 @@ describe("C05 delivery with three zones", () => {
 		expect(till.placements()).toBe(1);
 	});
 
-	it("keeps the last details on this phone and fills the next delivery with them", async () => {
+	it("keeps the last details on this phone when ticked, fills the next delivery with them, and forgets them when unticked", async () => {
 		await toCheckout();
+		fireEvent.click(screen.getByTestId("delivery-save"));
+		expect(screen.getByTestId("delivery-save")).toBeChecked();
 		chooseZone(DEMO_ZONE_IDS.middle);
 		fill("delivery-address", "Tòa Mẫu B, căn 3.01");
 		fill("delivery-phone", "+84 912 345 678");
@@ -446,6 +451,97 @@ describe("C05 delivery with three zones", () => {
 			"data-selected",
 			"true",
 		);
+		// the tick says the details are kept; unticking forgets them from the phone at once
+		const tick = screen.getByTestId("delivery-save");
+		expect(tick).toBeChecked();
+		fireEvent.click(tick);
+		expect(tick).not.toBeChecked();
+		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).toBeNull();
+		// this order's form keeps what was typed
+		expect(screen.getByTestId("delivery-address")).toHaveValue(
+			"Tòa Mẫu B, căn 3.01",
+		);
+	});
+
+	it("keeps the zone, fee and total of the last zone chosen when two checks come back in reverse order", async () => {
+		const { world } = await toCheckout();
+		// hold the cart checks from here on, to answer them in the order the test chooses
+		const held: (() => void)[] = [];
+		world.setGate((fn) =>
+			fn === "customer_check_cart"
+				? new Promise<void>((resolve) => held.push(resolve))
+				: Promise.resolve(),
+		);
+		chooseZone(DEMO_ZONE_IDS.near);
+		await waitFor(() => expect(held).toHaveLength(1));
+		chooseZone(DEMO_ZONE_IDS.far);
+		await waitFor(() => expect(held).toHaveLength(2));
+		// the far zone's answer comes first, the near zone's late one after it
+		held[1]?.();
+		await waitFor(() =>
+			expect(screen.getByTestId("checkout-fee")).toHaveAttribute(
+				"data-price",
+				"25000",
+			),
+		);
+		held[0]?.();
+		// the late answer of the near zone changes nothing
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(screen.getByTestId("checkout-fee")).toHaveAttribute(
+			"data-price",
+			"25000",
+		);
+		expect(screen.getByTestId("checkout-total")).toHaveAttribute(
+			"data-price",
+			"50000",
+		);
+		expect(screen.getByTestId("checkout-below-minimum")).toHaveTextContent(
+			"Đơn giao tới Khu xa tối thiểu",
+		);
+	});
+});
+
+describe("C05 delivery and the store's settings", () => {
+	it("offers no delivery where the store does not take the counter method (paid at the door)", async () => {
+		const { till } = renderOrderingApp({ settings: ZONES });
+		till.setCounterPayment(false);
+		fireEvent.click(await screen.findByTestId("home-tile-menu"));
+		await screen.findByTestId("ordering-menu");
+		expect(await screen.findByTestId("no-table")).toBeInTheDocument();
+		expect(screen.queryByTestId("delivery-banner")).toBeNull();
+	});
+
+	it("words a refusal to pay at the door as the store's setting, not as a tap to repeat", async () => {
+		const { till } = await toCheckout();
+		chooseZone(DEMO_ZONE_IDS.near);
+		fill("delivery-address", "Tòa Mẫu A, căn 12.05");
+		fill("delivery-phone", "0912345678");
+		await waitFor(() =>
+			expect(screen.getByTestId("checkout-submit")).toBeEnabled(),
+		);
+		till.setCounterPayment(false);
+		fireEvent.click(screen.getByTestId("checkout-submit"));
+		const problem = await screen.findByTestId("checkout-problem");
+		expect(problem).toHaveAttribute("data-problem", "payment_not_allowed");
+		expect(problem).toHaveTextContent(
+			"Quán chưa bật trả tiền khi nhận hàng nên chưa nhận đơn giao hàng.",
+		);
+		expect(problem).not.toHaveTextContent("bấm Đặt món");
+		expect(till.placements()).toBe(0);
+	});
+
+	it("shows a refused table link's problem and its scan, never delivery, with delivery on", async () => {
+		renderOrderingApp({
+			search: "?store=mau-1&src=table&t=forged-token",
+			settings: ZONES,
+		});
+		await screen.findByTestId("ordering-menu");
+		const refused = await screen.findByTestId("table-refused");
+		expect(refused).toHaveAttribute("data-refusal", "table_unknown");
+		expect(
+			within(refused).getByRole("button", { name: /Quét mã/ }),
+		).toBeInTheDocument();
+		expect(screen.queryByTestId("delivery-banner")).toBeNull();
 	});
 });
 
@@ -568,5 +664,138 @@ describe("C06, C14 and C12 for a delivery", () => {
 				.getAllByTestId("order-row")
 				.map((element) => element.getAttribute("data-order-id")),
 		).toEqual([table]);
+	});
+
+	it("shows a delivery the shop cancelled with its reason and nothing charged, never the shipper's payment", async () => {
+		const { till, id } = await placeFree();
+		till.act("cancel", id, "outside_delivery_area");
+		await waitFor(() =>
+			expect(screen.getByTestId("order")).toHaveAttribute(
+				"data-status",
+				"cancelled",
+			),
+		);
+		const cancelled = screen.getByTestId("order-cancelled");
+		expect(cancelled).toHaveTextContent(
+			"Địa chỉ nằm ngoài khu vực giao của quán.",
+		);
+		expect(cancelled).toHaveTextContent("Bạn chưa bị trừ tiền.");
+		expect(screen.queryByTestId("order-delivery-pay")).toBeNull();
+		expect(screen.queryByTestId("order-delivery-eta")).toBeNull();
+		expect(screen.getByTestId("order-headline")).toHaveTextContent(
+			"Đơn đã hủy",
+		);
+	});
+
+	it("says a failed delivery paid at the door is handed back, and the inbox names the amount", async () => {
+		const { till, id } = await placeFree();
+		till.act("start", id);
+		till.act("done", id);
+		till.act("ship", id);
+		// the shipper took the money at the door, then the delivery failed
+		till.act("pay", id);
+		till.failDelivery("refused", id);
+		await waitFor(() =>
+			expect(screen.getByTestId("order")).toHaveAttribute(
+				"data-payment",
+				"refund_pending",
+			),
+		);
+		expect(screen.getByTestId("order")).toHaveAttribute(
+			"data-status",
+			"delivery_failed",
+		);
+		expect(screen.getByTestId("order-delivery-refund")).toHaveTextContent(
+			"Quán hoàn tiền cho bạn theo cách bạn đã trả.",
+		);
+		expect(screen.queryByText("Bạn chưa bị trừ tiền.")).toBeNull();
+		fireEvent.click(
+			within(screen.getByRole("navigation")).getByText("Trang chủ", {
+				exact: true,
+			}),
+		);
+		fireEvent.click(await screen.findByTestId("inbox-bell"));
+		const row = await waitFor(() => {
+			const found = screen
+				.getAllByTestId("inbox-row")
+				.find(
+					(element) =>
+						element.getAttribute("data-kind") === "order_delivery_failed",
+				);
+			if (found === undefined) throw new Error("no row");
+			return found;
+		});
+		expect(row).toHaveTextContent("Người nhận đã không nhận đơn.");
+		expect(row.querySelector("[data-price]")).toHaveAttribute(
+			"data-price",
+			"25000",
+		);
+		expect(till.settleRefund(id)).toBe("refunded");
+	});
+});
+
+describe("C19 and the delivery details", () => {
+	it("says what delivery keeps, why and for how long, and lists it among what the deletion removes", async () => {
+		renderOrderingApp({ search: "?route=/du-lieu", settings: ZONES });
+		const item = await waitFor(() => {
+			const found = screen
+				.getAllByTestId("data-item")
+				.find((element) => element.getAttribute("data-item") === "delivery");
+			if (found === undefined) throw new Error("no delivery item");
+			return found;
+		});
+		expect(item).toHaveTextContent(
+			"Địa chỉ, người nhận và số điện thoại khi đặt giao hàng",
+		);
+		expect(item).toHaveTextContent("24 giờ sau khi đơn kết thúc");
+		expect(item).toHaveTextContent("xóa 30 ngày sau khi đơn kết thúc");
+		expect(item).toHaveTextContent("Lưu thông tin giao cho lần sau");
+		fireEvent.click(screen.getByTestId("data-delete"));
+		expect(await screen.findByTestId("data-will-delete")).toHaveTextContent(
+			"Địa chỉ, người nhận và số điện thoại giao hàng của các đơn",
+		);
+	});
+
+	it("forgets the details kept on the phone when a member asks for the deletion", async () => {
+		renderOrderingApp({
+			search: "?route=/du-lieu",
+			settings: { ...ZONES, member: true },
+		});
+		nativeStorage.setItem(
+			DELIVERY_MEMORY_KEY,
+			JSON.stringify({
+				zone: null,
+				address: "Tòa Mẫu A",
+				receiverName: "Khách",
+				receiverPhone: "0912345678",
+				note: "",
+			}),
+		);
+		fireEvent.click(await screen.findByTestId("data-delete"));
+		fireEvent.click(await screen.findByTestId("data-continue"));
+		fireEvent.click(await screen.findByTestId("data-confirm-check"));
+		fireEvent.click(screen.getByTestId("data-confirm-delete"));
+		expect(await screen.findByTestId("data-deletion-sent")).toBeInTheDocument();
+		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).toBeNull();
+	});
+
+	it("forgets them when a visitor's login is deleted at once", async () => {
+		renderOrderingApp({ search: "?route=/du-lieu", settings: ZONES });
+		nativeStorage.setItem(
+			DELIVERY_MEMORY_KEY,
+			JSON.stringify({
+				zone: null,
+				address: "Tòa Mẫu A",
+				receiverName: "Khách",
+				receiverPhone: "0912345678",
+				note: "",
+			}),
+		);
+		fireEvent.click(await screen.findByTestId("data-delete"));
+		fireEvent.click(await screen.findByTestId("data-continue"));
+		fireEvent.click(await screen.findByTestId("data-confirm-check"));
+		fireEvent.click(screen.getByTestId("data-confirm-delete"));
+		await screen.findByTestId("data-deleted");
+		expect(nativeStorage.getItem(DELIVERY_MEMORY_KEY) || null).toBeNull();
 	});
 });

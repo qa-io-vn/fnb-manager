@@ -9,7 +9,6 @@ import { useLegalPopup } from "../legal/legal-popups";
 import { DeletionState } from "../settings/settings-screen";
 import { CheckControl } from "../ui";
 import { ExportView, exportText } from "./data-export";
-import { EMPTY_DELIVERY, forgetDelivery } from "./delivery-memory";
 import { openOrders } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import {
@@ -35,7 +34,14 @@ import { forgetStampCode } from "./stamp-code";
 
 type Step = "summary" | "export" | "delete" | "deleted";
 
-const SUMMARY = ["name", "phone", "orders", "stamps", "company"] as const;
+const SUMMARY = [
+	"name",
+	"phone",
+	"orders",
+	"delivery",
+	"stamps",
+	"company",
+] as const;
 
 function Summary() {
 	const { t } = useI18n();
@@ -288,6 +294,8 @@ function DeleteStep({
 				setConfirming(false);
 				rememberDeletion(request);
 				setSent(request);
+				// the last delivery's address, receiver and phone kept on this phone go with the request
+				ordering.forgetDeliveryDetails();
 			},
 			(error: unknown) => {
 				setSending(false);
@@ -308,8 +316,7 @@ function DeleteStep({
 				if (answer.state === "deleted") {
 					forgetStampCode(orderingClient);
 					// the last delivery's address, receiver and phone kept on this phone go with the account
-					forgetDelivery();
-					ordering.setDeliveryDraft(EMPTY_DELIVERY);
+					ordering.forgetDeliveryDetails();
 					onDeleted(answer.deletedAt);
 					return;
 				}
@@ -338,11 +345,18 @@ function DeleteStep({
 			<Panel testId="data-will-delete">
 				<h2 className={kicker}>{t("data.willDelete")}</h2>
 				<ul className="flex list-disc flex-col gap-1 pl-5 text-body text-ink">
-					{(["name", "phone", "stamps", "companies", "consents"] as const).map(
-						(item) => (
-							<li key={item}>{t(`data.delete.${item}`)}</li>
-						),
-					)}
+					{(
+						[
+							"name",
+							"phone",
+							"stamps",
+							"companies",
+							"consents",
+							"delivery",
+						] as const
+					).map((item) => (
+						<li key={item}>{t(`data.delete.${item}`)}</li>
+					))}
 				</ul>
 			</Panel>
 			<Panel testId="data-will-keep">

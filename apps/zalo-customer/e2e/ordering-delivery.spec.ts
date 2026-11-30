@@ -6,10 +6,11 @@
 // the demo till.
 // ISTQB: use cases end to end (D-E1 choose a zone, fill the fields, order, follow the order to "Đang giao" and "Đã
 // giao"; D-E3 the owner's single free zone), boundary of the minimum (D-E2), error guessing (the fields say what is
-// wrong before sending; D-E4 deliveries paused while the customer is on C05; markup in the address shown as text), and
-// each frame checked by the shared screen checks (targets of 44 px, axe, no horizontal overflow, no outbound link, no
-// web storage, prices only in PriceText). With DELIVERY_SCREENS_DIR set, the 360 px light project also saves the
-// screens for review.
+// wrong before sending; D-E4 deliveries paused while the customer is on C05; markup in the address shown as text), the
+// save tick (D-E5: unticked by default, kept when ticked, forgotten when unticked), a paid delivery that fails (D-E6:
+// the money handed back, the inbox naming the amount), and each frame checked by the shared screen checks (targets
+// of 44 px, axe, no horizontal overflow, no outbound link, no web storage, prices only in PriceText). With
+// DELIVERY_SCREENS_DIR set, the 360 px light project also saves the screens for review.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -19,7 +20,7 @@ import {
 	expectTargetsAtLeast44,
 } from "@fnb/zalo-mini/testing/design-checks";
 import { expect, type Page, test } from "@playwright/test";
-import { watchCustomerPage } from "./customer-checks";
+import { nativeStorageKeys, watchCustomerPage } from "./customer-checks";
 
 const TILL = "__FNB_DEMO_TILL__";
 const ZONES = "?delivery=on";
@@ -28,6 +29,7 @@ const NEAR = "dddddddd-0000-4000-8000-0000000000d1";
 const MIDDLE = "dddddddd-0000-4000-8000-0000000000d2";
 const FAR = "dddddddd-0000-4000-8000-0000000000d3";
 const NOW = new Date("2026-11-30T10:00:00+07:00");
+const MEMORY_KEY = "fnb.delivery-details";
 /** a poll of the order is every 3 seconds: a change is seen within two */
 const POLLED = { timeout: 8000 };
 
@@ -184,6 +186,8 @@ test.describe("delivery, paid at the door", () => {
 		await expect(page.getByTestId("delivery-receiverPhone-error")).toHaveCount(
 			0,
 		);
+		// "Lưu thông tin giao cho lần sau" is unticked by default
+		await expect(page.getByTestId("delivery-save")).not.toBeChecked();
 		await checkOrderingScreen(page);
 		await keepScreen(page, "customer-checkout-delivery.png");
 
@@ -206,6 +210,7 @@ test.describe("delivery, paid at the door", () => {
 		);
 		await checkOrderingScreen(page);
 		expect(await till(page, "placements")).toBe(1);
+		expect(await nativeStorageKeys(page)).not.toContain(MEMORY_KEY);
 
 		await till(page, "act", "start");
 		await till(page, "act", "done");
@@ -313,5 +318,73 @@ test.describe("delivery, paid at the door", () => {
 		await expect(page.getByTestId("checkout-submit")).toBeDisabled();
 		await checkOrderingScreen(page);
 		expect(await till(page, "placements")).toBe(0);
+	});
+
+	test("D-E5: ticked, the details are kept on the phone and fill the next delivery; unticked, they are forgotten", async ({
+		page,
+	}) => {
+		await toCheckout(page, FREE);
+		await fillDelivery(page, "Tòa Mẫu B, căn 3.01");
+		await page.getByTestId("delivery-save").check();
+		await page.getByTestId("checkout-submit").click();
+		const order = page.getByTestId("order");
+		await expect(order).toBeVisible();
+		expect(await nativeStorageKeys(page)).toContain(MEMORY_KEY);
+		// the first delivery is delivered, so no order in progress shares the bottom with the basket bar
+		for (const action of ["start", "done", "ship", "deliver"])
+			await till(page, "act", action);
+		await expect(order).toHaveAttribute("data-status", "completed", POLLED);
+		await page.getByTestId("order-again").click();
+		await expect(page.getByTestId("active-order-strip")).toHaveCount(0);
+		await addCake(page);
+		await page.getByTestId("cart-bar").getByRole("button").click();
+		await page.getByTestId("cart-continue").click();
+		await expect(page.getByTestId("delivery-address")).toHaveValue(
+			"Tòa Mẫu B, căn 3.01",
+		);
+		await expect(page.getByTestId("delivery-save")).toBeChecked();
+		await page.getByTestId("delivery-save").uncheck();
+		expect(await nativeStorageKeys(page)).not.toContain(MEMORY_KEY);
+		await checkOrderingScreen(page);
+	});
+
+	test("D-E6: a delivery paid at the door that fails says the money is handed back; the inbox names the amount", async ({
+		page,
+	}) => {
+		await toCheckout(page, FREE);
+		await fillDelivery(page, "Tòa Mẫu A, căn 12.05");
+		await page.getByTestId("checkout-submit").click();
+		const order = page.getByTestId("order");
+		await expect(order).toHaveAttribute("data-status", "accepted");
+		for (const action of ["start", "done", "ship", "pay"])
+			await till(page, "act", action);
+		await till(page, "failDelivery", "refused");
+		await expect(order).toHaveAttribute(
+			"data-payment",
+			"refund_pending",
+			POLLED,
+		);
+		await expect(page.getByTestId("order-headline")).toHaveText(
+			"Giao không thành công",
+		);
+		await expect(page.getByTestId("order-delivery-refund")).toHaveText(
+			"Quán hoàn tiền cho bạn theo cách bạn đã trả.",
+		);
+		await checkOrderingScreen(page);
+		// the inbox, reached in the app (a reload would start the demo world again)
+		await page
+			.getByRole("navigation")
+			.getByText("Trang chủ", { exact: true })
+			.click();
+		await page.getByTestId("inbox-bell").click();
+		const row = page.locator(
+			"[data-testid=inbox-row][data-kind=order_delivery_failed]",
+		);
+		await expect(row).toContainText("Người nhận đã không nhận đơn.");
+		await expect(row.locator("[data-price]")).toHaveAttribute(
+			"data-price",
+			"25000",
+		);
+		await checkOrderingScreen(page);
 	});
 });

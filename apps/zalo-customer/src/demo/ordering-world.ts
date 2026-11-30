@@ -145,8 +145,11 @@ export interface DemoTill extends DemoInvoiceTill, DemoMeTill {
 	pastOrder(order: DemoPastOrder): string;
 	/** hold orders for a reason (null: take orders) */
 	setOrdering(reason: string | null): void;
-	/** a counter action on an order (the latest when no id is given); answers the order's status after it */
-	act(action: DemoTillAction, orderId?: string): string;
+	/**
+	 * a counter action on an order (the latest when no id is given); answers the order's status after it. "cancel" takes
+	 * the shop's reason (store_busy by default; outside_delivery_area for a delivery out of the zones)
+	 */
+	act(action: DemoTillAction, orderId?: string, reason?: string): string;
 	/** how many orders the customer placed (a replay is not one) */
 	placements(): number;
 	/** the open staff calls of the store */
@@ -214,6 +217,10 @@ export interface DemoTill extends DemoInvoiceTill, DemoMeTill {
 	setZoneActive(zoneId: string, active: boolean): void;
 	/** Delivery: an order out for delivery fails for a reason (the latest order when no id is given); answers its status */
 	failDelivery(reason: string, orderId?: string): string;
+	/** the counter hands back a refund that is due (the latest order's when no id is given); answers the payment status */
+	settleRefund(orderId?: string): string;
+	/** the store takes "Trả tại quầy" (on) or not; without it no delivery is offered (app.delivery_offered) */
+	setCounterPayment(on: boolean): void;
 	/** Delivery: what an order holds (the latest order's when no id is given), or null for another type */
 	deliveryOf(orderId?: string): {
 		readonly zone: string | null;
@@ -307,6 +314,9 @@ interface DemoOrder {
 		contact: DemoDeliveryContact | null;
 		readonly policyVersion: string;
 	} | null;
+	/** a refund opened on the order (a failed paid delivery) and when the counter settled it */
+	refundAt?: string | null;
+	refundSettledAt?: string | null;
 }
 
 /** A payment record: the counter's cash, or an online attempt with its reference, keys and Zalo order id. */
@@ -635,9 +645,13 @@ export function createOrderingWorld(
 		stamps: number;
 	}[] = [];
 	let stampCodesIssued = 0;
-	const methods = onlinePayments
+	// the ways the store takes; DemoTill.setCounterPayment takes "Trả tại quầy" off (and with it delivery, paid at the door)
+	let methods = onlinePayments
 		? ["counter", "zalo_checkout", "vietqr"]
 		: ["counter"];
+	/** a store offers delivery with an active zone and the counter method (app.delivery_offered) */
+	const deliveryOffered = () =>
+		activeZones().length > 0 && methods.includes("counter");
 	// C17 with `?takeaway=on`: the store takes takeaway too, open 07:00-23:00 every day, 15 minutes to prepare, slots of
 	// 15 minutes, the last pick-up at 22:45, two orders a slot; a booking holds its place 10 minutes while unpaid
 	let prepMs = takeawayOn ? 15 * 60_000 : DEMO_PREP_MS;
@@ -956,7 +970,7 @@ export function createOrderingWorld(
 			ordering: orderingState(type),
 			// delivery as app.customer_delivery_json answers it: offered, its state now, the zones when offered
 			delivery: {
-				offered: activeZones().length > 0,
+				offered: deliveryOffered(),
 				ordering: orderingState("delivery"),
 				zones: activeZones(),
 			},
@@ -1305,11 +1319,22 @@ export function createOrderingWorld(
 											method: "cash",
 											amount: order.total,
 											status: "succeeded",
-											requested_at: order.cancelledAt,
-											settled_at: order.cancelledAt,
+											requested_at: order.refundAt ?? order.cancelledAt,
+											settled_at: order.refundSettledAt ?? order.cancelledAt,
 										},
 									]
-								: [],
+								: order.paymentStatus === "refund_pending" &&
+										order.refundAt != null
+									? [
+											{
+												method: "cash",
+												amount: order.total,
+												status: "due",
+												requested_at: order.refundAt,
+												settled_at: null,
+											},
+										]
+									: [],
 					},
 				}
 			: {}),
@@ -1625,7 +1650,7 @@ export function createOrderingWorld(
 						zone,
 						fee,
 						min_order: zone?.min_order ?? null,
-						offered: activeZones().length > 0,
+						offered: deliveryOffered(),
 					};
 		const askedVoucher = priced.ok && typeof request.voucher === "string";
 		const askedReward = priced.ok && request.use_reward === true;
@@ -1877,6 +1902,12 @@ export function createOrderingWorld(
 					params: {
 						order_type: order.type,
 						reason: order.delivery?.failedReason ?? "other",
+						// money taken at the door is owed back (the review fix: a paid delivery can fail)
+						refund_due:
+							order.paymentStatus === "paid" ||
+							order.paymentStatus === "partially_refunded"
+								? order.total
+								: null,
 					},
 				});
 		}
@@ -2106,13 +2137,66 @@ export function createOrderingWorld(
 			if (order.status !== "out_for_delivery" || order.delivery == null)
 				return order.status;
 			order.delivery.failedReason = failure;
+			const owed =
+				order.paymentStatus === "paid" ||
+				order.paymentStatus === "partially_refunded";
 			order.delivery.failedAt = move(
 				order,
 				"delivery_failed",
 				"delivery_failed",
 				failure,
 			);
+			// a paid delivery that fails opens a due refund of what was paid, which the counter settles later
+			if (owed) {
+				order.paymentStatus = "refund_pending";
+				order.refundAt = order.delivery.failedAt;
+				order.version += 1;
+				order.events.push({
+					kind: "payment",
+					action: "refund_due",
+					from: "paid",
+					to: "refund_pending",
+					at: order.delivery.failedAt,
+					reason_code: failure,
+					amount: order.total,
+				});
+			}
 			return order.status;
+		},
+		settleRefund(orderId) {
+			const order = target(orderId);
+			if (order === undefined) throw new Error("no such order");
+			if (order.paymentStatus !== "refund_pending") return order.paymentStatus;
+			const at = iso();
+			order.paymentStatus = "refunded";
+			order.refundSettledAt = at;
+			order.version += 1;
+			order.events.push({
+				kind: "payment",
+				action: "refunded",
+				from: "refund_pending",
+				to: "refunded",
+				at,
+				reason_code: null,
+				amount: order.total,
+			});
+			if (order.owner === "me")
+				inbox.add({
+					kind: "order_refunded",
+					key: `order:${order.id}:refund:${order.events.length}`,
+					orderId: order.id,
+					params: {
+						amount: order.total,
+						method: "cash",
+						refunded_on: isoDateIn(now()),
+					},
+				});
+			return order.paymentStatus;
+		},
+		setCounterPayment(on) {
+			methods = on
+				? [...methods.filter((method) => method !== "counter"), "counter"]
+				: methods.filter((method) => method !== "counter");
 		},
 		deliveryOf(orderId) {
 			const order = target(orderId);
@@ -2142,7 +2226,7 @@ export function createOrderingWorld(
 			reason = next;
 			version += 1;
 		},
-		act(action, orderId) {
+		act(action, orderId, reason) {
 			const order = target(orderId);
 			if (order === undefined) throw new Error("no such order");
 			const at = iso();
@@ -2189,7 +2273,13 @@ export function createOrderingWorld(
 					);
 					break;
 				case "deliver":
-					if (order.status !== "out_for_delivery") break;
+					// "Đã giao" takes a paid or partly refunded order (the shipper's cash recorded first when unpaid)
+					if (
+						order.status !== "out_for_delivery" ||
+						order.paymentStatus === "refund_pending" ||
+						order.paymentStatus === "refunded"
+					)
+						break;
 					// the shipper collected the money at the door; the counter records it when the shipper is back
 					if (order.paymentStatus === "unpaid") {
 						newPayment(order, "cash", "succeeded", null);
@@ -2205,7 +2295,7 @@ export function createOrderingWorld(
 					)
 						break;
 					order.cancelledAt = move(order, "cancelled", "cancel");
-					order.cancelReason = "store_busy";
+					order.cancelReason = reason ?? "store_busy";
 					noticeCancel(
 						order,
 						order.paymentStatus === "paid" ? order.total : null,

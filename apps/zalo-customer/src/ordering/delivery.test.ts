@@ -11,11 +11,13 @@ import { nativeStorage } from "zmp-sdk";
 import {
 	belowMinimum,
 	chosenZone,
+	deliveryAvailable,
 	deliveryHoldKey,
 	failureKey,
 	feeWords,
 	fieldProblemKey,
 	freeFromHint,
+	latestOnly,
 	minimumOf,
 	orderingFor,
 	refusalField,
@@ -23,13 +25,17 @@ import {
 } from "./delivery";
 import {
 	DELIVERY_MEMORY_KEY,
+	deliveryRemembered,
+	detailsOfAnotherLogin,
 	EMPTY_DELIVERY,
 	forgetDelivery,
 	rememberDelivery,
 	rememberedDelivery,
+	rememberedLogin,
+	sessionLogin,
 } from "./delivery-memory";
 import { orderingCatalogs } from "./i18n/catalog";
-import { inboxText } from "./inbox";
+import { inboxText, PRICE_MARK } from "./inbox";
 import {
 	deliveryEtaLine,
 	deliveryReasonKey,
@@ -48,8 +54,11 @@ const VN = "+84";
 //   and min_order is not;
 // - equivalence partitions of the zone choice: one zone is chosen without asking, two or more need the customer's
 //   choice, and a chosen zone that is gone is no choice;
-// - decision table of the fulfilment: chosen (none, table, takeaway, delivery) x at a table x takeaway offered x
-//   delivery offered;
+// - decision table of the fulfilment: chosen (none, table, takeaway, delivery) x a table's link (none, at the table,
+//   refused or failed) x takeaway offered x delivery offered; delivery offered only with the counter method;
+// - a check asked again answers out of order: only the last question counts (latestOnly);
+// - the details kept on the phone: none by default, kept for a login and read back, a token that names another login
+//   (the old one found deleted), and a session token that is no JWT;
 // - state transitions of a delivery order (accepted, preparing, ready, on its way, delivered, failed, cancelled)
 //   against its stage, its steps and whether it has ended; the arrival estimate's boundary (before, at and after it);
 // - error guessing: a refusal named like a property of every object ("constructor") is no field; a failure reason
@@ -228,26 +237,55 @@ describe("the ordering state a fulfilment follows", () => {
 	});
 
 	it.each([
-		// chosen, at a table, takeaway, delivery → fulfilment
-		[null, false, false, false, "table"],
-		[null, false, false, true, "delivery"],
-		[null, false, true, true, "takeaway"],
-		[null, true, true, true, "table"],
-		["delivery", false, true, true, "delivery"],
-		["delivery", true, true, true, "table"],
-		["delivery", false, true, false, "takeaway"],
-		["delivery", false, false, false, "table"],
-		["takeaway", false, false, true, "delivery"],
-		["takeaway", true, true, true, "takeaway"],
-		["table", false, true, true, "table"],
+		// chosen, at a table, a table's link, takeaway, delivery → fulfilment
+		[null, false, false, false, false, "table"],
+		[null, false, false, false, true, "delivery"],
+		[null, false, false, true, true, "takeaway"],
+		[null, true, true, true, true, "table"],
+		["delivery", false, false, true, true, "delivery"],
+		["delivery", true, true, true, true, "table"],
+		["delivery", false, false, true, false, "takeaway"],
+		["delivery", false, false, false, false, "table"],
+		["takeaway", false, false, false, true, "delivery"],
+		["takeaway", true, true, true, true, "takeaway"],
+		["table", false, false, true, true, "table"],
+		// a table's link the server refused (or could not check): its problem stays on show, never delivery
+		[null, false, true, false, true, "table"],
+		["delivery", false, true, false, true, "table"],
+		[null, false, true, true, true, "takeaway"],
 	] as const)(
-		"chosen %s, at a table %s, takeaway %s, delivery %s → %s",
-		(chosen, atTable, takeaway, delivery, expected) => {
-			expect(fulfilmentOf(chosen, { atTable, takeaway, delivery })).toBe(
-				expected,
-			);
+		"chosen %s, at a table %s, a table's link %s, takeaway %s, delivery %s → %s",
+		(chosen, atTable, tableLink, takeaway, delivery, expected) => {
+			expect(
+				fulfilmentOf(chosen, { atTable, tableLink, takeaway, delivery }),
+			).toBe(expected);
 		},
 	);
+
+	it("offers delivery only where the store takes the counter method (paid at the door)", () => {
+		expect(deliveryAvailable(menu())).toBe(true);
+		const online = { ...OPEN, paymentMethods: ["zalo_checkout" as const] };
+		const noCounter = menu({ ordering: online });
+		expect(deliveryAvailable(noCounter)).toBe(false);
+		expect(orderingFor(noCounter, "delivery")).toMatchObject({
+			accepting: false,
+		});
+		expect(deliveryAvailable(menu({ offered: false }))).toBe(false);
+	});
+});
+
+describe("a check asked again", () => {
+	it("keeps only the last question's answer, whatever order the answers come back in", () => {
+		const checks = latestOnly();
+		const first = checks.next();
+		const second = checks.next();
+		// the second zone's answer comes back first, then the first zone's late one
+		expect(checks.latest(second)).toBe(true);
+		expect(checks.latest(first)).toBe(false);
+		const third = checks.next();
+		expect(checks.latest(second)).toBe(false);
+		expect(checks.latest(third)).toBe(true);
+	});
 });
 
 describe("a refusal's field and a failure's words", () => {
@@ -440,6 +478,36 @@ describe("the inbox words of a delivery", () => {
 			inboxText(item("order_delivery_failed", { reason: "weather" }), t).line,
 		).toBe("Đơn chưa giao được. Bạn liên hệ quán để biết thêm.");
 	});
+
+	it("says what a failed paid delivery owes back, with the amount for a PriceText, and nothing when nothing is owed", () => {
+		const owed = inboxText(
+			item("order_delivery_failed", {
+				reason: "not_reachable",
+				refundDue: 40000,
+			}),
+			t,
+		);
+		expect(owed.price).toBe(40000);
+		expect(owed.line).toBe(
+			`Người giao không liên lạc được với người nhận. Quán hoàn ${PRICE_MARK} cho bạn theo cách bạn đã trả.`,
+		);
+		expect(owed.line).not.toMatch(/40[.,]?000/);
+		expect(
+			inboxText(item("order_delivery_failed", { reason: "refused" }), t).price,
+		).toBeNull();
+	});
+
+	it("words a cancellation because the address is outside the delivery area", () => {
+		expect(
+			inboxText(
+				item("order_cancelled", {
+					reason: "outside_delivery_area",
+					by: "staff",
+				}),
+				t,
+			).line,
+		).toBe("Địa chỉ nằm ngoài khu vực giao của quán.");
+	});
 });
 
 describe("the last delivery's details on this phone", () => {
@@ -450,8 +518,10 @@ describe("the last delivery's details on this phone", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("keeps the details and gives them back, and forgets them", () => {
+	it("keeps nothing by default; keeps the details for a login and gives them back, and forgets them", () => {
+		expect(deliveryRemembered()).toBe(false);
 		expect(rememberedDelivery()).toEqual(EMPTY_DELIVERY);
+		expect(rememberedLogin()).toBeNull();
 		const details = {
 			zone: ZONE,
 			address: "Tòa Mẫu A, căn 12.05",
@@ -459,10 +529,41 @@ describe("the last delivery's details on this phone", () => {
 			receiverPhone: "0912 345 678",
 			note: "gọi trước",
 		};
-		rememberDelivery(details);
+		rememberDelivery(details, "login-a");
+		expect(deliveryRemembered()).toBe(true);
 		expect(rememberedDelivery()).toEqual(details);
+		expect(rememberedLogin()).toBe("login-a");
 		forgetDelivery();
+		expect(deliveryRemembered()).toBe(false);
 		expect(rememberedDelivery()).toEqual(EMPTY_DELIVERY);
+	});
+
+	it.each([
+		// the session's login before, now, the login that kept the details → another login's
+		[null, "a", null, false],
+		[null, "a", "a", false],
+		["a", "a", "a", false],
+		[null, "a", "b", true],
+		["a", "b", null, true],
+		["a", "b", "b", true],
+	] as const)(
+		"before %s, now %s, kept by %s → another login's: %s",
+		(previous, login, owner, expected) => {
+			expect(detailsOfAnotherLogin(previous, login, owner)).toBe(expected);
+		},
+	);
+
+	it("reads the login a session's token names, and none from a token that is no JWT", () => {
+		const claims = btoa(
+			JSON.stringify({ sub: "login-b", role: "authenticated" }),
+		)
+			.replace(/\+/g, "-")
+			.replace(/\//g, "_")
+			.replace(/=+$/, "");
+		expect(sessionLogin(`header.${claims}.signature`)).toBe("login-b");
+		expect(sessionLogin("demo-visitor-1")).toBeNull();
+		expect(sessionLogin("a.%%%.c")).toBeNull();
+		expect(sessionLogin(`a.${btoa("{}")}.c`)).toBeNull();
 	});
 
 	it("gives an empty form for a malformed memory, fields beyond their limits, or a storage that throws", () => {

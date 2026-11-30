@@ -59,6 +59,7 @@ const CANCEL_REASONS = [
 	"item_unavailable",
 	"store_busy",
 	"closing_soon",
+	"outside_delivery_area",
 ] as const;
 
 function shownDay(iso: string): string {
@@ -177,15 +178,22 @@ export function inboxText(item: InboxItem, t: Translate): InboxText {
 				line: t("inbox.delivered.body"),
 				price: null,
 			};
-		case "order_delivery_failed":
+		case "order_delivery_failed": {
+			// money taken at the door is owed back: the line says how much, as a paid cancellation's does
+			const due = params.refundDue;
+			const why = t(failureKey(params.reason));
 			return {
 				title:
 					number === null
 						? t("inbox.deliveryFailed.titleNoNumber")
 						: t("inbox.deliveryFailed.title", { number }),
-				line: t(failureKey(params.reason)),
-				price: null,
+				line:
+					due === null
+						? why
+						: `${why} ${t("inbox.cancelled.refund", { amount: PRICE_MARK })}`,
+				price: due,
 			};
+		}
 		case "stamp":
 			return {
 				title: t("inbox.stamp.title", { count: params.added ?? 1 }),

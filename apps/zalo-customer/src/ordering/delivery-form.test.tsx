@@ -1,7 +1,7 @@
 import type { DeliveryZone } from "@fnb/zalo-mini/ordering";
 import { I18nProvider } from "@fnb/zalo-mini/react";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { DeliveryForm, type DeliveryFormProps } from "./delivery-form";
 import { EMPTY_DELIVERY } from "./delivery-memory";
 import { orderingCatalogs } from "./i18n/catalog";
@@ -9,7 +9,8 @@ import { orderingCatalogs } from "./i18n/catalog";
 // Component tests of C05's delivery block alone (the owner's rules 1 to 4): boundary values of what a zone shows for
 // the basket's subtotal (free_from - 1 pays the fee with the "Miễn phí giao từ" hint; free_from is "Miễn phí giao"
 // without one; a fee of 0 never shows "0đ"), of the minimum (0 says nothing), the single zone shown as a fixed line and
-// two zones as a choice, the counters at the limits (200/200 and 201/200), and the field problems it is given.
+// two zones as a choice, the counters at the limits (200/200 and 201/200), and the field problems it is given;
+// "Lưu thông tin giao cho lần sau" in its two states (unticked by default, ticked), named and described.
 
 const NEAR: DeliveryZone = {
 	id: "dddddddd-0000-4000-8000-0000000000d1",
@@ -46,6 +47,8 @@ function form(props: Partial<DeliveryFormProps> = {}) {
 				policyMissing={false}
 				fieldRef={() => () => undefined}
 				onPrivacy={() => undefined}
+				save={false}
+				onSave={() => undefined}
 				{...props}
 			/>
 		</I18nProvider>,
@@ -172,5 +175,25 @@ describe("the fields of C05's delivery block", () => {
 		expect(
 			screen.getByTestId("delivery-receiverPhone-error"),
 		).toHaveTextContent("Số điện thoại chưa đúng.");
+	});
+
+	it("offer the save tick unticked, named and described, and pass a tick and an untick on", () => {
+		const onSave = vi.fn();
+		const { unmount } = form({ onSave });
+		const tick = screen.getByRole("checkbox", {
+			name: "Lưu thông tin giao cho lần sau",
+		});
+		expect(tick).not.toBeChecked();
+		expect(tick).toHaveAccessibleDescription(
+			"Chỉ lưu trên điện thoại này. Bỏ chọn là xóa.",
+		);
+		fireEvent.click(tick);
+		expect(onSave).toHaveBeenLastCalledWith(true);
+		unmount();
+		form({ onSave, save: true });
+		const ticked = screen.getByTestId("delivery-save");
+		expect(ticked).toBeChecked();
+		fireEvent.click(ticked);
+		expect(onSave).toHaveBeenLastCalledWith(false);
 	});
 });

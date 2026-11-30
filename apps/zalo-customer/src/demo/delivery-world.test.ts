@@ -34,7 +34,10 @@ const VN = "+84";
 //   201-character address, a receiver of 61, a landline, a note of 101, price_changed without the fee; and the
 //   malformed requests the server refuses with 22023 (an unknown key in the delivery, a delivery on a table order);
 // - state transitions at the till: accepted → preparing → ready → out for delivery → delivered (paid at the door) or
-//   failed (with its reason), with the customer's inbox items, never carrying the address.
+//   failed (with its reason), with the customer's inbox items, never carrying the address;
+// - the review's fixes (migration delivery_review_fixes): no delivery without the counter method; a paid delivery
+//   that fails owes back what was paid (refund_pending, a due refund, the inbox's refund_due) until the counter hands it
+//   back (refunded); "Đã giao" refused once the money is owed back.
 
 // two items without a required choice: the request carries no options
 const LOTUS = DEMO_SIZES.lotusTea; // 49 000
@@ -140,6 +143,24 @@ describe("the demo's delivery in the menu", () => {
 		till.setZoneActive(DEMO_ZONE_IDS.whole, false);
 		const menu = await client.menu(DEMO_ORDERING_STORE, null);
 		expect(menu.delivery).toMatchObject({ offered: false, zones: [] });
+	});
+
+	it("offers no delivery without the counter method, and again with it", async () => {
+		const { client, till } = await setup();
+		till.setCounterPayment(false);
+		const without = await client.menu(DEMO_ORDERING_STORE, null);
+		expect(without.delivery).toMatchObject({ offered: false, zones: [] });
+		const check = await client.checkCart({
+			store: DEMO_ORDERING_STORE,
+			type: "delivery",
+			lines: [{ size: CAKE, qty: 1 }],
+			delivery: { zone: DEMO_ZONE_IDS.near },
+		});
+		expect(check.delivery?.offered).toBe(false);
+		till.setCounterPayment(true);
+		expect(
+			(await client.menu(DEMO_ORDERING_STORE, null)).delivery.offered,
+		).toBe(true);
 	});
 
 	it("holds deliveries alone with a reason, the store's other types unchanged", async () => {
@@ -417,6 +438,42 @@ describe("the demo's delivery at the till", () => {
 			(entry) => entry.kind === "order_delivery_failed",
 		);
 		expect(item?.params.reason).toBe("not_reachable");
+		expect(item?.params.refundDue).toBeNull();
+		expect(failed.order.paymentStatus).toBe("unpaid");
 		expect(JSON.stringify(page)).not.toContain("Tòa Mẫu A");
+	});
+
+	it("owes back what was paid at the door when the delivery then fails, until the counter hands it back", async () => {
+		const { place, client, till } = await setup();
+		const placed = await place();
+		const id = placed.order?.id ?? "";
+		till.act("start");
+		till.act("done");
+		till.act("ship");
+		till.act("pay");
+		expect(till.failDelivery("refused")).toBe("delivery_failed");
+		const owed = await client.order(id);
+		if (owed.state !== "ok") throw new Error("no order");
+		expect(owed.order).toMatchObject({
+			status: "delivery_failed",
+			paymentStatus: "refund_pending",
+		});
+		expect(owed.order.money?.refundOpen).toBe(40000);
+		expect(owed.order.money?.refunds).toEqual([
+			expect.objectContaining({ amount: 40000, status: "due" }),
+		]);
+		const page = await client.inbox("orders", null);
+		expect(
+			page.items.find((entry) => entry.kind === "order_delivery_failed")?.params
+				.refundDue,
+		).toBe(40000);
+		// "Đã giao" is refused once the money is owed back
+		expect(till.act("deliver")).toBe("delivery_failed");
+		expect(till.settleRefund()).toBe("refunded");
+		const back = await client.order(id);
+		if (back.state !== "ok") throw new Error("no order");
+		expect(back.order.paymentStatus).toBe("refunded");
+		expect(back.order.money?.refunds[0]).toMatchObject({ status: "succeeded" });
+		expect(till.inbox()).toContain("order_refunded");
 	});
 });

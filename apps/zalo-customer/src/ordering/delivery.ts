@@ -61,9 +61,20 @@ export function chosenZone(
 	return zones.find((zone) => zone.id === chosen) ?? null;
 }
 
+/**
+ * Whether the store offers delivery at all: the menu says so and the store takes the counter method, since a delivery
+ * is paid at the door (the server offers none without it; an older answer is guarded here too).
+ */
+export function deliveryAvailable(menu: Menu): boolean {
+	return (
+		menu.delivery.offered &&
+		menu.delivery.ordering.paymentMethods.includes("counter")
+	);
+}
+
 /** Whether the store offers delivery and takes one now (its ordering state for delivery). */
 export function deliveryOpen(menu: Menu): boolean {
-	return menu.delivery.offered && menu.delivery.ordering.accepting;
+	return deliveryAvailable(menu) && menu.delivery.ordering.accepting;
 }
 
 /**
@@ -74,7 +85,7 @@ export function deliveryOpen(menu: Menu): boolean {
  */
 export function orderingFor(menu: Menu, fulfilment: Fulfilment): OrderingState {
 	if (fulfilment !== "delivery") return menu.ordering;
-	if (!menu.delivery.offered)
+	if (!deliveryAvailable(menu))
 		return {
 			...menu.delivery.ordering,
 			accepting: false,
@@ -93,6 +104,25 @@ export function deliveryHoldKey(
 ): string | null {
 	if (!offered || ordering.accepting) return null;
 	return deliveryReasonKey(ordering.reason);
+}
+
+/**
+ * Keeps only the latest of several answers to the same question (the cart check asked again when the zone changes):
+ * `next()` numbers a new question, `latest(n)` says whether question n is still the last one asked, so an answer that
+ * comes back late cannot show another zone's fee, minimum or total.
+ */
+export function latestOnly(): {
+	next(): number;
+	latest(question: number): boolean;
+} {
+	let last = 0;
+	return {
+		next: () => {
+			last += 1;
+			return last;
+		},
+		latest: (question) => question === last,
+	};
 }
 
 /** The words of a failed delivery's reason; a reason this app does not know reads as other. */

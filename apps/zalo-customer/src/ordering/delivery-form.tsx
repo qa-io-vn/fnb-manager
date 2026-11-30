@@ -9,6 +9,7 @@ import {
 } from "@fnb/zalo-mini/ordering";
 import { kitButton, PriceText, useI18n } from "@fnb/zalo-mini/react";
 import { type ReactNode, useId } from "react";
+import { CheckControl } from "../ui";
 import {
 	feeWords,
 	fieldProblemKey,
@@ -23,9 +24,10 @@ import { kicker, Panel } from "./parts";
 // C05's "THÔNG TIN GIAO HÀNG" (ADR-078; the owner's rules for delivery): the zone (a fixed line when the store has
 // one, else a choice of its zones, each with its fee or "Miễn phí giao", "Miễn phí giao từ …" while it costs
 // something, "~{n} phút" and its minimum), the address on one line with a counter, the receiver (the Zalo name when
-// shared), the phone typed by the customer and a note for the shipper; under them, what the address and the phone
-// are used for, with the privacy notice. A field says what is wrong once the customer left it or tried to order; every
-// value is written as text, never as markup.
+// shared), the phone typed by the customer and a note for the shipper; "Lưu thông tin giao cho lần sau", unticked by
+// default, which keeps them on this phone only; and what the address and the phone are used for, with the privacy
+// notice. A field says what is wrong once the customer left it or tried to order; every value is written as text,
+// never as markup.
 
 const fieldClass =
 	"min-h-12 w-full rounded-field border-field border-line-strong bg-surface-raised px-4 text-base text-ink";
@@ -227,6 +229,9 @@ export interface DeliveryFormProps {
 		field: DeliveryField,
 	) => (element: HTMLElement | null) => void;
 	readonly onPrivacy: () => void;
+	/** "Lưu thông tin giao cho lần sau": unticked by default; unticking forgets what the phone kept */
+	readonly save: boolean;
+	readonly onSave: (save: boolean) => void;
 }
 
 export function DeliveryForm({
@@ -242,9 +247,12 @@ export function DeliveryForm({
 	policyMissing,
 	fieldRef,
 	onPrivacy,
+	save,
+	onSave,
 }: DeliveryFormProps) {
 	const { t } = useI18n();
 	const headingId = useId();
+	const saveId = useId();
 	const zoneErrorId = useId();
 	const message = (field: DeliveryField): string | null => {
 		const problem = problems[field];
@@ -447,6 +455,25 @@ export function DeliveryForm({
 						/>
 					)}
 				</Field>
+				<div className="flex items-start gap-3" data-testid="delivery-save-row">
+					<CheckControl
+						id={saveId}
+						kind="checkbox"
+						checked={save}
+						disabled={disabled}
+						describedBy={`${saveId}-hint`}
+						testId="delivery-save"
+						onChange={onSave}
+					/>
+					<span className="flex min-w-0 flex-col gap-0.5 pt-2">
+						<label htmlFor={saveId} className="text-[15px] font-bold text-ink">
+							{t("checkout.deliverySave")}
+						</label>
+						<span id={`${saveId}-hint`} className="text-[13px] text-ink-muted">
+							{t("checkout.deliverySaveHint")}
+						</span>
+					</span>
+				</div>
 				<p
 					className="text-[13px] leading-relaxed text-ink"
 					data-testid="delivery-privacy"

@@ -142,7 +142,15 @@ function DeliveryLines({
 					<p className="text-[13px] text-ink">
 						{t("order.cancelled.notCharged")}
 					</p>
-				) : null}
+				) : (
+					// money taken at the door is handed back, as for a paid order the shop cancels
+					<p
+						className="text-[13px] text-ink"
+						data-testid="order-delivery-refund"
+					>
+						{t("order.cancelled.refund")}
+					</p>
+				)}
 			</div>
 		);
 	return (
@@ -273,7 +281,7 @@ function StatusCard({
 					{t("order.pickupStart", { time: clock(order.startAt) })}
 				</p>
 			) : null}
-			{order.type === "delivery" ? (
+			{order.type === "delivery" && stage !== "cancelled" ? (
 				<DeliveryLines order={order} now={now} />
 			) : stage === "pay_at_counter" ? (
 				<p className="text-[13px] text-ink">{t("order.line.pay_at_counter")}</p>
@@ -311,6 +319,7 @@ function StatusCard({
 									"item_unavailable",
 									"store_busy",
 									"closing_soon",
+									"outside_delivery_area",
 								].includes(order.cancelReason)
 									? `order.cancelReason.${order.cancelReason}`
 									: "order.cancelReason.other",
