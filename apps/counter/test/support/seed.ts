@@ -815,3 +815,148 @@ export async function restoreAppBrand(
 	await sql`update public.brands set brand_key = 'brand-2' where id = ${brand.brandId}`;
 	await sql`update public.brands set brand_key = 'brand-1' where id = ${seeded.brandId}`;
 }
+
+/** The version of the tenant's published privacy notice that a delivery names (customer_place_order checks it). */
+export const PRIVACY_VERSION = "2026-11-30";
+
+/** A delivery zone of store A as the owner would save it (synthetic names). */
+export interface SeededZone {
+	readonly name: string;
+	readonly areas: readonly string[];
+	readonly fee: number;
+	readonly freeFrom?: number | null;
+	readonly minOrder?: number;
+	readonly eta?: number;
+	readonly active?: boolean;
+}
+
+export const DEFAULT_ZONE: SeededZone = {
+	name: "Phường Mẫu 1",
+	areas: ["Phố Mẫu", "Ngõ Mẫu 12", "Tòa nhà Mẫu A"],
+	fee: 15_000,
+	freeFrom: 200_000,
+	minOrder: 0,
+	eta: 30,
+};
+
+/**
+ * Store A takes deliveries (ADR-078): 'delivery' among its order types, the tenant's privacy notice published (a
+ * delivery names its version) and the zones given, written straight to the table; answers the zones' ids in order.
+ * `restoreDelivery` takes them away again, so the other suites find the stores as seeded.
+ */
+export async function allowDelivery(
+	sql: Sql,
+	seeded: SeededTenant,
+	zones: readonly SeededZone[] = [DEFAULT_ZONE],
+): Promise<string[]> {
+	await sql`update public.store_ordering_settings set order_types = array['table', 'takeaway', 'delivery']
+		where store_id = ${seeded.storeA}`;
+	await sql`insert into public.legal_documents (tenant_id, kind, language, version, title, body_markdown, status, published_at)
+		values (${seeded.tenantId}, 'privacy_notice', 'vi', ${PRIVACY_VERSION}, 'Chính sách dữ liệu mẫu', 'Nội dung mẫu của chính sách.', 'published', now() - interval '1 day')
+		on conflict (tenant_id, kind, language, version) do nothing`;
+	const ids: string[] = [];
+	for (const [index, zone] of zones.entries()) {
+		const [row] = await sql<{ id: string }[]>`
+			insert into public.delivery_zones (tenant_id, store_id, name, area_names, fee, free_from, min_order, eta_minutes, active, sort_order)
+			values (${seeded.tenantId}, ${seeded.storeA}, ${zone.name}, ${[...zone.areas]}::text[], ${zone.fee}, ${zone.freeFrom ?? null},
+				${zone.minOrder ?? 0}, ${zone.eta ?? 30}, ${zone.active ?? true}, ${index})
+			returning id`;
+		if (row === undefined) throw new Error("no zone");
+		ids.push(row.id);
+	}
+	return ids;
+}
+
+export async function restoreDelivery(
+	sql: Sql,
+	seeded: SeededTenant,
+): Promise<void> {
+	await sql`delete from public.orders where tenant_id = ${seeded.tenantId} and order_type = 'delivery'`;
+	await sql`delete from public.delivery_zones where tenant_id = ${seeded.tenantId}`;
+	await sql`update public.store_ordering_settings set order_types = array['table', 'takeaway']
+		where store_id in (${seeded.storeA}, ${seeded.storeB})`;
+}
+
+/** What a customer types for a delivery: synthetic, a receiver's phone as typed (the server keeps it in E.164). */
+export interface DeliveryInput {
+	readonly zone: string;
+	readonly address: string;
+	readonly receiverName: string;
+	readonly receiverPhone: string;
+	readonly note?: string | null;
+	readonly lines?: readonly { readonly size: string; readonly qty: number }[];
+	readonly expectedTotal: number;
+}
+
+/**
+ * A customer's delivery order as the app places it (customer_place_order, type delivery, paid at the door): accepted
+ * and unpaid, with its address and receiver kept apart for the counter. Answers the server's answer.
+ */
+export async function placeDelivery(
+	sql: Sql,
+	seeded: SeededTenant,
+	customer: string,
+	input: DeliveryInput,
+): Promise<{
+	readonly state: string;
+	readonly refusal?: string | null;
+	readonly order: {
+		readonly id: string;
+		readonly display_no: string;
+		readonly total: number;
+	} | null;
+}> {
+	return await asCustomer(sql, seeded, customer, async (tx) => {
+		const [row] = await tx<
+			{
+				r: {
+					state: string;
+					refusal?: string | null;
+					order: { id: string; display_no: string; total: number } | null;
+				};
+			}[]
+		>`select app.customer_place_order(${tx.json({
+			request_id: randomUUID(),
+			store: seeded.storeCodeA,
+			type: "delivery",
+			payment: "counter",
+			lines: (input.lines ?? [{ size: seeded.sizes.coffeeM, qty: 1 }]).map(
+				(line) => ({ size: line.size, qty: line.qty, options: [] }),
+			),
+			expected_total: input.expectedTotal,
+			delivery: {
+				zone: input.zone,
+				address: input.address,
+				receiver_name: input.receiverName,
+				receiver_phone: input.receiverPhone,
+				note: input.note ?? null,
+				policy_version: PRIVACY_VERSION,
+			},
+		} as never)}::jsonb, now()) as r`;
+		if (row === undefined) throw new Error("no answer");
+		return row.r;
+	});
+}
+
+/** A delivery placed by a new customer (one open order each, under the server's limit of three); throws when refused. */
+export async function seedDelivery(
+	sql: Sql,
+	seeded: SeededTenant,
+	input: DeliveryInput,
+): Promise<{
+	readonly id: string;
+	readonly displayNo: string;
+	readonly total: number;
+}> {
+	const customer = await seedCustomer(sql, seeded);
+	const answer = await placeDelivery(sql, seeded, customer, input);
+	if (answer.order === null || answer.state !== "placed")
+		throw new Error(
+			`the delivery was refused: ${answer.refusal ?? answer.state}`,
+		);
+	return {
+		id: answer.order.id,
+		displayNo: answer.order.display_no,
+		total: Number(answer.order.total),
+	};
+}

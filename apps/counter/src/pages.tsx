@@ -1,9 +1,10 @@
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { type ReactNode, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { CreateOrderPage } from "./create/create-order-page";
 import { useMember, useSession } from "./lib/session";
 import { clockOf } from "./lib/time";
+import { DELIVERY_SETTINGS_PATH } from "./manager/delivery-path";
 import { EInvoicesPage, useEInvoiceAttention } from "./manager/einvoices-page";
 import { FEEDBACK_PATH } from "./manager/feedback";
 import { FeedbackPage } from "./manager/feedback-page";
@@ -48,7 +49,15 @@ import {
 	TableIcon,
 	WifiOffIcon,
 } from "./ui/icons";
-import { PlainNote } from "./ui/kit";
+import { Loading, PlainNote } from "./ui/kit";
+
+// Quản lý → Giao hàng (ADR-078) is opened by owners and managers now and then: it loads when it is opened, so the
+// counter's first load does not carry it
+const DeliverySettingsPage = lazy(() =>
+	import("./manager/delivery-settings-page").then((page) => ({
+		default: page.DeliverySettingsPage,
+	})),
+);
 
 /** Whether the browser says it is online; the board's polls say more once they run. */
 export function useBrowserOnline(): boolean {
@@ -250,6 +259,14 @@ function Frame({ manager }: { readonly manager: boolean }) {
 					<Route
 						path="/quan-ly/thuc-don"
 						element={manage(<MenuEditorPage />)}
+					/>
+					<Route
+						path={DELIVERY_SETTINGS_PATH}
+						element={manage(
+							<Suspense fallback={<Loading label={t("app.loading")} />}>
+								<DeliverySettingsPage />
+							</Suspense>,
+						)}
 					/>
 					<Route path={OFFERS_PATH} element={manage(<OffersPage />)} />
 					<Route path="/quan-ly/yeu-cau" element={manage(<RequestsPage />)} />

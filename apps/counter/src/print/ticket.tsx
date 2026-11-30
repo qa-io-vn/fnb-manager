@@ -1,6 +1,7 @@
 import { formatVnd, formatVndDelta } from "@fnb/zalo-mini/format";
 import { dayAndClock } from "../lib/time";
 import { isScheduled } from "../orders/board-model";
+import { deliveryFeeOf, deliveryPlace } from "../orders/delivery";
 import { lineDetails, offerWords, timeOn } from "../orders/order-bits";
 import type { Order } from "../orders/types";
 
@@ -43,7 +44,13 @@ export function ticketOf(
 	},
 	t: T,
 ): Ticket {
-	const place = order.table === null ? t("order.takeaway") : order.table.label;
+	// a delivery prints its zone, never its address, receiver or phone (the owner's decision: no slip with the phone)
+	const place =
+		order.type === "delivery"
+			? deliveryPlace(order, t)
+			: order.table === null
+				? t("order.takeaway")
+				: order.table.label;
 	// a brand whose name is not known (yet) leaves its line out rather than printing an empty one
 	const lines: TicketLine[] = [
 		...(context.brand === ""
@@ -77,16 +84,29 @@ export function ticketOf(
 			text: `${t("order.customerNote")} ${order.note}`,
 			size: "normal",
 		});
-	// C13: a discount is printed as the subtotal, the offer's name with its amount, then the total paid
+	// C13: a discount is printed as the subtotal, the offer's name with its amount, then the total paid; a delivery
+	// prints its fee between them and the total ("Miễn phí giao" for 0, never "0đ")
 	const offer = offerWords(order, t);
-	if (offer !== null) {
+	const delivery = order.type === "delivery";
+	if (offer !== null || delivery)
 		lines.push({
 			text: `${t("order.subtotal")}: ${formatVnd(order.subtotal)}`,
 			size: "normal",
 			align: "right",
 		});
+	if (offer !== null)
 		lines.push({
 			text: `${offer}: ${formatVndDelta(-order.discount_amount)}`,
+			size: "normal",
+			align: "right",
+		});
+	if (delivery) {
+		const fee = deliveryFeeOf(order);
+		lines.push({
+			text:
+				fee === 0
+					? t("delivery.feeFree")
+					: `${t("delivery.feeRow")}: ${formatVnd(fee)}`,
 			size: "normal",
 			align: "right",
 		});

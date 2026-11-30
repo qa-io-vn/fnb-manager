@@ -1,6 +1,6 @@
 import { formatVnd } from "@fnb/zalo-mini/format";
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { PriceText, StatusPill } from "@fnb/zalo-mini/ui-kit";
+import { StatusPill } from "@fnb/zalo-mini/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { RpcError } from "../lib/rpc";
@@ -23,17 +23,19 @@ import { useBoard } from "./board-context";
 import { cancellable, nextAction, payable } from "./board-model";
 import { CancelDialog, RefundDialog } from "./cancel-dialog";
 import { CustomerPreview, previewShown, TableLine } from "./customer-preview";
+import { DeliveryActions, DeliveryCard } from "./delivery-ui";
 import { EInvoiceCard } from "./einvoice-ui";
 import { attachable } from "./member";
 import { MemberDialog } from "./member-dialog";
 import {
+	doneKey,
 	LineList,
-	offerWords,
 	PaymentLabel,
 	placeOf,
 	StatusLabel,
 	useNow,
 } from "./order-bits";
+import { OrderTotals } from "./order-totals";
 import { PaymentDialog } from "./payment-dialog";
 import type { Order, TimelineEvent } from "./types";
 
@@ -49,12 +51,7 @@ function actionLabel(
 	action: Exclude<CounterAction, "cancel">,
 	t: (key: string) => string,
 ): string {
-	if (action === "done")
-		return t(
-			order.type === "table"
-				? "order.action.doneTable"
-				: "order.action.doneTakeaway",
-		);
+	if (action === "done") return t(doneKey(order));
 	return t(`order.action.${action}`);
 }
 
@@ -71,12 +68,17 @@ export function auditLine(
 					: names.get(event.actor_user_id)) ?? t("audit.staff"))
 			: t(`audit.actor.${event.actor}`);
 	const what = t(`audit.action.${event.action}`);
+	// a failed delivery's reason is a delivery reason ("Không liên lạc được người nhận"), never a cancellation's
+	const reasons =
+		event.action === "delivery_failed"
+			? "delivery.failReason"
+			: "cancel.reason";
 	const reason =
 		event.reason_code === null
 			? null
 			: event.reason_code.startsWith("other:")
 				? event.reason_code.slice(6)
-				: (event.reason_text ?? t(`cancel.reason.${event.reason_code}`));
+				: (event.reason_text ?? t(`${reasons}.${event.reason_code}`));
 	return [
 		dayAndClock(event.at),
 		who,
@@ -209,6 +211,9 @@ export function OrderDetailPage() {
 					</p>
 				)}
 			</section>
+			{order.type === "delivery" ? (
+				<DeliveryCard order={order} now={now} />
+			) : null}
 			<div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 				<div className="flex min-w-0 flex-col gap-4">
 					<section className={`${card} flex flex-col gap-3 p-5`}>
@@ -222,46 +227,18 @@ export function OrderDetailPage() {
 								</span>
 							</p>
 						)}
-						{offerWords(order, t) === null ? null : (
-							<>
-								<p
-									className="flex items-baseline justify-between border-t border-line pt-3 text-body"
-									data-testid="order-subtotal-row"
-								>
-									<span>{t("order.subtotal")}</span>
-									<PriceText
-										amount={order.subtotal}
-										tone="ink"
-										testId="order-subtotal"
-									/>
-								</p>
-								<p
-									className="flex items-baseline justify-between gap-3 text-body font-bold"
-									data-testid="order-offer"
-								>
-									<span>{offerWords(order, t)}</span>
-									<PriceText
-										amount={-order.discount_amount}
-										kind="delta"
-										tone="ink"
-										testId="order-discount"
-									/>
-								</p>
-							</>
-						)}
-						<p className="flex items-baseline justify-between border-t border-line pt-3 text-lg font-extrabold">
-							<span>{t("order.total")}</span>
-							<PriceText
-								amount={order.total}
-								size="lead"
-								testId="order-total"
-							/>
-						</p>
+						<OrderTotals order={order} />
 					</section>
-					{previewShown(order) ? <CustomerPreview order={order} /> : null}
+					{/* the ready preview speaks of a table or the counter: a delivery's customer is told it left instead */}
+					{previewShown(order) && order.type !== "delivery" ? (
+						<CustomerPreview order={order} />
+					) : null}
 					{previewShown(order) ? <TableLine order={order} /> : null}
 				</div>
 				<section className="flex flex-col gap-3">
+					{order.type === "delivery" && order.status === "ready" ? (
+						<DeliveryActions order={order} onChanged={changed} />
+					) : null}
 					{next === null ? null : (
 						<button
 							type="button"
@@ -285,6 +262,9 @@ export function OrderDetailPage() {
 						>
 							{t("order.pay", { amount: formatVnd(order.total) })}
 						</button>
+					) : null}
+					{order.status === "out_for_delivery" ? (
+						<DeliveryActions order={order} onChanged={changed} />
 					) : null}
 					{canRefund ? (
 						<button

@@ -6,7 +6,61 @@ export type OrderStatus =
 	| "ready"
 	| "serving"
 	| "completed"
-	| "cancelled";
+	| "cancelled"
+	/** a delivery on its way to the customer ("Bắt đầu giao" from ready, ADR-078); open */
+	| "out_for_delivery"
+	/** a delivery that did not reach the customer ("Giao không thành công"); closed, like completed and cancelled */
+	| "delivery_failed";
+
+/** How the customer gets the order: at a table, picked up at the counter, or delivered by the store's own staff. */
+export type OrderType = "table" | "takeaway" | "delivery";
+
+/** Why a delivery failed (counter_delivery_act); "other" carries the shipper's words in the order's log. */
+export type DeliveryFailureReason =
+	| "not_reachable"
+	| "refused"
+	| "address_wrong"
+	| "other";
+
+/**
+ * A delivery without personal data, as every counter answer carries it (app.order_delivery_json): the zone, the fee,
+ * the minutes, when it should arrive, when it left or failed and why, and who took it out. Never an address or a phone.
+ */
+export interface OrderDelivery {
+	readonly zone_id: string | null;
+	readonly zone_name: string | null;
+	readonly fee: number;
+	readonly eta_minutes: number | null;
+	/** when it should reach the customer: from the ready estimate, the ready time or the departure; null once closed */
+	readonly eta_at: string | null;
+	readonly out_for_delivery_at: string | null;
+	readonly failed_at: string | null;
+	readonly failed_reason: string | null;
+	/** the roster entry who took it out (the counter's answers only) */
+	readonly shipper?: { readonly id: string; readonly name: string } | null;
+}
+
+/**
+ * The address, note, receiver and phone of a delivery, read only through counter_order (app.delivery_contact_json):
+ * visible while the order is open and 24 hours after it ended (visible_until once ended), then masked (the receiver's
+ * initial and the phone's last three digits), blanked once purged (30 days, or the customer's deletion).
+ */
+export type DeliveryContact =
+	| {
+			readonly state: "visible";
+			readonly address: string;
+			readonly note: string | null;
+			readonly receiver_name: string;
+			/** E.164, a Vietnamese mobile: +84 then 3, 5, 7, 8 or 9 and eight digits */
+			readonly receiver_phone: string;
+			readonly visible_until: string | null;
+	  }
+	| {
+			readonly state: "masked";
+			readonly receiver_name_hint: string;
+			readonly receiver_phone_hint: string;
+	  }
+	| { readonly state: "blanked" };
 
 export type PaymentStatus =
 	| "unpaid"
@@ -86,7 +140,7 @@ export interface Order {
 	readonly display_no: string | null;
 	readonly business_date: string;
 	readonly source: string;
-	readonly type: "table" | "takeaway";
+	readonly type: OrderType;
 	readonly table: {
 		readonly id?: string | null;
 		readonly label: string;
@@ -101,6 +155,8 @@ export interface Order {
 	readonly payment_method: string | null;
 	readonly version: number;
 	readonly subtotal: number;
+	/** a delivery's fee in whole đồng, part of the total (total = subtotal + delivery_fee - discount); 0 otherwise */
+	readonly delivery_fee?: number;
 	readonly discount_amount: number;
 	/**
 	 * C13: what made discount_amount, as the server names it on every order with a discount: a voucher with the offer's
@@ -122,6 +178,10 @@ export interface Order {
 	readonly ready_estimate_at?: string | null;
 	/** counter answers: whether a stamp card (a member code) is attached to the order */
 	readonly member_attached?: boolean;
+	/** a delivery's zone, fee, times and shipper (never its address or phone); null for another order type */
+	readonly delivery?: OrderDelivery | null;
+	/** counter_order only: the delivery's address and receiver, as the privacy window allows; null for another type */
+	readonly delivery_contact?: DeliveryContact | null;
 	readonly lines: readonly OrderLine[];
 	readonly timeline?: readonly TimelineEvent[];
 	readonly money?: Money;
@@ -155,9 +215,14 @@ export interface BoardAnswer {
 		readonly preparing: number;
 		readonly ready: number;
 		readonly serving: number;
+		/** deliveries on their way (ADR-078) */
+		readonly out_for_delivery?: number;
+		/** open orders not paid yet, deliveries on their way included */
 		readonly unpaid: number;
 		readonly completed_today: number;
 		readonly cancelled_today: number;
+		/** the business day's failed deliveries */
+		readonly delivery_failed_today?: number;
 	};
 	readonly orders: readonly Order[];
 	readonly calls: readonly BoardCall[];

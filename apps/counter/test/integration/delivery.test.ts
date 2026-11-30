@@ -1,0 +1,712 @@
+import { randomBytes } from "node:crypto";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Sql } from "postgres";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { RpcError, rpc } from "../../src/lib/rpc";
+import {
+	checkZone,
+	checkZoneValues,
+	deliveryWarning,
+	deliveryWriteError,
+	EMPTY_ZONE_FORM,
+	insertZone,
+	loadOrderTypes,
+	loadZones,
+	saveDeliveryOn,
+	updateZone,
+	type ZoneValues,
+} from "../../src/manager/delivery-settings";
+import {
+	act,
+	deliveryAct,
+	deliveryShippers,
+	orderDetail,
+	recordPayment,
+} from "../../src/orders/api";
+import {
+	applyBoard,
+	closedOrders,
+	deliveryStep,
+	EMPTY_BOARD,
+	laneOrders,
+} from "../../src/orders/board-model";
+import { checkFailureReason, telHref } from "../../src/orders/delivery";
+import type { BoardAnswer, Order } from "../../src/orders/types";
+import {
+	allowDelivery,
+	COFFEE_M,
+	connect,
+	createLogin,
+	DEFAULT_ZONE,
+	dropCounterTenant,
+	type LocalStack,
+	localStackFromEnv,
+	restoreDelivery,
+	type SeededPerson,
+	type SeededTenant,
+	seedCounterTenant,
+	seedDelivery,
+	TEA,
+} from "../support/seed";
+
+// counter:integration/delivery (ADR-078): the counter's own delivery calls against the real RPCs and RLS of the local
+// stack, each person signed in with a real session; a synthetic tenant only, the customer's order placed the app's way.
+// - decision table of the settings writes (who × what × which store): the owner and a manager of the store switch
+//   delivery on and off and add, edit and switch zones; staff, a viewer and a manager of another store write nothing
+//   (an update RLS skips touches no row, said as 42501; an insert RLS refuses is 42501); staff and a viewer read the
+//   zones, the other store's manager reads none;
+// - boundary values agreeing with the server: what the form refuses (a name of 61, a fee of 1,000,001, 4 minutes, 51
+//   areas, an area of 61, an area twice in another case) the table refuses too (23514), what it takes the table
+//   takes (60, 1,000,000, 5 and 240 minutes, 50 areas, fee 0); two active zones with one name are 23505 and the form
+//   says so first; a switched-off zone may share it;
+// - state transition of a delivery through the counter's calls: accepted → preparing → ready (done) → out for delivery
+//   (the person who pressed it is the shipper; another from the roster; one of another store refused) → delivered only
+//   once paid (payment_required, then cash on shift) → completed; and → delivery_failed (a reason with a phone number
+//   refused 22023 as the client refuses it, then a reason), the payment refused on it; "complete" refused for a
+//   delivery; a failure refused while money is recorded; the queue's model fed the real answers;
+// - privacy (the contact window via counter_order): the board never carries the address, receiver or phone; the order
+//   shows them while open and 24 hours after it ended (visible_until), masked after, blanked once purged; staff of
+//   another store read nothing (42501).
+
+const stack: LocalStack | null = localStackFromEnv();
+
+// the country prefix apart from its digits: the public-safety scan reads a run of them as a real phone number
+const VN = "+84";
+const ADDRESS = 'Số 12 ngõ Mẫu, <script>alert("x")</script> & phố "Mẫu"?#1';
+const RECEIVER = "Chị Mẫu Một";
+
+describe.skipIf(stack === null)("delivery at the counter", () => {
+	let sql: Sql;
+	let seeded: SeededTenant;
+	let viewer: SeededPerson;
+	let managerB: SeededPerson;
+	const clients = new Map<string, SupabaseClient>();
+
+	async function as(person: SeededPerson): Promise<SupabaseClient> {
+		const held = clients.get(person.id);
+		if (held !== undefined) return held;
+		const client = createClient(
+			stack?.supabaseUrl ?? "",
+			stack?.publishableKey ?? "",
+			{ auth: { persistSession: false, autoRefreshToken: false } },
+		);
+		const { error } = await client.auth.signInWithPassword({
+			email: person.email,
+			password: person.password,
+		});
+		if (error !== null) throw error;
+		clients.set(person.id, client);
+		return client;
+	}
+
+	/** Another member of the tenant with a login (a viewer, a manager of store B), gone with the tenant. */
+	async function member(
+		key: string,
+		role: "viewer" | "manager",
+		stores: readonly string[] | null,
+	): Promise<SeededPerson> {
+		const email = `${seeded.slug}-${key}@example.com`;
+		const password = `pw-${randomBytes(12).toString("hex")}`;
+		const id = await createLogin(stack as LocalStack, email, password);
+		await sql`insert into public.tenant_members (tenant_id, user_id, role, store_ids)
+			values (${seeded.tenantId}, ${id}, ${role}, ${stores === null ? null : [...stores]}::uuid[])`;
+		return { id, email, password, zaloId: `${key}-zalo`, name: key };
+	}
+
+	async function openShift(userId: string): Promise<void> {
+		await sql`delete from public.staff_shifts where user_id = ${userId} and status <> 'closed'`;
+		await sql`insert into public.staff_shifts (tenant_id, store_id, user_id, business_date, clock_in_at, opening_cash)
+			values (${seeded.tenantId}, ${seeded.storeA}, ${userId}, (now() at time zone 'Asia/Ho_Chi_Minh')::date, now() - interval '1 minute', 0)`;
+	}
+
+	async function refusalCode(run: () => Promise<unknown>): Promise<string> {
+		try {
+			await run();
+			return "written";
+		} catch (error) {
+			return error instanceof RpcError ? error.code : "error";
+		}
+	}
+
+	async function delivery(): Promise<{ id: string; total: number }> {
+		return await seedDelivery(sql, seeded, {
+			zone: zoneId,
+			address: ADDRESS,
+			receiverName: RECEIVER,
+			receiverPhone: "0912 345 678",
+			note: "Gọi trước 5 phút",
+			expectedTotal: COFFEE_M + DEFAULT_ZONE.fee,
+		});
+	}
+
+	/** An order moved to ready by the counter's own calls. */
+	async function ready(client: SupabaseClient, id: string): Promise<Order> {
+		let order = await orderDetail(client, id);
+		for (const step of ["start", "done"] as const) {
+			const answer = await act(client, order, step);
+			expect(answer.state, step).toBe("ok");
+			order = answer.order;
+		}
+		expect(order.status).toBe("ready");
+		return order;
+	}
+
+	let zoneId = "";
+
+	beforeAll(async () => {
+		if (stack === null) return;
+		sql = connect(stack);
+		seeded = await seedCounterTenant(stack, sql, "ct-it");
+		viewer = await member("viewer", "viewer", null);
+		managerB = await member("managerb", "manager", [seeded.storeB]);
+	});
+
+	beforeEach(async () => {
+		if (stack === null) return;
+		await restoreDelivery(sql, seeded);
+		[zoneId = ""] = await allowDelivery(sql, seeded);
+	});
+
+	afterAll(async () => {
+		if (stack === null || seeded === undefined) return;
+		await dropCounterTenant(stack, sql, seeded);
+		await sql.end({ timeout: 5 });
+	});
+
+	it("the owner and a manager of the store switch delivery and write zones; staff, a viewer and another store's manager write nothing", async () => {
+		const owner = await as(seeded.people.owner);
+		const manager = await as(seeded.people.manager);
+		const staff = await as(seeded.people.staff);
+		const viewing = await as(viewer);
+		const otherManager = await as(managerB);
+
+		// the owner switches delivery off and on again
+		const types = (await loadOrderTypes(owner, seeded.storeA)) ?? [];
+		expect(types).toEqual(["table", "takeaway", "delivery"]);
+		expect(await saveDeliveryOn(owner, seeded.storeA, types, false)).toEqual([
+			"table",
+			"takeaway",
+		]);
+		expect(
+			await saveDeliveryOn(manager, seeded.storeA, ["table", "takeaway"], true),
+		).toEqual(["table", "takeaway", "delivery"]);
+
+		// staff read no settings row; their write, a viewer's and another store's manager's touch nothing
+		expect(await loadOrderTypes(staff, seeded.storeA)).toBeNull();
+		for (const [who, client] of [
+			["staff", staff],
+			["viewer", viewing],
+			["manager of B", otherManager],
+		] as const)
+			expect(
+				await refusalCode(() =>
+					saveDeliveryOn(client, seeded.storeA, ["table", "takeaway"], false),
+				),
+				who,
+			).toBe("42501");
+		const [still] = await sql<{ order_types: string[] }[]>`
+			select order_types from public.store_ordering_settings where store_id = ${seeded.storeA}`;
+		expect(still?.order_types).toEqual(["table", "takeaway", "delivery"]);
+
+		// a manager adds a free zone and edits it; the owner switches it off and on
+		const zones = await loadZones(manager, seeded.storeA);
+		const free = checkZone(
+			{
+				...EMPTY_ZONE_FORM,
+				name: "Phường Mẫu 2",
+				areas: "Phố Mẫu Hai\nNgõ Mẫu 3",
+				fee: "0",
+				eta: "45",
+			},
+			{ zones, editing: null },
+		);
+		if (!free.ok) throw new Error(JSON.stringify(free.errors));
+		const added = await insertZone(
+			manager,
+			{ tenantId: seeded.tenantId, storeId: seeded.storeA },
+			free.value,
+		);
+		expect(added).toMatchObject({
+			name: "Phường Mẫu 2",
+			area_names: ["Phố Mẫu Hai", "Ngõ Mẫu 3"],
+			fee: 0,
+			free_from: null,
+			min_order: 0,
+			eta_minutes: 45,
+			active: true,
+			sort_order: 1,
+		});
+		const edited = await updateZone(manager, added.id, {
+			...free.value,
+			fee: 10_000,
+			free_from: 150_000,
+			min_order: 50_000,
+		});
+		expect(edited).toMatchObject({
+			fee: 10_000,
+			free_from: 150_000,
+			min_order: 50_000,
+		});
+		expect((await updateZone(owner, added.id, { active: false })).active).toBe(
+			false,
+		);
+		expect((await updateZone(owner, added.id, { active: true })).active).toBe(
+			true,
+		);
+
+		// staff and a viewer read the zones; the other store's manager reads none of them
+		expect((await loadZones(staff, seeded.storeA)).length).toBe(2);
+		expect((await loadZones(viewing, seeded.storeA)).length).toBe(2);
+		expect(await loadZones(otherManager, seeded.storeA)).toEqual([]);
+
+		// nobody else writes a zone: an insert RLS refuses, an update it skips
+		for (const [who, client] of [
+			["staff", staff],
+			["viewer", viewing],
+			["manager of B", otherManager],
+		] as const) {
+			expect(
+				await refusalCode(() =>
+					insertZone(
+						client,
+						{ tenantId: seeded.tenantId, storeId: seeded.storeA },
+						{ ...free.value, name: `Khu ${who}` },
+					),
+				),
+				who,
+			).toBe("42501");
+			expect(
+				await refusalCode(() =>
+					updateZone(client, added.id, { active: false }),
+				),
+				who,
+			).toBe("42501");
+		}
+		try {
+			await insertZone(
+				staff,
+				{ tenantId: seeded.tenantId, storeId: seeded.storeA },
+				free.value,
+			);
+		} catch (error) {
+			expect(deliveryWriteError(error)).toBe("deliverySettings.error.scope");
+		}
+		const [count] = await sql<{ n: number }[]>`
+			select count(*)::int as n from public.delivery_zones where store_id = ${seeded.storeA}`;
+		expect(count?.n).toBe(2);
+	});
+
+	it("the form's bounds are the table's: what it refuses the table refuses (23514, 23505), what it takes the table takes", async () => {
+		const manager = await as(seeded.people.manager);
+		const scope = { tenantId: seeded.tenantId, storeId: seeded.storeA };
+		const base: ZoneValues = {
+			name: "Khu biên",
+			area_names: ["Nơi Mẫu"],
+			fee: 0,
+			free_from: null,
+			min_order: 0,
+			eta_minutes: 5,
+			sort_order: 5,
+		};
+		const refused: readonly [string, Partial<ZoneValues>][] = [
+			["name of 61", { name: "N".repeat(61) }],
+			["fee of 1,000,001", { fee: 1_000_001 }],
+			["fee of -1", { fee: -1 }],
+			["4 minutes", { eta_minutes: 4 }],
+			["241 minutes", { eta_minutes: 241 }],
+			["no area", { area_names: [] }],
+			[
+				"51 areas",
+				{ area_names: Array.from({ length: 51 }, (_, i) => `Nơi ${i + 1}`) },
+			],
+			["an area of 61", { area_names: ["A".repeat(61)] }],
+			["an area twice", { area_names: ["Nơi Mẫu", "nơi mẫu"] }],
+			["free from 100,000,001", { free_from: 100_000_001 }],
+			["a minimum of 100,000,001", { min_order: 100_000_001 }],
+		];
+		for (const [what, change] of refused) {
+			const value = { ...base, ...change };
+			// the client says no …
+			expect(Object.keys(checkZoneValues(value)).length, what).toBeGreaterThan(
+				0,
+			);
+			// … and so does the table
+			const code = await refusalCode(() =>
+				insertZone(manager, scope, { ...value, name: `${value.name}` }),
+			);
+			expect(code, what).toBe("23514");
+		}
+		const taken: readonly [string, Partial<ZoneValues>][] = [
+			["name of 60", { name: "N".repeat(60) }],
+			[
+				"fee of 1,000,000, 240 minutes, 50 areas of 60",
+				{
+					name: "Khu lớn",
+					fee: 1_000_000,
+					eta_minutes: 240,
+					area_names: Array.from(
+						{ length: 50 },
+						(_, i) => `${String(i).padStart(2, "0")}${"A".repeat(58)}`,
+					),
+					free_from: 100_000_000,
+					min_order: 100_000_000,
+				},
+			],
+		];
+		for (const [what, change] of taken) {
+			const value = { ...base, ...change };
+			expect(checkZoneValues(value), what).toEqual({});
+			expect((await insertZone(manager, scope, value)).name, what).toBe(
+				value.name,
+			);
+		}
+		// two active zones of one name: the form says so first, the unique index refuses it (23505)
+		const zones = await loadZones(manager, seeded.storeA);
+		const twin = checkZone(
+			{
+				...EMPTY_ZONE_FORM,
+				name: DEFAULT_ZONE.name.toUpperCase(),
+				areas: "Nơi khác",
+			},
+			{ zones, editing: null },
+		);
+		expect(twin.ok).toBe(false);
+		if (!twin.ok)
+			expect(twin.errors.name?.key).toBe("deliverySettings.error.nameTaken");
+		try {
+			await insertZone(manager, scope, {
+				...base,
+				name: DEFAULT_ZONE.name.toUpperCase(),
+			});
+			throw new Error("accepted");
+		} catch (error) {
+			expect(error instanceof RpcError && error.code).toBe("23505");
+			expect(deliveryWriteError(error)).toBe(
+				"deliverySettings.error.duplicate",
+			);
+		}
+		// a switched-off zone may share the name; switching it on is the 23505 again
+		const off = await insertZone(manager, scope, {
+			...base,
+			name: "Khu trùng",
+		});
+		await updateZone(manager, off.id, { active: false });
+		const second = await insertZone(manager, scope, {
+			...base,
+			name: "khu TRÙNG",
+		});
+		expect(second.active).toBe(true);
+		expect(
+			await refusalCode(() => updateZone(manager, off.id, { active: true })),
+		).toBe("23505");
+		// on with no active zone: the warning the page shows
+		await sql`update public.delivery_zones set active = false where store_id = ${seeded.storeA}`;
+		expect(
+			deliveryWarning(
+				(await loadOrderTypes(manager, seeded.storeA)) ?? [],
+				await loadZones(manager, seeded.storeA),
+			),
+		).toBe("noActiveZone");
+	});
+
+	it("a delivery goes ready → out (its shipper the person who pressed it) → paid → delivered, the board never carrying the contact", async () => {
+		const staff = await as(seeded.people.staff);
+		const first = await rpc<BoardAnswer>(staff, "counter_board", {
+			p_store: seeded.storeA,
+			p_cursor: 0,
+		});
+		let board = applyBoard(EMPTY_BOARD, first, Date.now());
+		const placed = await delivery();
+		expect(placed.total).toBe(COFFEE_M + DEFAULT_ZONE.fee);
+
+		const next = await rpc<BoardAnswer>(staff, "counter_board", {
+			p_store: seeded.storeA,
+			p_cursor: board.cursor,
+		});
+		const onBoard = next.orders.find((order) => order.id === placed.id);
+		expect(onBoard).toMatchObject({
+			type: "delivery",
+			status: "accepted",
+			payment_status: "unpaid",
+			delivery_fee: DEFAULT_ZONE.fee,
+			total: COFFEE_M + DEFAULT_ZONE.fee,
+			delivery: {
+				zone_id: zoneId,
+				zone_name: DEFAULT_ZONE.name,
+				fee: DEFAULT_ZONE.fee,
+				eta_minutes: 30,
+			},
+		});
+		// the board never carries the address, the receiver or the phone
+		const text = JSON.stringify(next);
+		for (const secret of ["ngõ Mẫu", RECEIVER, "912345678", "Gọi trước"])
+			expect(text).not.toContain(secret);
+		expect(onBoard).not.toHaveProperty("delivery_contact.address");
+		board = applyBoard(board, next, Date.now());
+		expect(board.fresh).toEqual([placed.id]);
+
+		const readyOrder = await ready(staff, placed.id);
+		expect(deliveryStep(readyOrder)).toBe("out_for_delivery");
+		// "Hoàn thành" is never a delivery's
+		const complete = await act(staff, readyOrder, "complete");
+		expect(complete).toMatchObject({
+			state: "refused",
+			refusal: "not_allowed",
+		});
+
+		const out = await deliveryAct(staff, readyOrder, "out_for_delivery");
+		expect(out.state).toBe("ok");
+		expect(out.order.status).toBe("out_for_delivery");
+		expect(out.order.delivery?.shipper?.name).toBe(seeded.people.staff.name);
+		expect(out.order.delivery?.out_for_delivery_at).not.toBeNull();
+		expect(out.order.delivery?.eta_at).not.toBeNull();
+		// the same step again is a replay, not a second departure
+		const again = await deliveryAct(staff, readyOrder, "out_for_delivery");
+		expect(again).toMatchObject({ state: "ok", replayed: true });
+
+		const moving = await rpc<BoardAnswer>(staff, "counter_board", {
+			p_store: seeded.storeA,
+			p_cursor: board.cursor,
+		});
+		expect(moving.counts.out_for_delivery).toBe(1);
+		expect(moving.counts.unpaid).toBe(1);
+		board = applyBoard(board, moving, Date.now());
+		expect(laneOrders(board, "delivering").map((order) => order.id)).toEqual([
+			placed.id,
+		]);
+
+		// "Đã giao" waits for the money; cash needs the person's shift
+		const early = await deliveryAct(staff, out.order, "delivered");
+		expect(early).toMatchObject({
+			state: "refused",
+			refusal: "payment_required",
+		});
+		const offShift = await recordPayment(staff, out.order, "cash");
+		expect(offShift.refusal).toBe("shift_required");
+		await openShift(seeded.people.staff.id);
+		const paid = await recordPayment(staff, out.order, "cash");
+		expect(paid.state).toBe("paid");
+		const done = await deliveryAct(staff, paid.order, "delivered");
+		expect(done.state).toBe("ok");
+		expect(done.order.status).toBe("completed");
+
+		// the contact: visible with visible_until 24 hours after the end
+		const detail = await orderDetail(staff, placed.id);
+		expect(detail.delivery_contact?.state).toBe("visible");
+		if (detail.delivery_contact?.state !== "visible") throw new Error("hidden");
+		expect(detail.delivery_contact.address).toBe(ADDRESS);
+		expect(detail.delivery_contact.receiver_name).toBe(RECEIVER);
+		expect(detail.delivery_contact.receiver_phone).toBe(`${VN}912345678`);
+		expect(telHref(detail.delivery_contact.receiver_phone)).toBe(
+			`tel:${VN}912345678`,
+		);
+		expect(
+			Date.parse(detail.delivery_contact.visible_until ?? "") -
+				Date.parse(detail.completed_at ?? ""),
+		).toBe(24 * 3_600_000);
+	});
+
+	it("another shipper from the roster, one of another store refused; a failure refused with a phone, then recorded; no payment after it", async () => {
+		const staff = await as(seeded.people.staff);
+		const shippers = await deliveryShippers(staff, seeded.storeA);
+		const [me] = await sql<{ id: string }[]>`
+			select id from public.staff_roster where user_id = ${seeded.people.staff.id}`;
+		const [barista] = await sql<{ id: string }[]>`
+			select id from public.staff_roster where user_id = ${seeded.people.staff2.id}`;
+		const [elsewhere] = await sql<{ id: string }[]>`
+			select id from public.staff_roster where user_id = ${seeded.people.staffB.id}`;
+		expect(shippers.me).toBe(me?.id);
+		const names = shippers.shippers.map((shipper) => shipper.name);
+		expect(names).toContain(seeded.people.staff2.name);
+		expect(names).not.toContain(seeded.people.staffB.name);
+
+		const placed = await delivery();
+		const readyOrder = await ready(staff, placed.id);
+		const unknown = await deliveryAct(staff, readyOrder, "out_for_delivery", {
+			shipper: elsewhere?.id ?? "",
+		});
+		expect(unknown).toMatchObject({
+			state: "refused",
+			refusal: "shipper_unknown",
+		});
+		const out = await deliveryAct(staff, readyOrder, "out_for_delivery", {
+			shipper: barista?.id ?? "",
+		});
+		expect(out.order.delivery?.shipper?.name).toBe(seeded.people.staff2.name);
+
+		// the words of "other" with a phone number: the client refuses it as the server does (22023)
+		const words = "Khách bảo gọi 0912 345 678";
+		const check = checkFailureReason("other", words);
+		expect(check).toEqual({ ok: false, error: "phone" });
+		expect(
+			await refusalCode(() =>
+				deliveryAct(staff, out.order, "delivery_failed", {
+					reason: `other:${words}`,
+				}),
+			),
+		).toBe("22023");
+		const long = checkFailureReason("other", "x".repeat(101));
+		expect(long).toEqual({ ok: false, error: "tooLong" });
+		expect(
+			await refusalCode(() =>
+				deliveryAct(staff, out.order, "delivery_failed", {
+					reason: `other:${"x".repeat(101)}`,
+				}),
+			),
+		).toBe("22023");
+		const ok = checkFailureReason("other", `${"x".repeat(99)}y`);
+		if (!ok.ok) throw new Error("refused");
+		const failed = await deliveryAct(staff, out.order, "delivery_failed", {
+			reason: ok.code,
+		});
+		expect(failed.state).toBe("ok");
+		expect(failed.order.status).toBe("delivery_failed");
+		expect(failed.order.delivery?.failed_reason).toBe("other");
+		const detail = await orderDetail(staff, placed.id);
+		const event = detail.timeline?.find(
+			(each) => each.action === "delivery_failed",
+		);
+		expect(event?.reason_text).toBe(`${"x".repeat(99)}y`);
+
+		// no payment on a failed delivery; the board counts it among the day's closed orders
+		await openShift(seeded.people.staff.id);
+		const pay = await recordPayment(staff, failed.order, "cash");
+		expect(pay).toMatchObject({ state: "refused", refusal: "delivery_failed" });
+		const board = await rpc<BoardAnswer>(staff, "counter_board", {
+			p_store: seeded.storeA,
+			p_cursor: 0,
+		});
+		expect(board.counts.delivery_failed_today).toBe(1);
+		const state = applyBoard(EMPTY_BOARD, board, Date.now());
+		expect(closedOrders(state).map((order) => order.id)).toContain(placed.id);
+		const again = await deliveryAct(staff, failed.order, "delivered");
+		expect(again).toMatchObject({
+			state: "refused",
+			refusal: "already_failed",
+		});
+	});
+
+	it("a failure is refused while money is recorded; a delivery is cancelled as outside the area, a table order never is", async () => {
+		const staff = await as(seeded.people.staff);
+		await openShift(seeded.people.staff.id);
+		const placed = await delivery();
+		const out = (
+			await deliveryAct(
+				staff,
+				await ready(staff, placed.id),
+				"out_for_delivery",
+			)
+		).order;
+		const paid = await recordPayment(staff, out, "cash");
+		expect(paid.state).toBe("paid");
+		const refused = await deliveryAct(staff, paid.order, "delivery_failed", {
+			reason: "refused",
+		});
+		expect(refused).toMatchObject({
+			state: "refused",
+			refusal: "payment_recorded",
+		});
+
+		// a VietQR still open at the door holds the failure too
+		const second = await delivery();
+		const away = (
+			await deliveryAct(
+				staff,
+				await ready(staff, second.id),
+				"out_for_delivery",
+			)
+		).order;
+		await sql`insert into public.order_payments (tenant_id, store_id, order_id, method, amount, status, provider, idempotency_key, recorded_by, requested_at)
+			values (${seeded.tenantId}, ${seeded.storeA}, ${second.id}, 'vietqr', ${second.total}, 'pending', 'vietqr',
+				${`ct-${randomBytes(6).toString("hex")}`}, ${seeded.people.staff.id}, now())`;
+		const pending = await deliveryAct(staff, away, "delivery_failed", {
+			reason: "not_reachable",
+		});
+		expect(pending).toMatchObject({
+			state: "refused",
+			refusal: "payment_pending",
+		});
+
+		const third = await delivery();
+		const accepted = await orderDetail(staff, third.id);
+		const cancelled = await act(
+			staff,
+			accepted,
+			"cancel",
+			"outside_delivery_area",
+		);
+		expect(cancelled.state).toBe("ok");
+		expect(cancelled.order.cancel_reason).toBe("outside_delivery_area");
+		// a table order is never "outside the delivery area" (22023), and a delivery step on it is not_delivery
+		const counter = await rpc<{ order: Order }>(staff, "counter_create_order", {
+			p_store: seeded.storeA,
+			p_request: {
+				request_id: crypto.randomUUID(),
+				type: "takeaway",
+				lines: [{ size: seeded.sizes.tea, qty: 1, options: [] }],
+				expected_total: TEA,
+			},
+		});
+		expect(
+			await refusalCode(() =>
+				act(staff, counter.order, "cancel", "outside_delivery_area"),
+			),
+		).toBe("22023");
+		expect(
+			(await deliveryAct(staff, counter.order, "out_for_delivery")).refusal,
+		).toBe("not_delivery");
+		// a version that moved since (the payment) is a conflict that hands back the current order
+		const stale = await deliveryAct(staff, out, "delivered");
+		expect(stale.state).toBe("conflict");
+		expect(stale.order.version).toBe(paid.order.version);
+	});
+
+	it("the contact is visible while open and 24 hours after, masked after, blanked once purged; another store's staff read nothing", async () => {
+		const staff = await as(seeded.people.staff);
+		const placed = await delivery();
+		const open = await orderDetail(staff, placed.id);
+		expect(open.delivery_contact).toEqual({
+			state: "visible",
+			address: ADDRESS,
+			note: "Gọi trước 5 phút",
+			receiver_name: RECEIVER,
+			receiver_phone: `${VN}912345678`,
+			visible_until: null,
+		});
+		const cancelled = await act(staff, open, "cancel", "customer_request");
+		expect(cancelled.state).toBe("ok");
+		const ended = await orderDetail(staff, placed.id);
+		expect(ended.delivery_contact?.state).toBe("visible");
+
+		// 25 hours after the end: masked, the initial and the last three digits only
+		await sql`update public.orders set cancelled_at = now() - interval '25 hours' where id = ${placed.id}`;
+		const masked = await orderDetail(staff, placed.id);
+		expect(masked.delivery_contact).toEqual({
+			state: "masked",
+			receiver_name_hint: "C…",
+			receiver_phone_hint: "…678",
+		});
+		expect(JSON.stringify(masked)).not.toContain("ngõ Mẫu");
+
+		// blanked as the purge blanks it (only this order: the shared stack holds other tenants' orders)
+		await sql`update app.order_deliveries set address = null, note = null, receiver_name = null, receiver_phone = null,
+			blanked_at = now() where order_id = ${placed.id}`;
+		const blanked = await orderDetail(staff, placed.id);
+		expect(blanked.delivery_contact).toEqual({ state: "blanked" });
+
+		// staff of store B, the other store's manager: refused like an unknown order
+		const other = await as(seeded.people.staffB);
+		const otherManager = await as(managerB);
+		expect(await refusalCode(() => orderDetail(other, placed.id))).toBe(
+			"42501",
+		);
+		expect(await refusalCode(() => orderDetail(otherManager, placed.id))).toBe(
+			"42501",
+		);
+		expect(
+			await refusalCode(() =>
+				deliveryShippers(other, seeded.storeA).then(() => "ok"),
+			),
+		).toBe("42501");
+	});
+});

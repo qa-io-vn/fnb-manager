@@ -36,11 +36,24 @@ export function offerWords(
 		: t("order.offerReward", { name });
 }
 
-/** "Bàn 12" or "Mang đi", the way the queue names an order. */
+/** The words of "done" by who gets the order: brought to the table, waiting for the customer, or for its shipper. */
+export function doneKey(order: Pick<Order, "type">): string {
+	switch (order.type) {
+		case "table":
+			return "order.action.doneTable";
+		case "delivery":
+			return "order.action.doneDelivery";
+		default:
+			return "order.action.doneTakeaway";
+	}
+}
+
+/** "Bàn 12", "Mang đi" or "Giao hàng", the way the queue names an order. */
 export function placeOf(
 	order: Order,
 	t: (key: string, params?: Record<string, string | number>) => string,
 ): string {
+	if (order.type === "delivery") return t("order.delivery");
 	return order.table === null ? t("order.takeaway") : order.table.label;
 }
 
@@ -160,6 +173,8 @@ const STATUS_TONE: Readonly<Record<OrderStatus, StatusPillTone>> = {
 	serving: "positive",
 	completed: "neutral",
 	cancelled: "negative",
+	out_for_delivery: "badge",
+	delivery_failed: "negative",
 };
 
 export function StatusLabel({ order }: { readonly order: Order }) {

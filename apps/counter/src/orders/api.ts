@@ -4,7 +4,10 @@ import type { ActAnswer, Order, PayAnswer, RefundAnswer } from "./types";
 
 export type CounterAction = "start" | "done" | "complete" | "cancel";
 
-/** The cancel reasons the database takes (counter_order_act); "other" carries the words typed. */
+/**
+ * The cancel reasons the database takes (counter_order_act); "other" carries the words typed; outside_delivery_area
+ * only for a delivery (the server's 22023 otherwise), so cancelReasonsFor offers it to delivery orders alone.
+ */
 export const CANCEL_REASONS = [
 	"customer_request",
 	"item_unavailable",
@@ -12,9 +15,19 @@ export const CANCEL_REASONS = [
 	"closing_soon",
 	"payment_not_received",
 	"suspected_prank",
+	"outside_delivery_area",
 	"other",
 ] as const;
 export type CancelReason = (typeof CANCEL_REASONS)[number];
+
+/** The reasons offered for an order: "Ngoài khu vực giao" for a delivery only. */
+export function cancelReasonsFor(
+	order: Pick<Order, "type">,
+): readonly CancelReason[] {
+	return CANCEL_REASONS.filter(
+		(reason) => reason !== "outside_delivery_area" || order.type === "delivery",
+	);
+}
 
 /** The reason code sent: the code itself, or "other:<text>" with at least five characters of text. */
 export function cancelReasonCode(
@@ -42,6 +55,44 @@ export const act = (
 		p_action: action,
 		p_expected_version: order.version,
 		p_reason: reason,
+	});
+
+/** A delivery's steps at the counter (counter_delivery_act, ADR-078). */
+export type DeliveryAction =
+	| "out_for_delivery"
+	| "delivered"
+	| "delivery_failed";
+
+/**
+ * "Bắt đầu giao", "Đã giao" or "Giao không thành công" with the version seen. The shipper is a roster entry of the
+ * store, or null: the server takes the caller's own entry (the person who presses it goes). The reason is a failure's
+ * code (checkFailureReason); the server answers like counter_order_act: ok, refused with a refusal, or conflict.
+ */
+export const deliveryAct = (
+	client: SupabaseClient,
+	order: Order,
+	action: DeliveryAction,
+	options: { readonly reason?: string; readonly shipper?: string } = {},
+) =>
+	rpc<ActAnswer>(client, "counter_delivery_act", {
+		p_order: order.id,
+		p_action: action,
+		p_expected_version: order.version,
+		p_reason: options.reason ?? null,
+		p_shipper: options.shipper ?? null,
+	});
+
+export interface DeliveryShippers {
+	readonly store_id: string;
+	/** the caller's own roster entry, the default shipper; null for someone not on the roster (an owner) */
+	readonly me: string | null;
+	readonly shippers: readonly { readonly id: string; readonly name: string }[];
+}
+
+/** Who may take a delivery out of the store: the active roster entries working there, and the caller's own. */
+export const deliveryShippers = (client: SupabaseClient, store: string) =>
+	rpc<DeliveryShippers>(client, "counter_delivery_shippers", {
+		p_store: store,
 	});
 
 export const recordPayment = (

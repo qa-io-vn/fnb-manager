@@ -174,3 +174,22 @@ export const CopyIcon = (p: P) => (
 		<path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
 	</Icon>
 );
+/** delivery (the design spec's generic set: a scooter) */
+export const ScooterIcon = (p: P) => (
+	<Icon {...p}>
+		<circle cx="6" cy="17" r="2.5" />
+		<circle cx="18" cy="17" r="2.5" />
+		<path d="M8.5 17h7M15.5 17l-2-8h-3M13.5 9h3l2 5.5M4 13h5l1.5 4" />
+	</Icon>
+);
+export const PhoneIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z" />
+	</Icon>
+);
+export const MapPinIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" />
+		<circle cx="12" cy="10" r="2.5" />
+	</Icon>
+);

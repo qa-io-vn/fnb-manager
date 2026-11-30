@@ -15,6 +15,16 @@ node scripts/with-local-stack.mjs npx playwright test --project=pages-chromium -
 
 `scripts/check-bundle.mjs` fails a build whose bundle holds a secret key, a service-role or non-anon token, a private key, an e-mail address or a non-synthetic UUID; `node scripts/check-bundle.mjs <folder>` checks another build folder. The end-to-end suite and its fixed ports (5762, 5767, 5768, 5769, 5771, 5772 and 5796) are described in the deep dive, section 8.
 
+## Delivery (ADR-078)
+
+The shop's own staff deliver; the customer pays the shipper (cash, or the counter's VietQR on a staff phone at the door) and the counter records it. The screens:
+
+- **The queue**: a delivery carries the chip "Giao hàng · {zone}" and goes Mới → Đang pha → Xong ("Bắt đầu giao", never "Hoàn thành") → **Đang giao** (a fourth chip on a phone, a row under the three lanes on a tablet, shown while one is on its way) → closed ("Đã giao" once paid; a tap on an unpaid card opens "Thu tiền" first). Failed deliveries are among the day's closed orders.
+- **The order** (`src/orders/delivery-ui.tsx`): the address and the receiver large, "Gọi" (`tel:` only from an E.164 Vietnamese mobile), "Mở bản đồ" (Google Maps' search, a new tab without the opener), copy buttons and the shipper's note, only while `counter_order`'s `delivery_contact` is visible (open and 24 hours after the end; masked then blanked after). The fee line reads "Phí giao hàng" or "Miễn phí giao" (never "0đ"). "Bắt đầu giao" sends no shipper (the person who presses it goes) unless "Người khác đi giao" picks one from `counter_delivery_shippers`; "Giao không thành công" takes a reason, "other" with at most 100 characters and no phone number. The cancel dialog offers "Ngoài khu vực giao" for deliveries only. The ticket prints "Giao hàng · {zone}" and the fee, never the address or the phone.
+- **Quản lý → Thực đơn và giá → Giao hàng** (`/quan-ly/giao-hang`, loaded when opened): the switch "Nhận đơn giao hàng" (`store_ordering_settings.order_types`), the zones (`delivery_zones`, never deleted, switched off and on) with the form checking the table's bounds, and the warning while delivery is on without an active zone.
+
+Suites: `counter:unit/delivery` and `counter:unit/delivery-settings`, `counter:component/delivery`, `counter:component/delivery-queue` and `counter:component/delivery-settings-page` (Vitest), `counter:integration/delivery` (the local stack), and `e2e/delivery.tablet.spec.ts` and `e2e/delivery.phone.spec.ts`. `DELIVERY_SHOTS_DIR=<folder>` makes the phone spec (Chromium) save the review's screens there.
+
 ## Base path and GitHub Pages
 
 `VITE_BASE_PATH` sets the folder the build is served from. It defaults to `/`, which is right for development, the tests and a host of its own. The value is normalised (`repo/counter`, `/repo//counter/` and `/repo/counter/` are the same) and a value that could leave the host or never sign in fails the build: a scheme or host, a dot or `..` segment, a query, a hash, a space, a percent sign, a dot in a name, or more than 100 characters. The base path reaches the asset addresses, the manifest, the service worker's scope and caches, the address Zalo returns to and the address printed in the clock-in QR code. Routing uses the hash (`#/…`), so a path is always a real file and no `404.html` is needed or shipped.

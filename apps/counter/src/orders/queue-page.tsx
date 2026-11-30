@@ -5,13 +5,21 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { RpcError } from "../lib/rpc";
 import { useSession } from "../lib/session";
-import { AlertIcon, ClockIcon, PlusIcon, WifiOffIcon } from "../ui/icons";
+import {
+	AlertIcon,
+	ClockIcon,
+	PlusIcon,
+	ScooterIcon,
+	WifiOffIcon,
+} from "../ui/icons";
 import { button, card, Loading, PageTitle, PlainNote } from "../ui/kit";
 import { useToast } from "../ui/toast";
-import { act } from "./api";
+import { act, deliveryAct } from "./api";
 import { useBoard } from "./board-context";
 import {
 	closedOrders,
+	deliveryStep,
+	isClosed,
 	isScheduled,
 	type Lane,
 	laneOrders,
@@ -20,7 +28,10 @@ import {
 	scheduledOrders,
 	waitingMinutes,
 } from "./board-model";
+import { deliveryRefusalKey, etaWords } from "./delivery";
+import { DeliveryChip } from "./delivery-ui";
 import {
+	doneKey,
 	LineList,
 	PaymentLabel,
 	PickupLabel,
@@ -51,25 +62,45 @@ function OrderCard({
 	const navigate = useNavigate();
 	const [busy, setBusy] = useState(false);
 	const next = nextAction(order);
+	// a delivery's own steps: "Bắt đầu giao" when ready (the person who taps it goes), "Đã giao" on its way
+	const step = deliveryStep(order);
 	const minutes = waitingMinutes(order, now);
 	// a booking whose preparation start is ahead is never late and says when to start instead of how long it waited
 	const booked = isScheduled(order, now);
 	const late = order.late === true && !booked;
 	const start = booked ? pickupWords(order, now, t)?.start : null;
+	const eta = order.type === "delivery" ? etaWords(order, now, t) : null;
 	const quick = async () => {
-		if (next === null) return;
-		if (next === "complete" && order.payment_status === "unpaid") {
+		if (next === null && step === null) return;
+		// "Hoàn thành" and "Đã giao" need the money first: the tap opens "Thu tiền"
+		if (
+			(next === "complete" || step === "delivered") &&
+			order.payment_status === "unpaid"
+		) {
 			onPay(order);
 			return;
 		}
 		setBusy(true);
 		try {
-			const answer = await act(client, order, next);
+			const answer =
+				step !== null
+					? await deliveryAct(client, order, step)
+					: next !== null
+						? await act(client, order, next)
+						: null;
+			if (answer === null) return;
 			if (answer.state === "ok") update(answer.order);
 			else if (answer.state === "conflict") {
 				show(t("order.conflict"));
 				update(answer.order);
-			} else show(t(`order.refusal.${answer.refusal ?? "failed"}`));
+			} else
+				show(
+					t(
+						step !== null
+							? deliveryRefusalKey(answer.refusal)
+							: `order.refusal.${answer.refusal ?? "failed"}`,
+					),
+				);
 		} catch (error) {
 			show(
 				t(
@@ -84,7 +115,7 @@ function OrderCard({
 	};
 	return (
 		<li
-			className={`${card} flex flex-col gap-2 border-l-[6px] p-4 ${late ? "border-negative bg-negative-soft" : booked ? "border-l-line-strong" : order.status === "preparing" ? "border-l-warning" : "border-l-accent"}`}
+			className={`${card} flex flex-col gap-2 border-l-[6px] p-4 ${late ? "border-negative bg-negative-soft" : booked ? "border-l-line-strong" : order.status === "preparing" ? "border-l-warning" : order.status === "out_for_delivery" ? "border-l-positive" : "border-l-accent"}`}
 			data-testid="order-card"
 			data-order-id={order.id}
 			data-late={late ? "true" : "false"}
@@ -111,6 +142,7 @@ function OrderCard({
 					</span>
 				</button>
 				<PickupLabel order={order} now={now} />
+				<DeliveryChip order={order} />
 				<span
 					className={`ml-auto flex items-center gap-1 text-sm font-bold ${late ? "text-negative" : "text-ink-muted"}`}
 					data-testid={start ? "start-time" : undefined}
@@ -129,6 +161,11 @@ function OrderCard({
 				{order.payment_status === "unpaid" ? (
 					<PaymentLabel order={order} />
 				) : null}
+				{eta === null ? null : (
+					<span className="text-sm font-bold" data-testid="card-eta">
+						{eta}
+					</span>
+				)}
 				{order.note === null ? null : (
 					<span className="text-sm text-ink-muted">“{order.note}”</span>
 				)}
@@ -152,13 +189,23 @@ function OrderCard({
 						onClick={() => void quick()}
 						data-testid={`card-${next}`}
 					>
-						{next === "done"
-							? t(
-									order.type === "table"
-										? "order.action.doneTable"
-										: "order.action.doneTakeaway",
-								)
-							: t(`order.action.${next}`)}
+						{next === "done" ? t(doneKey(order)) : t(`order.action.${next}`)}
+					</button>
+				)}
+				{step === null ? null : (
+					<button
+						type="button"
+						className={`${step === "out_for_delivery" ? button.primary : button.positive} min-h-12 flex-1`}
+						disabled={busy}
+						onClick={() => void quick()}
+						data-testid={`card-${step}`}
+					>
+						{step === "out_for_delivery" ? <ScooterIcon /> : null}
+						{t(
+							step === "out_for_delivery"
+								? "delivery.start"
+								: "delivery.delivered",
+						)}
 					</button>
 				)}
 			</div>
@@ -170,7 +217,7 @@ function Banners() {
 	const { t } = useI18n();
 	const { state, dismissResynced } = useBoard();
 	const kept = [...state.orders.values()].filter(
-		(order) => order.status !== "completed" && order.status !== "cancelled",
+		(order) => !isClosed(order),
 	).length;
 	return (
 		<div className="flex flex-col gap-2">
@@ -215,7 +262,9 @@ function Banners() {
 
 /**
  * Đơn: the queue in three lanes (S02), newest on top, late ones in red with words, "Chưa thu tiền" on unpaid ones; above
- * them, the takeaway orders booked for later (C17) as "Hẹn giờ", the next to start first, each joining Mới at its start.
+ * them, the takeaway orders booked for later (C17) as "Hẹn giờ", the next to start first, each joining Mới at its start;
+ * under them, the deliveries on their way (ADR-078) as "Đang giao", the one due first on top, until "Đã giao" or
+ * "Giao không thành công" closes them (the failed ones are among the day's closed orders).
  */
 export function QueuePage() {
 	const { t } = useI18n();
@@ -227,12 +276,22 @@ export function QueuePage() {
 	const { update } = useBoard();
 	const closed = closedOrders(state);
 	const booked = scheduledOrders(state, now);
-	const column = (key: Lane, visible: boolean) => {
-		const orders = laneOrders(state, key, now);
+	const delivering = laneOrders(state, "delivering", now);
+	// Đang giao (ADR-078): a fourth tab on a phone and a row under the three lanes on a tablet, for a store with
+	// deliveries on the board; a store without any keeps its three lanes as they were
+	const delivers =
+		delivering.length > 0 ||
+		[...state.orders.values()].some((order) => order.type === "delivery");
+	const tabs: readonly Lane[] = delivers ? [...LANES, "delivering"] : LANES;
+	const shown: Lane = tabs.includes(lane) ? lane : "new";
+	const failed = closed.some((order) => order.status === "delivery_failed");
+	const column = (key: Lane, visible: boolean, wide = false) => {
+		const orders =
+			key === "delivering" ? delivering : laneOrders(state, key, now);
 		return (
 			<section
 				key={key}
-				className={`${visible ? "flex" : "hidden"} min-w-0 flex-col gap-3 md:flex`}
+				className={`${visible ? "flex" : "hidden"} min-w-0 flex-col gap-3 ${wide && orders.length === 0 ? "md:hidden" : "md:flex"}`}
 				data-testid={`lane-${key}`}
 			>
 				<h2 className="hidden text-lg font-extrabold md:block">
@@ -241,7 +300,13 @@ export function QueuePage() {
 				{orders.length === 0 ? (
 					<PlainNote>{t("queue.empty")}</PlainNote>
 				) : (
-					<ul className="flex flex-col gap-3">
+					<ul
+						className={
+							wide
+								? "grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+								: "flex flex-col gap-3"
+						}
+					>
 						{orders.map((order) => (
 							<OrderCard
 								key={order.id}
@@ -303,21 +368,24 @@ export function QueuePage() {
 					<div className="md:hidden">
 						<ChipGroup
 							label={t("queue.lanes")}
-							chips={LANES.map((key) => ({
+							chips={tabs.map((key) => ({
 								key,
 								label: `${t(`queue.lane.${key}`)} · ${laneOrders(state, key, now).length}`,
 							}))}
-							selected={lane}
+							selected={shown}
 							onSelect={(key) => setLane(key as Lane)}
 							testId="lane-tabs"
 						/>
 					</div>
 					<div className="grid gap-4 md:grid-cols-3">
-						{LANES.map((key) => column(key, key === lane))}
+						{LANES.map((key) => column(key, key === shown))}
 					</div>
+					{delivers ? column("delivering", shown === "delivering", true) : null}
 					<details className={`${card} p-4`} data-testid="closed-today">
 						<summary className="min-h-11 cursor-pointer font-bold">
-							{t("queue.closedToday", { count: closed.length })}
+							{t(failed ? "queue.closedTodayWithFailed" : "queue.closedToday", {
+								count: closed.length,
+							})}
 						</summary>
 						<ul className="divide-y divide-line">
 							{closed.map((order) => (

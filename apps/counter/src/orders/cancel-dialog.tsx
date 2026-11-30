@@ -10,9 +10,9 @@ import { LockIcon, TrashIcon } from "../ui/icons";
 import { button, field, PlainNote } from "../ui/kit";
 import {
 	act,
-	CANCEL_REASONS,
 	type CancelReason,
 	cancelReasonCode,
+	cancelReasonsFor,
 	refund,
 	refundable,
 } from "./api";
@@ -129,7 +129,7 @@ export function CancelDialog({
 					<legend className="pb-2 font-extrabold">
 						{t("cancel.reasonLegend")}
 					</legend>
-					{CANCEL_REASONS.map((value) => (
+					{cancelReasonsFor(order).map((value) => (
 						<label
 							key={value}
 							className="flex min-h-12 items-center gap-3 rounded-card-xl px-2 hover:bg-surface-sunken"

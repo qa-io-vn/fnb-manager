@@ -3,15 +3,17 @@ import { useI18n } from "@fnb/zalo-mini/i18n";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { parseAmount } from "../lib/cash";
 import { query, RpcError } from "../lib/rpc";
 import { useMember, useSession } from "../lib/session";
 import { useStore } from "../lib/store";
 import { dayAndClock } from "../lib/time";
 import { rosterNames } from "../orders/api";
-import { PlusIcon } from "../ui/icons";
+import { PlusIcon, ScooterIcon } from "../ui/icons";
 import { button, card, field, Loading, PageTitle, PlainNote } from "../ui/kit";
 import { useToast } from "../ui/toast";
+import { DELIVERY_SETTINGS_PATH } from "./delivery-path";
 import { TakeawaySettingsCard } from "./takeaway-settings-card";
 
 interface Category {
@@ -266,6 +268,25 @@ export function MenuEditorPage() {
 					))}
 				</section>
 				<aside className="flex flex-col gap-4">
+					<section
+						className={`${card} flex flex-col gap-2 p-4`}
+						data-testid="delivery-settings-entry"
+					>
+						<h2 className="flex items-center gap-2 font-extrabold">
+							<ScooterIcon />
+							{t("deliverySettings.title")}
+						</h2>
+						<p className="text-sm text-ink-muted">
+							{t("deliverySettings.entryLead")}
+						</p>
+						<Link
+							to={DELIVERY_SETTINGS_PATH}
+							className={button.secondary}
+							data-testid="delivery-settings-open"
+						>
+							{t("deliverySettings.open")}
+						</Link>
+					</section>
 					<TakeawaySettingsCard />
 					<section className={`${card} flex flex-col gap-2 p-4`}>
 						<h2 className="font-extrabold">{t("menuEdit.addItem")}</h2>

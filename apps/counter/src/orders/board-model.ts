@@ -63,7 +63,19 @@ const ACTIVE: readonly OrderStatus[] = [
 	"preparing",
 	"ready",
 	"serving",
+	"out_for_delivery",
 ];
+
+/** The states in which an order is closed for the day: completed, cancelled, or a delivery that failed. */
+const CLOSED: readonly OrderStatus[] = [
+	"completed",
+	"cancelled",
+	"delivery_failed",
+];
+
+export function isClosed(order: Pick<Order, "status">): boolean {
+	return CLOSED.includes(order.status);
+}
 
 export function isActive(order: Order): boolean {
 	return ACTIVE.includes(order.status);
@@ -185,9 +197,12 @@ export function dismissResynced(state: BoardState): BoardState {
 	return { ...state, resynced: null };
 }
 
-export type Lane = "new" | "making" | "done";
+export type Lane = "new" | "making" | "done" | "delivering";
 
-/** S02's three lanes: Mới (accepted), Đang pha (preparing), Xong (ready or being served). */
+/**
+ * S02's three lanes: Mới (accepted), Đang pha (preparing), Xong (ready or being served; a delivery ready waits there
+ * for "Bắt đầu giao"); and Đang giao (ADR-078): deliveries on their way, until "Đã giao" or "Giao không thành công".
+ */
 export function laneOf(order: Order): Lane | null {
 	switch (order.status) {
 		case "accepted":
@@ -197,9 +212,17 @@ export function laneOf(order: Order): Lane | null {
 		case "ready":
 		case "serving":
 			return "done";
+		case "out_for_delivery":
+			return "delivering";
 		default:
 			return null;
 	}
+}
+
+/** When a delivery should reach the customer, as milliseconds, or null. */
+function etaOf(order: Order): number | null {
+	const at = Date.parse(order.delivery?.eta_at ?? "");
+	return Number.isFinite(at) ? at : null;
 }
 
 /**
@@ -211,17 +234,20 @@ export function laneOrders(
 	lane: Lane,
 	now?: number,
 ): Order[] {
-	return [...state.orders.values()]
-		.filter(
-			(order) =>
-				laneOf(order) === lane &&
-				(now === undefined || !isScheduled(order, now)),
-		)
-		.sort((a, b) =>
-			(b.accepted_at ?? b.placed_at).localeCompare(
-				a.accepted_at ?? a.placed_at,
-			),
+	const orders = [...state.orders.values()].filter(
+		(order) =>
+			laneOf(order) === lane && (now === undefined || !isScheduled(order, now)),
+	);
+	const newest = (a: Order, b: Order) =>
+		(b.accepted_at ?? b.placed_at).localeCompare(a.accepted_at ?? a.placed_at);
+	// Đang giao: the delivery due first on top (the one to look out for), then the newest
+	if (lane === "delivering")
+		return orders.sort(
+			(a, b) =>
+				(etaOf(a) ?? Number.POSITIVE_INFINITY) -
+					(etaOf(b) ?? Number.POSITIVE_INFINITY) || newest(a, b),
 		);
+	return orders.sort(newest);
 }
 
 /** The takeaway orders booked for later whose preparation start is still ahead, the next to start first. */
@@ -231,20 +257,21 @@ export function scheduledOrders(state: BoardState, now: number): Order[] {
 		.sort((a, b) => (startOf(a) ?? 0) - (startOf(b) ?? 0));
 }
 
-/** The business day's completed and cancelled orders, newest first. */
-export function closedOrders(state: BoardState): Order[] {
-	return [...state.orders.values()]
-		.filter(
-			(order) => order.status === "completed" || order.status === "cancelled",
-		)
-		.sort((a, b) =>
-			(b.completed_at ?? b.cancelled_at ?? "").localeCompare(
-				a.completed_at ?? a.cancelled_at ?? "",
-			),
-		);
+/** When a closed order closed: its completion, cancellation or failed delivery. */
+function closedAt(order: Order): string {
+	return (
+		order.completed_at ?? order.cancelled_at ?? order.delivery?.failed_at ?? ""
+	);
 }
 
-/** The next step of an order at the counter, or null. */
+/** The business day's completed, cancelled and failed-delivery orders, newest first. */
+export function closedOrders(state: BoardState): Order[] {
+	return [...state.orders.values()]
+		.filter(isClosed)
+		.sort((a, b) => closedAt(b).localeCompare(closedAt(a)));
+}
+
+/** The next step of an order at the counter, or null (a delivery's steps after ready are deliveryStep's). */
 export type NextAction = "start" | "done" | "complete";
 
 export function nextAction(order: Order): NextAction | null {
@@ -255,10 +282,29 @@ export function nextAction(order: Order): NextAction | null {
 			return "done";
 		case "ready":
 		case "serving":
-			return "complete";
+			// a delivery is completed by "Đã giao" (counter_delivery_act), never by "Hoàn thành"
+			return order.type === "delivery" ? null : "complete";
 		default:
 			return null;
 	}
+}
+
+/**
+ * A delivery's next step (counter_delivery_act, ADR-078): "Bắt đầu giao" when it is ready, "Đã giao" while it is on
+ * its way; null for another order type or state. "Giao không thành công" is deliveryFailable's.
+ */
+export type DeliveryStep = "out_for_delivery" | "delivered";
+
+export function deliveryStep(order: Order): DeliveryStep | null {
+	if (order.type !== "delivery") return null;
+	if (order.status === "ready") return "out_for_delivery";
+	if (order.status === "out_for_delivery") return "delivered";
+	return null;
+}
+
+/** Whether a delivery may be reported as failed now: only while it is on its way (the server decides the money). */
+export function deliveryFailable(order: Order): boolean {
+	return order.type === "delivery" && order.status === "out_for_delivery";
 }
 
 /** Whether staff may cancel an order now (the lifecycle: only before preparing). */
@@ -266,13 +312,9 @@ export function cancellable(order: Order): boolean {
 	return order.status === "awaiting_payment" || order.status === "accepted";
 }
 
-/** Whether the counter may take the payment of an order now. */
+/** Whether the counter may take the payment of an order now (a failed delivery takes none: delivery_failed). */
 export function payable(order: Order): boolean {
-	return (
-		order.payment_status === "unpaid" &&
-		order.status !== "cancelled" &&
-		order.status !== "completed"
-	);
+	return order.payment_status === "unpaid" && !isClosed(order);
 }
 
 /** The minutes an order has waited since it entered the queue (a booking: since its preparation start). */
