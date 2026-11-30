@@ -7,19 +7,19 @@ import {
 	NIGHTLY_LOGIN_RETRY,
 	retryableLoginFailure,
 } from "../../src/auth.js";
+import { createTransport, type FetchLike } from "../../src/http.js";
 import {
 	createIposClient,
 	createIposConnector,
 	IposAuthError,
 	IposHttpError,
+	type IposLogger,
 	IposNetworkError,
 	IposSchemaError,
-	type IposLogger,
 	LOGIN_PATH,
 	LOGIN_RETRY_MAX_WAIT_MS,
 	LOGIN_RETRY_MAX_WAITS,
 } from "../../src/index.js";
-import { createTransport, type FetchLike } from "../../src/http.js";
 import {
 	envelope,
 	errorEnvelope,

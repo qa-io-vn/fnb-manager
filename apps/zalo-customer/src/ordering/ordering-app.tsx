@@ -3,8 +3,8 @@ import { type ReactNode, useEffect } from "react";
 import { CustomerDataProvider, useCustomerData } from "../data/customer-data";
 import { OfflineNotice } from "../data/offline";
 import { StoreLinkProvider } from "../data/store-link";
-import { AccountIcon, HomeIcon } from "../icons";
 import { storeByCode } from "../home/model";
+import { AccountIcon, HomeIcon } from "../icons";
 import { lazyScreen } from "../lazy";
 import {
 	CARD_PATH,
