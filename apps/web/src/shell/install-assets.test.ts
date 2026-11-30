@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { colors } from "@fnb/design-tokens";
 import { describe, expect, it } from "vitest";
@@ -91,5 +91,36 @@ describe("install assets", () => {
 			expect(indexHtml).toContain(`href="${path}"`);
 			expect(existsSync(join(appRoot, "public", path))).toBe(true);
 		}
+	});
+});
+
+// Test design (ISTQB): the Zalo Platform proves the site's ownership by fetching one HTML file under the site's root
+// (https://<pages host>/<repository>/zalo_verifier<token>.html), which the Zalo App's Web login settings need before
+// they accept the counter's callback address. Checked: the file is public, carries the token Zalo issued in its file
+// name and in its one meta tag, and holds nothing else that could run (no script, no link, no form, no external URL).
+describe("the Zalo site verification file", () => {
+	// the token Zalo issued is the file's name, so the test reads it from there and the source never repeats it
+	const files = readdirSync(join(appRoot, "public")).filter((name) =>
+		/^zalo_verifier[A-Za-z0-9_-]+\.html$/.test(name),
+	);
+
+	it("is served from the site root as one file whose one meta tag carries the token of its name", () => {
+		expect(files).toHaveLength(1);
+		const name = files[0] as string;
+		const issued = name.slice("zalo_verifier".length, -".html".length);
+		expect(issued.length).toBeGreaterThanOrEqual(20);
+		const metas = readText(`public/${name}`).match(/<meta\b[^>]*>/g) ?? [];
+		expect(metas).toEqual([
+			`<meta property="zalo-platform-site-verification" content="${issued}" />`,
+		]);
+	});
+
+	it("holds no script, link, form, frame or address that a visitor's browser would follow", () => {
+		const html = readText(`public/${files[0]}`).toLowerCase();
+		for (const tag of ["<script", "<link", "<form", "<iframe", "<a ", "<img"]) {
+			expect(html).not.toContain(tag);
+		}
+		expect(html).not.toMatch(/https?:\/\//);
+		expect(html).not.toMatch(/\bon[a-z]+\s*=/);
 	});
 });
