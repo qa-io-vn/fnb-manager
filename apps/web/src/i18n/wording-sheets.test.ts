@@ -64,7 +64,7 @@ function sheetText(sheet: string): string {
 function rowsOf(sheet: string): Map<string, SheetRow> {
 	const rows = new Map<string, SheetRow>();
 	const text = sheetText(sheet);
-	for (const line of text.split("\n")) {
+	for (const line of text.split(/\r?\n/)) {
 		const match = ROW.exec(line);
 		if (match === null) continue;
 		const [, key, vi, en, placeholders] = match;
