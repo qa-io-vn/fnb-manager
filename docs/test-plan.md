@@ -1032,7 +1032,7 @@ After a push, CI on GitHub must be green. A red job is a blocker.
 
 ### 7.1 `ci.yml`
 
-CI runs on every push to `main` and every pull request with `permissions: contents: read`. Runs of the same ref share a concurrency group, and a newer run cancels an older one.
+CI runs with `permissions: contents: read` on every push to `main`, every pull request and when started by hand (Actions → CI → Run workflow). Since 2026-12-01 (the owner's daily-testing rhythm, [section 13.5](#135-daily-testing-and-the-morning-report)) a push to `main` runs only the quick gates, the `secrets` and `code` jobs; `database`, `e2e`, `mini-apps` and `customer-mini-app-e2e` run on a pull request or by hand, and every night in the Regression pack ([section 2.13](#213-regression)). Runs of the same ref share a concurrency group, and a newer run cancels an older one.
 
 | Job | Steps | Fails when | What a failure means |
 |---|---|---|---|
@@ -2652,7 +2652,10 @@ A difference between a document and the code, or a missing check in a file anoth
 
 - **Each step:** the verdict, a [status.md](status.md) update and a short plain-language note to the owner ([plan.md, section 9](plan.md#9-reporting)).
 - **Each phase end:** the roadmap status, the requirement statuses, sections 8 and 9 of this plan.
-- **Each push:** CI.
+- **Each change:** the quick checks of [section 13.5](#135-daily-testing-and-the-morning-report) (typecheck, lint, the build; the unit tests of the package touched when they take seconds).
+- **Each push:** CI's quick gates (secrets, lint, typecheck, unit tests, builds).
+- **Each night:** the full Regression pack, every suite of every level ([section 2.13](#213-regression)).
+- **Each morning:** the daily report ([section 13.5](#135-daily-testing-and-the-morning-report)).
 - **Before go-live:** the final integration pass on a freshly reset stack.
 - **After go-live:** daily (Hôm nay, red runs), weekly (`fnb doctor`, `fnb status`, `fnb notify status`, the backup, the scheduled-workflows check), monthly (OC-01, database size, Zalo Bot message count), quarterly (the restore drill), as [operations.md, section 5](operations.md#5-maintenance-calendar) lists.
 
@@ -2671,3 +2674,24 @@ A difference between a document and the code, or a missing check in a file anoth
 - A requirement whose test is written: change its coverage in section 9 and take it out of section 9.5 or 9.6.
 - A new phase build spec: refine its rows in section 10 from the spec's verification checklist (the phase 10 and phase 11 specs dated 2026-11-12 await review).
 - Requirement IDs are never reused or renumbered ([requirements.md](requirements.md)).
+
+### 13.5 Daily testing and the morning report
+
+The owner's rhythm since 2026-12-01: tests are still designed and written with every feature (ISTQB techniques and security cases, [section 2.14](#214-istqb-alignment)), but the slow suites run once a day instead of on every change, so work moves fast and the results are read once, together.
+
+| When | What runs | Where |
+|---|---|---|
+| Each change, before a commit | Typecheck and lint of what changed (Biome on the committed LF content), the build when a build file changed, the unit tests of the package touched when they take seconds | The developer's PC or the agent's worktree |
+| Each push to `main` | CI's quick gates: `secrets` and `code` (lint, typecheck, every unit suite, builds, doc links, Deno) | GitHub, `ci.yml` |
+| Each night (02:40 Vietnam time) | The whole Regression pack: every unit, integration, pgTAP and browser suite, including the counter's (`e2e-counter`) | GitHub, `regression.yml` on a fresh stack |
+| Before a release or on a pull request | The full CI by hand (Actions → CI → Run workflow) or the pack locally (`pnpm test:regression`) | GitHub or the PC |
+
+**Reading the report.** `node scripts/test-report.mjs` prints the latest night in detail (counts, each failed step with its note, the skipped steps), the last 7 nights in one line each (`--days 14` for more) and the latest CI on `main`. It reads GitHub only, never changes anything, and takes the token from `GITHUB_TOKEN` or the git credential helper without printing it. It exits 1 when the latest night failed, when no night completed in the last 36 hours, or when the latest CI on `main` failed. The run page of each night shows the same summary, failures first, and the `regression-report` artifact (kept 14 days) holds `report.json` and every step's log.
+
+**When it is read.** At the start of each working day (the first session of the day reads it before new work), before a release, after a large merge, and whenever the owner asks for the test report.
+
+**Triage.**
+1. A real failure (the code or a test is wrong): fixed first, before new work, the same day; the fix names the night it failed.
+2. A flake (fails once, passes when the step runs alone, nothing related changed): rerun that step alone, record it in the step's note or the known-issues list of section 12; a test that flakes twice in a week is fixed, not retried.
+3. An environment failure (a runner image, a missing browser, a service outage): fixed in the workflow, not in the product code.
+4. Stale (no night in 36 hours; GitHub's scheduler skips nights on this repository, as the cron probes record): start Regression by hand (Actions → Regression → Run workflow) and read the report when it ends.

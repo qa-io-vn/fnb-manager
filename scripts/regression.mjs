@@ -718,6 +718,25 @@ function regressionSteps() {
 			),
 		},
 		{
+			// CI never ran the counter's browser checks: they need a stack with the counter's fixtures, so until
+			// 2026-12-01 they ran only on a developer's PC. The nightly pack's fresh stack is that stack.
+			id: "e2e-counter",
+			title:
+				"Counter Playwright on the local stack (tablets, phones, WebKit, Pages)",
+			level: "e2e",
+			gate: all(gates.database, gates.stack),
+			timeout: 60 * MINUTE,
+			...pnpm(
+				"--filter",
+				"@fnb/counter",
+				"exec",
+				"node",
+				"scripts/with-local-stack.mjs",
+				"playwright",
+				"test",
+			),
+		},
+		{
 			id: "it-sync",
 			title: "Integration: sync repository on Postgres",
 			level: "integration",
@@ -1116,6 +1135,44 @@ function table(rows) {
 	].join("\n");
 }
 
+/** The run page's summary in Markdown: the counts, then the failed steps, then every step (docs/test-plan.md). */
+function stepSummary(report) {
+	const cell = (value) =>
+		String(value ?? "")
+			.replaceAll("|", "\\|")
+			.replaceAll("\n", " ")
+			.slice(0, 300);
+	const rows = (steps) =>
+		steps.map(
+			(row) =>
+				`| ${cell(row.id)} | ${row.result} | ${row.result === "skip" ? "–" : formatDuration(row.durationMs)} | ${cell(row.note)} |`,
+		);
+	const failed = report.steps.filter((row) => row.result === "fail");
+	const head = "| step | result | duration | note |\n| --- | --- | --- | --- |";
+	return [
+		`## ${report.pack} pack: ${failed.length === 0 ? "all steps passed" : `${failed.length} step(s) FAILED`}`,
+		"",
+		`${report.counts.pass} passed, ${report.counts.fail} failed, ${report.counts.skip} skipped in ${formatDuration(report.durationMs)} on commit ${report.commit ?? "unknown"} (${report.finishedAt}).`,
+		"",
+		...(failed.length > 0
+			? [
+					"### Failed",
+					"",
+					head,
+					...rows(failed),
+					"",
+					"Each step's log is in the regression-report artifact.",
+					"",
+				]
+			: []),
+		"### Every step",
+		"",
+		head,
+		...rows(report.steps),
+		"",
+	].join("\n");
+}
+
 function gitHead() {
 	const result = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
 		cwd: ROOT,
@@ -1229,6 +1286,12 @@ async function main() {
 	};
 	const reportFile = join(reportDir, "report.json");
 	writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`);
+	// The daily report (docs/test-plan.md "Daily testing"): on GitHub the run page shows the summary, failures first.
+	if (process.env.GITHUB_STEP_SUMMARY) {
+		writeFileSync(process.env.GITHUB_STEP_SUMMARY, stepSummary(report), {
+			flag: "a",
+		});
+	}
 
 	process.stdout.write(
 		`\n${pack} pack summary (${formatDuration(report.durationMs)})\n\n${table(results)}\n\n`,

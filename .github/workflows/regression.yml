@@ -30,7 +30,8 @@ jobs:
   pack:
     name: Regression pack
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    # 210 since 2026-12-01: the pack took 70 to 85 minutes and now also runs the counter's browser checks (e2e-counter)
+    timeout-minutes: 210
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
       PARITY_POSTGRES: "1"
