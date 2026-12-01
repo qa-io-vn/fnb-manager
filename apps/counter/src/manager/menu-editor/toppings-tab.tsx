@@ -323,16 +323,15 @@ function ToppingBlock({
 										className="flex min-h-12 min-w-0 flex-1 flex-col items-start justify-center rounded-control text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 										onClick={() => setSheet({ topping: option })}
 										disabled={!canEdit}
-										aria-label={t("menuEdit.toppings.editNamed", {
-											name: option.name,
-										})}
 										data-testid="menu-topping-open"
 									>
+										{/* named by what it shows (WCAG 2.5.3, label in name), then what a tap does; the spaces between the
+										lines are not drawn in a flex column but are read */}
 										<span
 											className={`font-bold leading-snug ${option.active ? "" : "text-ink-muted"}`}
 										>
 											{option.name}
-										</span>
+										</span>{" "}
 										<span className="text-sm text-ink-muted">
 											<span className="font-bold text-ink tabular-nums">
 												{Number.isSafeInteger(price)
@@ -345,12 +344,15 @@ function ToppingBlock({
 													<span lang="en">{option.name_en}</span>
 												</>
 											)}
-										</span>
+										</span>{" "}
 										{rowProblem === null ? null : (
 											<span className="text-sm font-bold text-negative">
 												{rowProblem}
 											</span>
-										)}
+										)}{" "}
+										<span className="sr-only">
+											· {t("menuEdit.toppings.editHint")}
+										</span>
 									</button>
 									<Toggle
 										label={t("menuEdit.list.onSaleOf", { name: option.name })}

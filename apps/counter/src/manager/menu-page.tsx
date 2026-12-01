@@ -134,7 +134,7 @@ export function MenuEditorPage() {
 	useEffect(() => setNotice(null), [place.tab, place.item]);
 	// a new place starts at its top: the page on a phone (the list and an item are pages there), the editor beside the
 	// list on a tablet (the list keeps its place)
-	const pane = useRef<HTMLDivElement>(null);
+	const pane = useRef<HTMLElement>(null);
 	const pageKey = wide ? place.tab : `${place.tab}/${place.item ?? ""}`;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the place
 	useEffect(() => {
@@ -452,9 +452,13 @@ export function MenuEditorPage() {
 								reorder={reorder}
 								say={say}
 							/>
-							<div
+							<section
 								ref={pane}
-								className="relative flex min-w-0 flex-col gap-4 lg:sticky lg:top-0 lg:-mx-2 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:px-2 lg:pt-1 lg:pb-4"
+								// the pane scrolls on its own: read-only (every field disabled) it has nothing to focus, so it takes the
+								// focus itself and the arrows scroll it (WCAG 2.1.1)
+								aria-label={t("menuEdit.pane")}
+								tabIndex={canEdit ? undefined : 0}
+								className="relative flex min-w-0 flex-col gap-4 rounded-card-xl focus-visible:outline-2 focus-visible:outline-focus lg:sticky lg:top-0 lg:-mx-2 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:px-2 lg:pt-1 lg:pb-4"
 							>
 								{editor ?? (
 									<div
@@ -467,7 +471,7 @@ export function MenuEditorPage() {
 										</p>
 									</div>
 								)}
-							</div>
+							</section>
 						</div>
 					) : (
 						<MenuList

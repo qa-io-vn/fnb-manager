@@ -480,7 +480,6 @@ export function ItemEditor({
 											className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-control text-left focus-visible:outline-2 focus-visible:outline-focus"
 											aria-expanded={open}
 											aria-controls={id(`size-${index}-names`)}
-											aria-label={t("menuEdit.sizes.rename", { size: name })}
 											onClick={() =>
 												setNamed(
 													new Set(
@@ -491,16 +490,24 @@ export function ItemEditor({
 												)
 											}
 										>
-											<span className="font-bold leading-tight">{name}</span>
-											{size.label.trim() === "" ? null : (
-												<span className="text-sm text-ink-muted" lang="en">
-													{size.label_en.trim() === ""
-														? t("menuEdit.sizes.noEnglish")
-														: t("menuEdit.sizes.english", {
-																label: size.label_en.trim(),
-															})}
+											{/* named by what it shows (WCAG 2.5.3, label in name), then what a tap does; the spaces between
+											the lines are not drawn in a flex column but are read */}
+											<span className="font-bold leading-tight">{name}</span>{" "}
+											{size.label.trim() ===
+											"" ? null : size.label_en.trim() === "" ? (
+												<span className="text-sm text-ink-muted">
+													{t("menuEdit.sizes.noEnglish")}
 												</span>
-											)}
+											) : (
+												<span className="text-sm text-ink-muted" lang="en">
+													{t("menuEdit.sizes.english", {
+														label: size.label_en.trim(),
+													})}
+												</span>
+											)}{" "}
+											<span className="sr-only">
+												· {t("menuEdit.sizes.renameHint")}
+											</span>
 										</button>
 										<label
 											className="sr-only"

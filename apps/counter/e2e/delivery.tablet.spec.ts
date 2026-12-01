@@ -237,6 +237,11 @@ test("a manager sets the zones from Thực đơn và giá: bounds refused under 
 	await signIn(page, seeded.people.manager);
 	await nav(page, "manager").click();
 	await page.getByTestId("manager-menu").click();
+	// the menu editor (ADR-080) has the delivery and takeaway settings on its tab "Giao hàng, mang đi"
+	await page
+		.getByTestId("menu-tabs")
+		.getByRole("button", { name: "Giao hàng, mang đi" })
+		.click();
 	const entry = page.getByTestId("delivery-settings-entry");
 	await expect(entry.getByRole("heading", { name: "Giao hàng" })).toBeVisible();
 	await entry.getByRole("link", { name: "Cài đặt giao hàng" }).click();

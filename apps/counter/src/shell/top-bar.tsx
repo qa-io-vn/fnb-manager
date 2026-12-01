@@ -106,16 +106,13 @@ function AccountMenu({
 	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
 	const initial = [...member.display_name.trim()][0]?.toUpperCase() ?? "?";
-	// below the sm breakpoint only the initial shows (and it is hidden from assistive technology), so the button carries
-	// its name itself: the person and their role, the same words the wider screens show beside the initial
+	// below the sm breakpoint only the initial shows, so the button carries its name in words of its own: the person and
+	// their role, the same words the wider screens show beside the initial. The name is text inside the button, not an
+	// aria-label: a label would have to hold every word the eye sees, the initial included (WCAG 2.5.3, label in name)
 	return (
 		<div className="relative">
 			<button
 				type="button"
-				aria-label={t("account.menu", {
-					name: member.display_name,
-					role: t(`role.${member.role}`),
-				})}
 				aria-expanded={open}
 				aria-haspopup="menu"
 				onClick={() => setOpen((value) => !value)}
@@ -128,11 +125,20 @@ function AccountMenu({
 				>
 					{initial}
 				</span>
-				<span className="hidden text-left text-sm leading-tight font-bold sm:block">
-					{member.display_name}
+				<span
+					aria-hidden="true"
+					className="hidden text-left text-sm leading-tight font-bold sm:block"
+				>
+					{member.display_name}{" "}
 					<span className="block font-semibold text-ink-muted">
 						{t(`role.${member.role}`)}
 					</span>
+				</span>
+				<span className="sr-only">
+					{t("account.menu", {
+						name: member.display_name,
+						role: t(`role.${member.role}`),
+					})}
 				</span>
 			</button>
 			{open ? (

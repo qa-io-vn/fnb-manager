@@ -465,6 +465,11 @@ test("a manager sets delivery on the phone: the switch, the warning, a free zone
 	await signIn(page, seeded.people.manager);
 	await nav(page, "manager").click();
 	await page.getByTestId("manager-menu").click();
+	// the menu editor (ADR-080) has the delivery and takeaway settings on its tab "Giao hàng, mang đi"
+	await page
+		.getByTestId("menu-tabs")
+		.getByRole("button", { name: "Giao hàng, mang đi" })
+		.click();
 	await page.getByTestId("delivery-settings-open").click();
 	const settings = page.getByTestId("delivery-settings");
 	await expect(
