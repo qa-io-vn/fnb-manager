@@ -53,7 +53,8 @@ export function LanguageCard() {
 		<Card labelledBy={titleId} testId="settings-language">
 			<h2 id={titleId} className="text-lg font-semibold text-ink">
 				{t("settings.languageTitle")}
-				<span aria-hidden="true"> · </span>
+				{/* a space a screen reader keeps: the name reads "Ngôn ngữ Language", not as one word */}{" "}
+				<span aria-hidden="true">· </span>
 				<span lang={other}>{t("settings.languageTitleOther")}</span>
 			</h2>
 			<fieldset
@@ -75,23 +76,35 @@ export function LanguageCard() {
 							: option === "en"
 								? t("settings.languageEnglishNote")
 								: null;
+					const selected = choice.choice === option;
+					// the whole row is the radio's target (at least 44 px, as every radio card of the app): the input
+					// covers it unseen and the circle is drawn, its ring and dot in the accent when chosen
 					return (
 						<label
 							key={option}
-							className="flex min-h-14 cursor-pointer items-center gap-3 rounded-card-xl px-1 py-1"
+							className="relative flex min-h-14 cursor-pointer items-center gap-3 rounded-card-xl px-1 py-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
 							lang={optionLang(option, language)}
 							data-testid="language-option"
 							data-language={option}
+							data-selected={selected}
 						>
 							<input
 								type="radio"
 								name={name}
 								value={option}
-								checked={choice.choice === option}
+								checked={selected}
 								onChange={() => select(option)}
-								className="size-6 shrink-0 accent-accent"
+								className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-card-xl opacity-0"
 								data-testid={`language-${option}`}
 							/>
+							<span
+								aria-hidden="true"
+								className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 ${selected ? "border-accent" : "border-line-strong"}`}
+							>
+								{selected ? (
+									<span className="size-3 rounded-full bg-accent" />
+								) : null}
+							</span>
 							<span className="flex min-w-0 flex-col">
 								<span className="text-[15px] font-bold text-ink">{label}</span>
 								{note === null ? null : (

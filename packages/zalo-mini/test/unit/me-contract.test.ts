@@ -117,6 +117,8 @@ describe("favourites", () => {
 				{
 					itemId: ITEM,
 					name: "<i>Cà phê</i>",
+					// an answer from before ADR-080 has no English name: the customer reading English sees the Vietnamese one
+					nameEn: null,
 					photoPath: null,
 					shown: true,
 					addedAt: AT,
@@ -126,6 +128,23 @@ describe("favourites", () => {
 			max: FAVOURITES_MAX,
 		});
 		expect(readFavourites({ items: [], count: 0, max: 50 }).items).toEqual([]);
+	});
+
+	it("reads an item's English name (ADR-080) as text, and refuses one that is not text", () => {
+		expect(
+			readFavourites({
+				items: [{ ...item, name_en: "<i>Coffee</i>" }],
+				count: 1,
+				max: 50,
+			}).items[0]?.nameEn,
+		).toBe("<i>Coffee</i>");
+		expect(() =>
+			readFavourites({
+				items: [{ ...item, name_en: 7 }],
+				count: 1,
+				max: 50,
+			}),
+		).toThrow(/English name/);
 	});
 
 	it.each([

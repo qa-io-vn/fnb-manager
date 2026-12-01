@@ -1,8 +1,14 @@
 import type { ReactNode } from "react";
+import type { Language } from "../../i18n/translate";
 
 export interface OptionPill<T extends string> {
 	readonly value: T;
 	readonly label: string;
+	/**
+	 * The label's language when it differs from the screen's (a Vietnamese topping name shown in an English screen for
+	 * want of an English one, ADR-080), so a screen reader reads it in its own language; left out, the screen's.
+	 */
+	readonly lang?: Language | undefined;
 	/** A change of price or another small note inside the pill, written by the caller (a PriceText). */
 	readonly note?: ReactNode;
 }
@@ -89,7 +95,7 @@ export function OptionPills<T extends string>(props: OptionPillsProps<T>) {
 									<path d="M5 12.5l4.5 4.5L19 7.5" />
 								</svg>
 							) : null}
-							<span>{option.label}</span>
+							<span lang={option.lang}>{option.label}</span>
 							{option.note === undefined ? null : (
 								<span className="text-[13px] font-semibold">{option.note}</span>
 							)}
