@@ -4,15 +4,17 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// The names the apps show, checked against the private list of terms that must never be shown (the owner's rule: the
-// brand's earlier names, the old store and item names). The public-safety scan keeps those terms out of the tracked
-// files; this check keeps them out of the data the apps show, which no file scan sees: a brand row inserted once with
+// The names the apps show, checked against the private list of retired names, which must never be shown (the owner's
+// rule: the brand's earlier names and old store names). It is not the forbidden-terms list: that one keeps every real
+// name out of the tracked files, the brand's current name too, which the apps must show. This check keeps the retired
+// names out of the data the apps show, which no file scan sees: a brand row inserted once with
 // the brand's first name and never renamed is shown in the web's tenant picker, Cảnh báo's link notice, the counter's
 // top bar and the Zalo apps (the third review of 2026-12-01, #3). It reads, in a read-only transaction, every tenant's
 // name (the web's fallback when no brand can be read), every brand's display name and every store's shown name
 // (app.store_name: the owner's display name, else the iPOS name), and reports each that holds a line of
-// docs/private/forbidden-terms.txt as a whole word, ignoring case after NFC, the rule of check-public-safe.mjs. A finding
-// names the row by its kind, its tenant's slug and its brand key or store code, never the name or the term.
+// docs/private/retired-names.txt (lines starting with # are notes) as a whole word, ignoring case after NFC, the rule of
+// check-public-safe.mjs. A finding names the row by its kind, its tenant's slug and its brand key or store code, never
+// the name or the retired name.
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const clientAnchor = join(repoRoot, "packages", "sync", "package.json");
@@ -33,9 +35,10 @@ const usage = `Usage: node scripts/check-shown-names.mjs
 
 Reads every tenant's name, every brand's display name and every store's shown
 name (app.store_name) in a read-only transaction and reports each that holds a
-line of docs/private/forbidden-terms.txt (whole word, ignoring case after NFC).
-A finding names the row by kind, tenant slug and brand key or store code, never
-the name or the term. Without the private list there is nothing to check.
+line of docs/private/retired-names.txt, the names that must never be shown again
+(whole word, ignoring case after NFC; lines starting with # are notes). A
+finding names the row by kind, tenant slug and brand key or store code, never
+the name. Without the private list there is nothing to check.
 
   DATABASE_URL set      read through the postgres client of the workspace; a
                         host that is not local gets TLS, and a URL that allows
@@ -46,8 +49,8 @@ the name or the term. Without the private list there is nothing to check.
 Run it from the repository root. Pass the database URL in DATABASE_URL, never
 as an argument.
 
-Exit codes: 0 no name shows a term, 1 a name shows one, 2 usage or connection
-error.`;
+Exit codes: 0 no name shows a retired name, 1 a name shows one, 2 usage or
+connection error.`;
 
 /** One row per name shown: its kind, its tenant's slug, its key (the tenant's slug, a brand key, a store code). */
 export const SHOWN_NAMES_QUERY = `
@@ -67,12 +70,15 @@ from (
 
 class SetupError extends Error {}
 
-/** The lines of the private list (two characters or longer) as whole-word patterns, ignoring case after NFC. */
-export function forbiddenPatterns(listText) {
+/**
+ * The lines of the private list (two characters or longer, not a # note) as whole-word patterns, ignoring case after
+ * NFC.
+ */
+export function retiredNamePatterns(listText) {
 	return listText
 		.split("\n")
 		.map((line) => line.trim().normalize("NFC"))
-		.filter((line) => line.length >= 2)
+		.filter((line) => line.length >= 2 && !line.startsWith("#"))
 		.map(
 			(term) =>
 				new RegExp(
@@ -82,23 +88,23 @@ export function forbiddenPatterns(listText) {
 		);
 }
 
-export function holdsForbiddenTerm(text, patterns) {
+export function holdsRetiredName(text, patterns) {
 	const normalized = text.normalize("NFC");
 	return patterns.some((pattern) => pattern.test(normalized));
 }
 
 /**
- * The rows whose shown name holds a forbidden term, each as "<kind> <tenant>/<key>"; a label that holds a term itself
- * is withheld and the row named by its place in the answer.
+ * The rows whose shown name holds a retired name, each as "<kind> <tenant>/<key>"; a label that holds one itself is
+ * withheld and the row named by its place in the answer.
  */
 export function shownNameFindings(rows, patterns) {
 	const findings = [];
 	rows.forEach((row, index) => {
 		if (typeof row.name !== "string") return;
-		if (!holdsForbiddenTerm(row.name, patterns)) return;
+		if (!holdsRetiredName(row.name, patterns)) return;
 		const label = `${row.tenant}/${row.key}`;
 		findings.push(
-			holdsForbiddenTerm(label, patterns)
+			holdsRetiredName(label, patterns)
 				? `${row.kind} (row ${index + 1}, label withheld)`
 				: `${row.kind} ${label}`,
 		);
@@ -222,14 +228,14 @@ async function main(argv) {
 		console.error(usage);
 		return 2;
 	}
-	const listFile = join(process.cwd(), "docs/private/forbidden-terms.txt");
+	const listFile = join(process.cwd(), "docs/private/retired-names.txt");
 	if (!existsSync(listFile)) {
 		console.log(
-			"check-shown-names: no docs/private/forbidden-terms.txt, nothing to check",
+			"check-shown-names: no docs/private/retired-names.txt, nothing to check",
 		);
 		return 0;
 	}
-	const patterns = forbiddenPatterns(readFileSync(listFile, "utf8"));
+	const patterns = retiredNamePatterns(readFileSync(listFile, "utf8"));
 	let rows;
 	try {
 		const url = process.env.DATABASE_URL;
@@ -246,15 +252,15 @@ async function main(argv) {
 	const findings = shownNameFindings(rows, patterns);
 	if (findings.length === 0) {
 		console.log(
-			`check-shown-names: ${rows.length} names checked, none shows a forbidden term`,
+			`check-shown-names: ${rows.length} names checked, none shows a retired name`,
 		);
 		return 0;
 	}
 	for (const finding of findings) {
-		console.log(`check-shown-names: ${finding} shows a forbidden term`);
+		console.log(`check-shown-names: ${finding} shows a retired name`);
 	}
 	console.log(
-		`check-shown-names: ${findings.length} of ${rows.length} names show a forbidden term; the owner renames them (a brand: Cài đặt → Thương hiệu, owner_set_brand_name; a store: Cài đặt → Cửa hàng → Tên hiển thị, owner_set_store_name)`,
+		`check-shown-names: ${findings.length} of ${rows.length} names show a retired name; the owner renames them (a brand: Cài đặt → Thương hiệu, owner_set_brand_name; a store: Cài đặt → Cửa hàng → Tên hiển thị, owner_set_store_name)`,
 	);
 	return 1;
 }

@@ -1,41 +1,47 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-	forbiddenPatterns,
-	holdsForbiddenTerm,
+	holdsRetiredName,
+	retiredNamePatterns,
 	SHOWN_NAMES_QUERY,
 	shownNameFindings,
 } from "./check-shown-names.mjs";
 
 // scripts:check-shown-names (the third review of 2026-12-01, #3): the check that no name the apps show (a tenant's
-// name, a brand's display name, a store's shown name) holds a line of the private forbidden-terms list.
-// Techniques: equivalence partitions of a name (a term as a whole word in any case, in NFD, inside a longer word, no
-// term); a decision table of the kind of row (tenant, brand, store) × a name with or without a term; error guessing of
-// a finding that would print the name, the term or a label holding the term; the query reading each shown name by
-// the database's own rule (app.store_name); and the check without the private list, which has nothing to check.
+// name, a brand's display name, a store's shown name) holds a line of the private retired-names list.
+// Techniques: equivalence partitions of a name (a retired name as a whole word in any case, in NFD, inside a longer
+// word, none; a # note line); a decision table of the kind of row (tenant, brand, store) × a name with or without a
+// retired name; error guessing of a finding that would print the name, the retired name or a label holding it; the
+// query reading each shown name by the database's own rule (app.store_name); the check without the private list, which
+// has nothing to check; and the regression of 2026-12-01: the forbidden-terms list (every real name, the brand's
+// current one too) is never read, so the brand's current name is not a finding.
 
 const SCRIPT = fileURLToPath(
 	new URL("./check-shown-names.mjs", import.meta.url),
 );
 const TERM = "Qzxwvu Ployk";
-const PATTERNS = forbiddenPatterns(`${TERM}\nx\n\n  Brrnq  \n`);
+const PATTERNS = retiredNamePatterns(
+	`# earlier names of brand-1\n${TERM}\nx\n\n  Brrnq  \n# Tên mới\n`,
+);
 
-test("a listed term is matched as a whole word, ignoring case and Unicode form; a one-character line is ignored", () => {
+test("a listed name is matched as a whole word, ignoring case and Unicode form; a one-character line and a # note are ignored", () => {
 	assert.equal(PATTERNS.length, 2);
-	assert.equal(holdsForbiddenTerm("Quán QZXWVU ployk mới", PATTERNS), true);
+	assert.equal(holdsRetiredName("Quán QZXWVU ployk mới", PATTERNS), true);
 	assert.equal(
-		holdsForbiddenTerm("qzxwvu ployk".normalize("NFD"), PATTERNS),
+		holdsRetiredName("qzxwvu ployk".normalize("NFD"), PATTERNS),
 		true,
 	);
-	assert.equal(holdsForbiddenTerm("brrnq", PATTERNS), true);
-	assert.equal(holdsForbiddenTerm("qzxwvu ploykish", PATTERNS), false);
-	assert.equal(holdsForbiddenTerm("aqzxwvu ployk", PATTERNS), false);
-	assert.equal(holdsForbiddenTerm("x y z", PATTERNS), false);
+	assert.equal(holdsRetiredName("brrnq", PATTERNS), true);
+	assert.equal(holdsRetiredName("qzxwvu ploykish", PATTERNS), false);
+	assert.equal(holdsRetiredName("aqzxwvu ployk", PATTERNS), false);
+	assert.equal(holdsRetiredName("x y z", PATTERNS), false);
+	assert.equal(holdsRetiredName("Tên mới", PATTERNS), false);
+	assert.equal(holdsRetiredName("# earlier names of brand-1", PATTERNS), false);
 });
 
 test("a brand, a store or a tenant whose shown name holds a term is reported by kind and label, never by name or term", () => {
@@ -97,6 +103,29 @@ test("the query reads every tenant's name, every brand's display name and every 
 		/app\.store_name\(s\)\s+from public\.stores s/,
 	);
 	assert.doesNotMatch(SHOWN_NAMES_QUERY, /\b(insert|update|delete)\b/i);
+});
+
+test("the forbidden-terms list alone is never read: the brand's current name is not a finding, and no database is read", () => {
+	const root = mkdtempSync(join(tmpdir(), "shown-names-"));
+	try {
+		mkdirSync(join(root, "docs", "private"), { recursive: true });
+		writeFileSync(
+			join(root, "docs", "private", "forbidden-terms.txt"),
+			"Tên mới\nQzxwvu Ployk\n",
+		);
+		const run = spawnSync(process.execPath, [SCRIPT], {
+			cwd: root,
+			encoding: "utf8",
+			env: { ...process.env, DATABASE_URL: "postgres://example.com:1/none" },
+		});
+		assert.equal(run.status, 0);
+		assert.match(
+			run.stdout,
+			/no docs\/private\/retired-names\.txt, nothing to check/,
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 test("without the private list there is nothing to check, and no database is read", () => {
