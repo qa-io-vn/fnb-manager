@@ -217,3 +217,45 @@ export const StarIcon = (p: P) => (
 		<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z" />
 	</Icon>
 );
+/** the handle of a row that can be dragged (Thực đơn và giá, ADR-080) */
+export const GripIcon = (p: P) => (
+	<Icon {...p}>
+		<circle cx="9" cy="6" r="1.2" fill="currentColor" />
+		<circle cx="15" cy="6" r="1.2" fill="currentColor" />
+		<circle cx="9" cy="12" r="1.2" fill="currentColor" />
+		<circle cx="15" cy="12" r="1.2" fill="currentColor" />
+		<circle cx="9" cy="18" r="1.2" fill="currentColor" />
+		<circle cx="15" cy="18" r="1.2" fill="currentColor" />
+	</Icon>
+);
+export const ImageIcon = (p: P) => (
+	<Icon {...p}>
+		<rect x="3.5" y="5" width="17" height="14" rx="2" />
+		<circle cx="9" cy="10" r="1.8" />
+		<path d="M4 17l5-4.5 4 3.5 3-2.5 4.5 4" />
+	</Icon>
+);
+/** an English text that is missing */
+export const GlobeIcon = (p: P) => (
+	<Icon {...p}>
+		<circle cx="12" cy="12" r="8.5" />
+		<path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.5 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.5-3.5-8.5s1-5.9 3.5-8.5z" />
+	</Icon>
+);
+export const UpIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M6 14l6-6 6 6" />
+	</Icon>
+);
+export const DownIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M6 10l6 6 6-6" />
+	</Icon>
+);
+/** hidden from the customer app */
+export const EyeOffIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M4 4l16 16M10 6.3A9 9 0 0 1 12 6c5 0 8.5 4.5 9 6-.3.9-1.3 2.4-2.8 3.7M6.5 7.6C4.6 8.9 3.4 10.8 3 12c.5 1.5 4 6 9 6 1.5 0 2.9-.4 4.1-1" />
+		<path d="M10 10.2a2.5 2.5 0 0 0 3.6 3.5" />
+	</Icon>
+);
