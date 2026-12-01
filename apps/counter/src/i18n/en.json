@@ -532,6 +532,8 @@
 	"menuEdit.log": "Price log",
 	"menuEdit.noChanges": "No price changes yet.",
 	"menuEdit.someone": "A manager",
+	"menuEdit.conflict": "The menu was just changed on another device. It has been reloaded; make your change again if needed.",
+	"menuEdit.refused": "This change could not be saved. The menu has been reloaded.",
 	"shift.reasonTitle": "Report the difference",
 	"shift.required": "Required",
 	"shift.reasonLead": "The drawer differs from the expected cash. Choose a reason and explain; the manager reads it with the numbers when confirming.",

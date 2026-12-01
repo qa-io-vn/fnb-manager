@@ -5,10 +5,21 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { parseAmount } from "../lib/cash";
-import { query, RpcError } from "../lib/rpc";
+import { RpcError } from "../lib/rpc";
 import { useMember, useSession } from "../lib/session";
 import { useStore } from "../lib/store";
 import { dayAndClock } from "../lib/time";
+import {
+	type EditorItem,
+	type EditorSize,
+	itemRequest,
+	managerMenu,
+	menuPriceLog,
+	newGroupRequest,
+	newItemRequest,
+	saveMenuGroup,
+	saveMenuItem,
+} from "../menu/menu-editor-api";
 import { rosterNames } from "../orders/api";
 import { PlusIcon, ScooterIcon } from "../ui/icons";
 import { button, card, field, Loading, PageTitle, PlainNote } from "../ui/kit";
@@ -16,96 +27,32 @@ import { useToast } from "../ui/toast";
 import { DELIVERY_SETTINGS_PATH } from "./delivery-path";
 import { TakeawaySettingsCard } from "./takeaway-settings-card";
 
-interface Category {
-	readonly id: string;
-	readonly name: string;
-	readonly sort_order: number;
-	readonly visible: boolean;
-}
-interface Item {
-	readonly id: string;
-	readonly category_id: string;
-	readonly name: string;
-	readonly visible: boolean;
-	readonly sort_order: number;
-}
-interface Size {
-	readonly id: string;
-	readonly item_id: string;
-	readonly label: string | null;
-	readonly price: number | string;
-	readonly is_default: boolean;
-	readonly active: boolean;
-	readonly sort_order: number;
-}
-interface PriceChange {
-	readonly id: number;
-	readonly subject_name: string;
-	readonly old_price: number | string | null;
-	readonly new_price: number | string;
-	readonly changed_by: string | null;
-	readonly changed_at: string;
-}
-
-async function loadMenu(
-	client: SupabaseClient,
-	tenantId: string,
-	storeId: string,
-) {
-	const brands = await query<{ id: string; store_ids: string[] | null }[]>(
-		client.from("brands").select("id, store_ids").eq("tenant_id", tenantId),
-	);
-	const brand = brands.find(
-		(candidate) =>
-			candidate.store_ids === null || candidate.store_ids.includes(storeId),
-	);
-	if (brand === undefined) return null;
-	const [categories, items, sizes, changes, names] = await Promise.all([
-		query<Category[]>(
-			client
-				.from("menu_categories")
-				.select("id, name, sort_order, visible")
-				.eq("brand_id", brand.id)
-				.order("sort_order"),
-		),
-		query<Item[]>(
-			client
-				.from("menu_items")
-				.select("id, category_id, name, visible, sort_order")
-				.eq("brand_id", brand.id)
-				.eq("restricted", false)
-				.order("sort_order"),
-		),
-		query<Size[]>(
-			client
-				.from("menu_item_sizes")
-				.select("id, item_id, label, price, is_default, active, sort_order")
-				.eq("brand_id", brand.id)
-				.order("sort_order"),
-		),
-		query<PriceChange[]>(
-			client
-				.from("menu_price_changes")
-				.select(
-					"id, subject_name, old_price, new_price, changed_by, changed_at",
-				)
-				.eq("brand_id", brand.id)
-				.order("changed_at", { ascending: false })
-				.limit(30),
-		),
+/**
+ * The editor's read (manager_menu) and the price log (manager_menu_price_log); null for a store of no brand. Since
+ * ADR-080 the menu is written only through the editor functions, one call per save with the version read.
+ */
+async function loadMenu(client: SupabaseClient, storeId: string) {
+	const [menu, log, names] = await Promise.all([
+		managerMenu(client, storeId),
+		menuPriceLog(client, storeId, null, 30),
 		rosterNames(client),
 	]);
-	return { brandId: brand.id, categories, items, sizes, changes, names };
+	if (menu.brand_id === null) return null;
+	return {
+		brandId: menu.brand_id,
+		canEdit: menu.can_edit,
+		groups: menu.groups,
+		items: menu.items.filter((item) => !item.restricted),
+		changes: log.entries,
+		names,
+	};
 }
 
-/** RLS refuses a writer whose scope does not hold every store of the brand: say so in words. */
+/** A refusal in words: the brand rule (42501), a value the server does not take (22023), else a failure. */
 function writeError(error: unknown, t: (key: string) => string): string {
-	if (
-		error instanceof RpcError &&
-		(error.code === "42501" || /row-level security/i.test(error.message))
-	)
+	if (error instanceof RpcError && error.code === "42501")
 		return t("menuEdit.scope");
-	if (error instanceof RpcError && error.code === "23514")
+	if (error instanceof RpcError && error.code === "22023")
 		return t("menuEdit.invalid");
 	return t("common.failed");
 }
@@ -114,8 +61,8 @@ function PriceField({
 	size,
 	onSave,
 }: {
-	readonly size: Size;
-	readonly onSave: (size: Size, price: number) => Promise<void>;
+	readonly size: EditorSize;
+	readonly onSave: (size: EditorSize, price: number) => Promise<void>;
 }) {
 	const { t } = useI18n();
 	const [text, setText] = useState(String(Math.round(Number(size.price))));
@@ -150,8 +97,9 @@ function PriceField({
 }
 
 /**
- * Quản lý → Thực đơn và giá: categories, items, sizes and prices, written under RLS; every price change is in the log;
- * beside them the store's takeaway booking settings (C17).
+ * Quản lý → Thực đơn và giá: groups, items, sizes and prices, each save one call of the editor functions (ADR-080);
+ * every price change is in the log; beside them the store's takeaway booking settings (C17). The editor of Design 2
+ * (screens 16 to 26) replaces this page on the same functions.
  */
 export function MenuEditorPage() {
 	const { t } = useI18n();
@@ -164,21 +112,25 @@ export function MenuEditorPage() {
 	const [message, setMessage] = useState<string | null>(null);
 	const menu = useQuery({
 		queryKey: ["menu-editor", store.id],
-		queryFn: () => loadMenu(client, member.tenant_id, store.id),
+		queryFn: () => loadMenu(client, store.id),
 	});
-	const run = async (work: () => PromiseLike<unknown>, done: string) => {
+	const run = async (
+		work: () => Promise<{
+			readonly state: string;
+			readonly refusal: string | null;
+		}>,
+		done: string,
+		after?: () => void,
+	) => {
 		setMessage(null);
 		try {
-			const rows = await query<unknown>(
-				work() as PromiseLike<{
-					data: unknown;
-					error: { code?: string; message: string } | null;
-				}>,
-			);
-			// RLS lets an update that is not allowed touch no row, without an error: a write that changed nothing is refused
-			if (Array.isArray(rows) && rows.length === 0)
-				throw new RpcError("42501", "no row written");
-			show(done);
+			const answer = await work();
+			if (answer.state === "conflict") setMessage(t("menuEdit.conflict"));
+			else if (answer.state === "refused") setMessage(t("menuEdit.refused"));
+			else {
+				after?.();
+				show(done);
+			}
 			await menu.refetch();
 		} catch (error) {
 			setMessage(writeError(error, t));
@@ -188,6 +140,8 @@ export function MenuEditorPage() {
 	if (menu.data === null) return <PlainNote>{t("menuEdit.noBrand")}</PlainNote>;
 	const data = menu.data;
 	const price = parseAmount(newItem.price);
+	const saveItem = (item: EditorItem, change: Partial<EditorItem>) =>
+		saveMenuItem(client, itemRequest({ ...item, ...change }), item.version);
 	return (
 		<div className="mx-auto flex max-w-5xl flex-col gap-4">
 			<PageTitle>{t("menuEdit.title")}</PageTitle>
@@ -198,7 +152,7 @@ export function MenuEditorPage() {
 			)}
 			<div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 				<section className="flex flex-col gap-4">
-					{data.categories.map((category) => (
+					{data.groups.map((category) => (
 						<section key={category.id} className={`${card} p-4`}>
 							<h2 className="pb-2 text-lg font-extrabold">{category.name}</h2>
 							<ul className="divide-y divide-line">
@@ -223,11 +177,9 @@ export function MenuEditorPage() {
 														onChange={(event) =>
 															void run(
 																() =>
-																	client
-																		.from("menu_items")
-																		.update({ visible: event.target.checked })
-																		.eq("id", item.id)
-																		.select("id"),
+																	saveItem(item, {
+																		visible: event.target.checked,
+																	}),
 																t("menuEdit.saved"),
 															)
 														}
@@ -237,10 +189,8 @@ export function MenuEditorPage() {
 												</label>
 											</div>
 											<div className="flex flex-wrap gap-3">
-												{data.sizes
-													.filter(
-														(size) => size.item_id === item.id && size.active,
-													)
+												{item.sizes
+													.filter((size) => size.active)
 													.map((size) => (
 														<PriceField
 															key={`${size.id}-${size.price}`}
@@ -248,11 +198,13 @@ export function MenuEditorPage() {
 															onSave={(target, value) =>
 																run(
 																	() =>
-																		client
-																			.from("menu_item_sizes")
-																			.update({ price: value })
-																			.eq("id", target.id)
-																			.select("id"),
+																		saveItem(item, {
+																			sizes: item.sizes.map((entry) =>
+																				entry.id === target.id
+																					? { ...entry, price: value }
+																					: entry,
+																			),
+																		}),
 																	t("menuEdit.priceSaved", {
 																		amount: formatVnd(value),
 																	}),
@@ -311,7 +263,7 @@ export function MenuEditorPage() {
 							data-testid="new-item-category"
 						>
 							<option value="">{t("menuEdit.category")}</option>
-							{data.categories.map((category) => (
+							{data.groups.map((category) => (
 								<option key={category.id} value={category.id}>
 									{category.name}
 								</option>
@@ -338,33 +290,29 @@ export function MenuEditorPage() {
 								price < 1
 							}
 							data-testid="new-item-save"
-							onClick={() => {
-								const id = crypto.randomUUID();
-								void run(async () => {
-									const created = await client.from("menu_items").insert({
-										id,
-										tenant_id: member.tenant_id,
-										brand_id: data.brandId,
-										category_id: newItem.category,
-										name: newItem.name.trim(),
-									});
-									if (created.error !== null) return created;
-									const sized = await client.from("menu_item_sizes").insert({
-										tenant_id: member.tenant_id,
-										brand_id: data.brandId,
-										item_id: id,
-										price,
-										is_default: true,
-									});
-									if (sized.error === null)
+							onClick={() =>
+								price !== null &&
+								void run(
+									() =>
+										saveMenuItem(
+											client,
+											newItemRequest(
+												data.brandId,
+												newItem.category,
+												newItem.name,
+												price,
+											),
+											0,
+										),
+									t("menuEdit.added"),
+									() =>
 										setNewItem({
 											name: "",
 											category: newItem.category,
 											price: "",
-										});
-									return sized;
-								}, t("menuEdit.added"));
-							}}
+										}),
+								)
+							}
 						>
 							<PlusIcon />
 							{t("menuEdit.addItem")}
@@ -385,16 +333,16 @@ export function MenuEditorPage() {
 							className={button.secondary}
 							disabled={newCategory.trim() === ""}
 							onClick={() =>
-								void run(async () => {
-									const answer = await client.from("menu_categories").insert({
-										tenant_id: member.tenant_id,
-										brand_id: data.brandId,
-										name: newCategory.trim(),
-										sort_order: data.categories.length + 1,
-									});
-									if (answer.error === null) setNewCategory("");
-									return answer;
-								}, t("menuEdit.added"))
+								void run(
+									() =>
+										saveMenuGroup(
+											client,
+											newGroupRequest(data.brandId, newCategory),
+											0,
+										),
+									t("menuEdit.added"),
+									() => setNewCategory(""),
+								)
 							}
 						>
 							{t("menuEdit.addCategory")}
@@ -414,13 +362,14 @@ export function MenuEditorPage() {
 										{dayAndClock(change.changed_at)} · {change.subject_name} ·{" "}
 										{change.old_price === null
 											? ""
-											: `${formatVnd(Math.round(Number(change.old_price)))} → `}
-										{formatVnd(Math.round(Number(change.new_price)))} ·{" "}
+											: `${formatVnd(change.old_price)} → `}
+										{formatVnd(change.new_price)} ·{" "}
 										{change.changed_by === null
 											? t("audit.staff")
 											: change.changed_by === userId
 												? member.display_name
 												: (data.names.get(change.changed_by) ??
+													change.changed_by_name ??
 													t("menuEdit.someone"))}
 									</li>
 								))}

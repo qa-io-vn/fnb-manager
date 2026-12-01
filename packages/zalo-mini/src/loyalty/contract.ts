@@ -1,3 +1,7 @@
+import {
+	type CustomerLanguage,
+	readCustomerLanguage,
+} from "../ordering/language-contract";
 import type { LegalDocument } from "../session/types";
 import {
 	NOTICE_VERSION_PATTERN,
@@ -381,6 +385,8 @@ export interface Wallet {
 	readonly points: PointsBalance;
 	readonly tier: TierStatus | null;
 	readonly marketingConsent: boolean;
+	/** the language the member chose in Tôi → Cài đặt (ADR-080): follow_zalo until they choose */
+	readonly language: CustomerLanguage;
 	readonly history: readonly LedgerEntry[];
 	readonly claims: readonly ClaimRecord[];
 	readonly claimsToday: number;
@@ -1083,6 +1089,7 @@ export function readWallet(value: unknown): Wallet {
 		points: readPoints(row.points),
 		tier: readTierStatus(row.tier),
 		marketingConsent: flag(row.marketing_consent, "marketing consent"),
+		language: readCustomerLanguage(row.language),
 		history: list(row.history, "history").map(readLedgerEntry),
 		claims: list(row.claims ?? [], "claims").map(readClaimRecord),
 		claimsToday: count(row.claims_today, "claims today"),

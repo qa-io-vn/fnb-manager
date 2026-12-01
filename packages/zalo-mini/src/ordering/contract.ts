@@ -30,6 +30,7 @@ import type {
 	RequestInvoiceAnswer,
 	SavedCompany,
 } from "./invoice-contract";
+import type { CustomerLanguage, SetLanguageAnswer } from "./language-contract";
 import type {
 	Favourites,
 	FeedbackInput,
@@ -237,10 +238,16 @@ export interface OrderingState {
 	readonly closureEndsOn: string | null;
 }
 
+// The English fields of ADR-080 are optional in the types (an answer from before them, and fixtures written before them,
+// have none); the readers always fill them, null when the menu has no English text. Show them with pickText and
+// pickOptionalText (language-contract.ts), which fall back to Vietnamese field by field.
+
 export interface MenuSize {
 	readonly id: string;
 	/** null for an item sold in one size */
 	readonly label: string | null;
+	/** the size's English label ("Hot" for "Nóng"), null when none */
+	readonly labelEn?: string | null;
 	readonly price: number;
 	readonly isDefault: boolean;
 }
@@ -249,7 +256,9 @@ export interface MenuItem {
 	readonly id: string;
 	readonly categoryId: string;
 	readonly name: string;
+	readonly nameEn?: string | null;
 	readonly description: string | null;
+	readonly descriptionEn?: string | null;
 	readonly photoPath: string | null;
 	readonly labels: readonly string[];
 	readonly orderTypes: readonly OrderType[];
@@ -261,12 +270,20 @@ export interface MenuItem {
 export interface MenuCategory {
 	readonly id: string;
 	readonly name: string;
+	readonly nameEn?: string | null;
+	/** "Dòng phụ": the line in small capitals under the group's name */
+	readonly subtitleVi?: string | null;
+	readonly subtitleEn?: string | null;
+	/** "Câu chào": the line at the end of the group, as on the printed menu */
+	readonly taglineVi?: string | null;
+	readonly taglineEn?: string | null;
 	readonly items: readonly MenuItem[];
 }
 
 export interface MenuOption {
 	readonly id: string;
 	readonly name: string;
+	readonly nameEn?: string | null;
 	readonly priceDelta: number;
 	readonly isDefault: boolean;
 }
@@ -274,6 +291,7 @@ export interface MenuOption {
 export interface OptionGroup {
 	readonly id: string;
 	readonly name: string;
+	readonly nameEn?: string | null;
 	readonly minSelect: number;
 	readonly maxSelect: number;
 	readonly options: readonly MenuOption[];
@@ -355,17 +373,26 @@ export type CallAnswer =
 export interface ChosenOption {
 	readonly groupId: string;
 	readonly group: string;
+	/** the group's English name when the order was placed (ADR-080), null when none */
+	readonly groupEn?: string | null;
 	readonly optionId: string;
 	readonly name: string;
+	readonly nameEn?: string | null;
 	readonly price: number;
 }
 
+/**
+ * A line priced or sold: the Vietnamese names staff read, and the English ones snapshotted at placement for the
+ * customer's own view (lineItemName and lineSizeLabel fall back to Vietnamese for an older order).
+ */
 export interface PricedLine {
 	readonly lineNo: number;
 	readonly itemId: string | null;
 	readonly sizeId: string | null;
 	readonly itemName: string;
+	readonly itemNameEn?: string | null;
 	readonly sizeLabel: string | null;
+	readonly sizeLabelEn?: string | null;
 	readonly quantity: number;
 	readonly unitPrice: number;
 	readonly options: readonly ChosenOption[];
@@ -379,6 +406,13 @@ export interface CartCheck {
 	readonly state: "ok" | "refused";
 	readonly refusal: string | null;
 	readonly unavailableItems: readonly string[];
+	/**
+	 * Of the unavailable ones, those gone from the app's menu (ADR-080): archived ("Xóa món"), hidden from the app, or a
+	 * size that no longer exists (named by the size's id): the app says the item was removed, not that it sold out.
+	 */
+	readonly removedItems?: readonly string[];
+	/** with option_invalid: the toppings of the basket that no longer exist */
+	readonly removedOptions?: readonly string[];
 	readonly badLines: readonly number[];
 	readonly lines: readonly PricedLine[];
 	readonly subtotal: number | null;
@@ -575,8 +609,12 @@ export interface PlaceAnswer {
 	readonly ordering: OrderingState | null;
 	readonly retryAt: string | null;
 	readonly unavailableItems: readonly string[];
+	/** item_unavailable: of those, the ones gone from the app's menu (archived, hidden, a size removed; ADR-080) */
+	readonly removedItems?: readonly string[];
 	/** option_invalid: the line numbers (from 1) whose options the server refused */
 	readonly badLines: readonly number[];
+	/** option_invalid: the toppings asked for that no longer exist (ADR-080) */
+	readonly removedOptions?: readonly string[];
 	/** price_changed and amount_over_limit: the total the server would charge */
 	readonly total: number | null;
 	readonly discountAmount: number | null;
@@ -727,6 +765,8 @@ export interface OrderingClient {
 	sendFeedback(input: FeedbackInput): Promise<SendFeedbackAnswer>;
 	/** C18: the customer's own feedback with the store's answers, and how many more may be sent now */
 	myFeedback(): Promise<MyFeedback>;
+	/** Tôi → Cài đặt → "Ngôn ngữ" (ADR-080): keeps the customer's language on their login */
+	setLanguage(language: CustomerLanguage): Promise<SetLanguageAnswer>;
 }
 
 type Row = Readonly<Record<string, unknown>>;
@@ -869,6 +909,7 @@ function readSize(value: unknown): MenuSize {
 	return {
 		id: id(row.id, "size id"),
 		label: optionalText(row.label, "size label"),
+		labelEn: optionalText(row.label_en, "size English label"),
 		price: amount(row.price, "size price"),
 		isDefault: row.is_default === true,
 	};
@@ -882,7 +923,9 @@ function readItem(value: unknown, categoryId: string): MenuItem {
 		id: id(row.id, "item id"),
 		categoryId,
 		name: text(row.name, "item name"),
+		nameEn: optionalText(row.name_en, "item English name"),
 		description: optionalText(row.description, "item description"),
+		descriptionEn: optionalText(row.description_en, "item English description"),
 		photoPath: optionalText(row.photo_path, "item photo"),
 		labels: optionalList(row.labels, "item labels").filter(
 			(label): label is string => typeof label === "string",
@@ -900,6 +943,11 @@ function readCategory(value: unknown): MenuCategory {
 	return {
 		id: categoryId,
 		name: text(row.name, "category name"),
+		nameEn: optionalText(row.name_en, "category English name"),
+		subtitleVi: optionalText(row.subtitle_vi, "category subtitle"),
+		subtitleEn: optionalText(row.subtitle_en, "category English subtitle"),
+		taglineVi: optionalText(row.tagline_vi, "category tagline"),
+		taglineEn: optionalText(row.tagline_en, "category English tagline"),
 		items: list(row.items, "category items").map((item) =>
 			readItem(item, categoryId),
 		),
@@ -911,6 +959,7 @@ function readOption(value: unknown): MenuOption {
 	return {
 		id: id(row.id, "option id"),
 		name: text(row.name, "option name"),
+		nameEn: optionalText(row.name_en, "option English name"),
 		priceDelta: amount(row.price_delta, "option price"),
 		isDefault: row.is_default === true,
 	};
@@ -924,6 +973,7 @@ function readOptionGroup(value: unknown): OptionGroup {
 	return {
 		id: id(row.id, "option group id"),
 		name: text(row.name, "option group name"),
+		nameEn: optionalText(row.name_en, "option group English name"),
 		minSelect,
 		maxSelect,
 		options: list(row.options, "options").map(readOption),
@@ -1059,8 +1109,10 @@ function readChosenOption(value: unknown): ChosenOption {
 	return {
 		groupId: id(row.group_id, "chosen option group"),
 		group: text(row.group, "chosen option group name"),
+		groupEn: optionalText(row.group_en, "chosen option group English name"),
 		optionId: id(row.option_id, "chosen option id"),
 		name: text(row.name, "chosen option name"),
+		nameEn: optionalText(row.name_en, "chosen option English name"),
 		price: amount(row.price, "chosen option price"),
 	};
 }
@@ -1072,7 +1124,9 @@ export function readPricedLine(value: unknown): PricedLine {
 		itemId: optionalId(row.item_id, "line item"),
 		sizeId: optionalId(row.size_id, "line size"),
 		itemName: text(row.item_name, "line item name"),
+		itemNameEn: optionalText(row.item_name_en, "line item English name"),
 		sizeLabel: optionalText(row.size_label, "line size label"),
+		sizeLabelEn: optionalText(row.size_label_en, "line size English label"),
 		quantity: amount(row.quantity, "line quantity"),
 		unitPrice: amount(row.unit_price, "line unit price"),
 		options: optionalList(row.options, "line options").map(readChosenOption),
@@ -1112,6 +1166,8 @@ export function readCartCheck(value: unknown): CartCheck {
 		state: oneOf(["ok", "refused"] as const, row.state, "cart check state"),
 		refusal: optionalCode(row.refusal, "cart check refusal"),
 		unavailableItems: ids(row.unavailable_items, "unavailable items"),
+		removedItems: ids(row.removed_items, "removed items"),
+		removedOptions: ids(row.removed_options, "removed options"),
 		badLines: badLinesOf(row.bad_lines),
 		lines: optionalList(row.lines, "lines").map(readPricedLine),
 		subtotal: optionalAmount(row.subtotal, "subtotal"),
@@ -1296,7 +1352,9 @@ export function readPlaceAnswer(value: unknown): PlaceAnswer {
 				: readOrderingState(row.ordering),
 		retryAt: optionalInstant(row.retry_at, "retry_at"),
 		unavailableItems: ids(row.unavailable_items, "unavailable items"),
+		removedItems: ids(row.removed_items, "removed items"),
 		badLines,
+		removedOptions: ids(row.removed_options, "removed options"),
 		total: optionalAmount(row.total, "total"),
 		discountAmount: optionalAmount(row.discount_amount, "discount"),
 		maxOrderAmount: optionalAmount(row.max_order_amount, "max order amount"),

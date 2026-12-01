@@ -532,6 +532,8 @@
 	"menuEdit.log": "Nhật ký đổi giá",
 	"menuEdit.noChanges": "Chưa có lần đổi giá nào.",
 	"menuEdit.someone": "Quản lý",
+	"menuEdit.conflict": "Thực đơn vừa được sửa ở máy khác. Đã tải lại, hãy sửa lại nếu cần.",
+	"menuEdit.refused": "Không lưu được thay đổi này. Đã tải lại thực đơn.",
 	"shift.reasonTitle": "Báo lệch",
 	"shift.required": "Bắt buộc",
 	"shift.reasonLead": "Két lệch với số dự kiến. Chọn lý do và ghi rõ; quản lý đọc lý do cùng số tiền khi xác nhận.",

@@ -54,6 +54,11 @@ import {
 	savedCompanyArgs,
 } from "./invoice-contract";
 import {
+	LANGUAGE_FUNCTIONS,
+	readSetLanguageAnswer,
+	setLanguageArgs,
+} from "./language-contract";
+import {
 	ME_FUNCTIONS,
 	readFavourites,
 	readMyFeedback,
@@ -222,6 +227,14 @@ export function createRestOrderingClient(rest: RestClient): OrderingClient {
 		},
 		async myFeedback() {
 			return readMyFeedback(await rest.rpc(ME_FUNCTIONS.myFeedback));
+		},
+		async setLanguage(language) {
+			return readSetLanguageAnswer(
+				await rest.rpc(
+					LANGUAGE_FUNCTIONS.setLanguage,
+					setLanguageArgs(language),
+				),
+			);
 		},
 		async startMarketing(policyVersion, shownAt) {
 			return readStartMarketingAnswer(

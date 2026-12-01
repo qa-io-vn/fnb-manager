@@ -985,6 +985,41 @@ insert into matrix (fn, label, statement, expect) values
   $$select public.manager_answer_feedback('{feedback_a1}', 'Cảm ơn bạn', 1) ->> 'state'$$,
   '{"*": "DENY", "owner": "^ok:answered$", "owner_a1": "^ok:answered$", "manager": "^ok:answered$", "manager_a1": "^ok:answered$"}');
 
+-- The menu editor and the bilingual menu (ADR-080): owners and managers with every store of the brand read and write
+-- the brand's menu (a store-limited owner or manager reads it with can_edit false and writes nothing); staff, viewers,
+-- other tenants, customers and the service role are refused; the signed-in customer sets their own language.
+insert into matrix (fn, label, statement, expect) values
+('manager_menu', 'manager_menu at A1',
+  $$select public.manager_menu('{store_a1}') ->> 'can_edit'$$,
+  '{"*": "DENY", "owner": "^ok:true$", "owner_a1": "^ok:false$", "manager": "^ok:true$", "manager_a1": "^ok:false$"}'),
+('manager_menu', 'manager_menu at A2',
+  $$select public.manager_menu('{store_a2}') ->> 'can_edit'$$,
+  '{"*": "DENY", "owner": "^ok:true$", "manager": "^ok:true$"}'),
+('manager_menu_price_log', 'manager_menu_price_log at A1',
+  $$select jsonb_array_length(public.manager_menu_price_log('{store_a1}') -> 'entries')$$,
+  '{"*": "DENY", "owner": "^ok:0$", "owner_a1": "^ok:0$", "manager": "^ok:0$", "manager_a1": "^ok:0$"}'),
+('manager_save_menu_item', 'manager_save_menu_item of brand A',
+  $$select public.manager_save_menu_item(jsonb_build_object('id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012111', 'brand_id', '{brand_a}', 'category_id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012112', 'name', 'Món mẫu', 'name_en', null, 'description', null, 'description_en', null, 'labels', '[]'::jsonb, 'photo_path', null, 'visible', true, 'in_app', true, 'counts_for_stamps', true, 'order_types', '["table"]'::jsonb, 'sizes', jsonb_build_array(jsonb_build_object('id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012113', 'label', null, 'label_en', null, 'price', 30000, 'is_default', true)), 'option_group_ids', '[]'::jsonb), 0) ->> 'refusal'$$,
+  '{"*": "DENY", "owner": "^ok:group_unknown$", "manager": "^ok:group_unknown$"}'),
+('manager_save_menu_item', 'manager_save_menu_item of brand B',
+  $$select public.manager_save_menu_item(jsonb_build_object('id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012111', 'brand_id', '{brand_b}', 'category_id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012112', 'name', 'Món mẫu', 'name_en', null, 'description', null, 'description_en', null, 'labels', '[]'::jsonb, 'photo_path', null, 'visible', true, 'in_app', true, 'counts_for_stamps', true, 'order_types', '["table"]'::jsonb, 'sizes', jsonb_build_array(jsonb_build_object('id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012113', 'label', null, 'label_en', null, 'price', 30000, 'is_default', true)), 'option_group_ids', '[]'::jsonb), 0) ->> 'refusal'$$,
+  '{"*": "DENY", "owner_b": "^ok:group_unknown$"}'),
+('manager_save_menu_group', 'manager_save_menu_group of brand A',
+  $$select public.manager_save_menu_group(jsonb_build_object('id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012114', 'brand_id', '{brand_a}', 'name', 'Nhóm mẫu', 'name_en', null, 'subtitle_vi', null, 'subtitle_en', null, 'tagline_vi', null, 'tagline_en', null, 'in_app', true, 'visible', true), 0) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:saved$", "manager": "^ok:saved$"}'),
+('manager_reorder_menu', 'manager_reorder_menu of brand A''s groups',
+  $$select public.manager_reorder_menu('{brand_a}', 'groups', null, array['aaaaaaaa-aaaa-4aaa-8aaa-000000012114']::uuid[], array['aaaaaaaa-aaaa-4aaa-8aaa-000000012114']::uuid[]) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:conflict$", "manager": "^ok:conflict$"}'),
+('manager_archive_menu_item', 'manager_archive_menu_item of an unknown item',
+  $$select public.manager_archive_menu_item('aaaaaaaa-aaaa-4aaa-8aaa-000000012111', 1)::text$$,
+  '{"*": "DENY"}'),
+('manager_save_toppings', 'manager_save_toppings of brand A',
+  $$select public.manager_save_toppings(jsonb_build_object('id', 'aaaaaaaa-aaaa-4aaa-8aaa-000000012115', 'brand_id', '{brand_a}', 'name', 'Topping', 'name_en', 'Add-ons', 'min_select', 0, 'max_select', 2, 'options', '[]'::jsonb, 'item_ids', '[]'::jsonb), 0) ->> 'state'$$,
+  '{"*": "DENY", "owner": "^ok:saved$", "manager": "^ok:saved$"}'),
+('customer_set_language', 'customer_set_language to English',
+  $$select public.customer_set_language('en') ->> 'language'$$,
+  '{"*": "DENY", "customer": "^ok:en$", "visitor": "^ok:en$", "customer_b": "^ok:en$"}');
+
 insert into ph select 'customer_2_u', customer_2_u::text from fx;
 
 create temp table cells as
