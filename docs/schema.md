@@ -506,6 +506,46 @@ A unique index on (`store_id`, `kind`) where `resolved_at` is null keeps one ope
 | `longest_sync_gap_minutes(p_store_id, p_from, p_to)` | integer | The longest stretch of opening time from `p_from` (or `sync_resumed_at`, when later) to `p_to` without a successful sync; null for a store that is not watched or was never synced by `p_to`. The nightly run checks the last business day with it |
 | `stale_analytics_dates(p_store_id, p_from, p_to)` | table (`business_date`) | The store's dates in the range whose `sync_checks` row was written after the start of every finished `analytics_refreshes` row covering them; the incremental run refreshes them again |
 
+### GitHub dispatcher (migration `github_dispatcher`, 2026-12-01, ADR-082)
+
+The nightly Sync and Regression pack are started from the database: `pg_cron` calls GitHub's workflow-dispatch API through `pg_net` with a token kept in Vault as `github_dispatch_token`. The migration schedules nothing; `app.enable_github_dispatch` does. Both tables have row-level security on and no policy, and they, their sequence and every function below are revoked from `public`, `anon`, `authenticated` and `service_role`; the four functions that touch Vault, `pg_net` or `pg_cron` are `security definer`, owned by `postgres`, with an empty `search_path`. The token is never stored in either table.
+
+`app.github_dispatch_settings` has exactly one row:
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `singleton` | boolean | no | Primary key, always true |
+| `enabled` | boolean | no | Default false; true only with a repository |
+| `repository` | text | yes | `<owner>/<repository>`, checked by `github_repository_valid` |
+| `request_timeout_ms` | integer | no | `pg_net` timeout of each call, default 15000, between 1000 and 60000 |
+| `updated_at` | timestamptz | no | Last change |
+
+`app.github_dispatches` keeps one row per attempt, 90 days:
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `id` | bigint | no | Primary key, identity |
+| `job` | text | no | `regression` or `sync` |
+| `workflow` | text | no | `regression.yml` or `sync.yml` |
+| `requested_at` | timestamptz | no | When the dispatch was asked |
+| `request_id` | bigint | yes | The `pg_net` request; null exactly when nothing was sent (`not_configured`, `already_dispatched`, `error`) |
+| `outcome` | text | no | `not_configured` (off, no token, or a token that is not a bearer token), `already_dispatched` (the job was sent this night), `error` (`pg_net` refused the call), `pending` (sent, not checked yet), `ok` (2xx), `token_refused` (401, 403), `not_found` (404), `rejected` (422), `http_error` (any other status), `failed` (no HTTP answer), `timed_out`, `not_sent` (unsent after 10 minutes, removed from `pg_net`'s queue), `no_answer` |
+| `http_status` | integer | yes | GitHub's status, 100 to 599 |
+| `detail` | text | yes | Why, in at most 200 characters: the reason nothing was sent, GitHub's `message` or `pg_net`'s error, control characters flattened; `withheld: the answer quoted the token` if it ever does |
+| `checked_at` | timestamptz | yes | When the outcome was settled; null exactly while `pending` |
+
+Indexes: (`job`, `requested_at desc`) and `id` where `outcome = 'pending'`.
+
+| Function | Returns | Purpose |
+| --- | --- | --- |
+| `enable_github_dispatch(p_repository)` | jsonb | Stores the repository (22023 unless `github_repository_valid`), turns the dispatcher on and schedules the `pg_cron` jobs `github-dispatch-regression` (`40 19 * * *`, 02:40 in Vietnam), `github-dispatch-sync` (`23 20 * * *`, 03:23) and `github-dispatch-check` (`*/10 19-21 * * *`); answers the jobs and `token_stored`, never the token; running it again updates them |
+| `disable_github_dispatch()` | void | Turns it off, unschedules the three jobs and settles what it can; the token stays in Vault |
+| `dispatch_github_workflow(p_job)` | jsonb | The job body: 22023 for a job not in `github_dispatch_jobs`; settles earlier attempts; records `not_configured` while off or without a usable token and `already_dispatched` when the job is `pending`, `ok`, `timed_out` or `no_answer` this night; otherwise posts `{"ref": "main", "inputs": …}` to `https://api.github.com/repos/<repository>/actions/workflows/<file>/dispatches` with the token as a bearer and records `pending`; answers `id`, `job`, `outcome`, `request_id` |
+| `check_github_dispatches(p_at default now())` | integer | Settles each `pending` attempt from `net._http_response`, or after 10 minutes without an answer as `not_sent` (deleting its queue row) or `no_answer`; deletes attempts older than 90 days; returns how many it settled |
+| `github_dispatch_jobs()` | table (`job`, `workflow`, `inputs`, `cron_job`, `schedule`) | `immutable`; the allow-list: `regression` (`regression.yml`, `{"pack": "regression"}`) and `sync` (`sync.yml`, `{"kind": "nightly"}`) |
+| `github_repository_valid(p_repository)` | boolean | `immutable`; an owner of 1 to 39 letters, digits and inner hyphens, `/`, a repository of 1 to 100 letters, digits, dots, underscores and hyphens, neither `.` nor holding `..` |
+| `github_dispatch_night(p_at)` | date | `immutable`; the calendar date in Asia/Ho_Chi_Minh, the night of the once-a-night rule |
+
 ## Manual inputs
 
 ### `item_costs`

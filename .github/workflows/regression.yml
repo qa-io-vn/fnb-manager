@@ -5,10 +5,18 @@ name: Regression
 # grow. The pack never resets a database itself; this job resets its own fresh
 # CI stack once, as ci.yml does. Nothing here reaches the POS or Zalo: every
 # gated suite runs on fixture tenants with mock providers on 127.0.0.1.
+#
+# The nightly run starts from the database (ADR-082): pg_cron dispatches this workflow
+# on main at 19:40 UTC (02:40 Asia/Ho_Chi_Minh) with pack regression, and the run-name
+# below marks a full pack started that way (a full pack started by hand carries it too).
+# GitHub's schedule is only the fallback, two hours later: its first job skips the night
+# when such a run of the same night exists on main (scripts/nightly-already-ran.mjs).
+run-name: ${{ github.event_name == 'schedule' && 'Regression nightly (GitHub schedule)' || inputs.pack == 'regression' && 'Regression nightly (dispatched)' || 'Regression' }}
 
 on:
   schedule:
-    - cron: "40 19 * * *"
+    # The fallback: 21:40 UTC (04:40 Asia/Ho_Chi_Minh), two hours after the database's dispatch at 19:40 UTC.
+    - cron: "40 21 * * *"
   workflow_dispatch:
     inputs:
       pack:
@@ -27,8 +35,40 @@ permissions:
   contents: read
 
 jobs:
+  tonight:
+    name: Skip the fallback when tonight's run exists
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .nvmrc
+            scripts/nightly-already-ran.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Look for tonight's dispatched run
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/nightly-already-ran.mjs regression
+
   pack:
     name: Regression pack
+    # A scheduled run goes on unless the gate found tonight's run; when the gate cannot decide the pack runs anyway (a
+    # second pack costs only runner time, a lost night costs the morning report). Other events skip the gate.
+    needs: tonight
+    if: ${{ !cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run != 'false') }}
     runs-on: ubuntu-latest
     # 210 since 2026-12-01: the pack took 70 to 85 minutes and now also runs the counter's browser checks (e2e-counter)
     timeout-minutes: 210

@@ -382,12 +382,12 @@ Status: verified locally with the CLI; on Actions it waits for owner (secrets). 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Sched as GitHub schedule 03:23 Asia/Ho_Chi_Minh
+    participant Sched as pg_cron dispatch 03:23 Asia/Ho_Chi_Minh (GitHub schedule 04:53 as the fallback, ADR-082)
     participant Job as sync.yml job
     participant CLI as fnb CLI
     participant POS as POS API
     participant DB as Postgres
-    Sched->>Job: start in concurrency group sync
+    Sched->>Job: start in concurrency group sync (the fallback first skips a night already dispatched)
     Job->>Job: skip with a note unless SUPABASE_DB_URL and POS_ACCOUNTS_JSON exist
     Job->>CLI: fnb mask-credentials
     CLI-->>Job: add-mask lines for every credential field and account key

@@ -1,8 +1,16 @@
 name: Sync
 
+# The nightly run starts from the database (ADR-082): pg_cron dispatches this workflow at 03:23 Asia/Ho_Chi_Minh
+# with kind nightly, which runs exactly what the schedule runs, and the run-name below marks such a run. GitHub's
+# schedule is only the fallback, 90 minutes later: its first job skips the night when a dispatched nightly run of the
+# same night exists (scripts/nightly-already-ran.mjs), so the POS is never pulled twice in a night, and runs it when
+# the dispatcher started nothing. A run started by hand is never gated.
+run-name: ${{ github.event_name == 'schedule' && 'Sync nightly (GitHub schedule)' || (inputs.kind == 'nightly' && inputs.from == '' && inputs.to == '' && inputs.account_number == '' && format('{0}', inputs.dry_run) != 'true') && 'Sync nightly (dispatched)' || 'Sync' }}
+
 on:
   schedule:
-    - cron: "23 3 * * *"
+    # The fallback: 04:53 Asia/Ho_Chi_Minh, 90 minutes after the database's dispatch at 03:23.
+    - cron: "53 4 * * *"
       timezone: "Asia/Ho_Chi_Minh"
   workflow_dispatch:
     inputs:
@@ -42,8 +50,40 @@ permissions:
   contents: read
 
 jobs:
+  tonight:
+    name: Skip the fallback when tonight's run exists
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .nvmrc
+            scripts/nightly-already-ran.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Look for tonight's dispatched run
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/nightly-already-ran.mjs sync
+
   sync:
     name: Sync POS sales into the database
+    # A scheduled run goes on only when the gate found no run of the night; when the gate cannot decide it fails and
+    # the Sync does not run (never twice; the next night's 14-day window covers the night). Other events skip the gate.
+    needs: tonight
+    if: ${{ !cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

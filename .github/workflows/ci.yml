@@ -36,6 +36,8 @@ jobs:
         run: node --test scripts/check-shown-names.test.mjs
       - name: The real sign-in check's own rules, against a fake network (G-109)
         run: node --test scripts/zalo-sign-in-check.test.mjs
+      - name: The nightly fallback gate and the morning report's nights, over Actions API answers without a network (ADR-082)
+        run: node --test scripts/nightly-already-ran.test.mjs scripts/test-report.test.mjs
 
   code:
     name: Lint, typecheck, unit tests
