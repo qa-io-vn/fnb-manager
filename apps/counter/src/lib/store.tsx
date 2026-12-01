@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import {
 	createContext,
 	type ReactNode,
@@ -52,6 +53,53 @@ function useMemberStores(): readonly StoreChoice[] | null {
 	return given ?? read;
 }
 
+/** The query of the stores' shown names; the owner's "Tên hiển thị" card asks it again after renaming a store. */
+const STORE_NAMES_KEY = "store-names";
+const NAMES_STALE_MS = 5 * 60_000;
+const NAMES_AGAIN_MS = 15 * 60_000;
+
+/**
+ * The member's stores with their names as shown now (ADR-081). The sign-in answer and the first read carry the names of
+ * that moment, so the shown names (the owner's display name, else the iPOS name) are read again under RLS at the start,
+ * every 15 minutes and after the owner renames a store on this counter: the printed ticket, the top bar and the picker
+ * then name the store as the owner does without a new sign-in. A failed read keeps the names already known, and the list
+ * keeps its identity until a name really changes.
+ */
+function useShownStores(
+	listed: readonly StoreChoice[] | null,
+): readonly StoreChoice[] | null {
+	const { client } = useSession();
+	const ids = useMemo(() => (listed ?? []).map((store) => store.id), [listed]);
+	const asked = useQuery({
+		queryKey: [STORE_NAMES_KEY, ids],
+		queryFn: async () => {
+			const rows = await query<{ id: string; name: unknown }[]>(
+				client.from("stores").select("id, name:shown_name").in("id", ids),
+			);
+			const names: Record<string, string> = {};
+			for (const row of rows) {
+				if (typeof row.name === "string" && row.name.trim() !== "")
+					names[row.id] = row.name;
+			}
+			return names;
+		},
+		enabled: ids.length > 0,
+		staleTime: NAMES_STALE_MS,
+		refetchInterval: NAMES_AGAIN_MS,
+		retry: false,
+	});
+	const names = asked.data;
+	return useMemo(() => {
+		if (listed === null || names === undefined) return listed;
+		if (listed.every((store) => (names[store.id] ?? store.name) === store.name))
+			return listed;
+		return listed.map((store) => ({
+			id: store.id,
+			name: names[store.id] ?? store.name,
+		}));
+	}, [listed, names]);
+}
+
 export function StoreProvider({
 	children,
 	picker,
@@ -66,7 +114,7 @@ export function StoreProvider({
 	readonly loading: ReactNode;
 	readonly none: ReactNode;
 }) {
-	const stores = useMemberStores();
+	const stores = useShownStores(useMemberStores());
 	const [chosen, setChosen] = useState<string | null>(() => {
 		try {
 			return window.localStorage.getItem(STORE_STORAGE_KEY);

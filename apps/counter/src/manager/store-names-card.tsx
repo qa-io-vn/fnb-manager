@@ -32,7 +32,8 @@ export function StoreNamesCard({
 	const { t } = useI18n();
 	const { client } = useSession();
 	const { show } = useToast();
-	// the top bar's brand name (lib/brand-name) is asked again after a save, when the counter has a query client
+	// the top bar's brand name (lib/brand-name) and the stores' names (lib/store) are asked again after a save, when the
+	// counter has a query client
 	const queries = useContext(QueryClientContext);
 	const id = useId();
 	const brand: BrandName | null = data.brand ?? null;
@@ -88,6 +89,8 @@ export function StoreNamesCard({
 						display_name: answer.store.display_name,
 					},
 				});
+				// the store's name on this counter's ticket, top bar and picker (lib/store) follows at once
+				void queries?.invalidateQueries({ queryKey: ["store-names"] });
 				show(
 					t(
 						answer.state === "saved"
