@@ -13,8 +13,13 @@
 -- others, nobody renumbered; a second call numbering nothing); another tenant's logins never numbered or answered; the
 -- kept numbers holding no login, append-only but for the tenant's deletion, closed to every API role; and the
 -- definition (security definer, an empty search_path, volatile, grants).
+-- The third review of 2026-12-01 (#2): a refused caller numbers nothing, checked with calls that are kept, not rolled
+-- back, before any member numbers the tenant (the owner of A asking for tenant B, a user with no membership, a
+-- customer, another tenant's owner, a publisher, an authenticated role with no user: each would number the tenant if
+-- the store filter's tenant test or the early return went), and takes no lock; a member's call holds the tenant's
+-- advisory lock until its transaction ends, taken before the highest number is read.
 begin;
-select plan(37);
+select plan(43);
 
 create temp table fx as
 select
@@ -122,19 +127,32 @@ create function pg_temp.numbers_of(p_user uuid, p_tenant uuid) returns text lang
   select pg_temp.numbers_as(pg_temp.session(p_user), 'authenticated', p_tenant);
 $$;
 -- the same, kept: the numbers given stay for the next tests
-create function pg_temp.numbers_kept(p_user uuid, p_tenant uuid) returns text language plpgsql as $$
+create function pg_temp.numbers_kept_as(p_claims jsonb, p_tenant uuid) returns text language plpgsql as $$
 declare
-  v_claims text := pg_temp.session(p_user)::text;
   v_statement text := pg_temp.numbers_statement(p_tenant);
   v_value text;
 begin
-  perform set_config('request.jwt.claims', v_claims, true);
+  perform set_config('request.jwt.claims', p_claims::text, true);
   perform set_config('role', 'authenticated', true);
   execute v_statement into v_value;
   perform set_config('role', 'none', true);
   perform set_config('request.jwt.claims', '', true);
   return v_value;
 end;
+$$;
+create function pg_temp.numbers_kept(p_user uuid, p_tenant uuid) returns text language sql as $$
+  select pg_temp.numbers_kept_as(pg_temp.session(p_user), p_tenant);
+$$;
+-- whether this session holds the tenant's numbering lock (pg_advisory_xact_lock on the function's bigint key)
+create function pg_temp.holds_numbering_lock(p_tenant uuid) returns boolean language sql as $$
+  select exists (
+    select 1 from pg_catalog.pg_locks l
+    where l.locktype = 'advisory'
+      and l.pid = pg_backend_pid()
+      and l.granted
+      and l.objsubid = 1
+      and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('app.cashier_numbers:' || p_tenant::text, 0)
+  );
 $$;
 
 -- 1. Who asks, for tenant A (each call rolled back, so each numbers the tenant afresh) ----------------------------------
@@ -192,11 +210,35 @@ select is(
 select is((select count(*)::int from app.cashier_numbers where tenant_id in (select tenant_a from fx union all select tenant_b from fx)), 0,
   'a call rolled back keeps no number');
 
+-- 2b. A refused caller numbers nothing (the third review, #2): kept calls, before any member numbers either tenant ------
+
+select is(
+  array[
+    pg_temp.numbers_kept((select owner_u from fx), (select tenant_b from fx)),
+    pg_temp.numbers_kept((select outsider_u from fx), (select tenant_a from fx)),
+    pg_temp.numbers_kept((select customer_u from fx), (select tenant_a from fx)),
+    pg_temp.numbers_kept((select owner_b_u from fx), (select tenant_a from fx)),
+    pg_temp.numbers_kept((select publisher_u from fx), (select tenant_a from fx)),
+    pg_temp.numbers_kept_as('{"role": "authenticated"}'::jsonb, (select tenant_a from fx))
+  ],
+  array['', '', '', '', '', ''],
+  'kept calls of the owner of A for tenant B, an outsider, a customer, B''s owner, a publisher and no user are told nothing');
+select is((select count(*)::int from app.cashier_numbers where tenant_id = (select tenant_b from fx)), 0,
+  'the owner of A asking for tenant B numbers none of B''s logins (the stores read are A''s, never B''s)');
+select is((select count(*)::int from app.cashier_numbers where tenant_id = (select tenant_a from fx)), 0,
+  'a user with no membership, a customer, another tenant''s owner, a publisher and no user number none of A''s logins');
+select ok(
+  not pg_temp.holds_numbering_lock((select tenant_a from fx)) and not pg_temp.holds_numbering_lock((select tenant_b from fx)),
+  'a refused caller takes no tenant''s numbering lock, so it cannot hold up a member''s numbering');
+
 -- 3. The numbers kept -----------------------------------------------------------------------------------------------
 
 select is(pg_temp.numbers_kept((select manager_a2_u from fx), (select tenant_a from fx)),
   '2=minh@example.com,3=an@example.com',
   'a manager limited to A2 asking first numbers the whole tenant, and is told A2''s logins');
+select ok(
+  pg_temp.holds_numbering_lock((select tenant_a from fx)) and not pg_temp.holds_numbering_lock((select tenant_b from fx)),
+  'the call holds tenant A''s numbering lock, and only A''s, until its transaction ends: one caller numbers a tenant at a time');
 select is(
   (select string_agg(cashier_number::text, ',' order by cashier_number) from app.cashier_numbers where tenant_id = (select tenant_a from fx)),
   '1,2,3',
@@ -264,6 +306,12 @@ select is((select proconfig from pg_proc where oid = 'public.report_cashier_numb
   'an empty search_path');
 select is((select provolatile::text from pg_proc where oid = 'public.report_cashier_numbers(uuid)'::regprocedure), 'v',
   'volatile: it keeps the numbers it gives, so PostgREST calls it by POST only');
+select ok(
+  (select position('pg_advisory_xact_lock' in p.prosrc) > 0
+      and position('pg_advisory_xact_lock' in p.prosrc) < position('max(n.cashier_number)' in p.prosrc)
+      and position('max(n.cashier_number)' in p.prosrc) < position('insert into app.cashier_numbers' in p.prosrc)
+   from pg_proc p where p.oid = 'public.report_cashier_numbers(uuid)'::regprocedure),
+  'the lock is taken before the highest number is read and the new numbers inserted, so two calls never give one number');
 select ok(
   not has_function_privilege('anon', 'public.report_cashier_numbers(uuid)', 'execute')
   and not has_function_privilege('service_role', 'public.report_cashier_numbers(uuid)', 'execute')

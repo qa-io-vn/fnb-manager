@@ -11,7 +11,9 @@ import { exportNameNeeds, exportNamesLoader } from "./export-tab";
 // writes, read through a real supabase-js client over a PostgREST in memory.
 // Techniques: a decision table of the plan (lines or not × personal columns or not × invoices or shifts or not) → the
 // names read; two accounts that use one item code (each line named by its own store's account); a cashier login never
-// in a request URL; error guessing of a failed read (the loader rejects, so the export stops).
+// in a request URL; error guessing of a failed read (the loader rejects, so the export stops); state transition of a
+// cashier first seen after the numbers were read (the third review, #1): each export reads them anew, and a login the
+// server has not numbered is an empty cell, never the visible highest + 1.
 
 const TENANT = "33333333-3333-4333-8333-333333333333";
 const ACCOUNT_A = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
@@ -107,6 +109,34 @@ describe("exportNamesLoader", () => {
 		for (const request of rest.requests) {
 			expect(decodeURIComponent(request.url)).not.toContain("@");
 		}
+	});
+
+	it("reads the cashier numbers anew for each export and never labels a login the server did not number (third review #1)", async () => {
+		// a member limited to S1 is told lan 1 and minh 2; the tenant gave 3 at a store this member does not read
+		let numbered = [
+			{ cashier_number: 1, cashier_name: "lan@example.com" },
+			{ cashier_number: 2, cashier_name: "minh@example.com" },
+		];
+		const rest = createFakeRest(tables(), {
+			[CASHIER_NUMBERS_FUNCTION]: () => ({ data: numbered }),
+		});
+		const load = exportNamesLoader(rest.client);
+		const first = await load([S1], { items: false, cashiers: true });
+		expect(first.cashier(S1, "minh@example.com")).toBe("Thu ngân 2");
+		// a login the server has not numbered: an empty cell, never "Thu ngân 3"
+		expect(first.cashier(S1, "moi@example.com")).toBeNull();
+		// a new cashier's first shift is synced and numbered 4; the next export, within five minutes, has it
+		numbered = [
+			...numbered,
+			{ cashier_number: 4, cashier_name: "moi@example.com" },
+		];
+		const second = await load([S1], { items: false, cashiers: true });
+		expect(second.cashier(S1, "moi@example.com")).toBe("Thu ngân 4");
+		expect(
+			rest.requests.filter(
+				(request) => request.path === `rpc/${CASHIER_NUMBERS_FUNCTION}`,
+			).length,
+		).toBeGreaterThanOrEqual(2);
 	});
 
 	it("reads no cashier without the personal columns", async () => {

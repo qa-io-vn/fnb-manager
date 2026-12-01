@@ -2,6 +2,7 @@ import type { RpcClient, RpcError } from "@fnb/reports";
 import type { Language } from "../i18n";
 import {
 	type ItemWhere,
+	type LoginAt,
 	type NameBook,
 	type NameNeeds,
 	NamesUnavailableError,
@@ -17,6 +18,8 @@ import { namesLanguageNow } from "./names-language";
 //   the call's stores), so a name from old bills follows the renamed menu; a row without an id (modifier_summary, which
 //   only has modifier_name) keeps the name it has;
 // - a shift row's cashier_name (an iPOS login, an e-mail today) becomes "Thu ngân n" of the tenant, never the login;
+//   the book is told the rows' logins, so a login the cached numbers lack (a new cashier's first shift synced since
+//   they were read) is numbered by the server before the rows are named, never given a number of the browser's own;
 // - store_profiles' name (the data pack's store table) becomes the store's shown name.
 // When the names cannot be read the call answers an error (NAMES_UNAVAILABLE_CODE) instead of rows: the card or the
 // data pack shows its load error and is retried, and no row with an old name, an iPOS store name or a login is ever
@@ -120,6 +123,21 @@ export function renameReportRows(
 	);
 }
 
+/** the logins of the rows at their stores, so the book holds their numbers before it answers */
+export function loginsOf(rows: readonly unknown[]): LoginAt[] {
+	const logins: LoginAt[] = [];
+	for (const row of rows) {
+		if (
+			isRow(row) &&
+			typeof row.store_id === "string" &&
+			typeof row.cashier_name === "string"
+		) {
+			logins.push({ storeId: row.store_id, login: row.cashier_name });
+		}
+	}
+	return logins;
+}
+
 function storeIdsOf(args: Record<string, unknown>): string[] {
 	const ids = args.store_ids;
 	return Array.isArray(ids)
@@ -156,7 +174,10 @@ export function namingRpcClient(
 				return answer;
 			}
 			try {
-				const book = await names.book(storeIdsOf(args), needs);
+				const book = await names.book(
+					storeIdsOf(args),
+					needs.cashiers ? { ...needs, logins: loginsOf(rows) } : needs,
+				);
 				return {
 					data: renameReportRows(fn, rows, book, language()),
 					error: null,

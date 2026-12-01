@@ -499,12 +499,18 @@ function LiveExport({ personalAllowed }: { personalAllowed: boolean }) {
 /**
  * The names an export writes: "Thu ngân n" for a cashier (in Vietnamese, as the export's guide is), numbered per
  * tenant, and the current item names of the catalogue of each line's store's account, read once for the chosen stores
- * and only what the plan writes. A read that fails rejects (NamesUnavailableError), so the export stops with its error
- * and can be run again; it never writes the bills' old item names or a login instead.
+ * and only what the plan writes. The cashier numbers are read anew for each export (not from the five-minute cache),
+ * so a login whose shift was synced before the export started has the server's number; one the server has not
+ * numbered gets no label (an empty cell, as the guide says), never a number of the browser's own. A read that fails
+ * rejects (NamesUnavailableError), so the export stops with its error and can be run again; it never writes the bills'
+ * old item names or a login instead.
  */
 export function exportNamesLoader(client: SupabaseClient): ExportNamesLoader {
 	return async (storeIds, needs) => {
-		const book = await reportNamesFor(client).book(storeIds, needs);
+		const book = await reportNamesFor(client).book(
+			storeIds,
+			needs.cashiers ? { ...needs, freshCashiers: true } : needs,
+		);
 		return {
 			cashier: (storeId, login) => shownCashier(book, storeId, login, "vi"),
 			item: (storeId, key) => book.item(key, { storeId }),

@@ -25,6 +25,7 @@ import {
 	type ReportNames,
 } from "./names";
 import {
+	loginsOf,
 	NAMES_UNAVAILABLE_CODE,
 	namesNeededBy,
 	namingRpcClient,
@@ -46,7 +47,10 @@ import { createFakeRest, type FakeRow } from "./testing/fake-rest";
 // - security: a login never comes out of a renamed row, whatever the book knows;
 // - regression of the review's multi-store cashier cases (#9, #15) through @fnb/reports' own cards on rows named by a
 //   real book: one login per store at two stores reads "one login per store", not "every shift under one login"; two
-//   logins at each of two stores count four cashiers; and Tháng's most flagged cashier is one person at one store.
+//   logins at each of two stores count four cashiers; and Tháng's most flagged cashier is one person at one store;
+// - state transition of a cashier first seen after the numbers were read (the third review, #1): the call tells the book
+//   its rows' logins, so a store-limited member's new cashier is labelled with the server's number in the same call,
+//   never the visible highest + 1 (another login's number at a store the member does not read).
 
 const S1 = "55555555-5555-4555-8555-000000000001";
 const S2 = "55555555-5555-4555-8555-000000000002";
@@ -624,5 +628,63 @@ describe("cashier labels across stores in @fnb/reports (#9, #15)", () => {
 			"Thu ngân 1",
 			"Thu ngân 1",
 		]);
+	});
+});
+
+describe("a login first seen after the numbers were read (third review #1)", () => {
+	it("lists the rows' logins at their stores, and nothing for a row without both", () => {
+		expect(
+			loginsOf([
+				{ store_id: S1, cashier_name: LOGIN.a1 },
+				{ store_id: S2, cashier_name: LOGIN.b1 },
+				{ store_id: S1, cashier_name: null },
+				{ cashier_name: LOGIN.a2 },
+				{ store_id: S2 },
+				"not a row",
+			]),
+		).toEqual([
+			{ storeId: S1, login: LOGIN.a1 },
+			{ storeId: S2, login: LOGIN.b1 },
+		]);
+	});
+
+	it("labels a new cashier with the server's number in the same call, never the visible highest + 1", async () => {
+		// a manager limited to S1: told a1 1 and a2 2; the tenant gave 3 at a store this member does not read
+		let numbered = [
+			{ cashier_number: 1, cashier_name: LOGIN.a1 },
+			{ cashier_number: 2, cashier_name: LOGIN.a2 },
+		];
+		let calls = 0;
+		const rest = createFakeRest(
+			{
+				stores: [S1, S2].map((id, index) => ({
+					id,
+					tenant_id: TENANT,
+					pos_account_id: ACCOUNT,
+					name: `Cửa hàng mẫu ${index + 1}`,
+					display_name: null,
+				})),
+			},
+			{
+				[CASHIER_NUMBERS_FUNCTION]: () => {
+					calls += 1;
+					return { data: numbered };
+				},
+			},
+		);
+		const names = createReportNames(rest.client);
+		const first = await named([shiftRow("s1", S1, LOGIN.a1, false)], names);
+		expect(first.map((row) => row.cashier_name)).toEqual(["Thu ngân 1"]);
+		// a new cashier's first shift at S1 is synced; the server numbers it 4 at the next call
+		numbered = [...numbered, { cashier_number: 4, cashier_name: LOGIN.b2 }];
+		const rows = await named(
+			[shiftRow("s2", S1, LOGIN.a2, false), shiftRow("s3", S1, LOGIN.b2, true)],
+			names,
+		);
+		expect(rows.map((row) => row.cashier_name)).toEqual([
+			"Thu ngân 2",
+			"Thu ngân 4",
+		]);
+		expect(calls).toBe(2);
 	});
 });

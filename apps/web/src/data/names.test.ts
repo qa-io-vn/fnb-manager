@@ -30,11 +30,16 @@ import {
 //   for different items (#12, #18);
 // - a member limited to a store that is not the brand's import store (#2, #8): the native names still win;
 // - cashier numbering per tenant (#9, #15): one login at two stores keeps one number, two logins at two stores never
-//   share one; case, spaces and Unicode forms of one login fold; empty, blank and missing logins have no number; a
-//   login first seen after the read is numbered after the highest number known and kept;
+//   share one; case, spaces and Unicode forms of one login fold; empty, blank and missing logins have no number; while
+//   the server function is missing, a login first seen after the read is numbered after the highest number known;
 // - the server's numbers (the second review, #3): the number is the one the server answers, never the login's place in
 //   the answer, so a member limited to some stores, told only some logins, shows the owner's numbers; a login the
 //   server spells twice keeps its first number;
+// - state transitions of a login first seen after the read (the third review, #1): with the server's numbers it never
+//   gets a number of the browser's own (the store-limited member's highest + 1 is another login's number elsewhere);
+//   it has none and the function is asked again, once per login and five-minute window, whether the book was told
+//   the login before (a report's rows: numbered in the same call) or met it after (the next book has the number);
+//   an export reads the numbers anew; a failed second ask closes the window;
 // - the server function and its fallback (#14): the numbers are read by POST, never in a URL; while the function is
 //   missing each store's shifts are paged by (opened_at, id) across a page boundary, all stores at once, merged by
 //   (opened_at, id), with no login in any filter; another error of the function fails the book rather than falling
@@ -227,7 +232,7 @@ describe("CashierOrder", () => {
 		},
 	);
 
-	it("keeps the server's numbers, whatever their place or gaps, and numbers a new login after the highest", () => {
+	it("keeps the server's numbers, whatever their place or gaps, and gives a login it did not answer none (third review #1)", () => {
 		// a member limited to one store is told logins 2 and 5 of the tenant: never 1 and 2
 		const order = CashierOrder.numbered([
 			{ number: 2, login: "minh@example.com" },
@@ -235,12 +240,21 @@ describe("CashierOrder", () => {
 		]);
 		expect(order.numberOf("MINH@example.com")).toBe(2);
 		expect(order.numberOf("an@example.com")).toBe(5);
-		// a login first seen after the read never takes a number already given
-		expect(order.numberOf("hoa@example.com")).toBe(6);
-		expect(order.numberOf("hoa@example.com")).toBe(6);
+		expect(order.lacks("an@example.com")).toBe(false);
+		// a login first seen after the read: the tenant may have given 6 to a login at another store
+		expect(order.numberOf("hoa@example.com")).toBeNull();
+		expect(order.numberOf("hoa@example.com")).toBeNull();
+		expect(order.lacks(" HOA@example.com")).toBe(true);
+		expect(order.lacks("  ")).toBe(false);
 	});
 
-	it("keeps the first number of a login the server spells twice, skips an empty one, and never reuses either number", () => {
+	it("numbers a login itself only while the server function is missing (the logins it scanned)", () => {
+		const order = new CashierOrder(["lan@example.com"]);
+		expect(order.lacks("an@example.com")).toBe(false);
+		expect(order.numberOf("an@example.com")).toBe(2);
+	});
+
+	it("keeps the first number of a login the server spells twice and skips an empty one", () => {
 		const order = CashierOrder.numbered([
 			{ number: 1, login: "Lan@Example.com" },
 			{ number: 1, login: "lan@example.com" },
@@ -249,7 +263,7 @@ describe("CashierOrder", () => {
 		]);
 		expect(order.numberOf("lan@example.com")).toBe(1);
 		expect(order.numberOf("　")).toBeNull();
-		expect(order.numberOf("an@example.com")).toBe(5);
+		expect(order.numberOf("an@example.com")).toBeNull();
 	});
 });
 
@@ -449,8 +463,8 @@ describe("the book's cashiers", () => {
 		});
 		expect(shownCashier(book, S3, "an@example.com", "vi")).toBe("Thu ngân 3");
 		expect(book.cashier(S3, "AN@example.com")).toBe(3);
-		// a login first seen after the read never takes a number the tenant already gave
-		expect(book.cashier(S3, "hoa@example.com")).toBe(4);
+		// a login first seen after the read never takes a number the tenant may have given elsewhere
+		expect(book.cashier(S3, "hoa@example.com")).toBeNull();
 	});
 
 	it("reads the shifts by (opened_at, id) pages while the function is missing, with no login in any URL (#14)", async () => {
@@ -610,6 +624,164 @@ describe("the book's cashiers", () => {
 			createReportNames(rest.client).book([S1], { cashiers: true }),
 		).rejects.toBeInstanceOf(NamesUnavailableError);
 		expect(readsOf(rest.requests, "shifts")).toBe(0);
+	});
+});
+
+/**
+ * report_cashier_numbers as the server answers a manager limited to S1: the tenant numbered lan 1 and minh 2 (at S1)
+ * and an 3 (at S3, never told to this member). A login whose first shift is synced since is numbered at the next call,
+ * after the tenant's highest number, as the function does; a login with no shift (a bill's employee) never is.
+ */
+function limitedToS1() {
+	const given = [
+		{ login: "lan@example.com", number: 1, store: S1 },
+		{ login: "minh@example.com", number: 2, store: S1 },
+		{ login: "an@example.com", number: 3, store: S3 },
+	];
+	const synced: { login: string; store: string }[] = [];
+	const handler: RpcHandler = () => {
+		for (const shift of synced.splice(0)) {
+			const highest = Math.max(...given.map((row) => row.number));
+			given.push({ ...shift, number: highest + 1 });
+		}
+		return {
+			data: given
+				.filter((row) => row.store === S1)
+				.map((row) => ({
+					cashier_number: row.number,
+					cashier_name: row.login,
+				})),
+		};
+	};
+	return {
+		handler,
+		/** a new cashier's first shift, brought in by the sync */
+		sync(login: string, store: string = S1) {
+			synced.push({ login, store });
+		},
+	};
+}
+
+const NUMBERS_PATH = `rpc/${CASHIER_NUMBERS_FUNCTION}`;
+
+describe("a login first seen after the read (third review #1)", () => {
+	it("is never given the store-limited member's highest + 1, which the tenant gave someone else: it has no number, the server is asked again, and the next book shows the server's", async () => {
+		const server = limitedToS1();
+		const rest = createFakeRest(tables(), {
+			[CASHIER_NUMBERS_FUNCTION]: server.handler,
+		});
+		const names = createReportNames(rest.client);
+		const first = await names.book([S1], { cashiers: true });
+		expect(first.cashier(S1, "minh@example.com")).toBe(2);
+		server.sync("moi@example.com");
+		// within the five-minute window, Hôm nay or an older card meets the new login on a book read before it came
+		expect(first.cashier(S1, "moi@example.com")).toBeNull();
+		expect(shownCashier(first, S1, "moi@example.com", "vi")).toBeNull();
+		expect(first.cashier(S1, "MOI@example.com ")).toBeNull();
+		const next = await names.book([S1], { cashiers: true });
+		// "Thu ngân 3" is the owner's label for an, at S3: moi is 4, from the first label it ever shows
+		expect(shownCashier(next, S1, "moi@example.com", "vi")).toBe("Thu ngân 4");
+		expect(next.cashier(S1, "lan@example.com")).toBe(1);
+		// asked again once for the login, and the next book used that answer
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(2);
+	});
+
+	it("is numbered by the server before the book answers when the caller names its logins (a report's rows)", async () => {
+		const server = limitedToS1();
+		const rest = createFakeRest(tables(), {
+			[CASHIER_NUMBERS_FUNCTION]: server.handler,
+		});
+		const names = createReportNames(rest.client);
+		await names.book([S1], { cashiers: true });
+		server.sync("moi@example.com");
+		const book = await names.book([S1], {
+			cashiers: true,
+			logins: [
+				{ storeId: S1, login: "lan@example.com" },
+				{ storeId: S1, login: " MOI@example.com" },
+				{ storeId: S1, login: "moi@example.com" },
+				{ storeId: "unknown", login: "ke@example.com" },
+			],
+		});
+		expect(book.cashier(S1, "moi@example.com")).toBe(4);
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(2);
+		// a book whose logins the numbers hold asks nothing more
+		await names.book([S1], {
+			cashiers: true,
+			logins: [{ storeId: S1, login: "moi@example.com" }],
+		});
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(2);
+		for (const request of rest.requests) {
+			expect(decodeURIComponent(request.url)).not.toContain("@");
+		}
+	});
+
+	it("asks again once per login and window for a login the server never numbers, then reads anew in the next window", async () => {
+		let clock = 1_000_000;
+		const server = limitedToS1();
+		const rest = createFakeRest(tables(), {
+			[CASHIER_NUMBERS_FUNCTION]: server.handler,
+		});
+		const names = createReportNames(rest.client, () => clock);
+		// a bill's employee with no shift: the server never numbers it
+		const employee = [{ storeId: S1, login: "ke@example.com" }];
+		const book = await names.book([S1], { cashiers: true, logins: employee });
+		expect(book.cashier(S1, "ke@example.com")).toBeNull();
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(2);
+		await names.book([S1], { cashiers: true, logins: employee });
+		expect(book.cashier(S1, "KE@example.com")).toBeNull();
+		await names.book([S1], { cashiers: true });
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(2);
+		// another new login in the same window is still asked for
+		server.sync("moi@example.com");
+		const later = await names.book([S1], {
+			cashiers: true,
+			logins: [...employee, { storeId: S1, login: "moi@example.com" }],
+		});
+		expect(later.cashier(S1, "moi@example.com")).toBe(4);
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(3);
+		clock += NAMES_CACHE_MILLIS;
+		await names.book([S1], { cashiers: true, logins: employee });
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(5);
+	});
+
+	it("closes the window when asking again fails, so the next book reads the numbers anew", async () => {
+		const server = limitedToS1();
+		const rest = createFakeRest(tables(), {
+			[CASHIER_NUMBERS_FUNCTION]: server.handler,
+		});
+		const names = createReportNames(rest.client);
+		await names.book([S1], { cashiers: true });
+		server.sync("moi@example.com");
+		const undo = rest.failWhen((request) => request.path === NUMBERS_PATH);
+		const moi = [{ storeId: S1, login: "moi@example.com" }];
+		await expect(
+			names.book([S1], { cashiers: true, logins: moi }),
+		).rejects.toBeInstanceOf(NamesUnavailableError);
+		undo();
+		const book = await names.book([S1], { cashiers: true, logins: moi });
+		expect(book.cashier(S1, "moi@example.com")).toBe(4);
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(3);
+	});
+
+	it("reads the numbers anew when asked fresh (an export), even within the window", async () => {
+		const server = limitedToS1();
+		const rest = createFakeRest(tables(), {
+			[CASHIER_NUMBERS_FUNCTION]: server.handler,
+		});
+		const names = createReportNames(rest.client);
+		await names.book([S1], { cashiers: true });
+		server.sync("moi@example.com");
+		const book = await names.book([S1], {
+			cashiers: true,
+			freshCashiers: true,
+		});
+		expect(book.cashier(S1, "moi@example.com")).toBe(4);
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(2);
+		// and the fresh numbers are the window's for the next book
+		const next = await names.book([S1], { cashiers: true });
+		expect(next.cashier(S1, "moi@example.com")).toBe(4);
+		expect(readsOf(rest.requests, NUMBERS_PATH)).toBe(2);
 	});
 });
 

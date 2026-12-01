@@ -17,9 +17,12 @@ import { shownStoreName } from "./shown-names";
 //   so a neutral "Thu ngân 1, 2…". The number is the server's (report_cashier_numbers): given once per tenant and
 //   login in the order of the login's first shift over every store of the tenant, then kept, so one login keeps one
 //   number at every store, for every member whatever stores they read, from one visit to the next, and two logins
-//   never share one. Until that function exists the web numbers the logins itself over the shifts the member reads
-//   (a member limited to some stores may then number them otherwise than the owner). The logins are read in a
-//   response body only, never sent as a filter, so no request URL holds one.
+//   never share one. The answer holds only the logins of the member's stores, so the web never numbers a login the
+//   server did not answer (the tenant may have given the next number to a login at another store): a login first seen
+//   since the read (a new cashier's first shift synced since) is asked of the server again, which numbers it, and has
+//   no number until that answer. Until that function exists the web numbers the logins itself over the shifts the
+//   member reads (a member limited to some stores may then number them otherwise than the owner). The logins are read
+//   in a response body only, never sent as a filter, so no request URL holds one.
 // A read that fails fails the book (NamesUnavailableError): the callers fail too and are retried, and never fall back
 // to the names printed on old bills, the iPOS names or the logins.
 // Everything here reads through the caller's own RLS and writes nothing (the server function keeps its numbers itself).
@@ -52,14 +55,34 @@ export interface NameBook {
 	 * each account of the book's stores in turn.
 	 */
 	item(key: string, where?: ItemWhere): CatalogueName | null;
-	/** the cashier's number in the store's tenant (1, 2…), null for a shift or bill without a cashier */
+	/**
+	 * the cashier's number in the store's tenant (1, 2…), null for a shift or bill without a cashier, and null for a
+	 * login the server had not numbered when the book was read: the server is then asked again, and a book read after
+	 * that answer has its number
+	 */
 	cashier(storeId: string, login: string | null | undefined): number | null;
+}
+
+/** A login a caller is about to name, at the store of its shift or bill. */
+export interface LoginAt {
+	readonly storeId: string;
+	readonly login: string;
 }
 
 export interface NameNeeds {
 	readonly stores?: boolean;
 	readonly items?: boolean;
 	readonly cashiers?: boolean;
+	/**
+	 * with cashiers, the logins the caller will name when it knows them already (a report's rows): one the cached
+	 * numbers lack is asked of the server before the book answers, so it is named in the same call
+	 */
+	readonly logins?: readonly LoginAt[];
+	/**
+	 * with cashiers, read the numbers anew rather than from the five-minute cache: an export, which reads its bills
+	 * and shifts after the book, then names every login whose shift was synced before it started
+	 */
+	readonly freshCashiers?: boolean;
 }
 
 export interface ReportNames {
@@ -199,6 +222,14 @@ interface Cached<T> {
 	readonly value: Promise<T>;
 }
 
+/** A tenant's cashier numbers as read in a five-minute window, read again within it for a login they lacked. */
+interface CashierRead {
+	readonly at: number;
+	value: Promise<CashierOrder>;
+	/** the folded logins asked of the server again in this window, each once */
+	readonly asked: Set<string>;
+}
+
 function cachedRead<T>(
 	cache: Map<string, Cached<T>>,
 	key: string,
@@ -233,13 +264,17 @@ export interface NumberedLogin {
 }
 
 /**
- * A tenant's cashiers with their numbers: the server's (numbered), or the logins in the order of their first shift
- * (the constructor), then any login seen since, numbered after the highest number known so it never takes one already
- * given.
+ * A tenant's cashiers with their numbers.
+ * - The server's (numbered): the only numbers there are. A login the answer did not hold has none here, since the
+ *   answer holds only the logins of the member's stores and the tenant may have given the next number to a login at
+ *   another store; the book asks the server again for it (lacks).
+ * - Until the server function exists, the logins in the order of their first shift (the constructor), then any login
+ *   seen since, numbered here after the highest number known so it never takes one already given.
  */
 export class CashierOrder {
 	private readonly numbers = new Map<string, number>();
 	private highest = 0;
+	private numbersNewLogins = true;
 
 	constructor(logins: readonly string[] = []) {
 		for (const login of logins) this.numberOf(login);
@@ -248,6 +283,7 @@ export class CashierOrder {
 	/** The server's numbers; a login it numbered twice (two spellings that fold to one) keeps its first. */
 	static numbered(logins: readonly NumberedLogin[]): CashierOrder {
 		const order = new CashierOrder();
+		order.numbersNewLogins = false;
 		for (const { number, login } of logins) order.keep(login, number);
 		return order;
 	}
@@ -260,11 +296,19 @@ export class CashierOrder {
 		this.numbers.set(key, number);
 	}
 
+	/** Whether these are the server's numbers and they hold no number for the login (never for an empty login). */
+	lacks(login: string): boolean {
+		const key = loginKey(login);
+		return key !== "" && !this.numbersNewLogins && !this.numbers.has(key);
+	}
+
+	/** The login's number; null for an empty login and for one the server's numbers lack. */
 	numberOf(login: string): number | null {
 		const key = loginKey(login);
 		if (key === "") return null;
 		const known = this.numbers.get(key);
 		if (known !== undefined) return known;
+		if (!this.numbersNewLogins) return null;
 		const next = this.highest + 1;
 		this.keep(login, next);
 		return next;
@@ -282,7 +326,7 @@ export function createReportNames(
 		Cached<ReadonlyMap<string, CatalogueName>>
 	>();
 	const menuCache = new Map<string, Cached<NativeMenu>>();
-	const cashierCache = new Map<string, Cached<CashierOrder>>();
+	const cashierCache = new Map<string, CashierRead>();
 
 	const readStores = async (
 		storeIds: readonly string[],
@@ -491,8 +535,76 @@ export function createReportNames(
 		return new CashierOrder(await scanLogins(tenantId));
 	};
 
-	const readCashiers = (tenantId: string) =>
-		cachedRead(cashierCache, tenantId, () => readCashierOrder(tenantId), now);
+	/** the window's numbers are this read; one that fails closes the window, so the next book reads again */
+	const keepCashierRead = (
+		tenantId: string,
+		read: CashierRead,
+		value: Promise<CashierOrder>,
+	) => {
+		read.value = value;
+		value.catch(() => {
+			if (cashierCache.get(tenantId) === read && read.value === value) {
+				cashierCache.delete(tenantId);
+			}
+		});
+		return value;
+	};
+
+	const liveCashierRead = (tenantId: string): CashierRead | null => {
+		const read = cashierCache.get(tenantId);
+		return read !== undefined && now() - read.at < NAMES_CACHE_MILLIS
+			? read
+			: null;
+	};
+
+	const readCashiers = (
+		tenantId: string,
+		fresh = false,
+	): Promise<CashierOrder> => {
+		const live = fresh ? null : liveCashierRead(tenantId);
+		if (live !== null) return live.value;
+		const value = readCashierOrder(tenantId);
+		const read: CashierRead = { at: now(), value, asked: new Set() };
+		cashierCache.set(tenantId, read);
+		return keepCashierRead(tenantId, read, value);
+	};
+
+	/**
+	 * The server's numbers lack these folded logins (each first seen since the read: a new cashier's first shift synced
+	 * since). The function is asked again, which numbers them, once per login and window: a login it still does not
+	 * answer is no login of the member's stores' shifts (a bill's employee, say), and asking again would not change
+	 * that. Answers the numbers to use now (the new read, or the one already asked for), or null when no window is open
+	 * (the next book reads anew anyway).
+	 */
+	const askAgain = (
+		tenantId: string,
+		keys: readonly string[],
+	): Promise<CashierOrder> | null => {
+		const read = liveCashierRead(tenantId);
+		if (read === null) return null;
+		const unasked = keys.filter((key) => !read.asked.has(key));
+		if (unasked.length === 0) return read.value;
+		for (const key of unasked) read.asked.add(key);
+		return keepCashierRead(tenantId, read, readCashierOrder(tenantId));
+	};
+
+	/** the tenant's numbers, holding the given logins when the server numbers them */
+	const readCashiersFor = async (
+		tenantId: string,
+		logins: readonly string[],
+		fresh: boolean,
+	): Promise<CashierOrder> => {
+		const order = await readCashiers(tenantId, fresh);
+		const lacked = [
+			...new Set(
+				logins
+					.filter((login) => order.lacks(login))
+					.map((login) => loginKey(login)),
+			),
+		];
+		if (lacked.length === 0) return order;
+		return askAgain(tenantId, lacked) ?? readCashiers(tenantId);
+	};
 
 	const readBook = async (
 		storeIds: readonly string[],
@@ -503,6 +615,13 @@ export function createReportNames(
 		);
 		const accounts = [...new Set(stores.map((store) => store.pos_account_id))];
 		const tenants = [...new Set(stores.map((store) => store.tenant_id))];
+		const tenantOfStore = new Map(
+			stores.map((store) => [store.id, store.tenant_id]),
+		);
+		const loginsOf = (tenant: string) =>
+			(needs.logins ?? [])
+				.filter((at) => tenantOfStore.get(at.storeId) === tenant)
+				.map((at) => at.login);
 		const [itemMaps, menus, cashiers] = await Promise.all([
 			needs.items === true
 				? Promise.all(
@@ -517,7 +636,15 @@ export function createReportNames(
 			needs.cashiers === true
 				? Promise.all(
 						tenants.map(
-							async (tenant) => [tenant, await readCashiers(tenant)] as const,
+							async (tenant) =>
+								[
+									tenant,
+									await readCashiersFor(
+										tenant,
+										loginsOf(tenant),
+										needs.freshCashiers === true,
+									),
+								] as const,
 						),
 					)
 				: Promise.resolve([]),
@@ -527,9 +654,6 @@ export function createReportNames(
 		);
 		const accountOfStore = new Map(
 			stores.map((store) => [store.id, store.pos_account_id]),
-		);
-		const tenantOfStore = new Map(
-			stores.map((store) => [store.id, store.tenant_id]),
 		);
 		const iposOf = new Map(itemMaps);
 		const cashierOf = new Map(cashiers);
@@ -564,8 +688,14 @@ export function createReportNames(
 			cashier(storeId, login) {
 				if (login === null || login === undefined) return null;
 				const tenant = tenantOfStore.get(storeId);
-				if (tenant === undefined) return null;
-				return cashierOf.get(tenant)?.numberOf(login) ?? null;
+				const order = tenant === undefined ? undefined : cashierOf.get(tenant);
+				if (tenant === undefined || order === undefined) return null;
+				if (order.lacks(login)) {
+					// never a number of its own: the server numbers it, and the next book shows that number
+					askAgain(tenant, [loginKey(login)])?.catch(() => undefined);
+					return null;
+				}
+				return order.numberOf(login);
 			},
 		};
 	};
