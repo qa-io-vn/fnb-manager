@@ -1,17 +1,19 @@
+import { pickText } from "@fnb/zalo-mini/ordering";
 import { PriceText, useI18n } from "@fnb/zalo-mini/react";
 import { useNavigate } from "react-router-dom";
 import { Failed, Loading } from "../ui";
 import { StarNoteLine, StarToggle, useFavourites } from "./favourites";
+import { fallbackLang } from "./menu-text";
 import { useOrdering } from "./ordering-data";
 import { FlowBack, Panel } from "./parts";
 
 // C19 Món yêu thích `/mon-yeu-thich` (ADR-076): the items the customer starred, the most recent first, each with its
 // star (a pressed button) and, when the store's menu has it, its lowest price from that menu and a way to the item.
 // An item the brand hides since stays in the list, said in words, until the customer removes it. The list is the
-// login's own: the server never answers another customer's.
+// login's own: the server never answers another customer's. The names are in the customer's language (ADR-080).
 
 export function FavouritesScreen() {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const navigate = useNavigate();
 	const { menu } = useOrdering();
 	const { load, starred, note, toggle, reload } = useFavourites();
@@ -61,6 +63,8 @@ export function FavouritesScreen() {
 											(size: { readonly price: number }) => size.price,
 										),
 									);
+						const name = pickText(item.name, item.nameEn, language);
+						const lang = fallbackLang(item.nameEn, language);
 						return (
 							<li key={item.itemId}>
 								<Panel testId="favourite-row" className="!gap-1">
@@ -71,8 +75,11 @@ export function FavouritesScreen() {
 									>
 										<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 											{menuItem === undefined ? (
-												<span className="text-[15px] font-bold text-ink break-words">
-													{item.name}
+												<span
+													className="text-[15px] font-bold text-ink break-words"
+													lang={lang}
+												>
+													{name}
 												</span>
 											) : (
 												<button
@@ -80,8 +87,9 @@ export function FavouritesScreen() {
 													onClick={() => navigate(`/mon/${item.itemId}`)}
 													className="min-h-11 text-left text-[15px] font-bold text-ink break-words underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 													data-testid="favourite-open"
+													lang={lang}
 												>
-													{item.name}
+													{name}
 												</button>
 											)}
 											{item.shown ? null : (
@@ -97,7 +105,7 @@ export function FavouritesScreen() {
 											)}
 										</div>
 										<StarToggle
-											name={item.name}
+											name={name}
 											on={starred.has(item.itemId)}
 											onToggle={() => toggle(item.itemId)}
 										/>

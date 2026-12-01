@@ -1950,7 +1950,8 @@ returns jsonb
   - `reward_summary` lists the active rewards, else it is null. `summary`, `stamp_rule`, `points_rule` and `retention_months` are null, so the app words them, and `tiers` is empty: the programme holds none of these yet.
   - `oa_id` is the brand's OA id.
   - `legal` is `{"entity_name"`: the tenant's name, `"policy_version"`: the published Vietnamese privacy notice version, `"documents"}`: the published `privacy_notice` and `mini_app_terms` in every language.
-  - `stores` are the brand's active stores with their link key, name, address and opening hours; the address and hours are null when unknown.
+  - `stores` are the brand's active stores with their link key, name, address and opening hours; the address and hours are null when unknown. The name is the shown one: the owner's display name, else the iPOS name (section 3.38).
+  - `brand_name` is the brand's display name (since ADR-081).
   - Each store also has `receipt_numbers_reset`: `daily`, `yearly`, `never` or `unknown`. It is the owner's `stores.tran_no_reset_period` when set, else what the POS reports in `stores.receipt_numbers_reset`. For `daily` the claim form warns, without blocking, when a receipt number does not start with the chosen date's day of month.
   - Since migration `store_customer_info` (C08, ADR-076), a store also carries, only when set, so a store without them answers as before: `contact_phone` (E.164), `wifi` `{name, password}` (the password null for an open network), `seller` `{name, registration_no, address}` (Thông tin người bán; any of them may be null) and `booking` `{answer_minutes}` (a store with ordering settings that takes bookings: the minutes it promises to answer one in). They are written by the store's owners and managers ([`manager_set_store_info`](#publicmanager_set_store_info)); this is the only way a customer reads them, for the stores of their app's brand (section 3.34).
   - `menu` is empty until the highlights have a source. No amount or price is ever returned.
@@ -3456,7 +3457,7 @@ The internal writers are for the server only (no API role): `app.customer_inbox_
 
 Migrations `native_offers`, `voucher_orders`, `voucher_data_rights`, `voucher_link_deferred` and `voucher_order_cascade` (2026-11-29) add C13 "Ưu đãi của tôi": the native offers of a brand in `coupons` (its menu items, a percent cap, a weekly window on the store's wall clock; the approval rule and the legal cap as for every reward), a customer's vouchers in `offer_vouchers` (available, held by one open order, used, void; ending at the end of their last day), the promo codes that issue them in `promo_codes` (a keyed hash, never the text; a valid window, a total and a per-login limit; the guessing lock of `app.code_attempts`), and one voucher on an order through `customer_check_cart` and `customer_place_order` (`voucher`, section 3.27). Tests: pgTAP `310_offer_codes.sql`, `311_voucher_pricing.sql`, `312_voucher_state_transitions.sql`, `313_voucher_day_reconciliation.sql`, rows in `03`, `47`, `120`, `121`, `170`; `jobs:integration/ordering-concurrency`.
 
-A voucher as the reader answers it: `{id, coupon_id, name, description, kind, percent, amount, max_amount, min_bill, items, excluded, window, per_customer, source, state, issued_at, expires_at, last_day, starts_on, used_at, open_now, order}`. `kind` is `free_item`, `free_upgrade`, `percent_off` or `amount_off`; `items` and `excluded` are the names of the menu items it gives or discounts and of those it never discounts (none for the whole basket); `window` is `{days (ISO weekdays, 1 Monday … 7 Sunday), from, to ("HH:MM", from inclusive, to exclusive)}` or null; `per_customer` 1 reads "Áp dụng 1 lần cho mỗi khách"; `state` is `usable`, `held` (on an open order), `used`, `expired` (its last day or the offer's passed, or the offer retired) or `unavailable` (the offer switched off, or before its first day, `starts_on`); `last_day` is the last day it is valid (`YYYY-MM-DD`); `open_now` says whether its window is open now at the store asked for (null without a store); `order` is the order holding or that used it, `{id, display_no, status}`.
+A voucher as the reader answers it: `{id, coupon_id, name, description, kind, percent, amount, max_amount, min_bill, items, excluded, window, per_customer, source, state, issued_at, expires_at, last_day, starts_on, used_at, open_now, order}`. `kind` is `free_item`, `free_upgrade`, `percent_off` or `amount_off`; `items` and `excluded` are the names of the menu items it gives or discounts and of those it never discounts (none for the whole basket; an item archived by "Xóa món" is left out, except that a voucher whose every reward item is archived still names them, so its card says what it gave); `window` is `{days (ISO weekdays, 1 Monday … 7 Sunday), from, to ("HH:MM", from inclusive, to exclusive)}` or null; `per_customer` 1 reads "Áp dụng 1 lần cho mỗi khách"; `state` is `usable`, `held` (on an open order), `used`, `expired` (its last day or the offer's passed, or the offer retired) or `unavailable` (the offer switched off, before its first day, `starts_on`, or every reward item it names archived by "Xóa món", which placement refuses as `voucher_unavailable`); `last_day` is the last day it is valid (`YYYY-MM-DD`); `open_now` says whether its window is open now at the store asked for (null without a store); `order` is the order holding or that used it, `{id, display_no, status}`.
 
 #### `public.customer_offers`
 
@@ -3502,7 +3503,7 @@ returns jsonb
 - **Status:** built (S13, migration `manager_offers`); called by `apps/counter` (Quản lý → Ưu đãi).
 - **Who may call:** an owner or a manager with every store of the store's tenant (`42501` otherwise, an unknown store too: a manager of some stores, staff, a viewer, another tenant, a customer).
 - **Bad input:** a store of no brand is `22023`.
-- **Notes:** the native offers of the brand that holds the store: `{now, today, brand: {id, name}, may_approve, cap_percent, weekly_cap, counts: {running, draft, off, expired}, stores, menu, offers}`. `may_approve` is true for an owner with every store; `cap_percent` is the legal cap today (50); `weekly_cap` the promotional Zalo messages a customer gets at most in 7 days (2, the channel policy's); `stores` the brand's stores and `menu` its items that are not restricted (`[{id, name, category}]`), the form's choices; `offers` running first, then drafts, off and expired, newest first, at most 200 (the counts cover them all). A loyalty programme's rewards are not listed (the web edits them). A read: it writes nothing.
+- **Notes:** the native offers of the brand that holds the store: `{now, today, brand: {id, name}, may_approve, cap_percent, weekly_cap, counts: {running, draft, off, expired}, stores, menu, offers}`. `may_approve` is true for an owner with every store; `cap_percent` is the legal cap today (50); `weekly_cap` the promotional Zalo messages a customer gets at most in 7 days (2, the channel policy's); `stores` the brand's stores and `menu` its items that are neither restricted nor archived by "Xóa món" (`[{id, name, category}]`), the form's choices; `offers` running first, then drafts, off and expired, newest first, at most 200 (the counts cover them all). A loyalty programme's rewards are not listed (the web edits them). A read: it writes nothing.
 
 #### `public.manager_create_offer`
 
@@ -3514,7 +3515,7 @@ returns jsonb
 - **Status:** built (S13 "+ Tạo ưu đãi mới", GA-135); called by the draft form.
 - **Who may call:** an owner or a manager with every store (`42501` otherwise).
 - **Bad input:** a body that is not a JSON object, without a `request_id` (a UUID), or a store of no brand, is `22023`.
-- **Notes:** saves a draft of the store's brand: `{request_id, kind, name, description, percent, max_amount, amount, min_bill, items, excluded, valid_from, valid_until, valid_days, per_customer, window: {days, from, to}, stores}`. Always a draft, whoever saves it (the owner approves it with [`manager_approve_offer`](#publicmanager_approve_offer)). Only the kind's own fields are read: `percent` (1 to 100, at most the legal cap) and an optional `max_amount` for `percent_off`; `amount` for `amount_off`, at most the cap times `min_bill`, which must be above 0; `items` (1 to 50 of the brand's menu; required for `free_item` and `free_upgrade`, none for a discount of the whole order) and, for a discount, `excluded` (up to 100, never one of `items`). Amounts are whole đồng up to 100,000,000; `name` 1 to 120 characters on one line; `description` up to 500 (line breaks allowed); `valid_from` and `valid_until` days (`YYYY-MM-DD`; the last day today or later and not before the first); `valid_days` 1 to 365 (30 when absent); `per_customer` 1 to 100 or null; `window` 1 to 7 distinct ISO days with `from` (`HH:MM`) before `to` (`HH:MM` or `24:00`); `stores` 1 to 50 of the brand's, or null for every store. Answers `{state: "created", refusal: null, field: null, replayed, retry_at: null, offer}`; the same `request_id` again answers the first draft with `replayed: true`. Refusals, the first problem in the form's order: `invalid` (the field's value), `cap` (`percent` or `amount`), `min_bill_required`, `items_required`, `not_in_menu` (`items`, `excluded`), `overlap` (`excluded`), `dates` (`valid_until`), `not_in_brand` (`stores`), `rate_limited` with `retry_at`.
+- **Notes:** saves a draft of the store's brand: `{request_id, kind, name, description, percent, max_amount, amount, min_bill, items, excluded, valid_from, valid_until, valid_days, per_customer, window: {days, from, to}, stores}`. Always a draft, whoever saves it (the owner approves it with [`manager_approve_offer`](#publicmanager_approve_offer)). Only the kind's own fields are read: `percent` (1 to 100, at most the legal cap) and an optional `max_amount` for `percent_off`; `amount` for `amount_off`, at most the cap times `min_bill`, which must be above 0; `items` (1 to 50 of the brand's menu; required for `free_item` and `free_upgrade`, none for a discount of the whole order) and, for a discount, `excluded` (up to 100, never one of `items`). Amounts are whole đồng up to 100,000,000; `name` 1 to 120 characters on one line; `description` up to 500 (line breaks allowed); `valid_from` and `valid_until` days (`YYYY-MM-DD`; the last day today or later and not before the first); `valid_days` 1 to 365 (30 when absent); `per_customer` 1 to 100 or null; `window` 1 to 7 distinct ISO days with `from` (`HH:MM`) before `to` (`HH:MM` or `24:00`); `stores` 1 to 50 of the brand's, or null for every store. Answers `{state: "created", refusal: null, field: null, replayed, retry_at: null, offer}`; the same `request_id` again answers the first draft with `replayed: true`. Refusals, the first problem in the form's order: `invalid` (the field's value), `cap` (`percent` or `amount`), `min_bill_required`, `items_required`, `not_in_menu` (`items`, `excluded`: an item of another brand, unknown, or archived by "Xóa món"; any other writer that names an archived item in an offer gets 22023 from the coupons' trigger), `overlap` (`excluded`), `dates` (`valid_until`), `not_in_brand` (`stores`), `rate_limited` with `retry_at`.
 
 #### `public.manager_switch_offer`
 
@@ -3623,7 +3624,7 @@ returns jsonb
 
 - **Status:** built (C08); called by `apps/counter` (Quản lý → Cửa hàng) and `apps/web` (Cài đặt → Cửa hàng).
 - **Who may call:** an owner or a manager whose scope holds the store (`42501` otherwise, an unknown store too: staff, viewers, another store's or tenant's members, customers).
-- **Notes:** `{store: {id, code, name, address}, entity_name, info: {contact_phone, wifi_name, wifi_password, seller_name, seller_registration_no, seller_address, updated_at}}`: every field, null when unset (`updated_at` null before the first save); `entity_name` is the tenant's name and `store.address` the store's, which the app shows when the seller's name or address is empty. A read: it writes nothing.
+- **Notes:** `{store: {id, code, name, pos_name, display_name, address}, brand, can_name_store, can_name_brand, entity_name, info: {contact_phone, wifi_name, wifi_password, seller_name, seller_registration_no, seller_address, updated_at}}`: every field, null when unset (`updated_at` null before the first save); `entity_name` is the tenant's name and `store.address` the store's, which the app shows when the seller's name or address is empty. `store.name` is the shown name, `pos_name` the iPOS one and `display_name` the owner's; `brand` and the two `can_name_*` flags feed the display names (section 3.38). A read: it writes nothing.
 
 #### `public.manager_set_store_info`
 
@@ -3837,6 +3838,164 @@ returns jsonb
 
 The internal functions are for the server only (no API role): `app.ordering_live(settings)`, `app.store_till_bill_required(store)`, `app.store_runs_orders(store)`, the trigger `app.orders_till_bill_flag()`, `app.till_bill_tolerance()`, `app.till_bill_no_valid(text)` and `app.till_bill_text_ok(text, max)` (also the table's CHECK helpers), `app.till_bill_day_end(store, date)`, `app.till_bill_released(order)`, `app.till_bill_values(bill)`, `app.till_bill_log(...)`, `app.till_bill_json(order, at)`, `app.till_bill_stamps_json(order)`, `app.till_bill_credit(order, actor, at)`, `app.till_bill_day_synced(store, date)`, `app.till_bill_match(bill, at)`, `app.till_bill_photo_name(order)`, `app.till_bill_bucket(order)`, `app.till_bill_problem_states()`, `app.till_bill_for_manager(bill, lock)`, `app.till_bill_item_json(bill, at)`, `app.reconcile_order_bills_range(tenant, from, to, at)` and the append-only triggers `app.keep_till_bill_events()` and `app.refuse_till_bill_events_truncate()`; `app.reconcile_order_bills(tenant, date, at)` is the service role's.
 
+### 3.37 The bilingual menu and the menu editor (ADR-080)
+
+The menu lives in this platform and only here: no sync or import ever writes over what a manager edits (the one-time import refuses a menu that has items), and the iPOS price is changed by hand on iPOS (the editor reminds, Design 2 screen 22). Every customer-facing menu text has a Vietnamese and an English field; the customer app shows the customer's language and falls back to Vietnamese field by field; the counter and the staff app always show Vietnamese ([decisions.md ADR-080](decisions.md#adr-080--the-menu-editor-and-the-bilingual-menu-one-call-per-save-with-a-version-english-beside-every-customer-text-archive-never-delete), [deep-dives/online-ordering.md](deep-dives/online-ordering.md#8b-the-bilingual-menu-and-the-menu-editor-as-built-2026-12-01)). Built in migrations `bilingual_menu`, `menu_editor` and `customer_language` (20261201200000 to 20261201220000); pgTAP `338` to `342`. Since `menu_editor` the six menu tables (`menu_categories`, `menu_items`, `menu_item_sizes`, `menu_option_groups`, `menu_options`, `menu_item_option_groups`) have no write policy and no write grant: the functions below are the only write path (the import and the trigger-written price log aside). The change touches these answers of sections 3.20, 3.27 and 3.34:
+
+- **`customer_menu`**: each category answers `name_en`, `subtitle_vi`, `subtitle_en`, `tagline_vi`, `tagline_en`; each item `name_en` and `description_en`; each size `label_en`; each option group and option `name_en`; an English field is null when the menu has none. `labels` holds `best_seller`, `must_try` (new) and `new`. Items and groups hidden from the app (`in_app` false) and archived items never appear, not even in `unavailable_items`, which lists only items shown in the app that are sold out, not offered at the store or not offered for the type. `customer_menu_version` follows the same rule.
+- **`counter_menu`** (and the Món tab) leaves archived items out; an item hidden from the app is still sold at the counter.
+- **Placement** (`customer_place_order`, `customer_check_cart`, `counter_create_order`): `item_unavailable` also answers `removed_items`, the items gone from the menu: archived ("Xóa món"), for a customer an item or group hidden from the app, or a size that no longer exists (named by the size's id); `option_invalid` also answers `removed_options`, the options asked for that no longer exist. The cart check answers both lists always (empty when none).
+- **Order lines** (every order answer, `order_lines_json`): `item_name_en` and `size_label_en` beside `item_name` and `size_label`, and `group_en` and `name_en` on each option, snapshotted at placement; null when the menu had no English text or the order is older than ADR-080 (the app then reads the Vietnamese field).
+- **`customer_favourites`**: each item answers `name_en`; `shown` is false for an archived item or one hidden from the app; `customer_set_favourite` refuses such an item `unknown_item`.
+- **`customer_wallet`** (the member read) and **`customer_home`** answer `language` (`follow_zalo`, `vi` or `en`); `customer_export_data` holds it under `login`.
+
+Every save is one call in one transaction, under a lock per brand, idempotent and guarded by the version the editor read: the same request again answers its success state with `replayed: true` and writes nothing; any other request must name the current version (0 for a new row, whose id the editor makes) or the answer is `conflict` with the row as it stands. Texts are trimmed of spaces at both ends, an empty optional text is null, and every text is one line without a control or bidirectional character (`app.menu_text_valid`); markup is kept as text. Malformed input is `22023` before anything is looked up; a caller who may not act is `42501` (the same for an id of another tenant); business refusals are answered as data.
+
+#### `public.manager_menu`
+
+```sql
+public.manager_menu(p_store uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `menu_editor`); Quản lý → "Thực đơn và giá" (the current page reads it; the Design 2 editor follows).
+- **Who may call:** an owner or manager whose scope holds the store (`42501` otherwise, the same for an unknown store). Staff and viewers are refused.
+- **Notes:** the whole menu of the brand of the store (`app.store_offer_brand`), in the order customers see: `{store_id, brand_id, can_edit, menu_version, groups, items, option_groups, archived_items, counts: {items, toppings}}`. `can_edit` is whether the caller may save (an owner or manager with every store of the brand). A group is `{id, brand_id, name, name_en, subtitle_vi, subtitle_en, tagline_vi, tagline_en, in_app, visible, sort_order, version, item_count}`; an item (not archived) `{id, brand_id, category_id, name, name_en, description, description_en, labels, photo_path, visible, in_app, counts_for_stamps, order_types, sizes: [{id, label, label_en, price, is_default, active}], option_group_ids, restricted, sort_order, version, archived_at, updated_at}`; a topping group `{id, brand_id, name, name_en, min_select, max_select, options: [{id, name, name_en, price, active, is_default}], item_ids, sort_order, version}`; an archived item `{id, category_id, name, name_en, archived_at, archived_by, archived_by_name}`. A store of no brand answers an empty menu with `brand_id` null. Writes nothing.
+
+#### `public.manager_menu_price_log`
+
+```sql
+public.manager_menu_price_log(p_store uuid, p_before bigint DEFAULT NULL::bigint, p_limit integer DEFAULT 50)
+returns jsonb
+```
+
+- **Status:** built (migration `menu_editor`); "Nhật ký giá" (screen 23).
+- **Who may call:** an owner or manager whose scope holds the store (`42501` otherwise).
+- **Bad input:** a limit outside 1 to 200 or a cursor below 1 is `22023`.
+- **Notes:** `{store_id, brand_id, entries, next_before}`, newest first, before the id `p_before`; `next_before` is null at the end. An entry is `{id, kind, item_id, size_id, option_id, name, size_label, subject_name, old_price, new_price, changed_by, changed_by_name, changed_at}`: `kind` is `price` (old → new), `new_item` (an item's first prices, "món mới"), `new_size` ("thêm cỡ") or `new_option`; `name` and `size_label` are the item's name and the size's label as they were (`subject_name` for older rows and toppings).
+
+#### `public.manager_save_menu_item`
+
+```sql
+public.manager_save_menu_item(p_item jsonb, p_expected_version integer)
+returns jsonb
+```
+
+- **Status:** built (migration `menu_editor`); "Lưu" of the item editor, "Thêm món", "Đang bán", "Hiện trên ứng dụng", "Tính dấu", "Có topping" (screens 19 to 22).
+- **Who may call:** an owner or manager whose scope holds every store of the brand (`42501` otherwise, staff and viewers included).
+- **Bad input (`22023`):** anything but an object with exactly the keys `id`, `brand_id`, `category_id`, `name`, `name_en`, `description`, `description_en`, `labels`, `photo_path`, `visible`, `in_app`, `counts_for_stamps`, `order_types`, `sizes`, `option_group_ids`; a name that is empty or over 60 characters, an English name over 60; a description in either language over 200 characters or with a link or a phone number; a mark other than `best_seller`, `must_try`, `new` or one twice; a photo path that is not `<tenant>/<brand>/<uuid>.webp|jpg|png`; a switch that is not a boolean; no order type or an unknown one; no size or more than 10; a size that is not `{id, label, label_en, price, is_default}`; a label missing when there are several sizes, over 20 characters, or twice in any case; an English label without a label; a price that is not a whole number from 1 to 100,000,000; two default sizes; a topping group twice or more than 10; a version that is null or negative.
+- **Notes:** writes the whole item. Sizes left out are deleted (old orders keep their names, the price log its rows), new ones added, changed ones updated; without a default the first size is the default. The price log's trigger writes one row per real price change with who and when (`price_changes` in the answer) and none for an unchanged price. A new item goes to the end of its group, an item moved to another group to the end of that group. A change of `option_group_ids` moves the version of each topping group whose link changed. Refusals: `item_unknown` (an id of another brand, or a version for an item that does not exist), `archived`, `group_unknown`, `option_group_unknown`, `size_unknown` (a size of another item), `restricted` (an alcohol item cannot be put on sale), `photo_missing` (a photo of another brand or never uploaded to `menu-photos`). Answers `{state: "saved" | "refused" | "conflict", refusal, replayed, item, price_changes, menu_version}`.
+
+#### `public.manager_archive_menu_item`
+
+```sql
+public.manager_archive_menu_item(p_item uuid, p_expected_version integer)
+returns jsonb
+```
+
+- **Status:** built (migration `menu_editor`); "Xóa món" (screen 26).
+- **Who may call:** an owner or manager whose scope holds every store of the brand (`42501` otherwise, the same for an unknown item).
+- **Bad input:** no item, or a version below 1, is `22023`.
+- **Notes:** archives the item, never deletes it: it leaves the counter's order taking and Món tab, the customer menu, favourites and the editor's list (it is listed in `archived_items`), can no longer be ordered or saved; old orders, reports and the price log keep its names. It cannot be undone here. A second call is a replay; another version is `conflict`. Answers `{state: "archived" | "conflict", refusal, replayed, item, menu_version}`.
+
+#### `public.manager_save_menu_group`
+
+```sql
+public.manager_save_menu_group(p_group jsonb, p_expected_version integer)
+returns jsonb
+```
+
+- **Status:** built (migration `menu_editor`); "Lưu nhóm" and "Thêm nhóm" (screen 18).
+- **Who may call:** an owner or manager whose scope holds every store of the brand (`42501` otherwise).
+- **Bad input (`22023`):** anything but an object with exactly the keys `id`, `brand_id`, `name`, `name_en`, `subtitle_vi`, `subtitle_en`, `tagline_vi`, `tagline_en`, `in_app`, `visible`; an empty name, a name or English name over 40 characters, a subtitle over 60, a tagline over 120, a switch that is not a boolean, a negative or null version.
+- **Notes:** `in_app` false hides the whole group from the customer app only; `visible` false hides it everywhere. A new group goes last. Refusal `group_unknown`. Answers `{state: "saved" | "refused" | "conflict", refusal, replayed, group, menu_version}`.
+
+#### `public.manager_reorder_menu`
+
+```sql
+public.manager_reorder_menu(p_brand uuid, p_kind text, p_parent uuid, p_seen uuid[], p_order uuid[])
+returns jsonb
+```
+
+- **Status:** built (migration `menu_editor`); drag and drop, the keyboard path and "Lên" / "Xuống" (screens 16 to 18, 24).
+- **Who may call:** an owner or manager whose scope holds every store of the brand (`42501` otherwise).
+- **Bad input (`22023`):** a kind other than `groups`, `items` or `options`; a parent given for groups or missing for items and options; lists that are not the same 1 to 500 ids, each once.
+- **Notes:** puts the groups of the brand, the items of a group that are not archived, or the toppings of a topping group in `p_order`. `p_seen` is the order the editor read: it must still be the current one (`conflict` with the current order otherwise: an item added, archived or moved meanwhile), and the current order already being `p_order` is a replay. The order is its own version: no row's version moves. Refusal `parent_unknown`. Answers `{state: "reordered" | "refused" | "conflict", refusal, replayed, order, menu_version}`.
+
+#### `public.manager_save_toppings`
+
+```sql
+public.manager_save_toppings(p_group jsonb, p_expected_version integer)
+returns jsonb
+```
+
+- **Status:** built (migration `menu_editor`); the Topping tab and "Món có topping" (screens 24 and 25).
+- **Who may call:** an owner or manager whose scope holds every store of the brand (`42501` otherwise).
+- **Bad input (`22023`):** anything but an object with exactly the keys `id`, `brand_id`, `name`, `name_en`, `min_select`, `max_select`, `options`, `item_ids`; a name that is empty or over 40 characters; `min_select` outside 0 to 20, `max_select` ("Mỗi ly chọn tối đa") outside 1 to 20 or below `min_select`; more than 50 toppings, a topping that is not `{id, name, name_en, price, active}`, a topping name empty, over 40 or twice in any case, an amount that is not a whole number from 0 to 1,000,000; an item twice or more than 1,000 items; a negative or null version.
+- **Notes:** toppings left out are deleted (old orders keep their names), new ones added, changed ones updated with one price log row per real change (`price_changes`); `active` is the topping's "Đang bán". `item_ids` is exactly the set of items (not archived) that offer the group; each item whose link changes moves its version. Refusals `group_unknown`, `option_unknown` (a topping of another group), `item_unknown` (not an item of the brand, or archived). Answers `{state: "saved" | "refused" | "conflict", refusal, replayed, toppings, price_changes, menu_version}`.
+
+#### `public.customer_set_language`
+
+```sql
+public.customer_set_language(p_language text)
+returns jsonb
+```
+
+- **Status:** built (migration `customer_language`); Tôi → Cài đặt → "Ngôn ngữ" (screen 28) when the customer app's screen follows.
+- **Who may call:** a customer session, joined or not (`42501` otherwise).
+- **Bad input:** anything but `follow_zalo`, `vi` or `en` is `22023`, before the session is read.
+- **Notes:** keeps the language on the customer's own login of the brand's app; the same language again answers `changed: false` and writes nothing. Answers `{language, changed}`. Nothing is sent in English yet; the choice is kept for the messages that will read it.
+
+The internal functions are for the server only (no API role): the text rules `app.menu_text_valid(text, max)` and `app.menu_description_valid(text)` (also the tables' CHECK helpers), the input helpers `app.menu_input_keys`, `app.menu_input_uuid`, `app.menu_input_text`, `app.menu_input_description`, `app.menu_input_bool`, `app.menu_input_whole`, `app.menu_input_uuids`, the reads `app.menu_labels_sorted`, `app.menu_item_state`, `app.menu_editor_item_json`, `app.menu_group_state`, `app.menu_editor_group_json`, `app.menu_toppings_state`, `app.menu_editor_toppings_json`, `app.menu_price_change_json`, `app.menu_price_changes_since`, the guard `app.menu_editor_brand(brand)` (the role rule and the brand's lock), `app.menu_save_answer(...)`, and `app.order_price_lines(store, brand, type, lines, at, for)`, whose last argument (`app` or `counter`) decides whether an item hidden from the app may be sold.
+
+### 3.38 The owner's display names (ADR-081)
+
+The owner names the brand and each store; every app, receipt and Zalo message shows those names, and the iPOS sync never overwrites them ([decisions.md ADR-081](decisions.md#adr-081--the-owners-display-names-of-the-brand-and-its-stores-kept-apart-from-the-ipos-names), [sync.md](sync.md#what-the-sync-owns-of-a-store)). Built in migration `display_names` (20261201250000). A store's name on iPOS stays in `stores.name`, which the sync writes on every run; the owner's name is `stores.display_name`, null until set, which no API role may write directly (section 4). The brand has one name, `brands.display_name`, which no sync or import writes; it is set, never cleared. The e-invoice seller and legal names are separate and unchanged (the provider's seller, `store_customer_info`'s seller, `tenants.name` as the legal entity).
+
+Every read that shows a store's name to a customer, a member of staff or on paper answers the shown name, `app.store_name(store)`: the owner's display name, else the iPOS one. That covers `customer_home` and `customer_menu` (the stores of `app.customer_app_stores`), the customer's orders, wallet, stamp card, pending bills, counter claims, vouchers, redemptions and member code, the data export, the checkout answer and its refund description, the customer Zalo messages' `store_name`, the e-invoice job's store name and mail, the staff and counter sign-in's `stores` (`zalo_member_profile`, ordered by the shown name), the staff member lookup, the staff's loyalty requests and voucher checks, the managers' offers, `manager_store_info`, the owner alerts (`claim_next_message`'s `store_name`) and the daily digest. REST readers select the computed field `shown_name` (below). The web app's reports (`store_profiles`, `pack_fence`, the order of `loyalty_rail_flags`) and the sync keep the iPOS name.
+
+- **`customer_home`** answers `brand_name`, the brand's display name.
+- **`manager_store_info`** answers `store.pos_name` (the iPOS name), `store.display_name` (the owner's, null when unset), `brand` `{id, display_name}` (null for a store of no brand), `can_name_store` (the caller is an owner of the store) and `can_name_brand` (an owner with every store of the brand); `store.name` is the shown name.
+
+Every change of either name, by any path (the two functions below, Cài đặt → Thương hiệu's table update), is one row of `display_name_changes` (section 4), written by a trigger.
+
+#### `public.owner_set_store_name`
+
+```sql
+public.owner_set_store_name(p_store uuid, p_name text)
+returns jsonb
+```
+
+- **Status:** built (migration `display_names`); called by `apps/counter` (Quản lý → Cửa hàng → Tên hiển thị).
+- **Who may call:** an owner whose scope holds the store (`42501` otherwise, an unknown store too: managers, staff, viewers, customers, another tenant's owners).
+- **Bad input:** a name that is not 1 to 80 characters on one line after trimming, or that holds a control, bidirectional or line-separator character, `<` or `>` (`app.display_name_valid`), is `22023`, before any lookup.
+- **Notes:** sets the store's display name, trimmed and NFC; null or an empty text clears it, and the apps show the iPOS name again. The same name again answers `unchanged` and writes nothing. Answers `{state: "saved" | "unchanged", store: {id, name, pos_name, display_name}}`, `name` being the shown name.
+
+#### `public.owner_set_brand_name`
+
+```sql
+public.owner_set_brand_name(p_brand uuid, p_name text)
+returns jsonb
+```
+
+- **Status:** built (migration `display_names`); called by `apps/counter` (Quản lý → Cửa hàng → Tên hiển thị).
+- **Who may call:** an owner whose scope holds every store of the brand (`42501` otherwise, an unknown brand too).
+- **Bad input:** the same rule as the store's name, and an empty name: a brand keeps one (`22023`, before any lookup).
+- **Notes:** sets `brands.display_name`, trimmed and NFC; the same name again answers `unchanged` and writes nothing. Answers `{state: "saved" | "unchanged", brand: {id, display_name}}`. Cài đặt → Thương hiệu in the web app still renames through the table (`brands_update_for_owners`); since ADR-081 that update is held to the same rule by the constraint `brands_display_name_plain` and logged the same way.
+
+#### `public.shown_name`
+
+```sql
+public.shown_name(p_store stores)
+returns text
+```
+
+- **Status:** built (migration `display_names`); a computed field of `stores` for REST readers: `select=id,name:shown_name&order=shown_name.asc` (the counter's store list for an owner with every store, the staff app's home and shift).
+- **Who may call:** `authenticated`; it reads only the row it is given, which the `stores` policies already let the caller read.
+- **Notes:** `app.store_name`: the owner's display name, else the iPOS name.
+
+The internal functions are for the server only: `app.display_name_valid(text)` (also the CHECK of `stores.display_name` and `brands_display_name_plain`, executable by `authenticated` and `service_role` for that), `app.store_name(stores)` (the helper every read uses, executable by `authenticated` and `service_role` for `shown_name`), `app.store_names_json(stores)`, `app.owner_set_store_name(store, name)` and `app.owner_set_brand_name(brand, name)` behind the RPCs, and the triggers `app.display_name_log()` and `app.display_name_changes_append_only()`.
+
 ## 4. Tables and views
 
 Every table in `public` has RLS enabled, and `anon` holds no privilege on any table or view. `authenticated` reads through the policies below, which [`schema.md`](schema.md#row-level-security) defines exactly. A future table created by a migration starts read-only for `authenticated` and invisible to `anon` (default privileges), but it still needs RLS and its policies: `supabase/tests/03_rls_enabled.sql` fails on a `public` table without RLS and pins the table count and the tables that carry write policies. "Data roles" are `owner`, `manager`, `staff` and `viewer`. "In scope" means a store within the member's store scope.
@@ -3859,7 +4018,8 @@ Every table in `public` has RLS enabled, and `anon` holds no privilege on any ta
 
 | Relation | Purpose | Who reads | Client writes | Read by a client today |
 |---|---|---|---|---|
-| `stores` | store profile: time zone, business-day start, opening hours, seats, opening date, e-invoice status, receipt-number reset, settings | every member, stores in scope | none (store settings designed for 10b) | web app (store picker) |
+| `stores` | store profile: the iPOS name (`name`, the sync's) and the owner's display name (`display_name`, ADR-081), time zone, business-day start, opening hours, seats, opening date, e-invoice status, receipt-number reset, settings | every member, stores in scope | none (store settings designed for 10b); `display_name` only through `owner_set_store_name` (no column grant) | web app (store picker), the counter's store list and the staff app through the computed field `shown_name` |
+| `display_name_changes` | the append-only log of every change of a brand's or store's display name (ADR-081): who, when, before and after, written by a trigger | owners of the store, or with every store of the brand | none | none |
 | `items`, `item_types`, `item_classes`, `units`, `packages`, `customizations`, `sources`, `payment_methods`, `promotions`, `devices` | the POS catalogue, synced per POS account | data roles of the tenant | none | web app reads `payment_methods` |
 | `store_items` | per-store price overrides | data roles, stores in scope | none | none |
 | `customers` | customers attached to invoices and loyalty members | data roles of the tenant, every column but `phone` (column grant); no API role selects `phone`, which reaches screens masked or through an owner's [`loyalty_member_lookup`](#publicloyalty_member_lookup) | none | none |
@@ -3932,7 +4092,7 @@ Built (migration `zalo_configuration`, pgTAP `42_zalo_config.sql`, #203); every 
 
 | Relation | Purpose | Who reads | Client writes | Read by a client today |
 |---|---|---|---|---|
-| `brands` | one row per brand: the neutral key (`brand-1`), the display name, the stores it covers | owners and managers of the tenant | [owners with an unlimited scope](#writes-through-tables) | none |
+| `brands` | one row per brand: the neutral key (`brand-1`), the display name (the owner's, shown everywhere; ADR-081), the stores it covers | owners and managers of the tenant | [owners with an unlimited scope](#writes-through-tables); the name also through `owner_set_brand_name` | none |
 | `zalo_apps` | the brand's Zalo App: its id, the name of its secret (`ZALO_APP_SECRET_<BRAND>`), `active` or `disabled` | the same | the same | none |
 | `oas` | the brand's Official Account: its id, package tier and expiry, verification, the name of its secret (`ZALO_OA_SECRET_<BRAND>`), the webhook mode (`observe` or `enforce`) | the same | the same | none |
 | `mini_apps` | the brand's staff and customer Mini Apps: id, `browsable`, title, header titles and colours, the inputs of `app-config.json` | the same | the same | none |
@@ -4003,7 +4163,7 @@ Built locally (migration `native_catalogue`, pgTAP `260` and `261`); empty until
 |---|---|---|---|---|
 | `store_ordering_settings` | a store's till mode and ordering settings (with `company_invoice_days`, the company invoice window, 1–30, 7 by default; the takeaway slots of C17: `takeaway_slot_minutes`, 5/10/15/20/30/60, 15 by default, and `takeaway_slot_limit`, 1–100, 6 by default, beside `prep_minutes`) | owners, managers and viewers, stores in scope | owners and managers in scope, every column but `till_mode`, `payment_methods` and the pause | none |
 | `ordering_closures` | business dates without orders | owners, managers and viewers, stores in scope | owners and managers in scope | none |
-| `menu_categories`, `menu_items`, `menu_item_sizes`, `menu_option_groups`, `menu_options`, `menu_item_option_groups` | a native brand's menu with its prices | owners, managers and viewers of the tenant | owners and managers whose scope holds every store of the brand (not the import provenance or the author columns) | none (the counter app later) |
+| `menu_categories`, `menu_items`, `menu_item_sizes`, `menu_option_groups`, `menu_options`, `menu_item_option_groups` | a brand's menu with its prices, names and descriptions in Vietnamese and English, marks, `in_app` and `archived_at` (ADR-080) | owners, managers and viewers of the tenant | none since ADR-080: the editor functions of section 3.37 (`manager_save_menu_item`, `manager_save_menu_group`, `manager_reorder_menu`, `manager_archive_menu_item`, `manager_save_toppings`) and the one-time import | the counter's editor through `manager_menu` |
 | `menu_store_items` | per-store offered switch and sold-out time | owners, managers and viewers, stores in scope | owners and managers in scope (`offered`, `sold_out_until`); staff through `counter_set_sold_out` | none |
 | `menu_price_changes` | the append-only price log | owners, managers and viewers of the tenant | none (triggers) | none |
 | `menu_imports` | the one-time import of a brand's menu | owners, managers and viewers of the tenant | none | none |

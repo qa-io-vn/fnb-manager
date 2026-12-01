@@ -21,7 +21,7 @@ import {
 // - the reason for the function: the staff member reads no row of `brands` while the manager does, yet both are told the
 //   name; the answer holds the display name and nothing else of the brand;
 // - use case: the owner edits the name in the settings (an update of the brand's row, as the web app does) and the next
-//   call answers the new one, to every role, with markup and quotes as they were typed, a one-character name and one of
+//   call answers the new one, to every role, with quotes and script-like words as they were typed, a one-character name and one of
 //   80 characters whole; another tenant's brand with another name is never answered to this tenant;
 // - state transitions: a store taken off its brand answers null (the counter shows no name) and the brand put back
 //   answers the name again.
@@ -176,8 +176,9 @@ describe.skipIf(stack === null)(
 			}
 		});
 
-		it("shows the owner's edit at the next call, to every role: markup as typed, one character, 80 characters whole", async () => {
-			const markup = "<img src=x onerror=\"alert(1)\"> & 'quote'";
+		it("shows the owner's edit at the next call, to every role: quotes and script-like words as typed, one character, 80 characters whole", async () => {
+			// since ADR-081 a brand name holds no < or > (brands_display_name_plain): quotes, an ampersand and an attribute stand in
+			const markup = "Trà & 'quote' \"x\" onerror=alert(1)";
 			for (const name of [
 				"Thương hiệu đã đổi",
 				markup,

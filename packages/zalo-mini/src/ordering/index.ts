@@ -10,6 +10,7 @@ export {
 } from "./fetch-payment-client";
 export * from "./inbox-contract";
 export * from "./invoice-contract";
+export * from "./language-contract";
 export * from "./me-contract";
 export * from "./offers-contract";
 export * from "./payment-contract";

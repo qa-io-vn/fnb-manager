@@ -35,6 +35,7 @@ import { createOffersWorld } from "./offers-world";
 import {
 	DEMO_BANK,
 	DEMO_CATEGORY_NAMES,
+	DEMO_CATEGORY_TEXTS,
 	DEMO_FOREIGN_ORDER_ID,
 	DEMO_OPTION_GROUPS,
 	DEMO_ORDERING_STORE,
@@ -130,6 +131,21 @@ export interface DemoTill extends DemoInvoiceTill, DemoMeTill {
 	removeSize(sizeId: string): void;
 	/** take an option off the menu; moves the menu version */
 	removeOption(optionId: string): void;
+	/**
+	 * "Xóa món" in the menu editor (ADR-080): the item leaves every menu for good (no undo), a basket holding it is
+	 * refused at placement with removed_items; moves the menu version
+	 */
+	archive(itemId: string): void;
+	/**
+	 * "Hiện trên ứng dụng" in the menu editor (ADR-080): false hides the item from the customer's menu only (the counter
+	 * still sells it), true shows it again; moves the menu version
+	 */
+	showInApp(itemId: string, on: boolean): void;
+	/**
+	 * screen 28: the language kept on the customer's login (customer_set_language) and how many times it really changed,
+	 * read from the loyalty world the ordering world extends (set by demoOrderingWorld)
+	 */
+	profileLanguage?: () => { readonly language: string; readonly saves: number };
 	/**
 	 * set how many options a group needs at least, and which one is its default (null: none); moves the menu version
 	 */
@@ -255,14 +271,19 @@ interface DemoLine {
 	readonly item_id: string;
 	readonly size_id: string;
 	readonly item_name: string;
+	/** the English names snapshotted at placement (ADR-080), null when the menu had none */
+	readonly item_name_en: string | null;
 	readonly size_label: string | null;
+	readonly size_label_en: string | null;
 	readonly quantity: number;
 	readonly unit_price: number;
 	readonly options: readonly {
 		readonly group_id: string;
 		readonly group: string;
+		readonly group_en: string | null;
 		readonly option_id: string;
 		readonly name: string;
+		readonly name_en: string | null;
 		readonly price: number;
 	}[];
 	readonly options_amount: number;
@@ -645,6 +666,13 @@ export function createOrderingWorld(
 		options: [...group.options],
 	}));
 	const soldOut = new Set<string>();
+	// the menu editor's switches (ADR-080): hidden from the app (sold at the counter only) and archived ("Xóa món")
+	const hidden = new Set(
+		items.filter((item) => item.in_app === false).map((item) => item.id),
+	);
+	const archived = new Set(
+		items.filter((item) => item.archived === true).map((item) => item.id),
+	);
 	let version = 1;
 	let reason: string | null = initialReason;
 	let orderCount = 0;
@@ -951,23 +979,30 @@ export function createOrderingWorld(
 	};
 
 	const available = (item: DemoItem) => !soldOut.has(item.id);
+	/** whether the customer's menu may show the item at all: neither archived nor hidden from the app */
+	const inApp = (item: DemoItem) =>
+		!archived.has(item.id) && !hidden.has(item.id);
 
 	const checkStore = (store: unknown) => {
 		if (store !== DEMO_ORDERING_STORE) invalidRequest();
 	};
 
 	const menu = (type: string | null) => {
-		const listed = items.filter(available);
+		// archived items and items hidden from the app never appear, not even among the unavailable ones
+		const listed = items.filter(inApp).filter(available);
 		const categories = Object.keys(DEMO_CATEGORY_NAMES)
 			.map((categoryId) => ({
 				id: categoryId,
 				name: DEMO_CATEGORY_NAMES[categoryId],
+				...(DEMO_CATEGORY_TEXTS[categoryId] ?? {}),
 				items: listed
 					.filter((item) => item.category === categoryId)
 					.map((item) => ({
 						id: item.id,
 						name: item.name,
+						name_en: item.name_en ?? null,
 						description: item.description,
+						description_en: item.description_en ?? null,
 						photo_path: null,
 						labels: item.labels,
 						order_types: types,
@@ -975,6 +1010,7 @@ export function createOrderingWorld(
 						sizes: item.sizes.map((size) => ({
 							id: size.id,
 							label: size.label,
+							label_en: size.label_en ?? null,
 							price: size.price,
 							is_default: size.is_default,
 						})),
@@ -1021,7 +1057,7 @@ export function createOrderingWorld(
 			categories,
 			option_groups: groups.filter((group) => usedGroups.has(group.id)),
 			unavailable_items: items
-				.filter((item) => !available(item))
+				.filter((item) => inApp(item) && !available(item))
 				.map((item) => item.id),
 		};
 	};
@@ -1043,14 +1079,25 @@ export function createOrderingWorld(
 		return { state: "ok", table } as const;
 	};
 
+	// app.order_price_lines for the app: a size that no longer exists, an archived item or one hidden from the app is
+	// "removed" (removed_items, named by the item, or by the size when the size is gone) besides unavailable; an
+	// option that no longer exists is named in removed_options
 	const priceLines = (lines: readonly Record<string, unknown>[]) => {
 		const unavailable: string[] = [];
+		const removed: string[] = [];
 		const badLines: number[] = [];
+		const removedOptions: string[] = [];
 		const priced: DemoLine[] = [];
 		lines.forEach((line, index) => {
 			const found = itemOf(String(line.size));
-			if (found === null || !available(found.item)) {
-				unavailable.push(found?.item.id ?? String(line.size));
+			if (found === null || !inApp(found.item)) {
+				const id = found?.item.id ?? String(line.size);
+				unavailable.push(id);
+				if (!removed.includes(id)) removed.push(id);
+				return;
+			}
+			if (!available(found.item)) {
+				unavailable.push(found.item.id);
 				return;
 			}
 			const chosen = Array.isArray(line.options)
@@ -1076,6 +1123,14 @@ export function createOrderingWorld(
 			});
 			if (options.some((entry) => entry === null) || badCount) {
 				badLines.push(index + 1);
+				for (const id of chosen)
+					if (
+						!groups.some((group) =>
+							group.options.some((option) => option.id === id),
+						) &&
+						!removedOptions.includes(id)
+					)
+						removedOptions.push(id);
 				return;
 			}
 			const chosenOptions = options.flatMap((entry) =>
@@ -1085,8 +1140,10 @@ export function createOrderingWorld(
 							{
 								group_id: entry.group.id,
 								group: entry.group.name,
+								group_en: entry.group.name_en,
 								option_id: entry.option.id,
 								name: entry.option.name,
+								name_en: entry.option.name_en,
 								price: entry.option.price_delta,
 							},
 						],
@@ -1101,7 +1158,9 @@ export function createOrderingWorld(
 				item_id: found.item.id,
 				size_id: found.size.id,
 				item_name: found.item.name,
+				item_name_en: found.item.name_en ?? null,
 				size_label: found.size.label,
+				size_label_en: found.size.label_en ?? null,
 				quantity,
 				unit_price: found.size.price,
 				options: chosenOptions,
@@ -1116,9 +1175,15 @@ export function createOrderingWorld(
 				ok: false,
 				refusal: "item_unavailable",
 				unavailable_items: unavailable,
+				removed_items: [...removed].sort(),
 			} as const;
 		if (badLines.length > 0)
-			return { ok: false, refusal: "option_invalid", lines: badLines } as const;
+			return {
+				ok: false,
+				refusal: "option_invalid",
+				lines: badLines,
+				removed_options: [...removedOptions].sort(),
+			} as const;
 		return {
 			ok: true,
 			lines: priced,
@@ -1742,6 +1807,13 @@ export function createOrderingWorld(
 			bad_lines: priced.ok
 				? []
 				: ((priced as { lines?: number[] }).lines ?? []),
+			// the cart check always answers both lists (ADR-080)
+			removed_items: priced.ok
+				? []
+				: ((priced as { removed_items?: string[] }).removed_items ?? []),
+			removed_options: priced.ok
+				? []
+				: ((priced as { removed_options?: string[] }).removed_options ?? []),
 			lines: priced.ok ? priced.lines : [],
 			subtotal: priced.ok ? priced.subtotal : null,
 			discount_amount: discount,
@@ -2108,7 +2180,9 @@ export function createOrderingWorld(
 
 	// C08: the favourites and the feedback of the login (ADR-076)
 	const me = createMeWorld(now, {
-		items: () => items,
+		// a favourite can be starred only of an item the customer's menu shows (customer_set_favourite)
+		items: () => items.filter(inApp),
+		gone: (itemId) => archived.has(itemId) || hidden.has(itemId),
 		store: DEMO_ORDERING_STORE,
 		orderNo: (id) => {
 			const order = mine(id);
@@ -2474,6 +2548,15 @@ export function createOrderingWorld(
 				};
 			version += 1;
 		},
+		archive(itemId) {
+			archived.add(itemId);
+			version += 1;
+		},
+		showInApp(itemId, on) {
+			if (on) hidden.delete(itemId);
+			else hidden.add(itemId);
+			version += 1;
+		},
 		requireGroup(groupId, min, defaultOption) {
 			const index = groups.findIndex((group) => group.id === groupId);
 			const group = groups[index];
@@ -2500,8 +2583,10 @@ export function createOrderingWorld(
 								{
 									group_id: group.id,
 									group: group.name,
+									group_en: group.name_en,
 									option_id: option.id,
 									name: option.name,
+									name_en: option.name_en,
 									price: option.price_delta,
 								},
 							];
@@ -2522,7 +2607,11 @@ export function createOrderingWorld(
 						`dddddddd-0000-4000-8000-9${String(index + 1).padStart(11, "0")}`,
 					size_id: line.size,
 					item_name: line.name ?? found?.item.name ?? "Món cũ",
+					// a name given by the test is the one sold then: no English was snapshotted with it
+					item_name_en:
+						line.name === undefined ? (found?.item.name_en ?? null) : null,
 					size_label: found?.size.label ?? null,
+					size_label_en: found?.size.label_en ?? null,
 					quantity,
 					unit_price: unit,
 					options,

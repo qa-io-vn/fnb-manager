@@ -1671,6 +1671,7 @@
 					"type": "string"
 				},
 				"display_name": {
+					"description": "the brand's name the apps, receipts and Zalo messages show (ADR-081): set by the owner (owner_set_brand_name, or Cài đặt → Thương hiệu), inserted once by the Zalo configuration command, never written by the sync; not the legal entity (tenants.name)",
 					"format": "text",
 					"type": "string"
 				},
@@ -3509,6 +3510,48 @@
 				"quarter",
 				"is_weekend"
 			],
+			"type": "object"
+		},
+		"display_name_changes": {
+			"description": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+			"properties": {
+				"after": {
+					"format": "text",
+					"type": "string"
+				},
+				"before": {
+					"format": "text",
+					"type": "string"
+				},
+				"brand_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"changed_at": {
+					"default": "now()",
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"changed_by": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"id": {
+					"description": "Note:\nThis is a Primary Key.<pk/>",
+					"format": "int64",
+					"type": "integer"
+				},
+				"store_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"tenant_id": {
+					"description": "Note:\nThis is a Foreign Key to `tenants.id`.<fk table='tenants' column='id'/>",
+					"format": "uuid",
+					"type": "string"
+				}
+			},
+			"required": ["id", "tenant_id", "changed_at"],
 			"type": "object"
 		},
 		"e_invoices": {
@@ -6249,7 +6292,7 @@
 			"type": "object"
 		},
 		"menu_categories": {
-			"description": "the categories of a native brand's menu, in order; hidden ones hide their items",
+			"description": "the groups of a brand's menu in order, with names, subtitles and taglines in both languages; hidden ones (visible) hide their items everywhere, in_app false only from the customer app; written only through the editor functions and the one-time import",
 			"properties": {
 				"brand_id": {
 					"format": "uuid",
@@ -6271,7 +6314,18 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"in_app": {
+					"default": true,
+					"description": "\"Hiện trên ứng dụng\" of a group: false hides the whole group from the customer app only; visible hides it everywhere",
+					"format": "boolean",
+					"type": "boolean"
+				},
 				"name": {
+					"format": "text",
+					"type": "string"
+				},
+				"name_en": {
+					"description": "the group's English name; null shows the Vietnamese one",
 					"format": "text",
 					"type": "string"
 				},
@@ -6281,6 +6335,26 @@
 					"type": "integer"
 				},
 				"source_item_type_external_id": {
+					"format": "text",
+					"type": "string"
+				},
+				"subtitle_en": {
+					"description": "the subtitle in English, optional",
+					"format": "text",
+					"type": "string"
+				},
+				"subtitle_vi": {
+					"description": "\"Dòng phụ\": the line in small capitals under the group's name (Vietnamese), optional",
+					"format": "text",
+					"type": "string"
+				},
+				"tagline_en": {
+					"description": "the tagline in English, optional",
+					"format": "text",
+					"type": "string"
+				},
+				"tagline_vi": {
+					"description": "\"Câu chào\": the line at the end of the group, as on the printed menu (Vietnamese), optional",
 					"format": "text",
 					"type": "string"
 				},
@@ -6299,6 +6373,12 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"version": {
+					"default": 1,
+					"description": "moves by one at every save through manager_save_menu_group",
+					"format": "int32",
+					"type": "integer"
+				},
 				"visible": {
 					"default": true,
 					"format": "boolean",
@@ -6313,7 +6393,9 @@
 				"sort_order",
 				"visible",
 				"created_at",
-				"updated_at"
+				"updated_at",
+				"in_app",
+				"version"
 			],
 			"type": "object"
 		},
@@ -6439,6 +6521,11 @@
 					"format": "text",
 					"type": "string"
 				},
+				"label_en": {
+					"description": "the size's English label (\"Hot\" for \"Nóng\"; M and L stay); null shows the Vietnamese label",
+					"format": "text",
+					"type": "string"
+				},
 				"price": {
 					"format": "numeric",
 					"type": "number"
@@ -6483,8 +6570,17 @@
 			"type": "object"
 		},
 		"menu_items": {
-			"description": "an item of a native brand's menu (ADR-060): name, description, photo, labels, order, whether it is on sale (visible), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes",
+			"description": "an item of a brand's menu (ADR-060, ADR-080): names and descriptions in Vietnamese and English, photo, marks, order, whether it is on sale (visible), shown in the customer app (in_app), archived (\"Xóa món\", never deleted), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes; written only through the editor functions and the one-time import",
 			"properties": {
+				"archived_at": {
+					"description": "\"Xóa món\": when the item was archived; an archived item is gone from the counter, the customer app and the editor's list, can no longer be ordered or priced, and keeps its names on old orders, reports and the price log; never deleted",
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"archived_by": {
+					"format": "uuid",
+					"type": "string"
+				},
 				"brand_id": {
 					"format": "uuid",
 					"type": "string"
@@ -6512,13 +6608,25 @@
 					"format": "text",
 					"type": "string"
 				},
+				"description_en": {
+					"description": "the item's English description; null shows the Vietnamese one",
+					"format": "text",
+					"type": "string"
+				},
 				"id": {
 					"default": "gen_random_uuid()",
 					"description": "Note:\nThis is a Primary Key.<pk/>",
 					"format": "uuid",
 					"type": "string"
 				},
+				"in_app": {
+					"default": true,
+					"description": "\"Hiện trên ứng dụng\": false hides the item from the customer app only (the counter still sells it); visible (\"Đang bán\") hides it everywhere",
+					"format": "boolean",
+					"type": "boolean"
+				},
 				"labels": {
+					"description": "the item's marks: best_seller (★), must_try (✦) and new (MỚI); the apps name them through catalogue keys a brand's copy pack may override; the editor sets at most one",
 					"format": "text[]",
 					"items": {
 						"type": "string"
@@ -6526,6 +6634,11 @@
 					"type": "array"
 				},
 				"name": {
+					"format": "text",
+					"type": "string"
+				},
+				"name_en": {
+					"description": "the item's English name (ADR-080); null shows the Vietnamese name to a customer reading English",
 					"format": "text",
 					"type": "string"
 				},
@@ -6576,6 +6689,12 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"version": {
+					"default": 1,
+					"description": "moves by one at every save or archive through the editor functions; a save names the version it read (ADR-080)",
+					"format": "int32",
+					"type": "integer"
+				},
 				"visible": {
 					"default": true,
 					"format": "boolean",
@@ -6595,7 +6714,9 @@
 				"counts_for_stamps",
 				"order_types",
 				"created_at",
-				"updated_at"
+				"updated_at",
+				"in_app",
+				"version"
 			],
 			"type": "object"
 		},
@@ -6624,6 +6745,7 @@
 				},
 				"max_select": {
 					"default": 1,
+					"description": "how many options of the group a customer picks at most: for toppings \"Mỗi ly chọn tối đa\", set by the manager (1 to 20)",
 					"format": "int32",
 					"type": "integer"
 				},
@@ -6633,6 +6755,11 @@
 					"type": "integer"
 				},
 				"name": {
+					"format": "text",
+					"type": "string"
+				},
+				"name_en": {
+					"description": "the option (topping) group's English name; null shows the Vietnamese one",
 					"format": "text",
 					"type": "string"
 				},
@@ -6659,6 +6786,12 @@
 					"default": "auth.uid()",
 					"format": "uuid",
 					"type": "string"
+				},
+				"version": {
+					"default": 1,
+					"description": "moves by one at every save through manager_save_toppings and when a save of an item adds or removes the item's link to the group",
+					"format": "int32",
+					"type": "integer"
 				}
 			},
 			"required": [
@@ -6670,7 +6803,8 @@
 				"max_select",
 				"sort_order",
 				"created_at",
-				"updated_at"
+				"updated_at",
+				"version"
 			],
 			"type": "object"
 		},
@@ -6712,6 +6846,11 @@
 					"type": "boolean"
 				},
 				"name": {
+					"format": "text",
+					"type": "string"
+				},
+				"name_en": {
+					"description": "the option's (topping's) English name; null shows the Vietnamese one",
 					"format": "text",
 					"type": "string"
 				},
@@ -6767,6 +6906,11 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"change_kind": {
+					"description": "what the row records (ADR-080): price (a price or amount changed), new_item (the first prices of an item the editor created in that save), new_size (a size added to an existing item), new_option (a topping added); null for a size price set outside an editor save (the import, rows before ADR-080), which the editor's read derives",
+					"format": "text",
+					"type": "string"
+				},
 				"changed_at": {
 					"default": "now()",
 					"format": "timestamp with time zone",
@@ -6785,6 +6929,11 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"item_name": {
+					"description": "the item's Vietnamese name when the size's price was set or changed (null for an option, and for rows before ADR-080: subject_name then)",
+					"format": "text",
+					"type": "string"
+				},
 				"new_price": {
 					"format": "numeric",
 					"type": "number"
@@ -6799,6 +6948,11 @@
 				},
 				"size_id": {
 					"format": "uuid",
+					"type": "string"
+				},
+				"size_label": {
+					"description": "the size's Vietnamese label at the time (null for a single size, an option, and rows before ADR-080)",
+					"format": "text",
 					"type": "string"
 				},
 				"subject_name": {
@@ -7550,6 +7704,11 @@
 					"format": "text",
 					"type": "string"
 				},
+				"item_name_en": {
+					"description": "the item's English name when the order was placed (ADR-080), for the customer's own order view; null when it had none (the customer then reads item_name); staff always read item_name",
+					"format": "text",
+					"type": "string"
+				},
 				"line_no": {
 					"format": "int32",
 					"type": "integer"
@@ -7563,6 +7722,7 @@
 					"type": "string"
 				},
 				"options": {
+					"description": "the options chosen with the names and amounts they were sold at: [{group_id, group, group_en, option_id, name, name_en, price}] (group_en and name_en since ADR-080, null when the menu had none)",
 					"format": "jsonb"
 				},
 				"options_amount": {
@@ -7584,6 +7744,11 @@
 					"type": "string"
 				},
 				"size_label": {
+					"format": "text",
+					"type": "string"
+				},
+				"size_label_en": {
+					"description": "the size's English label when the order was placed; null when it had none",
 					"format": "text",
 					"type": "string"
 				},
@@ -10964,6 +11129,11 @@
 					"format": "text",
 					"type": "string"
 				},
+				"display_name": {
+					"description": "the owner's name for the store (ADR-081), shown by every app, receipt and Zalo message through app.store_name; null shows the iPOS name; written only by owner_set_store_name (no API role has a column grant, no sync statement names it)",
+					"format": "text",
+					"type": "string"
+				},
 				"e_invoice_status": {
 					"default": "unknown",
 					"enum": ["unknown", "not_configured", "configured", "disabled"],
@@ -10998,6 +11168,7 @@
 					"type": "string"
 				},
 				"name": {
+					"description": "the store's name on iPOS as the sync last wrote it; the apps show app.store_name (the owner's display_name when set, ADR-081)",
 					"format": "text",
 					"type": "string"
 				},
@@ -12394,6 +12565,15 @@
 			"required": false,
 			"schema": {
 				"$ref": "#/definitions/dim_calendar"
+			}
+		},
+		"body.display_name_changes": {
+			"description": "display_name_changes",
+			"in": "body",
+			"name": "display_name_changes",
+			"required": false,
+			"schema": {
+				"$ref": "#/definitions/display_name_changes"
 			}
 		},
 		"body.e_invoices": {
@@ -15028,6 +15208,7 @@
 			"type": "string"
 		},
 		"rowFilter.brands.display_name": {
+			"description": "the brand's name the apps, receipts and Zalo messages show (ADR-081): set by the owner (owner_set_brand_name, or Cài đặt → Thương hiệu), inserted once by the Zalo configuration command, never written by the sync; not the legal entity (tenants.name)",
 			"in": "query",
 			"name": "display_name",
 			"required": false,
@@ -16898,6 +17079,54 @@
 			"description": "ISO weekday, 1 is Monday and 7 is Sunday",
 			"in": "query",
 			"name": "weekday",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.after": {
+			"in": "query",
+			"name": "after",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.before": {
+			"in": "query",
+			"name": "before",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.brand_id": {
+			"in": "query",
+			"name": "brand_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.changed_at": {
+			"in": "query",
+			"name": "changed_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.changed_by": {
+			"in": "query",
+			"name": "changed_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.id": {
+			"in": "query",
+			"name": "id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.store_id": {
+			"in": "query",
+			"name": "store_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.tenant_id": {
+			"in": "query",
+			"name": "tenant_id",
 			"required": false,
 			"type": "string"
 		},
@@ -19792,9 +20021,23 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.menu_categories.in_app": {
+			"description": "\"Hiện trên ứng dụng\" of a group: false hides the whole group from the customer app only; visible hides it everywhere",
+			"in": "query",
+			"name": "in_app",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.menu_categories.name": {
 			"in": "query",
 			"name": "name",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_categories.name_en": {
+			"description": "the group's English name; null shows the Vietnamese one",
+			"in": "query",
+			"name": "name_en",
 			"required": false,
 			"type": "string"
 		},
@@ -19807,6 +20050,34 @@
 		"rowFilter.menu_categories.source_item_type_external_id": {
 			"in": "query",
 			"name": "source_item_type_external_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_categories.subtitle_en": {
+			"description": "the subtitle in English, optional",
+			"in": "query",
+			"name": "subtitle_en",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_categories.subtitle_vi": {
+			"description": "\"Dòng phụ\": the line in small capitals under the group's name (Vietnamese), optional",
+			"in": "query",
+			"name": "subtitle_vi",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_categories.tagline_en": {
+			"description": "the tagline in English, optional",
+			"in": "query",
+			"name": "tagline_en",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_categories.tagline_vi": {
+			"description": "\"Câu chào\": the line at the end of the group, as on the printed menu (Vietnamese), optional",
+			"in": "query",
+			"name": "tagline_vi",
 			"required": false,
 			"type": "string"
 		},
@@ -19825,6 +20096,13 @@
 		"rowFilter.menu_categories.updated_by": {
 			"in": "query",
 			"name": "updated_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_categories.version": {
+			"description": "moves by one at every save through manager_save_menu_group",
+			"in": "query",
+			"name": "version",
 			"required": false,
 			"type": "string"
 		},
@@ -19954,6 +20232,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.menu_item_sizes.label_en": {
+			"description": "the size's English label (\"Hot\" for \"Nóng\"; M and L stay); null shows the Vietnamese label",
+			"in": "query",
+			"name": "label_en",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.menu_item_sizes.price": {
 			"in": "query",
 			"name": "price",
@@ -19987,6 +20272,19 @@
 		"rowFilter.menu_item_sizes.updated_by": {
 			"in": "query",
 			"name": "updated_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_items.archived_at": {
+			"description": "\"Xóa món\": when the item was archived; an archived item is gone from the counter, the customer app and the editor's list, can no longer be ordered or priced, and keeps its names on old orders, reports and the price log; never deleted",
+			"in": "query",
+			"name": "archived_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_items.archived_by": {
+			"in": "query",
+			"name": "archived_by",
 			"required": false,
 			"type": "string"
 		},
@@ -20026,13 +20324,28 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.menu_items.description_en": {
+			"description": "the item's English description; null shows the Vietnamese one",
+			"in": "query",
+			"name": "description_en",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.menu_items.id": {
 			"in": "query",
 			"name": "id",
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.menu_items.in_app": {
+			"description": "\"Hiện trên ứng dụng\": false hides the item from the customer app only (the counter still sells it); visible (\"Đang bán\") hides it everywhere",
+			"in": "query",
+			"name": "in_app",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.menu_items.labels": {
+			"description": "the item's marks: best_seller (★), must_try (✦) and new (MỚI); the apps name them through catalogue keys a brand's copy pack may override; the editor sets at most one",
 			"in": "query",
 			"name": "labels",
 			"required": false,
@@ -20041,6 +20354,13 @@
 		"rowFilter.menu_items.name": {
 			"in": "query",
 			"name": "name",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_items.name_en": {
+			"description": "the item's English name (ADR-080); null shows the Vietnamese name to a customer reading English",
+			"in": "query",
+			"name": "name_en",
 			"required": false,
 			"type": "string"
 		},
@@ -20101,6 +20421,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.menu_items.version": {
+			"description": "moves by one at every save or archive through the editor functions; a save names the version it read (ADR-080)",
+			"in": "query",
+			"name": "version",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.menu_items.visible": {
 			"in": "query",
 			"name": "visible",
@@ -20132,6 +20459,7 @@
 			"type": "string"
 		},
 		"rowFilter.menu_option_groups.max_select": {
+			"description": "how many options of the group a customer picks at most: for toppings \"Mỗi ly chọn tối đa\", set by the manager (1 to 20)",
 			"in": "query",
 			"name": "max_select",
 			"required": false,
@@ -20146,6 +20474,13 @@
 		"rowFilter.menu_option_groups.name": {
 			"in": "query",
 			"name": "name",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_option_groups.name_en": {
+			"description": "the option (topping) group's English name; null shows the Vietnamese one",
+			"in": "query",
+			"name": "name_en",
 			"required": false,
 			"type": "string"
 		},
@@ -20176,6 +20511,13 @@
 		"rowFilter.menu_option_groups.updated_by": {
 			"in": "query",
 			"name": "updated_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_option_groups.version": {
+			"description": "moves by one at every save through manager_save_toppings and when a save of an item adds or removes the item's link to the group",
+			"in": "query",
+			"name": "version",
 			"required": false,
 			"type": "string"
 		},
@@ -20227,6 +20569,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.menu_options.name_en": {
+			"description": "the option's (topping's) English name; null shows the Vietnamese one",
+			"in": "query",
+			"name": "name_en",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.menu_options.price_delta": {
 			"in": "query",
 			"name": "price_delta",
@@ -20269,6 +20618,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.menu_price_changes.change_kind": {
+			"description": "what the row records (ADR-080): price (a price or amount changed), new_item (the first prices of an item the editor created in that save), new_size (a size added to an existing item), new_option (a topping added); null for a size price set outside an editor save (the import, rows before ADR-080), which the editor's read derives",
+			"in": "query",
+			"name": "change_kind",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.menu_price_changes.changed_at": {
 			"in": "query",
 			"name": "changed_at",
@@ -20293,6 +20649,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.menu_price_changes.item_name": {
+			"description": "the item's Vietnamese name when the size's price was set or changed (null for an option, and for rows before ADR-080: subject_name then)",
+			"in": "query",
+			"name": "item_name",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.menu_price_changes.new_price": {
 			"in": "query",
 			"name": "new_price",
@@ -20314,6 +20677,13 @@
 		"rowFilter.menu_price_changes.size_id": {
 			"in": "query",
 			"name": "size_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.menu_price_changes.size_label": {
+			"description": "the size's Vietnamese label at the time (null for a single size, an option, and rows before ADR-080)",
+			"in": "query",
+			"name": "size_label",
 			"required": false,
 			"type": "string"
 		},
@@ -21093,6 +21463,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.order_lines.item_name_en": {
+			"description": "the item's English name when the order was placed (ADR-080), for the customer's own order view; null when it had none (the customer then reads item_name); staff always read item_name",
+			"in": "query",
+			"name": "item_name_en",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.order_lines.line_no": {
 			"in": "query",
 			"name": "line_no",
@@ -21112,6 +21489,7 @@
 			"type": "string"
 		},
 		"rowFilter.order_lines.options": {
+			"description": "the options chosen with the names and amounts they were sold at: [{group_id, group, group_en, option_id, name, name_en, price}] (group_en and name_en since ADR-080, null when the menu had none)",
 			"in": "query",
 			"name": "options",
 			"required": false,
@@ -21144,6 +21522,13 @@
 		"rowFilter.order_lines.size_label": {
 			"in": "query",
 			"name": "size_label",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.order_lines.size_label_en": {
+			"description": "the size's English label when the order was placed; null when it had none",
+			"in": "query",
+			"name": "size_label_en",
 			"required": false,
 			"type": "string"
 		},
@@ -24762,6 +25147,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.stores.display_name": {
+			"description": "the owner's name for the store (ADR-081), shown by every app, receipt and Zalo message through app.store_name; null shows the iPOS name; written only by owner_set_store_name (no API role has a column grant, no sync statement names it)",
+			"in": "query",
+			"name": "display_name",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.stores.e_invoice_status": {
 			"in": "query",
 			"name": "e_invoice_status",
@@ -24800,6 +25192,7 @@
 			"type": "string"
 		},
 		"rowFilter.stores.name": {
+			"description": "the store's name on iPOS as the sync last wrote it; the apps show app.store_name (the owner's display_name when set, ADR-081)",
 			"in": "query",
 			"name": "name",
 			"required": false,
@@ -35089,6 +35482,172 @@
 				"tags": ["dim_calendar"]
 			}
 		},
+		"/display_name_changes": {
+			"delete": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.before"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.after"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+				"tags": ["display_name_changes"]
+			},
+			"get": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.before"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.after"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/order"
+					},
+					{
+						"$ref": "#/parameters/range"
+					},
+					{
+						"$ref": "#/parameters/rangeUnit"
+					},
+					{
+						"$ref": "#/parameters/offset"
+					},
+					{
+						"$ref": "#/parameters/limit"
+					},
+					{
+						"$ref": "#/parameters/preferCount"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"items": {
+								"$ref": "#/definitions/display_name_changes"
+							},
+							"type": "array"
+						}
+					},
+					"206": {
+						"description": "Partial Content"
+					}
+				},
+				"summary": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+				"tags": ["display_name_changes"]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.before"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.after"
+					},
+					{
+						"$ref": "#/parameters/body.display_name_changes"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+				"tags": ["display_name_changes"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/body.display_name_changes"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/preferPost"
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created"
+					}
+				},
+				"summary": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+				"tags": ["display_name_changes"]
+			}
+		},
 		"/e_invoices": {
 			"delete": {
 				"parameters": [
@@ -42217,6 +42776,27 @@
 						"$ref": "#/parameters/rowFilter.menu_categories.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_categories.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.subtitle_vi"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.subtitle_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.tagline_vi"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.tagline_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.in_app"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.version"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -42225,7 +42805,7 @@
 						"description": "No Content"
 					}
 				},
-				"summary": "the categories of a native brand's menu, in order; hidden ones hide their items",
+				"summary": "the groups of a brand's menu in order, with names, subtitles and taglines in both languages; hidden ones (visible) hide their items everywhere, in_app false only from the customer app; written only through the editor functions and the one-time import",
 				"tags": ["menu_categories"]
 			},
 			"get": {
@@ -42264,6 +42844,27 @@
 						"$ref": "#/parameters/rowFilter.menu_categories.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_categories.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.subtitle_vi"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.subtitle_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.tagline_vi"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.tagline_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.in_app"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.version"
+					},
+					{
 						"$ref": "#/parameters/select"
 					},
 					{
@@ -42299,7 +42900,7 @@
 						"description": "Partial Content"
 					}
 				},
-				"summary": "the categories of a native brand's menu, in order; hidden ones hide their items",
+				"summary": "the groups of a brand's menu in order, with names, subtitles and taglines in both languages; hidden ones (visible) hide their items everywhere, in_app false only from the customer app; written only through the editor functions and the one-time import",
 				"tags": ["menu_categories"]
 			},
 			"patch": {
@@ -42338,6 +42939,27 @@
 						"$ref": "#/parameters/rowFilter.menu_categories.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_categories.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.subtitle_vi"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.subtitle_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.tagline_vi"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.tagline_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.in_app"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_categories.version"
+					},
+					{
 						"$ref": "#/parameters/body.menu_categories"
 					},
 					{
@@ -42349,7 +42971,7 @@
 						"description": "No Content"
 					}
 				},
-				"summary": "the categories of a native brand's menu, in order; hidden ones hide their items",
+				"summary": "the groups of a brand's menu in order, with names, subtitles and taglines in both languages; hidden ones (visible) hide their items everywhere, in_app false only from the customer app; written only through the editor functions and the one-time import",
 				"tags": ["menu_categories"]
 			},
 			"post": {
@@ -42369,7 +42991,7 @@
 						"description": "Created"
 					}
 				},
-				"summary": "the categories of a native brand's menu, in order; hidden ones hide their items",
+				"summary": "the groups of a brand's menu in order, with names, subtitles and taglines in both languages; hidden ones (visible) hide their items everywhere, in_app false only from the customer app; written only through the editor functions and the one-time import",
 				"tags": ["menu_categories"]
 			}
 		},
@@ -42715,6 +43337,9 @@
 						"$ref": "#/parameters/rowFilter.menu_item_sizes.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_item_sizes.label_en"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -42769,6 +43394,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.menu_item_sizes.updated_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_item_sizes.label_en"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -42852,6 +43480,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.menu_item_sizes.updated_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_item_sizes.label_en"
 					},
 					{
 						"$ref": "#/parameters/body.menu_item_sizes"
@@ -42950,6 +43581,24 @@
 						"$ref": "#/parameters/rowFilter.menu_items.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_items.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.description_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.in_app"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.archived_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.archived_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.version"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -42958,7 +43607,7 @@
 						"description": "No Content"
 					}
 				},
-				"summary": "an item of a native brand's menu (ADR-060): name, description, photo, labels, order, whether it is on sale (visible), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes",
+				"summary": "an item of a brand's menu (ADR-060, ADR-080): names and descriptions in Vietnamese and English, photo, marks, order, whether it is on sale (visible), shown in the customer app (in_app), archived (\"Xóa món\", never deleted), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes; written only through the editor functions and the one-time import",
 				"tags": ["menu_items"]
 			},
 			"get": {
@@ -43021,6 +43670,24 @@
 						"$ref": "#/parameters/rowFilter.menu_items.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_items.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.description_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.in_app"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.archived_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.archived_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.version"
+					},
+					{
 						"$ref": "#/parameters/select"
 					},
 					{
@@ -43056,7 +43723,7 @@
 						"description": "Partial Content"
 					}
 				},
-				"summary": "an item of a native brand's menu (ADR-060): name, description, photo, labels, order, whether it is on sale (visible), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes",
+				"summary": "an item of a brand's menu (ADR-060, ADR-080): names and descriptions in Vietnamese and English, photo, marks, order, whether it is on sale (visible), shown in the customer app (in_app), archived (\"Xóa món\", never deleted), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes; written only through the editor functions and the one-time import",
 				"tags": ["menu_items"]
 			},
 			"patch": {
@@ -43119,6 +43786,24 @@
 						"$ref": "#/parameters/rowFilter.menu_items.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_items.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.description_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.in_app"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.archived_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.archived_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_items.version"
+					},
+					{
 						"$ref": "#/parameters/body.menu_items"
 					},
 					{
@@ -43130,7 +43815,7 @@
 						"description": "No Content"
 					}
 				},
-				"summary": "an item of a native brand's menu (ADR-060): name, description, photo, labels, order, whether it is on sale (visible), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes",
+				"summary": "an item of a brand's menu (ADR-060, ADR-080): names and descriptions in Vietnamese and English, photo, marks, order, whether it is on sale (visible), shown in the customer app (in_app), archived (\"Xóa món\", never deleted), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes; written only through the editor functions and the one-time import",
 				"tags": ["menu_items"]
 			},
 			"post": {
@@ -43150,7 +43835,7 @@
 						"description": "Created"
 					}
 				},
-				"summary": "an item of a native brand's menu (ADR-060): name, description, photo, labels, order, whether it is on sale (visible), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes",
+				"summary": "an item of a brand's menu (ADR-060, ADR-080): names and descriptions in Vietnamese and English, photo, marks, order, whether it is on sale (visible), shown in the customer app (in_app), archived (\"Xóa món\", never deleted), restricted (alcohol: never visible), whether it counts for stamps (a drink) and the order types it is offered for; its prices are its sizes; written only through the editor functions and the one-time import",
 				"tags": ["menu_items"]
 			}
 		},
@@ -43192,6 +43877,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.menu_option_groups.updated_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_option_groups.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_option_groups.version"
 					},
 					{
 						"$ref": "#/parameters/preferReturn"
@@ -43242,6 +43933,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.menu_option_groups.updated_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_option_groups.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_option_groups.version"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -43319,6 +44016,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.menu_option_groups.updated_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_option_groups.name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_option_groups.version"
 					},
 					{
 						"$ref": "#/parameters/body.menu_option_groups"
@@ -43402,6 +44105,9 @@
 						"$ref": "#/parameters/rowFilter.menu_options.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_options.name_en"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -43456,6 +44162,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.menu_options.updated_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_options.name_en"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -43541,6 +44250,9 @@
 						"$ref": "#/parameters/rowFilter.menu_options.updated_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_options.name_en"
+					},
+					{
 						"$ref": "#/parameters/body.menu_options"
 					},
 					{
@@ -43613,6 +44325,15 @@
 						"$ref": "#/parameters/rowFilter.menu_price_changes.changed_at"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.item_name"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.size_label"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.change_kind"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -43658,6 +44379,15 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.menu_price_changes.changed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.item_name"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.size_label"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.change_kind"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -43732,6 +44462,15 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.menu_price_changes.changed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.item_name"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.size_label"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.menu_price_changes.change_kind"
 					},
 					{
 						"$ref": "#/parameters/body.menu_price_changes"
@@ -45644,6 +46383,12 @@
 						"$ref": "#/parameters/rowFilter.order_lines.note"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.order_lines.item_name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_lines.size_label_en"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -45704,6 +46449,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.order_lines.note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_lines.item_name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_lines.size_label_en"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -45793,6 +46544,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.order_lines.note"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_lines.item_name_en"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.order_lines.size_label_en"
 					},
 					{
 						"$ref": "#/parameters/body.order_lines"
@@ -55228,6 +55985,43 @@
 				"tags": ["(rpc) customer_set_favourite"]
 			}
 		},
+		"/rpc/customer_set_language": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer Mini App: app.customer_set_language at the current time",
+							"properties": {
+								"p_language": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_language"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer Mini App: app.customer_set_language at the current time",
+				"tags": ["(rpc) customer_set_language"]
+			}
+		},
 		"/rpc/customer_stamp_card": {
 			"get": {
 				"produces": [
@@ -58438,6 +59232,47 @@
 				"tags": ["(rpc) manager_approve_offer"]
 			}
 		},
+		"/rpc/manager_archive_menu_item": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app (\"Xóa món\"): app.manager_archive_menu_item at the current time",
+							"properties": {
+								"p_expected_version": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_item": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_item", "p_expected_version"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (\"Xóa món\"): app.manager_archive_menu_item at the current time",
+				"tags": ["(rpc) manager_archive_menu_item"]
+			}
+		},
 		"/rpc/manager_blocked_signins": {
 			"get": {
 				"parameters": [
@@ -59084,6 +59919,148 @@
 				"tags": ["(rpc) manager_fix_till_bill"]
 			}
 		},
+		"/rpc/manager_menu": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (Quản lý → Thực đơn và giá): app.manager_menu",
+				"tags": ["(rpc) manager_menu"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app (Quản lý → Thực đơn và giá): app.manager_menu",
+							"properties": {
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (Quản lý → Thực đơn và giá): app.manager_menu",
+				"tags": ["(rpc) manager_menu"]
+			}
+		},
+		"/rpc/manager_menu_price_log": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					},
+					{
+						"format": "int64",
+						"in": "query",
+						"name": "p_before",
+						"required": false,
+						"type": "integer"
+					},
+					{
+						"format": "int32",
+						"in": "query",
+						"name": "p_limit",
+						"required": false,
+						"type": "integer"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (\"Nhật ký giá\"): app.manager_menu_price_log",
+				"tags": ["(rpc) manager_menu_price_log"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app (\"Nhật ký giá\"): app.manager_menu_price_log",
+							"properties": {
+								"p_before": {
+									"format": "int64",
+									"type": "integer"
+								},
+								"p_limit": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (\"Nhật ký giá\"): app.manager_menu_price_log",
+				"tags": ["(rpc) manager_menu_price_log"]
+			}
+		},
 		"/rpc/manager_offers": {
 			"get": {
 				"parameters": [
@@ -59261,6 +60238,71 @@
 				},
 				"summary": "RPC for the counter's Quản lý → Góp ý, opening a feedback: app.manager_read_feedback at the current time",
 				"tags": ["(rpc) manager_read_feedback"]
+			}
+		},
+		"/rpc/manager_reorder_menu": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app (drag and drop, Lên / Xuống): app.manager_reorder_menu at the current time",
+							"properties": {
+								"p_brand": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_kind": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_order": {
+									"format": "uuid[]",
+									"items": {
+										"type": "string"
+									},
+									"type": "array"
+								},
+								"p_parent": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_seen": {
+									"format": "uuid[]",
+									"items": {
+										"type": "string"
+									},
+									"type": "array"
+								}
+							},
+							"required": [
+								"p_brand",
+								"p_kind",
+								"p_parent",
+								"p_seen",
+								"p_order"
+							],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (drag and drop, Lên / Xuống): app.manager_reorder_menu at the current time",
+				"tags": ["(rpc) manager_reorder_menu"]
 			}
 		},
 		"/rpc/manager_request_read": {
@@ -59462,6 +60504,126 @@
 				},
 				"summary": "RPC for owners and managers: app.manager_retry_einvoice at the current time",
 				"tags": ["(rpc) manager_retry_einvoice"]
+			}
+		},
+		"/rpc/manager_save_menu_group": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app (the group sheet): app.manager_save_menu_group at the current time",
+							"properties": {
+								"p_expected_version": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_group": {
+									"format": "jsonb"
+								}
+							},
+							"required": ["p_group", "p_expected_version"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (the group sheet): app.manager_save_menu_group at the current time",
+				"tags": ["(rpc) manager_save_menu_group"]
+			}
+		},
+		"/rpc/manager_save_menu_item": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app (the item editor): app.manager_save_menu_item at the current time",
+							"properties": {
+								"p_expected_version": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_item": {
+									"format": "jsonb"
+								}
+							},
+							"required": ["p_item", "p_expected_version"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (the item editor): app.manager_save_menu_item at the current time",
+				"tags": ["(rpc) manager_save_menu_item"]
+			}
+		},
+		"/rpc/manager_save_toppings": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app (the Topping tab): app.manager_save_toppings at the current time",
+							"properties": {
+								"p_expected_version": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_group": {
+									"format": "jsonb"
+								}
+							},
+							"required": ["p_group", "p_expected_version"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app (the Topping tab): app.manager_save_toppings at the current time",
+				"tags": ["(rpc) manager_save_toppings"]
 			}
 		},
 		"/rpc/manager_set_store_info": {
@@ -61243,6 +62405,88 @@
 					}
 				},
 				"tags": ["(rpc) opening_productivity"]
+			}
+		},
+		"/rpc/owner_set_brand_name": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's Quản lý → Cửa hàng: app.owner_set_brand_name",
+							"properties": {
+								"p_brand": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_name": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_brand", "p_name"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Cửa hàng: app.owner_set_brand_name",
+				"tags": ["(rpc) owner_set_brand_name"]
+			}
+		},
+		"/rpc/owner_set_store_name": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's Quản lý → Cửa hàng: app.owner_set_store_name",
+							"properties": {
+								"p_name": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store", "p_name"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Cửa hàng: app.owner_set_store_name",
+				"tags": ["(rpc) owner_set_store_name"]
 			}
 		},
 		"/rpc/pack_fence": {
@@ -64194,6 +65438,66 @@
 					}
 				},
 				"tags": ["(rpc) shift_review"]
+			}
+		},
+		"/rpc/shown_name": {
+			"get": {
+				"parameters": [
+					{
+						"format": "stores",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "computed field of stores for REST readers (select=id,name:shown_name): app.store_name, the owner's display name else the iPOS name (ADR-081)",
+				"tags": ["(rpc) shown_name"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "computed field of stores for REST readers (select=id,name:shown_name): app.store_name, the owner's display name else the iPOS name (ADR-081)",
+							"properties": {
+								"p_store": {
+									"format": "stores",
+									"type": "string"
+								}
+							},
+							"required": ["p_store"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "computed field of stores for REST readers (select=id,name:shown_name): app.store_name, the owner's display name else the iPOS name (ADR-081)",
+				"tags": ["(rpc) shown_name"]
 			}
 		},
 		"/rpc/staff_answer_counter_claim": {
@@ -69680,6 +70984,9 @@
 						"$ref": "#/parameters/rowFilter.stores.receipt_numbers_reset"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.stores.display_name"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -69763,6 +71070,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.stores.receipt_numbers_reset"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.stores.display_name"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -69875,6 +71185,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.stores.receipt_numbers_reset"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.stores.display_name"
 					},
 					{
 						"$ref": "#/parameters/body.stores"

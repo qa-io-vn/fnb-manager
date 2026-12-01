@@ -250,11 +250,13 @@ export function createRestHomeSource(rest: RestClient): HomeSource {
 					order: "id.asc",
 					limit: "1",
 				}),
+				// name:shown_name: the owner's display name, else the iPOS one, as the sign-in's store names (ADR-081)
 				rest.select("stores", {
-					select: "id,name,timezone,business_day_start_minutes,opening_hours",
+					select:
+						"id,name:shown_name,timezone,business_day_start_minutes,opening_hours",
 					...tenantScope,
 					active: "eq.true",
-					order: "name.asc,id.asc",
+					order: "shown_name.asc,id.asc",
 				}),
 				rest
 					.select("sync_runs", {

@@ -6,6 +6,8 @@
 -- sale x category visible x restricted x size active x offered x sold out x order type), state transitions of the
 -- import (empty -> imported -> refused) and the sold-out switch (available -> sold out -> available), and authorisation
 -- by role and scope (owner, store-limited owner, manager, store-limited manager, staff, viewer, other tenant, customer).
+-- Since ADR-080 the menu is written only through the editor functions (pgTAP 338 to 341): the writes below go through
+-- them, and a direct write of a menu row is refused to every API role.
 begin;
 select plan(130);
 
@@ -219,8 +221,16 @@ select is(
   (select subject_name || ':' || old_price::bigint || '->' || new_price::bigint from public.menu_price_changes where new_price = 37000),
   'Trà sữa (M):35000->37000', 'a price change is logged with the old and new price'
 );
+create function pg_temp.toppings_payload(p_name text, p_option text, p_price integer) returns jsonb language sql stable as $$
+  select (app.menu_toppings_state(g.id) - 'options') || jsonb_build_object('id', g.id, 'brand_id', g.brand_id, 'options',
+    (select jsonb_agg(case when o.v ->> 'name' = p_option then jsonb_set(o.v, '{price}', to_jsonb(p_price)) else o.v end order by o.n)
+     from jsonb_array_elements(app.menu_toppings_state(g.id) -> 'options') with ordinality as o (v, n)))
+  from public.menu_option_groups g where g.name = p_name and g.brand_id = (select brand_a from fx);
+$$;
 select is(
-  pg_temp.as_user((select manager_u from fx), $$update public.menu_options set price_delta = 6000 where name = 'Trân châu'$$), 'rows:1', 'a manager changes an option amount'
+  pg_temp.as_user((select manager_u from fx), format($$select public.manager_save_toppings(%L::jsonb, %s) ->> 'state'$$, pg_temp.toppings_payload('Topping', 'Trân châu', 6000),
+    (select version from public.menu_option_groups where name = 'Topping' and brand_id = (select brand_a from fx)))),
+  'saved', 'a manager changes an option amount (through manager_save_toppings since ADR-080)'
 );
 select is((select changed_by from public.menu_price_changes where new_price = 6000), (select manager_u from fx), 'the log names who changed the price');
 update public.menu_item_sizes set sort_order = 15 where label = 'M';
@@ -279,17 +289,26 @@ from (values
 ) as v (stmt, expected, label);
 
 -- 5. Who writes the menu ----------------------------------------------------------------------------------------
-select is(pg_temp.as_user((select manager_u from fx), $$update public.menu_items set sort_order = 5 where name = 'Cà phê đen'$$), 'rows:1', 'a manager with every store of the brand edits an item');
-select is(pg_temp.as_user((select manager_a1_u from fx), $$update public.menu_items set sort_order = 6 where name = 'Cà phê đen'$$), 'rows:0', 'a manager of one of the brand''s two stores edits nothing of its menu');
-select is(pg_temp.as_user((select owner_a1_u from fx), $$update public.menu_item_sizes set price = 1000 where label = 'L'$$), 'rows:0', 'an owner of one of the two stores changes no price');
-select is(pg_temp.as_user((select viewer_u from fx), $$update public.menu_items set sort_order = 6 where name = 'Cà phê đen'$$), 'rows:0', 'a viewer edits nothing');
-select is(pg_temp.as_user((select owner_b_u from fx), $$update public.menu_items set sort_order = 6 where name = 'Cà phê đen'$$), 'rows:0', 'another tenant''s owner edits nothing');
+create function pg_temp.item_save(p_name text) returns text language sql stable as $$
+  select format($q$select public.manager_save_menu_item(%L::jsonb, %s) ->> 'state'$q$,
+    (app.menu_item_state(i.id) - 'sizes') || jsonb_build_object('id', i.id, 'brand_id', i.brand_id, 'sizes',
+      (select jsonb_agg(s.v - 'active' order by s.n) from jsonb_array_elements(app.menu_item_state(i.id) -> 'sizes') with ordinality as s (v, n))),
+    i.version)
+  from public.menu_items i where i.name = p_name and i.brand_id = (select brand_a from fx);
+$$;
+select is(pg_temp.as_user((select manager_u from fx), pg_temp.item_save('Cà phê đen')), 'saved', 'a manager with every store of the brand saves an item (manager_save_menu_item)');
+select is(pg_temp.as_user((select manager_a1_u from fx), pg_temp.item_save('Cà phê đen')), '42501', 'a manager of one of the brand''s two stores saves nothing of its menu');
+select is(pg_temp.as_user((select owner_a1_u from fx), $$update public.menu_item_sizes set price = 1000 where label = 'L'$$), '42501', 'an owner of one of the two stores changes no price, and no direct write is left');
+select is(pg_temp.as_user((select viewer_u from fx), pg_temp.item_save('Cà phê đen')), '42501', 'a viewer edits nothing');
+select is(pg_temp.as_user((select owner_b_u from fx), pg_temp.item_save('Cà phê đen')), '42501', 'another tenant''s owner edits nothing');
 select is(pg_temp.as_user((select viewer_u from fx), 'select count(*) from public.menu_items where brand_id = ''bbbbbbbb-bbbb-4bbb-8bbb-000000026001'''), '3', 'a viewer reads the menu');
 select is(pg_temp.as_user((select staff_u from fx), 'select count(*) from public.menu_items'), '0', 'staff read the menu only through the counter functions');
 select is(pg_temp.as_user((select customer_u from fx), 'select count(*) from public.menu_items', (select tenant_a from fx)), '0', 'a customer session reads no menu row directly');
 select is(
-  pg_temp.as_user((select manager_u from fx), format($$insert into public.menu_categories (tenant_id, brand_id, name) values (%L, %L, 'Bánh ngọt')$$, (select tenant_a from fx), (select brand_a from fx))),
-  'rows:1', 'a manager adds a category'
+  pg_temp.as_user((select manager_u from fx), format($$select public.manager_save_menu_group(%L::jsonb, 0) ->> 'state'$$, jsonb_build_object('id', gen_random_uuid(),
+    'brand_id', (select brand_a from fx), 'name', 'Bánh ngọt', 'name_en', null, 'subtitle_vi', null, 'subtitle_en', null, 'tagline_vi', null, 'tagline_en', null,
+    'in_app', true, 'visible', true))),
+  'saved', 'a manager adds a category (manager_save_menu_group)'
 );
 select is(
   pg_temp.as_user((select manager_u from fx), format($$insert into public.menu_categories (tenant_id, brand_id, name, created_by) values (%L, %L, 'Khác', %L)$$, (select tenant_a from fx), (select brand_a from fx), (select owner_u from fx))),
@@ -357,7 +376,7 @@ select is(
   (select string_agg(i ->> 'name', ',') from menu_table, jsonb_array_elements(m -> 'categories') c, jsonb_array_elements(c -> 'items') i),
   'Trà sữa', 'rule: a takeaway-only item is left out of the table menu'
 );
-select is((select sizes from shown where name = 'Trà sữa'), (select jsonb_agg(jsonb_build_object('id', z.id, 'label', z.label, 'price', z.price::bigint, 'is_default', z.is_default) order by z.sort_order) from public.menu_item_sizes z join public.menu_items i on i.id = z.item_id where i.name = 'Trà sữa'), 'every size price on the menu equals the menu''s price');
+select is((select sizes from shown where name = 'Trà sữa'), (select jsonb_agg(jsonb_build_object('id', z.id, 'label', z.label, 'label_en', z.label_en, 'price', z.price::bigint, 'is_default', z.is_default) order by z.sort_order) from public.menu_item_sizes z join public.menu_items i on i.id = z.item_id where i.name = 'Trà sữa'), 'every size price on the menu equals the menu''s price');
 select is((select jsonb_array_length(groups) from shown where name = 'Trà sữa'), 1, 'an item names its option groups');
 select is(
   (select g -> 'options' -> 0 ->> 'price_delta' from menu_any, jsonb_array_elements(m -> 'option_groups') g),

@@ -3,12 +3,13 @@ import {
 	MAX_LINE_QUANTITY,
 	type Menu,
 	type MenuItem,
+	pickOptionalText,
+	pickText,
 } from "@fnb/zalo-mini/ordering";
 import {
 	kitButton,
 	OptionPills,
 	PriceText,
-	StatusPill,
 	Stepper,
 	StickyActionBar,
 	useI18n,
@@ -17,9 +18,11 @@ import { useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Failed, Loading } from "../ui";
 import {
+	cartOption,
 	characterCount,
 	cleanNote,
 	defaultChoice,
+	english,
 	groupsOf,
 	lineUnit,
 	noteProblem,
@@ -28,13 +31,15 @@ import {
 import { orderingFor } from "./delivery";
 import { StarNoteLine, StarToggle, useFavourites } from "./favourites";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
+import { fallbackLang, MenuMarks } from "./menu-text";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import { FlowBack, MenuIcon, Problem } from "./parts";
 import { orderingOpen } from "./takeaway";
 
 // C03 Chi tiết món (design spec 6.2): the size with its price, each option group with its limits, a note of at most
 // 100 characters and the quantity, then "Thêm vào giỏ · {price}". The price on the button is the menu's, shown to
-// help; the server prices the order again at placement. Opened from a basket line, it edits that line.
+// help; the server prices the order again at placement. Opened from a basket line, it edits that line. Every menu text
+// is in the customer's language, field by field (ADR-080); in English the Vietnamese name stays under the English one.
 
 export interface ItemLocationState {
 	readonly lineKey?: string;
@@ -47,10 +52,16 @@ function ItemView({
 	readonly menu: Menu;
 	readonly item: MenuItem;
 }) {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const navigate = useNavigate();
 	const location = useLocation();
 	const { add, replace, cart, fulfilment } = useOrdering();
+	const name = pickText(item.name, item.nameEn, language);
+	const description = pickOptionalText(
+		item.description,
+		item.descriptionEn,
+		language,
+	);
 	const favourites = useFavourites();
 	const lineKey = (location.state as ItemLocationState | null)?.lineKey;
 	const editing = cart.lines.find((line) => line.key === lineKey) ?? null;
@@ -81,16 +92,7 @@ function ItemView({
 	const options = groups.flatMap((group) =>
 		(chosen[group.id] ?? []).flatMap((id) => {
 			const option = group.options.find((entry) => entry.id === id);
-			return option === undefined
-				? []
-				: [
-						{
-							id,
-							name: option.name,
-							groupName: group.name,
-							price: option.priceDelta,
-						},
-					];
+			return option === undefined ? [] : [cartOption(option, group)];
 		}),
 	);
 	const unit = lineUnit({ unitPrice: size?.price ?? 0, options });
@@ -113,8 +115,10 @@ function ItemView({
 		const line = {
 			itemId: item.id,
 			itemName: item.name,
+			...english("itemNameEn", item.nameEn),
 			sizeId: size.id,
 			sizeLabel: size.label,
+			...english("sizeLabelEn", size.labelEn),
 			unitPrice: size.price,
 			options,
 			quantity,
@@ -147,30 +151,44 @@ function ItemView({
 					<div className="flex min-w-0 flex-col gap-1">
 						<h1
 							className="text-[22px] font-bold leading-tight text-ink"
+							lang={fallbackLang(item.nameEn, language)}
 							data-testid="item-name"
 						>
-							{item.name}
+							{name}
 						</h1>
-						{item.labels.includes("best_seller") ? (
-							<span className="self-start">
-								<StatusPill tone="badge">
-									{t("menu.badge.best_seller")}
-								</StatusPill>
+						{name === item.name ? null : (
+							<p
+								lang="vi"
+								className="text-sm font-semibold text-ink-muted"
+								data-testid="item-vi-name"
+							>
+								{item.name}
+							</p>
+						)}
+						{item.labels.length === 0 ? null : (
+							<span className="flex flex-wrap gap-2 self-start">
+								<MenuMarks labels={item.labels} />
 							</span>
-						) : null}
+						)}
 					</div>
 					<div className="flex shrink-0 items-center gap-1">
 						<PriceText amount={unit} size="lead" testId="item-price" />
 						<StarToggle
-							name={item.name}
+							name={name}
 							on={favourites.starred.has(item.id)}
 							onToggle={() => favourites.toggle(item.id)}
 						/>
 					</div>
 				</div>
 				<StarNoteLine note={favourites.note} />
-				{item.description === null ? null : (
-					<p className="text-[13px] text-ink-muted">{item.description}</p>
+				{description === null ? null : (
+					<p
+						className="text-[13px] text-ink-muted"
+						lang={fallbackLang(item.descriptionEn, language)}
+						data-testid="item-description"
+					>
+						{description}
+					</p>
 				)}
 				{item.sizes.length > 1 ? (
 					<OptionPills
@@ -181,7 +199,14 @@ function ItemView({
 						testId="item-group"
 						options={item.sizes.map((entry) => ({
 							value: entry.id,
-							label: entry.label ?? item.name,
+							label:
+								pickOptionalText(entry.label, entry.labelEn, language) ?? name,
+							// a size label in Vietnamese for want of an English one reads in Vietnamese (an unlabelled
+							// size reads the item's name, in its own language)
+							lang:
+								entry.label === null && entry.labelEn == null
+									? fallbackLang(item.nameEn, language)
+									: fallbackLang(entry.labelEn, language),
 							note: (
 								<PriceText amount={entry.price} size="note" tone="inherit" />
 							),
@@ -193,7 +218,7 @@ function ItemView({
 						<OptionPills
 							key={group.id}
 							multiple
-							legend={`${group.name} · ${t("item.groupLimit", { max: group.maxSelect })}`}
+							legend={`${pickText(group.name, group.nameEn, language)} · ${t("item.groupLimit", { max: group.maxSelect })}`}
 							name={`group-${group.id}`}
 							value={chosen[group.id] ?? []}
 							onChange={(next) =>
@@ -202,7 +227,8 @@ function ItemView({
 							testId="item-group"
 							options={group.options.map((option) => ({
 								value: option.id,
-								label: option.name,
+								label: pickText(option.name, option.nameEn, language),
+								lang: fallbackLang(option.nameEn, language),
 								...(option.priceDelta > 0
 									? {
 											note: (
@@ -220,7 +246,7 @@ function ItemView({
 					) : (
 						<OptionPills
 							key={group.id}
-							legend={group.name}
+							legend={pickText(group.name, group.nameEn, language)}
 							name={`group-${group.id}`}
 							value={chosen[group.id]?.[0] ?? null}
 							onChange={(next) =>
@@ -229,7 +255,8 @@ function ItemView({
 							testId="item-group"
 							options={group.options.map((option) => ({
 								value: option.id,
-								label: option.name,
+								label: pickText(option.name, option.nameEn, language),
+								lang: fallbackLang(option.nameEn, language),
 								...(option.priceDelta > 0
 									? {
 											note: (
@@ -285,11 +312,15 @@ function ItemView({
 							{selectionProblem(missing, chosen[missing.id] ?? []) ===
 							"too_many"
 								? t("item.tooMany", {
-										group: missing.name,
+										group: pickText(missing.name, missing.nameEn, language),
 										max: missing.maxSelect,
 									})
 								: t("item.missingRequired", {
-										group: missing.name.toLowerCase(),
+										group: pickText(
+											missing.name,
+											missing.nameEn,
+											language,
+										).toLowerCase(),
 									})}
 						</Problem>
 					</div>
@@ -329,7 +360,7 @@ function ItemView({
 }
 
 export function ItemScreen() {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const { id } = useParams();
 	const { menu, reloadMenu, unavailable } = useOrdering();
 	const navigate = useNavigate();
@@ -349,7 +380,9 @@ export function ItemScreen() {
 				<FlowBack />
 				<Problem testId={soldOut ? "item-sold-out" : "item-missing"}>
 					{soldOut && item !== undefined
-						? t("item.soldOut", { name: item.name })
+						? t("item.soldOut", {
+								name: pickText(item.name, item.nameEn, language),
+							})
 						: t("item.missing")}
 				</Problem>
 				<button

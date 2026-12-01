@@ -6,11 +6,11 @@
 -- service_role); the store-scope boundary (a member of A1 at A2, a member of A2 at A1, a store shared by two brands);
 -- another tenant (its owner at A1, A's owner at its store, the same brand key in both tenants, a store that does not
 -- exist, a null store: all refused with the same code, so a caller cannot tell a foreign store from an absent one); a
--- store of no brand (null); boundary values of the name (1 and 80 characters, markup and quotes returned as data); what
+-- store of no brand (null); boundary values of the name (1 and 80 characters, quotes and an ampersand returned as data); what
 -- the answer holds (the display name and nothing else of the brand); and the definition (security definer, an empty
 -- search_path, stable, grants).
 begin;
-select plan(42);
+select plan(43);
 
 create temp table fx as
 select
@@ -172,8 +172,9 @@ select ok(
 
 update public.brands set display_name = 'Synthetic brand A, renamed' where id = (select brand_a from fx);
 select is(pg_temp.name_at((select staff_u from fx), (select store_a1 from fx)), 'ok:Synthetic brand A, renamed', 'the owner''s edit shows at the next call, for a staff member');
-update public.brands set display_name = '<img src=x onerror="alert(1)"> & ''quote''' where id = (select brand_a from fx);
-select is(pg_temp.name_at((select staff_u from fx), (select store_a1 from fx)), 'ok:<img src=x onerror="alert(1)"> & ''quote''', 'a name with markup and quotes is answered as it is stored: data, never changed');
+-- since ADR-081 a brand name holds no < or > (brands_display_name_plain), so the name of quotes and an ampersand stands in
+update public.brands set display_name = 'Trà & ''quote'' "x" onerror=alert(1)' where id = (select brand_a from fx);
+select is(pg_temp.name_at((select staff_u from fx), (select store_a1 from fx)), 'ok:Trà & ''quote'' "x" onerror=alert(1)', 'a name with quotes, an ampersand and script-like words is answered as it is stored: data, never changed');
 update public.brands set display_name = repeat('Đ', 80) where id = (select brand_a from fx);
 select is(
   pg_temp.as_caller(pg_temp.session((select staff_u from fx)), 'authenticated',
@@ -182,6 +183,8 @@ select is(
   'an 80-character name (the longest the table allows) is answered whole');
 update public.brands set display_name = 'B' where id = (select brand_a from fx);
 select is(pg_temp.name_at((select staff_u from fx), (select store_a1 from fx)), 'ok:B', 'a one-character name is answered');
+select throws_ok(format($q$update public.brands set display_name = %L where id = %L$q$, 'Brand' || U&'\200B' || 'A', (select brand_a from fx)), '23514', null,
+  'the table refuses a brand name holding a zero-width space, whoever writes it (brands_display_name_plain)');
 
 -- 6. The definition ----------------------------------------------------------------------------------------------------
 

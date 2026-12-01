@@ -1,6 +1,13 @@
+import type { Language } from "@fnb/zalo-mini";
 import { RestError } from "@fnb/zalo-mini";
 import { formatPhone } from "@fnb/zalo-mini/format";
-import { ORDER_POLL_MS, type Order } from "@fnb/zalo-mini/ordering";
+import {
+	chosenOptionText,
+	lineItemName,
+	lineSizeLabel,
+	ORDER_POLL_MS,
+	type Order,
+} from "@fnb/zalo-mini/ordering";
 import {
 	AnswerTile,
 	kitButton,
@@ -17,6 +24,7 @@ import { CallShopButton } from "./call-shop";
 import { failureKey } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { InvoiceEntryCard } from "./invoice-entry";
+import { fallbackLang } from "./menu-text";
 import {
 	callWaiting,
 	canCancel,
@@ -363,12 +371,14 @@ function StatusCard({
 	);
 }
 
-/** The lines of an order in a few words: the first item, and how many more. */
+/** The lines of an order in a few words: the first item (in the customer's language), and how many more. */
 function itemsWords(
 	order: Order,
 	t: (key: string, params?: Record<string, string | number>) => string,
+	language: Language,
 ): string {
-	const first = order.lines[0]?.itemName ?? "";
+	const line = order.lines[0];
+	const first = line === undefined ? "" : lineItemName(line, language);
 	return order.lines.length > 1
 		? t("order.moment.more", { first, count: order.lines.length - 1 })
 		: first;
@@ -380,10 +390,10 @@ function itemsWords(
  * page for assistive technology; the tile repeats it for the eye. No price and no error sits in this card.
  */
 function Moment({ order }: { readonly order: Order }) {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const number = order.displayNo ?? "";
 	const atCounter = orderStage(order) === "ready";
-	const items = itemsWords(order, t);
+	const items = itemsWords(order, t, language);
 	return (
 		<Panel testId="order-moment" className="items-center !bg-surface-raised">
 			<p
@@ -481,8 +491,10 @@ function Steps({ order }: { readonly order: Order }) {
 	);
 }
 
+// the lines in the customer's language: the English names snapshotted when the order was placed (ADR-080), the
+// Vietnamese ones for an older order or a menu without English; staff always read the Vietnamese ones
 function Lines({ order }: { readonly order: Order }) {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	return (
 		<Panel testId="order-lines">
 			<h2 className="sr-only">{t("order.lines")}</h2>
@@ -494,12 +506,24 @@ function Lines({ order }: { readonly order: Order }) {
 						data-testid="order-line"
 					>
 						<span className="min-w-0 text-body text-ink">
-							{line.itemName}
-							{line.sizeLabel === null ? "" : ` (${line.sizeLabel})`}{" "}
+							<span
+								lang={fallbackLang(line.itemNameEn, language)}
+								data-testid="order-line-name"
+							>
+								{lineItemName(line, language)}
+							</span>
+							{lineSizeLabel(line, language) === null
+								? ""
+								: ` (${lineSizeLabel(line, language)})`}{" "}
 							{t("order.lineQuantity", { qty: line.quantity })}
 							{line.options.length === 0 ? null : (
-								<span className="block text-[13px] text-ink-muted">
-									{line.options.map((option) => option.name).join(" · ")}
+								<span
+									className="block text-[13px] text-ink-muted"
+									data-testid="order-line-options"
+								>
+									{line.options
+										.map((option) => chosenOptionText(option, language).name)
+										.join(" · ")}
 								</span>
 							)}
 							{line.note === null ? null : (

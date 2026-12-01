@@ -1,3 +1,8 @@
+import {
+	type CustomerLanguage,
+	readCustomerLanguage,
+	type SetLanguageAnswer,
+} from "../ordering/language-contract";
 import type { LegalDocument } from "../session/types";
 import {
 	NOTICE_VERSION_PATTERN,
@@ -272,6 +277,11 @@ export interface CustomerHome {
 	readonly legal: CustomerLegal;
 	readonly stores: readonly CustomerStore[];
 	readonly menu: readonly MenuHighlight[];
+	/**
+	 * the language the signed-in customer chose (ADR-080), which a phone that never chose adopts; the reader always
+	 * fills it (follow_zalo from a server before it)
+	 */
+	readonly language?: CustomerLanguage;
 }
 
 export interface MemberCard {
@@ -381,6 +391,8 @@ export interface Wallet {
 	readonly points: PointsBalance;
 	readonly tier: TierStatus | null;
 	readonly marketingConsent: boolean;
+	/** the language the member chose in Tôi → Cài đặt (ADR-080): follow_zalo until they choose */
+	readonly language: CustomerLanguage;
 	readonly history: readonly LedgerEntry[];
 	readonly claims: readonly ClaimRecord[];
 	readonly claimsToday: number;
@@ -631,6 +643,8 @@ export interface LoyaltyClient {
 	confirmBill(billId: string, total: number): Promise<BillConfirmResult>;
 	disputeBill(billId: string): Promise<BillDisputeResult>;
 	submitCounterClaim(input: CounterClaimInput): Promise<CounterClaimResult>;
+	/** Tôi → Cài đặt → "Ngôn ngữ" (ADR-080): keeps the member's language on their login (customer_set_language) */
+	setLanguage(language: CustomerLanguage): Promise<SetLanguageAnswer>;
 }
 
 type Row = Readonly<Record<string, unknown>>;
@@ -925,6 +939,7 @@ export function readCustomerHome(value: unknown): CustomerHome {
 		legal: readCustomerLegal(row.legal),
 		stores: list(row.stores, "stores").map(readCustomerStore),
 		menu: list(row.menu ?? [], "menu").map(readMenuHighlight),
+		language: readCustomerLanguage(row.language),
 	};
 }
 
@@ -1083,6 +1098,7 @@ export function readWallet(value: unknown): Wallet {
 		points: readPoints(row.points),
 		tier: readTierStatus(row.tier),
 		marketingConsent: flag(row.marketing_consent, "marketing consent"),
+		language: readCustomerLanguage(row.language),
 		history: list(row.history, "history").map(readLedgerEntry),
 		claims: list(row.claims ?? [], "claims").map(readClaimRecord),
 		claimsToday: count(row.claims_today, "claims today"),

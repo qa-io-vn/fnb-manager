@@ -1000,7 +1000,7 @@ Customers of a store on the platform's own till can order for delivery in the cu
 
 ### For the owner or a manager: setting delivery up
 
-Open the counter app, **Quản lý → Thực đơn và giá → Giao hàng** (managers and owners of the store only).
+Open the counter app, **Quản lý → Thực đơn và giá**, the tab **Giao hàng, mang đi**, then **Cài đặt giao hàng** (managers and owners of the store only).
 
 - **Nhận đơn giao hàng** switches delivery on or off for the store. Customers see "Giao hàng" in the app only while it is on **and** at least one area is switched on; until then the page says "Khách chưa thấy giao hàng: thêm hoặc bật một khu vực."
 - **Thêm khu vực** adds a delivery area: its name (for example the residential area you serve), the places it covers (one ward, street or building a line; customers choose the area by these names), the fee in đồng (0 is free delivery, shown to customers as "Miễn phí giao"), "Miễn phí giao từ" (an order from this amount, before offers, pays no fee; leave it empty for never), the smallest order (0 for none) and how many minutes a delivery takes once it leaves.
@@ -1053,6 +1053,47 @@ At a store that keeps iPOS as its till, an order a customer places in the Mini A
 - **Đối soát ngày** (Quản lý → Ca làm) ghi riêng các đơn ứng dụng đã bấm trên iPOS: **Đơn ứng dụng · chờ iPOS** (số đơn và tổng, tới khi đồng bộ đêm khớp bill), **Đơn ứng dụng · đã khớp iPOS** (số đơn và tổng trên iPOS) và **Thu cho bill iPOS (không vào két)**. Đó là doanh thu của iPOS: không cộng vào doanh thu ứng dụng, không vào két. **Đối chiếu** của một ca cũng ghi **Thu cho bill iPOS (không vào két)** ở phần không nằm trong két.
 - **Tích dấu.** Khách là thành viên được tích dấu vào **Thẻ tích dấu** sau khi đơn giao xong (hoặc khách nhận đơn) và hóa đơn khớp; quán không cần hỏi số điện thoại. Trong ứng dụng, khách thấy dòng "Dấu của đơn này vào Thẻ tích dấu sau khi giao xong và quán khớp hóa đơn."
 - **Hóa đơn.** iPOS xuất hóa đơn (cả hóa đơn điện tử) cho các đơn này; ứng dụng không xuất thêm. Khách hỏi hóa đơn công ty thì làm ở quầy; trong ứng dụng, đơn của khách ghi "Hóa đơn của đơn này do máy tính tiền của quán xuất."
+
+## Thực đơn và giá (Menu and prices, in the counter app)
+
+The menu lives in the app: what you change here is what the counter sells and what customers see in the Mini App, and nothing (the nightly sync, an import) writes over it. Open the counter app, **Quản lý → Thực đơn và giá**. The owner, and a manager of every store of the brand, can change it; a manager of one store can read it and the page says so at the top.
+
+**Các bước chính (tóm tắt):**
+
+1. Đổi giá: bấm tên món, sửa giá ở "Cỡ và giá", bấm "Lưu". Màn hình hỏi "Đổi giá …?"; xem lại rồi bấm "Đổi giá". Nhớ đổi giá trên iPOS nữa.
+2. Tạm ngừng một món: tắt "Đang bán" ở danh sách. Bật lại khi bán tiếp.
+3. Thêm món: bấm "Thêm món", nhập tên tiếng Việt (tiếng Anh nếu có), giá từng cỡ, chọn nhóm ở "Bán thế nào", bấm "Lưu".
+4. Đổi thứ tự: kéo ⠿ ở đầu món hoặc nhóm; hoặc chạm ⠿ rồi bấm "Lên", "Xuống", "Xong".
+5. Topping: thẻ "Topping"; sửa xong bấm "Lưu thay đổi" ở thanh dưới.
+6. Bỏ hẳn một món: mở món, bấm "Xóa món". Món không bật lại được; đơn cũ vẫn giữ tên.
+
+The tabs:
+
+- **Món · n**: the groups in the order customers see them, as on the printed menu, each with its items, their marks (★, ✦, MỚI), their prices per size in thousands of đồng ("Nóng 35 · M 35") and the switch **Đang bán**. Turning **Đang bán** off stops the item at the counter and in the app until you turn it back on; for a day only, use **Hết hôm nay** on the Món tab of the counter ([below](#hết-hôm-nay-sold-out-today-in-the-counter-app)). An item you started changing but did not save reads **Chưa lưu**; an item hidden from customers reads **Ẩn trên ứng dụng**; a group hidden from customers reads **Đang ẩn**.
+- **Topping · n**: the toppings, their prices, how many a cup may take and which drinks offer them.
+- **Nhật ký giá**: every price the menu was given, who gave it and when.
+- **Giao hàng, mang đi**: delivery ([below](#giao-hàng-delivery-in-the-counter-app-and-the-customer-app)) and the takeaway booking slots.
+
+**Changing an item.** Tap its name. On a phone the item opens as its own page; on the counter tablet it opens beside the list, and you can pick another item without losing what you typed (the first one reads **Chưa lưu** until you save or cancel it).
+
+- **Tên và mô tả**: the name and a short description, in Vietnamese and in English. Where the English is missing the page says **Chưa có tiếng Anh**: a customer who reads the app in English then sees the Vietnamese name or description. The counter and the staff app always show the Vietnamese name. A description is one line, without a link or a phone number.
+- **Cỡ và giá**: one row per size with its price in đồng. Tap a size's name to change it in Vietnamese and English (for example "Nóng" and "Hot"). **Thêm cỡ** adds a size; the bin removes one. An item of one size needs no size name.
+- **Dấu trên thực đơn**: ★ **Bán chạy**, ✦ **Nên thử** or **MỚI**, one or none. A brand may have its own words for them.
+- **Bán thế nào**: the group the item is in, **Có topping** (whether customers may add toppings), **Tính dấu** (whether each cup counts for the stamp card) and **Hiện trên ứng dụng** (off: customers do not see the item in the Mini App, the counter still sells it).
+- **Ảnh món** (optional): a square photo with the cup in focus. Without one the app shows a cup icon.
+- **Lưu** (on a tablet **Lưu thay đổi**) saves everything at once; **Hủy** drops what you typed. A field that cannot be saved is marked with the reason under it.
+
+**A new price.** When you change a price, **Lưu** first asks **Đổi giá …?** with each old and new price and the sizes kept. Customers see the new price in the app at once; orders already placed keep the price they were placed at. The box **Nhớ đổi giá trên iPOS nữa** is the reminder to change the same price on iPOS, so the bill's total matches the order. Every change is written to **Nhật ký giá** with your name and the time.
+
+**If someone else changed it first.** When another phone or tablet saved the same item, group or toppings since you opened it, the page reloads it and says so; what you typed stays in the fields you changed. Check it and save again. With no connection the page says so and keeps what you typed; save again when you are back online.
+
+**Groups.** **Thêm nhóm** adds a group; **Sửa nhóm** changes its name, the small line under the name ("Dòng phụ") and the closing line of the group ("Câu chào"), each in Vietnamese and English, and **Hiện trên ứng dụng** (off hides the whole group from customers; the counter still sells it). **Lên** and **Xuống** move the group.
+
+**The order.** Drag ⠿ at the start of an item or a group to move it. Without dragging, tap ⠿ and use **Lên**, **Xuống**, then **Xong** (or **Hủy**). On a keyboard: Space lifts, the arrows move, Space drops, Esc cancels. Items move within their group; to move an item to another group, change its group under **Bán thế nào**.
+
+**Toppings.** Each topping group shows its toppings with their English names and prices and **Đang bán**. **Mỗi ly chọn tối đa** is how many a cup may take. Tap a topping to change its names or price, or to delete it; **Thêm topping** adds one. **Món có topping** ticks the drinks that offer the group (**Chọn cả nhóm**, **Bỏ cả nhóm** for a whole group); it is the same as **Có topping** in each item. Changes on this tab are saved together with **Lưu thay đổi** in the bar at the bottom; **Hủy** drops them. A changed topping price asks first, as for an item.
+
+**Deleting an item.** **Xóa món** at the bottom of an item asks first. The item leaves the counter and the app for good and cannot be turned back on here; old orders, reports and the price log keep its name. To stop it for a while, turn **Đang bán** off instead. Deleted items are listed under **Món đã xóa** at the end of the Món tab, with who deleted them and when.
 
 ## Hết hôm nay (Sold out today, in the counter app)
 

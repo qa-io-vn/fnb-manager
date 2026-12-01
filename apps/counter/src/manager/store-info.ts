@@ -44,11 +44,113 @@ export interface StoreInfoPage {
 	readonly store: {
 		readonly id: string;
 		readonly code: string | null;
+		/** the name the apps show: the owner's display name, else the iPOS one */
 		readonly name: string;
+		/** the name on iPOS, as the sync writes it (ADR-081) */
+		readonly pos_name?: string;
+		/** the owner's display name, null when unset (ADR-081) */
+		readonly display_name?: string | null;
 		readonly address: string | null;
 	};
+	/** the brand that holds the store, null for none (ADR-081) */
+	readonly brand?: BrandName | null;
+	/** whether the caller may set the store's name (an owner of the store) */
+	readonly can_name_store?: boolean;
+	/** whether the caller may set the brand's name (an owner with every store of the brand) */
+	readonly can_name_brand?: boolean;
 	readonly entity_name: string | null;
 	readonly info: StoreInfo;
+}
+
+// The owner's display names (ADR-081): the brand's name and the store's own name that every app, receipt and Zalo
+// message shows. owner_set_store_name sets the store's or clears it (the apps then show the iPOS name);
+// owner_set_brand_name sets the brand's, which is never empty. The form checks what app.display_name_valid checks.
+
+/** app.display_name_valid's bound. */
+export const DISPLAY_NAME_MAX = 80;
+
+export interface BrandName {
+	readonly id: string;
+	readonly display_name: string;
+}
+
+export interface StoreNames {
+	readonly id: string;
+	readonly name: string;
+	readonly pos_name: string;
+	readonly display_name: string | null;
+}
+
+export interface StoreNameAnswer {
+	readonly state: "saved" | "unchanged";
+	readonly store: StoreNames;
+}
+
+export interface BrandNameAnswer {
+	readonly state: "saved" | "unchanged";
+	readonly brand: BrandName;
+}
+
+// what app.display_name_valid refuses besides the length: control, bidirectional (U+061C included) and line-separator
+// characters, the invisible U+200B, U+2060 to U+2064 and U+FEFF, < and >
+const NAME_REFUSED =
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what the check looks for
+	/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u2028\u2029\ufeff<>]/;
+
+export type DisplayNameCheck =
+	| { readonly ok: true; readonly value: string | null }
+	| { readonly ok: false; readonly key: string };
+
+/**
+ * A display name as the database will read it: trimmed and NFC, 1 to 80 characters without the refused ones. An empty
+ * store name clears it (null); a brand keeps a name, so an empty one is refused.
+ */
+export function checkDisplayName(
+	text: string,
+	clearable: boolean,
+): DisplayNameCheck {
+	const value = text.normalize("NFC").trim();
+	if (value === "")
+		return clearable
+			? { ok: true, value: null }
+			: { ok: false, key: "storeInfo.names.error.brandEmpty" };
+	if (characters(value) > DISPLAY_NAME_MAX)
+		return { ok: false, key: "storeInfo.names.error.long" };
+	if (NAME_REFUSED.test(value))
+		return { ok: false, key: "storeInfo.names.error.characters" };
+	return { ok: true, value };
+}
+
+export async function saveStoreName(
+	client: SupabaseClient,
+	store: string,
+	name: string | null,
+): Promise<StoreNameAnswer> {
+	return await rpc<StoreNameAnswer>(client, "owner_set_store_name", {
+		p_store: store,
+		p_name: name,
+	});
+}
+
+export async function saveBrandName(
+	client: SupabaseClient,
+	brand: string,
+	name: string,
+): Promise<BrandNameAnswer> {
+	return await rpc<BrandNameAnswer>(client, "owner_set_brand_name", {
+		p_brand: brand,
+		p_name: name,
+	});
+}
+
+/** The words of a name save that failed: not the owner, a name the server refused, no network, anything else. */
+export function nameSaveError(error: unknown): string {
+	if (error instanceof RpcError && error.forbidden)
+		return "storeInfo.names.error.owner";
+	if (error instanceof RpcError && error.code === "22023")
+		return "storeInfo.names.error.characters";
+	if (error instanceof RpcError && error.network) return "common.network";
+	return "common.failed";
 }
 
 export type StoreInfoForm = Readonly<Record<StoreInfoField, string>>;

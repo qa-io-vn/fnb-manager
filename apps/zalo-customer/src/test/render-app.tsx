@@ -57,6 +57,7 @@ export function renderCustomerApp(options: RenderOptions = {}): RenderedApp {
 	render(
 		<MiniApp
 			language={options.language ?? "vi"}
+			languageStorage={storage}
 			catalogs={catalogs}
 			customerSessionClient={sessionClient}
 			routes={options.routes ?? routes}

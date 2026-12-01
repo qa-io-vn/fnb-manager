@@ -1,6 +1,7 @@
 import type { MiniAppRoute, MiniAppTab } from "@fnb/zalo-mini/react";
 import { type ReactNode, useEffect } from "react";
 import { CustomerDataProvider, useCustomerData } from "../data/customer-data";
+import { LanguageSync } from "../data/language-sync";
 import { OfflineNotice } from "../data/offline";
 import { StoreLinkProvider } from "../data/store-link";
 import { storeByCode } from "../home/model";
@@ -237,6 +238,7 @@ function RememberStoreWifi() {
 export function OrderingGate({ children }: { readonly children: ReactNode }) {
 	return (
 		<CustomerDataProvider>
+			<LanguageSync />
 			<StoreLinkProvider pathFor={pathForLink}>
 				<OrderingProvider>
 					<RememberStoreWifi />

@@ -128,7 +128,8 @@ function kindOf(voucher: Voucher): OfferCardKind {
 	return "voucher";
 }
 
-function voucherCard(voucher: Voucher, t: Translate): OfferCard {
+/** A voucher's card; today is the shop's day (YYYY-MM-DD), so an unavailable one names its first day only before it. */
+function voucherCard(voucher: Voucher, today: string, t: Translate): OfferCard {
 	const benefit = benefitOf(voucher, t);
 	const condition =
 		voucher.window !== null
@@ -182,8 +183,9 @@ function voucherCard(voucher: Voucher, t: Translate): OfferCard {
 			return {
 				...base,
 				state: "expired",
+				// switched off, or every gift archived ("Xóa món"), after its first day: paused, not "from" a past day
 				meta:
-					voucher.startsOn === null
+					voucher.startsOn === null || voucher.startsOn <= today
 						? t("offers.meta.paused")
 						: t("offers.meta.startsOn", { date: formatDate(voucher.startsOn) }),
 				pill: "paused",
@@ -256,7 +258,10 @@ export function offerCards(offers: Offers, t: Translate): readonly OfferCard[] {
 	const rewards = offers.card.enabled
 		? offers.rewards.map((reward) => rewardCard(reward, offers, t))
 		: [];
-	const vouchers = offers.vouchers.map((voucher) => voucherCard(voucher, t));
+	const today = localDay(offers.now);
+	const vouchers = offers.vouchers.map((voucher) =>
+		voucherCard(voucher, today, t),
+	);
 	return [...rewards, ...vouchers]
 		.map((card, index) => ({ card, index }))
 		.sort(

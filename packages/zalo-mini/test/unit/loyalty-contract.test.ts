@@ -224,6 +224,30 @@ describe("the loyalty contract's readers", () => {
 		);
 	});
 
+	it("read the member's language (ADR-080): an answer without it follows Zalo, an unknown code is refused", () => {
+		expect(readWallet(WALLET).language).toBe("follow_zalo");
+		expect(readWallet({ ...WALLET, language: "en" }).language).toBe("en");
+		expect(readWallet({ ...WALLET, language: "vi" }).language).toBe("vi");
+		expect(() => readWallet({ ...WALLET, language: "English" })).toThrow(
+			"customer language",
+		);
+	});
+
+	it("read the profile's language on the home, which a phone that never chose adopts (ADR-080)", () => {
+		expect(readCustomerHome(HOME).language).toBe("follow_zalo");
+		expect(readCustomerHome({ ...HOME, language: null }).language).toBe(
+			"follow_zalo",
+		);
+		expect(readCustomerHome({ ...HOME, language: "en" }).language).toBe("en");
+		expect(
+			readCustomerHome({ ...HOME, language: "follow_zalo" }).language,
+		).toBe("follow_zalo");
+		for (const bad of ["fr", "EN", "", 1, ["en"]])
+			expect(() => readCustomerHome({ ...HOME, language: bad })).toThrow(
+				"customer language",
+			);
+	});
+
 	it("read the last valid day and the instant of ADR-047, the new key first, and refuse a malformed one", () => {
 		const wallet = readWallet({
 			...WALLET,

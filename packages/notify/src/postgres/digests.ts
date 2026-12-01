@@ -119,6 +119,7 @@ export async function scopeStores(
 	sql: Sql,
 	storeIds: readonly string[],
 ): Promise<ReportStore[]> {
+	// each store under the name the owner set, else its iPOS one (app.store_name, ADR-081)
 	const rows = await sql<
 		{
 			id: string;
@@ -127,10 +128,10 @@ export async function scopeStores(
 			business_day_start_minutes: number;
 		}[]
 	>`
-		select id::text as id, name, timezone, business_day_start_minutes
-		from public.stores
-		where id in (select jsonb_array_elements_text(${textArray(storeIds)}::text::jsonb)::uuid)
-		order by name, id
+		select s.id::text as id, app.store_name(s) as name, s.timezone, s.business_day_start_minutes
+		from public.stores s
+		where s.id in (select jsonb_array_elements_text(${textArray(storeIds)}::text::jsonb)::uuid)
+		order by app.store_name(s), s.id
 	`;
 	return rows.map((row) => ({
 		id: row.id,

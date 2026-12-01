@@ -1,273 +1,518 @@
-import { formatVnd } from "@fnb/zalo-mini/format";
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { parseAmount } from "../lib/cash";
-import { query, RpcError } from "../lib/rpc";
-import { useMember, useSession } from "../lib/session";
+import { ChipGroup, kitButton } from "@fnb/zalo-mini/ui-kit";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+	Link,
+	useNavigate,
+	useParams,
+	useSearchParams,
+} from "react-router-dom";
+import { useSession } from "../lib/session";
 import { useStore } from "../lib/store";
-import { dayAndClock } from "../lib/time";
-import { rosterNames } from "../orders/api";
-import { PlusIcon, ScooterIcon } from "../ui/icons";
-import { button, card, field, Loading, PageTitle, PlainNote } from "../ui/kit";
+import {
+	type EditorGroup,
+	type EditorItem,
+	type EditorToppingGroup,
+	itemRequest,
+	type ManagerMenu,
+	managerMenu,
+	reorderMenu,
+	saveMenuItem,
+} from "../menu/menu-editor-api";
+import { BackIcon, PlusIcon, ScooterIcon } from "../ui/icons";
+import { button, card, Loading, PageTitle, PlainNote } from "../ui/kit";
 import { useToast } from "../ui/toast";
 import { DELIVERY_SETTINGS_PATH } from "./delivery-path";
+import { GroupSheet } from "./menu-editor/group-sheet";
+import { ItemEditor } from "./menu-editor/item-editor";
+import { MenuList } from "./menu-editor/menu-list";
+import {
+	blankItemDraft,
+	type ItemDraft,
+	type ItemEdit,
+	itemChanged,
+	itemDraft,
+	itemPath,
+	MENU_TABS,
+	type MenuTab,
+	newItemPath,
+	orderedGroups,
+	placeOf,
+	type ToppingsEdit,
+	tabPath,
+	toppingsChanged,
+} from "./menu-editor/model";
+import { PRICE_LOG_KEY, PriceLogTab } from "./menu-editor/price-log-tab";
+import { HandleText, ReorderVoice, useVoice } from "./menu-editor/reorder";
+import { ToppingsTab } from "./menu-editor/toppings-tab";
+import { failureWords, refusalWords } from "./menu-editor/words";
 import { TakeawaySettingsCard } from "./takeaway-settings-card";
 
-interface Category {
-	readonly id: string;
-	readonly name: string;
-	readonly sort_order: number;
-	readonly visible: boolean;
-}
-interface Item {
-	readonly id: string;
-	readonly category_id: string;
-	readonly name: string;
-	readonly visible: boolean;
-	readonly sort_order: number;
-}
-interface Size {
-	readonly id: string;
-	readonly item_id: string;
-	readonly label: string | null;
-	readonly price: number | string;
-	readonly is_default: boolean;
-	readonly active: boolean;
-	readonly sort_order: number;
-}
-interface PriceChange {
-	readonly id: number;
-	readonly subject_name: string;
-	readonly old_price: number | string | null;
-	readonly new_price: number | string;
-	readonly changed_by: string | null;
-	readonly changed_at: string;
-}
-
-async function loadMenu(
-	client: SupabaseClient,
-	tenantId: string,
-	storeId: string,
-) {
-	const brands = await query<{ id: string; store_ids: string[] | null }[]>(
-		client.from("brands").select("id, store_ids").eq("tenant_id", tenantId),
-	);
-	const brand = brands.find(
-		(candidate) =>
-			candidate.store_ids === null || candidate.store_ids.includes(storeId),
-	);
-	if (brand === undefined) return null;
-	const [categories, items, sizes, changes, names] = await Promise.all([
-		query<Category[]>(
-			client
-				.from("menu_categories")
-				.select("id, name, sort_order, visible")
-				.eq("brand_id", brand.id)
-				.order("sort_order"),
-		),
-		query<Item[]>(
-			client
-				.from("menu_items")
-				.select("id, category_id, name, visible, sort_order")
-				.eq("brand_id", brand.id)
-				.eq("restricted", false)
-				.order("sort_order"),
-		),
-		query<Size[]>(
-			client
-				.from("menu_item_sizes")
-				.select("id, item_id, label, price, is_default, active, sort_order")
-				.eq("brand_id", brand.id)
-				.order("sort_order"),
-		),
-		query<PriceChange[]>(
-			client
-				.from("menu_price_changes")
-				.select(
-					"id, subject_name, old_price, new_price, changed_by, changed_at",
-				)
-				.eq("brand_id", brand.id)
-				.order("changed_at", { ascending: false })
-				.limit(30),
-		),
-		rosterNames(client),
-	]);
-	return { brandId: brand.id, categories, items, sizes, changes, names };
-}
-
-/** RLS refuses a writer whose scope does not hold every store of the brand: say so in words. */
-function writeError(error: unknown, t: (key: string) => string): string {
-	if (
-		error instanceof RpcError &&
-		(error.code === "42501" || /row-level security/i.test(error.message))
-	)
-		return t("menuEdit.scope");
-	if (error instanceof RpcError && error.code === "23514")
-		return t("menuEdit.invalid");
-	return t("common.failed");
-}
-
-function PriceField({
-	size,
-	onSave,
-}: {
-	readonly size: Size;
-	readonly onSave: (size: Size, price: number) => Promise<void>;
-}) {
-	const { t } = useI18n();
-	const [text, setText] = useState(String(Math.round(Number(size.price))));
-	const price = parseAmount(text);
-	const changed = price !== null && price !== Math.round(Number(size.price));
-	return (
-		<span className="flex items-center gap-2">
-			<span className="min-w-12 text-sm text-ink-muted">
-				{size.label ?? t("menuEdit.oneSize")}
-			</span>
-			<input
-				className={`${field} w-32`}
-				inputMode="numeric"
-				aria-label={t("menuEdit.priceOf", {
-					size: size.label ?? t("menuEdit.oneSize"),
-				})}
-				value={text}
-				onChange={(event) => setText(event.target.value)}
-				data-testid="price-input"
-			/>
-			<button
-				type="button"
-				className={button.quiet}
-				disabled={!changed || price === null || price < 1}
-				onClick={() => price !== null && void onSave(size, price)}
-				data-testid="price-save"
-			>
-				{t("menuEdit.save")}
-			</button>
-		</span>
-	);
-}
-
 /**
- * Quản lý → Thực đơn và giá: categories, items, sizes and prices, written under RLS; every price change is in the log;
- * beside them the store's takeaway booking settings (C17).
+ * Quản lý → "Thực đơn và giá" (ADR-080, the owner's Design 2, screens 16 to 26): the tabs Món (the list, and the item
+ * editor as a page on a phone or beside the list on a tablet), Topping, Nhật ký giá and "Giao hàng, mang đi" (the
+ * delivery settings' entry and takeaway booking, C17). The menu lives in the app: every write is one call of the editor
+ * functions with the version read; the server decides who may (an owner or a manager of every store of the brand:
+ * `can_edit`, others read it), writes the price log and answers a stale version as a conflict. The forms not saved yet
+ * are kept here, so switching items or tabs, a failed save or a conflict loses nothing typed.
  */
+
+export const MENU_EDITOR_KEY = "menu-editor";
+const WIDE = "(min-width: 1024px)";
+
+/** Whether the screen is a tablet's (the list and the editor side by side). */
+function useWide(): boolean {
+	const [wide, setWide] = useState(
+		() =>
+			typeof window !== "undefined" &&
+			typeof window.matchMedia === "function" &&
+			window.matchMedia(WIDE).matches,
+	);
+	useEffect(() => {
+		if (typeof window.matchMedia !== "function") return;
+		const list = window.matchMedia(WIDE);
+		const follow = () => setWide(list.matches);
+		follow();
+		list.addEventListener("change", follow);
+		return () => list.removeEventListener("change", follow);
+	}, []);
+	return wide;
+}
+
+const NEW = "new";
+
 export function MenuEditorPage() {
 	const { t } = useI18n();
 	const { client } = useSession();
-	const { member, userId } = useMember();
 	const { store } = useStore();
 	const { show } = useToast();
-	const [newItem, setNewItem] = useState({ name: "", category: "", price: "" });
-	const [newCategory, setNewCategory] = useState("");
-	const [message, setMessage] = useState<string | null>(null);
+	const queries = useQueryClient();
+	const navigate = useNavigate();
+	const place = placeOf(useParams()["*"] ?? "");
+	const [search] = useSearchParams();
+	const wide = useWide();
+	const [voice, say] = useVoice();
+	const [notice, setNotice] = useState<string | null>(null);
+	const [itemEdits, setItemEdits] = useState<ReadonlyMap<string, ItemEdit>>(
+		new Map(),
+	);
+	const [toppingEdits, setToppingEdits] = useState<
+		ReadonlyMap<string, ToppingsEdit>
+	>(new Map());
+	const [groupSheet, setGroupSheet] = useState<{
+		readonly group: EditorGroup | null;
+	} | null>(null);
+	const key = [MENU_EDITOR_KEY, store.id];
 	const menu = useQuery({
-		queryKey: ["menu-editor", store.id],
-		queryFn: () => loadMenu(client, member.tenant_id, store.id),
+		queryKey: key,
+		queryFn: () => managerMenu(client, store.id),
 	});
-	const run = async (work: () => PromiseLike<unknown>, done: string) => {
-		setMessage(null);
-		try {
-			const rows = await query<unknown>(
-				work() as PromiseLike<{
-					data: unknown;
-					error: { code?: string; message: string } | null;
-				}>,
-			);
-			// RLS lets an update that is not allowed touch no row, without an error: a write that changed nothing is refused
-			if (Array.isArray(rows) && rows.length === 0)
-				throw new RpcError("42501", "no row written");
-			show(done);
-			await menu.refetch();
-		} catch (error) {
-			setMessage(writeError(error, t));
-		}
-	};
-	if (menu.data === undefined) return <Loading label={t("app.loading")} />;
-	if (menu.data === null) return <PlainNote>{t("menuEdit.noBrand")}</PlainNote>;
 	const data = menu.data;
-	const price = parseAmount(newItem.price);
+	const brand = data?.brand_id ?? null;
+	const askedGroup = search.get("nhom");
+	const firstGroup =
+		data === undefined ? null : (orderedGroups(data)[0]?.id ?? null);
+	const newGroup =
+		askedGroup !== null && data?.groups.some((group) => group.id === askedGroup)
+			? askedGroup
+			: firstGroup;
+	// a new item's form, made once per opening (its ids are the save's, so a second tap replays it); a new one after
+	// a new item is saved or dropped
+	const [blankRound, setBlankRound] = useState(0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: blankRound asks for a fresh form
+	const blank = useMemo(
+		() =>
+			brand === null || newGroup === null
+				? null
+				: blankItemDraft(brand, newGroup),
+		[brand, newGroup, blankRound],
+	);
+
+	// leaving the page's place clears the line about the last write
+	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the place
+	useEffect(() => setNotice(null), [place.tab, place.item]);
+	// a new place starts at its top: the page on a phone (the list and an item are pages there), the editor beside the
+	// list on a tablet (the list keeps its place)
+	const pane = useRef<HTMLElement>(null);
+	const pageKey = wide ? place.tab : `${place.tab}/${place.item ?? ""}`;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the place
+	useEffect(() => {
+		document.getElementById("main")?.scrollTo({ top: 0 });
+	}, [pageKey]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the item
+	useEffect(() => {
+		pane.current?.scrollTo({ top: 0 });
+	}, [place.item]);
+
+	const reload = () => menu.refetch();
+	const patchMenu = (change: (menu: ManagerMenu) => ManagerMenu) =>
+		queries.setQueryData<ManagerMenu>(key, (old) =>
+			old === undefined ? old : change(old),
+		);
+	const afterWrite = () => {
+		void queries.invalidateQueries({ queryKey: [PRICE_LOG_KEY, store.id] });
+		return reload();
+	};
+
+	const setItemDraft = (
+		id: string,
+		base: EditorItem | null,
+		draft: ItemDraft,
+	) =>
+		setItemEdits((previous) => {
+			const next = new Map(previous);
+			if (base !== null && !itemChanged(draft, base)) next.delete(id);
+			else next.set(id, { base, draft });
+			return next;
+		});
+	const dropItemEdit = (id: string) =>
+		setItemEdits((previous) => {
+			const next = new Map(previous);
+			next.delete(id);
+			return next;
+		});
+	const setToppingEdit = (id: string, edit: ToppingsEdit | null) =>
+		setToppingEdits((previous) => {
+			const next = new Map(previous);
+			if (
+				edit === null ||
+				(edit.base !== null && !toppingsChanged(edit.draft, edit.base))
+			)
+				next.delete(id);
+			else next.set(id, edit);
+			return next;
+		});
+
+	const reorder = async (
+		kind: "groups" | "items",
+		parent: string | null,
+		order: readonly string[],
+		seen: readonly string[],
+	) => {
+		if (brand === null) return;
+		setNotice(null);
+		try {
+			const answer = await reorderMenu(
+				client,
+				brand,
+				kind,
+				parent,
+				seen,
+				order,
+			);
+			if (answer.state === "reordered") show(t("menuEdit.reorder.saved"));
+			else
+				setNotice(
+					answer.state === "conflict"
+						? t("menuEdit.reorder.conflict")
+						: refusalWords(answer.refusal, t),
+				);
+		} catch (error) {
+			setNotice(failureWords(error, t));
+		}
+		await reload();
+	};
+
+	const onSale = async (item: EditorItem, next: boolean) => {
+		setNotice(null);
+		try {
+			const answer = await saveMenuItem(
+				client,
+				{ ...itemRequest(item), visible: next },
+				item.version,
+			);
+			if (answer.state === "saved" && answer.value !== null) {
+				const saved = answer.value;
+				patchMenu((old) => ({
+					...old,
+					items: old.items.map((each) => (each.id === saved.id ? saved : each)),
+				}));
+				show(
+					t(next ? "menuEdit.list.nowOnSale" : "menuEdit.list.nowOffSale", {
+						name: item.name,
+					}),
+				);
+			} else
+				setNotice(
+					answer.state === "conflict"
+						? t("menuEdit.conflict")
+						: refusalWords(answer.refusal, t),
+				);
+		} catch (error) {
+			setNotice(failureWords(error, t));
+		}
+		await reload();
+	};
+
+	if (data === undefined)
+		return menu.isError ? (
+			<div className="mx-auto flex max-w-5xl flex-col gap-3">
+				<PageTitle>{t("menuEdit.title")}</PageTitle>
+				<PlainNote tone="negative" testId="menu-edit-failed">
+					{failureWords(menu.error, t)}
+				</PlainNote>
+				<button
+					type="button"
+					className={`${kitButton.secondary} self-start`}
+					onClick={() => void reload()}
+				>
+					{t("menuEdit.retry")}
+				</button>
+			</div>
+		) : (
+			<Loading label={t("app.loading")} />
+		);
+	if (brand === null) return <PlainNote>{t("menuEdit.noBrand")}</PlainNote>;
+	const canEdit = data.can_edit;
+
+	// the item open in the editor: its form not saved yet, else the item as read
+	const open = (() => {
+		if (place.item === null) return null;
+		if (place.item === NEW) {
+			const edit =
+				itemEdits.get(NEW) ??
+				(blank === null ? null : { base: null, draft: blank });
+			return edit === null ? { missing: true as const } : { key: NEW, edit };
+		}
+		const item = data.items.find((each) => each.id === place.item);
+		const edit = itemEdits.get(place.item);
+		if (edit !== undefined) return { key: place.item, edit };
+		if (item === undefined) return { missing: true as const };
+		return { key: place.item, edit: { base: item, draft: itemDraft(item) } };
+	})();
+
+	const editor =
+		open === null ? null : "missing" in open ? (
+			<div
+				className={`${card} flex flex-col gap-3 p-4`}
+				data-testid="menu-item-missing"
+			>
+				<p className="text-body">
+					{place.item === NEW
+						? t("menuEdit.item.needGroup")
+						: data.archived_items.some((each) => each.id === place.item)
+							? t("menuEdit.item.archived")
+							: t("menuEdit.item.missing")}
+				</p>
+				<Link to={tabPath("items")} className={`${button.quiet} self-start`}>
+					<BackIcon />
+					{t("menuEdit.title")}
+				</Link>
+			</div>
+		) : (
+			<ItemEditor
+				key={open.key === NEW ? open.edit.draft.id : open.key}
+				menu={data}
+				edit={open.edit}
+				layout={wide ? "pane" : "page"}
+				canEdit={canEdit}
+				onChange={(draft) => setItemDraft(open.key, open.edit.base, draft)}
+				onRebase={(edit) =>
+					setItemEdits((previous) => new Map(previous).set(open.key, edit))
+				}
+				onSaved={(item, wasNew, priceChanged) => {
+					dropItemEdit(open.key);
+					patchMenu((old) => ({
+						...old,
+						items: wasNew
+							? [...old.items, item]
+							: old.items.map((each) => (each.id === item.id ? item : each)),
+					}));
+					show(
+						t(
+							priceChanged
+								? "menuEdit.item.savedPrices"
+								: "menuEdit.item.saved",
+							{
+								name: item.name,
+							},
+						),
+					);
+					void afterWrite();
+					if (wasNew) {
+						setBlankRound((round) => round + 1);
+						navigate(itemPath(item.id), { replace: true });
+					}
+				}}
+				onArchived={(name) => {
+					dropItemEdit(open.key);
+					show(t("menuEdit.delete.done", { name }));
+					void afterWrite();
+					navigate(tabPath("items"), { replace: true });
+				}}
+				onCancel={() => {
+					dropItemEdit(open.key);
+					if (open.key === NEW) setBlankRound((round) => round + 1);
+					if (!wide || open.key === NEW) navigate(tabPath("items"));
+				}}
+				reload={afterWrite}
+			/>
+		);
+
+	// a phone: the item editor is a page of its own
+	if (place.item !== null && !wide)
+		return (
+			<div className="relative mx-auto flex max-w-3xl flex-col gap-4">
+				{editor}
+			</div>
+		);
+
+	const addButtons = canEdit ? (
+		<>
+			<Link
+				to={newItemPath(null)}
+				className={`${kitButton.primary} min-h-12 ${wide ? "" : "flex-1"} ${firstGroup === null ? "pointer-events-none bg-surface-sunken! text-ink-muted! shadow-none!" : ""}`}
+				aria-disabled={firstGroup === null || undefined}
+				data-testid="menu-add-item"
+			>
+				<PlusIcon />
+				{t("menuEdit.addItem")}
+			</Link>
+			<button
+				type="button"
+				className={`${kitButton.secondary} ${wide ? "" : "flex-1"}`}
+				onClick={() => setGroupSheet({ group: null })}
+				data-testid="menu-add-group"
+			>
+				<PlusIcon />
+				{t("menuEdit.addGroup")}
+			</button>
+		</>
+	) : null;
+
+	const chips = MENU_TABS.map((tab) => ({
+		key: tab,
+		label:
+			tab === "items"
+				? t("menuEdit.tab.items", { count: data.counts.items })
+				: tab === "toppings"
+					? t("menuEdit.tab.toppings", { count: data.counts.toppings })
+					: t(`menuEdit.tab.${tab}`),
+	}));
+	const unsaved = new Set(itemEdits.keys());
+
 	return (
-		<div className="mx-auto flex max-w-5xl flex-col gap-4">
-			<PageTitle>{t("menuEdit.title")}</PageTitle>
-			{message === null ? null : (
-				<PlainNote tone="negative" testId="menu-edit-message">
-					{message}
+		<div
+			className="relative mx-auto flex max-w-6xl flex-col gap-3"
+			data-testid="menu-editor"
+		>
+			{wide ? null : (
+				<Link
+					to="/quan-ly"
+					className={`${button.quiet} -ml-3 self-start`}
+					data-testid="menu-back"
+				>
+					<BackIcon />
+					{t("nav.manager")}
+				</Link>
+			)}
+			<PageTitle aside={wide && place.tab === "items" ? addButtons : undefined}>
+				{t("menuEdit.title")}
+			</PageTitle>
+			<div className="-mx-4 -mt-4 md:mx-0 md:[&>div]:px-0">
+				<ChipGroup
+					label={t("menuEdit.tabs")}
+					chips={chips}
+					selected={place.tab}
+					onSelect={(tab) => navigate(tabPath(tab as MenuTab))}
+					testId="menu-tabs"
+				/>
+			</div>
+			{canEdit ? null : (
+				<PlainNote tone="warning" testId="menu-edit-readonly">
+					{t("menuEdit.scope")}
 				</PlainNote>
 			)}
-			<div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-				<section className="flex flex-col gap-4">
-					{data.categories.map((category) => (
-						<section key={category.id} className={`${card} p-4`}>
-							<h2 className="pb-2 text-lg font-extrabold">{category.name}</h2>
-							<ul className="divide-y divide-line">
-								{data.items
-									.filter((item) => item.category_id === category.id)
-									.map((item) => (
-										<li
-											key={item.id}
-											className="flex flex-col gap-2 py-3"
-											data-testid="edit-item"
-											data-item={item.name}
-										>
-											<div className="flex flex-wrap items-center gap-2">
-												<span className="flex-1 font-extrabold">
-													{item.name}
-												</span>
-												<label className="flex min-h-11 items-center gap-2 text-sm font-bold">
-													<input
-														type="checkbox"
-														className="size-6"
-														checked={item.visible}
-														onChange={(event) =>
-															void run(
-																() =>
-																	client
-																		.from("menu_items")
-																		.update({ visible: event.target.checked })
-																		.eq("id", item.id)
-																		.select("id"),
-																t("menuEdit.saved"),
-															)
-														}
-														data-testid="item-visible"
-													/>
-													{t("menuEdit.onSale")}
-												</label>
-											</div>
-											<div className="flex flex-wrap gap-3">
-												{data.sizes
-													.filter(
-														(size) => size.item_id === item.id && size.active,
-													)
-													.map((size) => (
-														<PriceField
-															key={`${size.id}-${size.price}`}
-															size={size}
-															onSave={(target, value) =>
-																run(
-																	() =>
-																		client
-																			.from("menu_item_sizes")
-																			.update({ price: value })
-																			.eq("id", target.id)
-																			.select("id"),
-																	t("menuEdit.priceSaved", {
-																		amount: formatVnd(value),
-																	}),
-																)
-															}
-														/>
-													))}
-											</div>
-										</li>
-									))}
-							</ul>
-						</section>
-					))}
-				</section>
-				<aside className="flex flex-col gap-4">
+			{notice === null ? null : (
+				<PlainNote tone="negative" testId="menu-edit-message">
+					{notice}
+				</PlainNote>
+			)}
+			<ReorderVoice text={voice} />
+			{place.tab === "items" ? (
+				<>
+					{wide ? null : (
+						<div className="flex flex-wrap gap-2">{addButtons}</div>
+					)}
+					<p className="text-sm text-ink-muted">
+						<HandleText
+							text={(handle) => t("menuEdit.list.lead", { handle })}
+						/>
+					</p>
+					{wide ? (
+						<div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+							<MenuList
+								menu={data}
+								canEdit={canEdit}
+								selected={place.item}
+								unsaved={unsaved}
+								onEditGroup={(group) => setGroupSheet({ group })}
+								onSale={onSale}
+								reorder={reorder}
+								say={say}
+							/>
+							<section
+								ref={pane}
+								// the pane scrolls on its own: read-only (every field disabled) it has nothing to focus, so it takes the
+								// focus itself and the arrows scroll it (WCAG 2.1.1)
+								aria-label={t("menuEdit.pane")}
+								tabIndex={canEdit ? undefined : 0}
+								className="relative flex min-w-0 flex-col gap-4 rounded-card-xl focus-visible:outline-2 focus-visible:outline-focus lg:sticky lg:top-0 lg:-mx-2 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:px-2 lg:pt-1 lg:pb-4"
+							>
+								{editor ?? (
+									<div
+										className={`${card} flex flex-col gap-2 p-4`}
+										data-testid="menu-pick-item"
+									>
+										<p className="font-bold">{t("menuEdit.pickTitle")}</p>
+										<p className="text-sm text-ink-muted">
+											{t("menuEdit.pickLead")}
+										</p>
+									</div>
+								)}
+							</section>
+						</div>
+					) : (
+						<MenuList
+							menu={data}
+							canEdit={canEdit}
+							selected={null}
+							unsaved={unsaved}
+							onEditGroup={(group) => setGroupSheet({ group })}
+							onSale={onSale}
+							reorder={reorder}
+							say={say}
+						/>
+					)}
+				</>
+			) : place.tab === "toppings" ? (
+				<ToppingsTab
+					menu={data}
+					brand={brand}
+					canEdit={canEdit}
+					edits={toppingEdits}
+					setEdit={setToppingEdit}
+					onSaved={(group: EditorToppingGroup, wasNew) => {
+						setToppingEdit(group.id, null);
+						patchMenu((old) => ({
+							...old,
+							option_groups: wasNew
+								? [...old.option_groups, group]
+								: old.option_groups.map((each) =>
+										each.id === group.id ? group : each,
+									),
+						}));
+						show(t("menuEdit.toppings.saved", { name: group.name }));
+						void afterWrite();
+					}}
+					reload={afterWrite}
+					say={say}
+				/>
+			) : place.tab === "log" ? (
+				<PriceLogTab />
+			) : (
+				<div className="grid gap-4 md:grid-cols-2 md:items-start">
 					<section
 						className={`${card} flex flex-col gap-2 p-4`}
 						data-testid="delivery-settings-entry"
@@ -288,147 +533,31 @@ export function MenuEditorPage() {
 						</Link>
 					</section>
 					<TakeawaySettingsCard />
-					<section className={`${card} flex flex-col gap-2 p-4`}>
-						<h2 className="font-extrabold">{t("menuEdit.addItem")}</h2>
-						<input
-							className={field}
-							placeholder={t("menuEdit.itemName")}
-							aria-label={t("menuEdit.itemName")}
-							maxLength={60}
-							value={newItem.name}
-							onChange={(event) =>
-								setNewItem({ ...newItem, name: event.target.value })
-							}
-							data-testid="new-item-name"
-						/>
-						<select
-							className={field}
-							aria-label={t("menuEdit.category")}
-							value={newItem.category}
-							onChange={(event) =>
-								setNewItem({ ...newItem, category: event.target.value })
-							}
-							data-testid="new-item-category"
-						>
-							<option value="">{t("menuEdit.category")}</option>
-							{data.categories.map((category) => (
-								<option key={category.id} value={category.id}>
-									{category.name}
-								</option>
-							))}
-						</select>
-						<input
-							className={field}
-							inputMode="numeric"
-							placeholder={t("menuEdit.price")}
-							aria-label={t("menuEdit.price")}
-							value={newItem.price}
-							onChange={(event) =>
-								setNewItem({ ...newItem, price: event.target.value })
-							}
-							data-testid="new-item-price"
-						/>
-						<button
-							type="button"
-							className={button.primary}
-							disabled={
-								newItem.name.trim() === "" ||
-								newItem.category === "" ||
-								price === null ||
-								price < 1
-							}
-							data-testid="new-item-save"
-							onClick={() => {
-								const id = crypto.randomUUID();
-								void run(async () => {
-									const created = await client.from("menu_items").insert({
-										id,
-										tenant_id: member.tenant_id,
-										brand_id: data.brandId,
-										category_id: newItem.category,
-										name: newItem.name.trim(),
-									});
-									if (created.error !== null) return created;
-									const sized = await client.from("menu_item_sizes").insert({
-										tenant_id: member.tenant_id,
-										brand_id: data.brandId,
-										item_id: id,
-										price,
-										is_default: true,
-									});
-									if (sized.error === null)
-										setNewItem({
-											name: "",
-											category: newItem.category,
-											price: "",
-										});
-									return sized;
-								}, t("menuEdit.added"));
-							}}
-						>
-							<PlusIcon />
-							{t("menuEdit.addItem")}
-						</button>
-					</section>
-					<section className={`${card} flex flex-col gap-2 p-4`}>
-						<h2 className="font-extrabold">{t("menuEdit.addCategory")}</h2>
-						<input
-							className={field}
-							maxLength={40}
-							placeholder={t("menuEdit.categoryName")}
-							aria-label={t("menuEdit.categoryName")}
-							value={newCategory}
-							onChange={(event) => setNewCategory(event.target.value)}
-						/>
-						<button
-							type="button"
-							className={button.secondary}
-							disabled={newCategory.trim() === ""}
-							onClick={() =>
-								void run(async () => {
-									const answer = await client.from("menu_categories").insert({
-										tenant_id: member.tenant_id,
-										brand_id: data.brandId,
-										name: newCategory.trim(),
-										sort_order: data.categories.length + 1,
-									});
-									if (answer.error === null) setNewCategory("");
-									return answer;
-								}, t("menuEdit.added"))
-							}
-						>
-							{t("menuEdit.addCategory")}
-						</button>
-					</section>
-					<section
-						className={`${card} flex flex-col gap-2 p-4`}
-						data-testid="price-log"
-					>
-						<h2 className="font-extrabold">{t("menuEdit.log")}</h2>
-						{data.changes.length === 0 ? (
-							<PlainNote>{t("menuEdit.noChanges")}</PlainNote>
-						) : (
-							<ul className="flex flex-col gap-1 text-sm">
-								{data.changes.map((change) => (
-									<li key={change.id} data-testid="price-log-line">
-										{dayAndClock(change.changed_at)} · {change.subject_name} ·{" "}
-										{change.old_price === null
-											? ""
-											: `${formatVnd(Math.round(Number(change.old_price)))} → `}
-										{formatVnd(Math.round(Number(change.new_price)))} ·{" "}
-										{change.changed_by === null
-											? t("audit.staff")
-											: change.changed_by === userId
-												? member.display_name
-												: (data.names.get(change.changed_by) ??
-													t("menuEdit.someone"))}
-									</li>
-								))}
-							</ul>
-						)}
-					</section>
-				</aside>
-			</div>
+				</div>
+			)}
+			{groupSheet === null ? null : (
+				<GroupSheet
+					menu={data}
+					brand={brand}
+					group={groupSheet.group}
+					onClose={() => setGroupSheet(null)}
+					onSaved={(group, wasNew) => {
+						setGroupSheet(null);
+						patchMenu((old) => ({
+							...old,
+							groups: wasNew
+								? [...old.groups, group]
+								: old.groups.map((each) =>
+										each.id === group.id ? group : each,
+									),
+						}));
+						show(t("menuEdit.group.saved", { name: group.name }));
+						void afterWrite();
+					}}
+					reorder={(order, seen) => reorder("groups", null, order, seen)}
+					reload={afterWrite}
+				/>
+			)}
 		</div>
 	);
 }

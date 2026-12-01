@@ -263,7 +263,7 @@ function Frame({ manager }: { readonly manager: boolean }) {
 					/>
 					<Route path="/quan-ly/tong-quan" element={manage(<OverviewPage />)} />
 					<Route
-						path="/quan-ly/thuc-don"
+						path="/quan-ly/thuc-don/*"
 						element={manage(<MenuEditorPage />)}
 					/>
 					<Route

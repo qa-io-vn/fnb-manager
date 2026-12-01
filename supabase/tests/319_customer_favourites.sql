@@ -137,7 +137,7 @@ select is((select count(*)::integer from public.customer_favourites f where f.cu
 select is(pg_temp.list((select cust_u from fx)) -> 'items' -> 0 ->> 'item_id', pg_temp.m('i51')::text, 'the most recently starred comes first');
 select is(
   (select string_agg(k, ',' order by k) from jsonb_object_keys(pg_temp.list((select cust_u from fx)) -> 'items' -> 0) k),
-  'added_at,item_id,name,photo_path,shown', 'an item carries its id, name, photo, whether it is shown and when it was starred; never a price');
+  'added_at,item_id,name,name_en,photo_path,shown', 'an item carries its id, name and English name (ADR-080), photo, whether it is shown and when it was starred; never a price');
 
 -- 3. Items that cannot be starred (one answer for every partition) -------------------------------------------------
 select is(

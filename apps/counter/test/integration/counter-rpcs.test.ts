@@ -5,6 +5,12 @@ import { addLine, emptyDraft, requestOf } from "../../src/create/draft";
 import { query, RpcError, rpc } from "../../src/lib/rpc";
 import { byCategory, counterMenu, setSoldOut } from "../../src/menu/menu-api";
 import {
+	itemRequest,
+	managerMenu,
+	menuPriceLog,
+	saveMenuItem,
+} from "../../src/menu/menu-editor-api";
+import {
 	act,
 	orderDetail,
 	recordPayment,
@@ -232,35 +238,64 @@ describe.skipIf(stack === null)(
 			await setSoldOut(client, seeded.storeA, seeded.items.tea, false);
 		});
 
-		it("an update RLS does not allow touches no row (the menu editor says so), and the owner's is logged", async () => {
+		it("the menu is written only through the editor functions (ADR-080): the brand rule refuses a store manager, the owner's price change is logged", async () => {
 			const manager = await as(seeded.people.manager);
-			const skipped = await query<unknown[]>(
+			// a direct write of a menu row is refused to every role now
+			const direct = await query<unknown[]>(
 				manager
 					.from("menu_item_sizes")
 					.update({ price: 40_000 })
 					.eq("id", seeded.sizes.tea)
 					.select("id"),
+			).catch((error: unknown) => error);
+			expect((direct as RpcError).forbidden).toBe(true);
+			const read = await managerMenu(manager, seeded.storeA);
+			expect(read.can_edit).toBe(false);
+			const tea = read.items.find((item) =>
+				item.sizes.some((size) => size.id === seeded.sizes.tea),
 			);
-			expect(skipped).toEqual([]);
+			if (tea === undefined) throw new Error("the tea is on the menu");
+			const raised = itemRequest({
+				...tea,
+				sizes: tea.sizes.map((size) =>
+					size.id === seeded.sizes.tea ? { ...size, price: 40_000 } : size,
+				),
+			});
+			const refused = await saveMenuItem(manager, raised, tea.version).catch(
+				(error: unknown) => error,
+			);
+			expect((refused as RpcError).forbidden).toBe(true);
 			const owner = await as(seeded.people.owner);
-			const written = await query<unknown[]>(
-				owner
-					.from("menu_item_sizes")
-					.update({ price: 40_000 })
-					.eq("id", seeded.sizes.tea)
-					.select("id"),
+			const saved = await saveMenuItem(owner, raised, tea.version);
+			expect(saved.state).toBe("saved");
+			expect(saved.price_changes).toHaveLength(1);
+			expect(saved.price_changes[0]).toMatchObject({
+				kind: "price",
+				size_id: seeded.sizes.tea,
+				new_price: 40_000,
+				changed_by: seeded.people.owner.id,
+			});
+			const log = await menuPriceLog(owner, seeded.storeA, null, 1);
+			expect(log.entries[0]).toMatchObject({
+				changed_by: seeded.people.owner.id,
+				new_price: 40_000,
+			});
+			// the same save again is a replay; the old version is now a conflict
+			expect((await saveMenuItem(owner, raised, tea.version)).replayed).toBe(
+				true,
 			);
-			expect(written).toHaveLength(1);
-			const log = await query<{ new_price: number; changed_by: string }[]>(
-				owner
-					.from("menu_price_changes")
-					.select("new_price, changed_by")
-					.eq("size_id", seeded.sizes.tea)
-					.order("changed_at", { ascending: false })
-					.limit(1),
+			const lowered = itemRequest({
+				...tea,
+				sizes: tea.sizes.map((size) =>
+					size.id === seeded.sizes.tea ? { ...size, price: 39_000 } : size,
+				),
+			});
+			expect((await saveMenuItem(owner, lowered, tea.version)).state).toBe(
+				"conflict",
 			);
-			expect(log[0]).toMatchObject({ changed_by: seeded.people.owner.id });
-			expect(Number(log[0]?.new_price)).toBe(40_000);
+			expect((await saveMenuItem(owner, lowered, tea.version + 1)).state).toBe(
+				"saved",
+			);
 		});
 
 		it("manager reads are forbidden to staff and answered to the manager", async () => {
