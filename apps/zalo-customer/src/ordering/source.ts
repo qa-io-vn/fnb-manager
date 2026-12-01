@@ -68,6 +68,10 @@ export function demoOrderingWorld(
 		world.settings.tillBill,
 	);
 	world.extend(ordering);
+	ordering.till.profileLanguage = () => ({
+		language: world.language(),
+		saves: world.languageSaves(),
+	});
 	attached.set(world, ordering);
 	if (typeof window !== "undefined")
 		Object.assign(window, { [DEMO_TILL_GLOBAL]: ordering.till });

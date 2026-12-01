@@ -91,6 +91,7 @@ describe("demo settings", () => {
 			tillBill: false,
 			points: true,
 			storeInfo: ["phone", "wifi", "seller", "booking"],
+			profileLanguage: "follow_zalo",
 		});
 		// C5: a stamps-only programme with points=off
 		expect(demoSettingsFrom("?points=off").points).toBe(false);

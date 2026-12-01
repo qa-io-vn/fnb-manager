@@ -53,14 +53,14 @@ export function renderOrderingApp(
 		options.now,
 	);
 	const ordering = demoOrderingWorld(world);
+	const storage = fromZmpNativeStorage(nativeStorage);
 	render(
 		<MiniApp
 			language={options.language ?? "vi"}
+			languageStorage={storage}
 			catalogs={orderingCatalogs}
 			copy={options.copy ?? null}
-			customerSessionClient={demoSessionClient(
-				fromZmpNativeStorage(nativeStorage),
-			)}
+			customerSessionClient={demoSessionClient(storage)}
 			routes={orderingRoutes}
 			tabs={orderingTabs}
 			standInHeader={config.app}

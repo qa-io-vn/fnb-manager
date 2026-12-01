@@ -18,6 +18,7 @@ import { type DataEndpoint, STAND_IN_DATA } from "../data/endpoint";
 import type { Catalog, Language } from "../i18n/translate";
 import type { CustomerSessionClient } from "../session/customer-session-client";
 import type { SessionClient } from "../session/types";
+import type { NativeStorage } from "../storage/native-storage";
 import {
 	BAR_SELECTOR,
 	BottomBarsContext,
@@ -33,6 +34,10 @@ import { CustomerSessionProvider } from "./customer-session";
 import { DataEndpointProvider } from "./data-endpoint";
 import { ErrorBoundary } from "./error-boundary";
 import { I18nProvider, useI18n } from "./i18n";
+import {
+	LanguageChoiceProvider,
+	useLanguageChoiceState,
+} from "./language-choice";
 import { SessionProvider } from "./session";
 
 export const MAX_TABS = 4;
@@ -354,7 +359,13 @@ function Frame({
 }
 
 export interface MiniAppProps {
+	/** Zalo's own language (the SDK's), which the app shows unless the customer chose another */
 	readonly language: Language;
+	/**
+	 * The customer app's Native Storage, where the customer's language choice is kept (Tôi → Cài đặt, ADR-080): the
+	 * whole app follows it at once. Left out (the staff app), the app shows `language`.
+	 */
+	readonly languageStorage?: NativeStorage;
 	readonly catalogs: Readonly<Record<Language, Catalog>>;
 	/** The brand's own words (its copy pack, ADR-077): each text it overrides replaces the catalogues'. */
 	readonly copy?: BrandCopy | null;
@@ -397,6 +408,7 @@ function Sessions({
 
 export function MiniApp({
 	language,
+	languageStorage,
 	catalogs,
 	copy = null,
 	sessionClient,
@@ -413,32 +425,41 @@ export function MiniApp({
 	useEffect(() => {
 		document.body.setAttribute("zaui-theme", scheme);
 	}, [scheme]);
+	// the customer's language choice sits above the catalogues: a new choice changes the provider's language and nothing
+	// remounts, so the basket and the screen stay as they are
+	const languageChoice = useLanguageChoiceState(language, languageStorage);
 	const problems = shellProblems(routes, tabs);
 	if (problems.length > 0) throw new Error(problems.join("; "));
 	return (
-		<I18nProvider language={language} catalogs={catalogs} copy={copy}>
-			<ErrorBoundary showCode={showCrashCode}>
-				<DataEndpointProvider endpoint={dataEndpoint}>
-					<Sessions
-						sessionClient={sessionClient}
-						customerSessionClient={customerSessionClient}
-					>
-						<App theme={scheme}>
-							<ZMPRouter memoryRouter>
-								<Frame
-									routes={routes}
-									tabs={tabs}
-									aboveTabs={aboveTabs}
-									standInHeader={standInHeader}
-									scheme={scheme}
-									gate={gate}
-								/>
-							</ZMPRouter>
-						</App>
-					</Sessions>
-				</DataEndpointProvider>
-			</ErrorBoundary>
-		</I18nProvider>
+		<LanguageChoiceProvider value={languageChoice}>
+			<I18nProvider
+				language={languageChoice?.language ?? language}
+				catalogs={catalogs}
+				copy={copy}
+			>
+				<ErrorBoundary showCode={showCrashCode}>
+					<DataEndpointProvider endpoint={dataEndpoint}>
+						<Sessions
+							sessionClient={sessionClient}
+							customerSessionClient={customerSessionClient}
+						>
+							<App theme={scheme}>
+								<ZMPRouter memoryRouter>
+									<Frame
+										routes={routes}
+										tabs={tabs}
+										aboveTabs={aboveTabs}
+										standInHeader={standInHeader}
+										scheme={scheme}
+										gate={gate}
+									/>
+								</ZMPRouter>
+							</App>
+						</Sessions>
+					</DataEndpointProvider>
+				</ErrorBoundary>
+			</I18nProvider>
+		</LanguageChoiceProvider>
 	);
 }
 

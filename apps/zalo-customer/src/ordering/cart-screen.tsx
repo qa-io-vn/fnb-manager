@@ -2,6 +2,7 @@ import {
 	type CartCheck,
 	MAX_LINE_QUANTITY,
 	type OptionGroup,
+	pickText,
 } from "@fnb/zalo-mini/ordering";
 import {
 	kitButton,
@@ -16,6 +17,8 @@ import { useCustomerData } from "../data/customer-data";
 import { useOnline } from "../data/offline";
 import {
 	type CartLine,
+	cartLineDetails,
+	cartLineName,
 	cartSubtotal,
 	choiceNeeded,
 	lineTotal,
@@ -25,6 +28,7 @@ import {
 import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { splitAtPrice } from "./inbox";
+import { fallbackLang } from "./menu-text";
 import { type CartOffer, offerRefusalText, offerRequest } from "./offers";
 import { deliveryReasonKey } from "./order-view";
 import { useMenuPoll, useOrdering } from "./ordering-data";
@@ -48,7 +52,9 @@ import { orderingOpen, pickupWords } from "./takeaway";
 // whose item just sold out (the version poll, criterion 2) and refuses to go on until it is removed, flags a line that
 // lacks a required choice (a basket "Đặt lại" filled, C14) until it is chosen on the item screen, and goes on to the
 // confirmation only with a table the server named (or as a takeaway, C17), a shop that takes orders (or books a
-// takeaway for its next opening) and a network. Arriving from "Đặt lại", it says first what could not be added.
+// takeaway for its next opening) and a network. Arriving from "Đặt lại", it says first what could not be added. A
+// line whose item left the app's menu (archived, hidden from the app, a size removed; ADR-080) says so, not that it
+// sold out, and is removed the same way. The lines read in the customer's language (each name falls back on its own).
 
 /** The navigation state "Đặt lại" and "Dùng ngay" leave for the basket. */
 export interface CartLocationState {
@@ -392,19 +398,25 @@ function ContextCard() {
 function LineCard({
 	line,
 	soldOut,
+	removed,
 	choose,
 }: {
 	readonly line: CartLine;
 	readonly soldOut: boolean;
+	/** the item left the app's menu (ADR-080), rather than sold out */
+	readonly removed: boolean;
 	/** a required group the line's options do not satisfy */
 	readonly choose: OptionGroup | null;
 }) {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const navigate = useNavigate();
 	const { setQuantity, remove } = useOrdering();
-	const details = [line.sizeLabel, ...line.options.map((option) => option.name)]
-		.filter((part): part is string => part !== null)
-		.join(" · ");
+	const name = cartLineName(line, language);
+	const details = cartLineDetails(line, language);
+	const group =
+		choose === null
+			? ""
+			: pickText(choose.name, choose.nameEn, language).toLowerCase();
 	const edit = () =>
 		navigate(`/mon/${line.itemId}`, { state: { lineKey: line.key } });
 	return (
@@ -413,6 +425,7 @@ function LineCard({
 			data-testid="cart-line"
 			data-item-id={line.itemId}
 			data-sold-out={soldOut}
+			data-removed={soldOut && removed}
 			data-needs-choice={!soldOut && choose !== null}
 		>
 			<div className="flex items-start gap-3">
@@ -426,11 +439,13 @@ function LineCard({
 					<button
 						type="button"
 						onClick={edit}
-						aria-label={t("cart.edit", { name: line.itemName })}
+						aria-label={t("cart.edit", { name })}
 						className="min-h-11 self-start text-left text-[15px] font-bold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 						disabled={soldOut}
+						lang={fallbackLang(line.itemNameEn, language)}
+						data-testid="cart-line-name"
 					>
-						{line.itemName}
+						{name}
 					</button>
 					{details === "" ? null : (
 						<p
@@ -458,8 +473,11 @@ function LineCard({
 			</div>
 			{soldOut ? (
 				<div className="flex flex-col gap-2">
-					<Problem testId="cart-removed">
-						{t("cart.soldOut", { name: line.itemName })}
+					<Problem
+						testId="cart-removed"
+						data={{ reason: removed ? "removed" : "sold_out" }}
+					>
+						{t(removed ? "cart.removedFromMenu" : "cart.soldOut", { name })}
 					</Problem>
 					<button
 						type="button"
@@ -467,7 +485,7 @@ function LineCard({
 						onClick={() => remove(line.key)}
 						data-testid="cart-line-remove"
 					>
-						{t("cart.removeNamed", { name: line.itemName })}
+						{t("cart.removeNamed", { name })}
 					</button>
 				</div>
 			) : (
@@ -475,28 +493,22 @@ function LineCard({
 					{choose === null ? null : (
 						<div className="flex flex-col gap-2">
 							<Problem testId="cart-line-choose">
-								{t("cart.needsChoice", {
-									group: choose.name.toLowerCase(),
-									name: line.itemName,
-								})}
+								{t("cart.needsChoice", { group, name })}
 							</Problem>
 							<button
 								type="button"
 								className={`${kitButton.secondary} w-full`}
 								onClick={edit}
-								aria-label={t("cart.chooseNamed", {
-									group: choose.name.toLowerCase(),
-									name: line.itemName,
-								})}
+								aria-label={t("cart.chooseNamed", { group, name })}
 								data-testid="cart-line-choose-open"
 							>
-								{t("cart.choose", { group: choose.name.toLowerCase() })}
+								{t("cart.choose", { group })}
 							</button>
 						</div>
 					)}
 					<fieldset className="m-0 flex justify-end border-0 p-0">
 						<legend className="sr-only">
-							{t("cart.lineQuantity", { name: line.itemName })}
+							{t("cart.lineQuantity", { name })}
 						</legend>
 						<Stepper
 							value={line.quantity}
@@ -506,7 +518,7 @@ function LineCard({
 							onRemove={() => remove(line.key)}
 							decreaseLabel={t("item.less")}
 							increaseLabel={t("item.more")}
-							removeLabel={t("cart.removeNamed", { name: line.itemName })}
+							removeLabel={t("cart.removeNamed", { name })}
 							testId="cart-line-qty"
 						/>
 					</fieldset>
@@ -517,13 +529,14 @@ function LineCard({
 }
 
 export function CartScreen() {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const navigate = useNavigate();
 	const online = useOnline();
 	const {
 		cart,
 		store,
 		unavailable,
+		removed,
 		table,
 		menu,
 		priceChanges,
@@ -579,7 +592,11 @@ export function CartScreen() {
 	const reason = !online
 		? t("cart.offline")
 		: soldOut.length > 0
-			? t("cart.blockedSoldOut")
+			? t(
+					soldOut.every((line) => removed.has(line.itemId))
+						? "cart.blockedRemoved"
+						: "cart.blockedSoldOut",
+				)
 			: toChoose
 				? t("cart.blockedChoice")
 				: fulfilment === "table" && table?.state !== "ok"
@@ -607,7 +624,9 @@ export function CartScreen() {
 					<Notice testId="cart-price-changed">
 						{priceChanges.map((change) => (
 							<span key={change.key} className="block">
-								{t("cart.priceChanged", { name: change.itemName })}{" "}
+								{t("cart.priceChanged", {
+									name: pickText(change.itemName, change.itemNameEn, language),
+								})}{" "}
 								<PriceText amount={change.after} tone="inherit" />.
 							</span>
 						))}
@@ -620,6 +639,7 @@ export function CartScreen() {
 							key={line.key}
 							line={line}
 							soldOut={soldOut.some((entry) => entry.key === line.key)}
+							removed={removed.has(line.itemId)}
 							choose={choices.get(line.key) ?? null}
 						/>
 					))}

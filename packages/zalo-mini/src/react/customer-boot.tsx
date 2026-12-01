@@ -29,6 +29,8 @@ export interface CustomerEnvironment {
 	readonly language: Language;
 	readonly sessionClient: CustomerSessionClient;
 	readonly dataEndpoint: DataEndpoint;
+	/** the phone's Native Storage, where the customer's language choice is kept (ADR-080) */
+	readonly storage: NativeStorage;
 }
 
 export function customerMiniAppEnvironment(
@@ -53,6 +55,7 @@ export function customerMiniAppEnvironment(
 		return {
 			runtime: runtime === "zalo" ? "zalo" : "browser",
 			language,
+			storage,
 			dataEndpoint,
 			sessionClient: createZaloCustomerSessionClient({
 				endpoint:
@@ -70,6 +73,7 @@ export function customerMiniAppEnvironment(
 	return {
 		runtime: "browser",
 		language,
+		storage,
 		dataEndpoint,
 		sessionClient: standIn(storage),
 	};
@@ -100,6 +104,7 @@ export function bootCustomerMiniApp(options: CustomerBootOptions): void {
 		<StrictMode>
 			<MiniApp
 				language={environment.language}
+				languageStorage={environment.storage}
 				catalogs={options.catalogs}
 				copy={options.config.copy ?? null}
 				customerSessionClient={environment.sessionClient}

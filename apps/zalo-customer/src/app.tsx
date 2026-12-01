@@ -1,6 +1,7 @@
 import type { MiniAppRoute, MiniAppTab } from "@fnb/zalo-mini/react";
 import { lazy, type ReactNode, Suspense } from "react";
 import { CustomerDataProvider } from "./data/customer-data";
+import { LanguageSync } from "./data/language-sync";
 import { OfflineNotice } from "./data/offline";
 import { StoreLinkProvider } from "./data/store-link";
 import { HomeScreen } from "./home/home-screen";
@@ -184,6 +185,7 @@ export const aboveTabs: ReactNode = developmentStrip();
 export function CustomerGate({ children }: { readonly children: ReactNode }) {
 	return (
 		<CustomerDataProvider>
+			<LanguageSync />
 			<StoreLinkProvider>
 				<OfflineNotice />
 				{children}

@@ -59,6 +59,15 @@ export {
 } from "./error-boundary";
 export { I18nProvider, type I18nProviderProps, useI18n } from "./i18n";
 export {
+	LANGUAGE_STORAGE_KEY,
+	LanguageChoiceProvider,
+	type LanguageChoiceValue,
+	readStoredLanguage,
+	storeLanguage,
+	useLanguageChoice,
+	useLanguageChoiceState,
+} from "./language-choice";
+export {
 	MAX_BADGE,
 	MAX_TABS,
 	MiniApp,

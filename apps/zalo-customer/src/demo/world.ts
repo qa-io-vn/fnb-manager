@@ -3,7 +3,10 @@ import {
 	COUNTER_QR_PATTERN,
 	CUSTOMER_FUNCTIONS,
 	CUSTOMER_SESSION_KIND,
+	type CustomerLanguage,
 	ISO_DATE_PATTERN,
+	isCustomerLanguage,
+	LANGUAGE_FUNCTIONS,
 	MAX_CLAIM_AMOUNT,
 	MAX_CLAIMS_PER_DAY,
 	MEMBER_CODE_REFRESH_SECONDS,
@@ -182,6 +185,12 @@ export interface DemoSettings {
 	 * seller, booking).
 	 */
 	readonly storeInfo: readonly DemoStoreInfo[];
+	/**
+	 * Screen 28 (ADR-080): the language kept on the customer's login from the start, as a member who chose it on another
+	 * phone: `?profileLang=en` or `vi`; follow_zalo by default. The phone's own choice (Native Storage) and Zalo's
+	 * language (the mock SDK's `?lang=en`) are apart from it.
+	 */
+	readonly profileLanguage: CustomerLanguage;
 }
 
 export const DEMO_STORE_INFO = [
@@ -252,6 +261,7 @@ export const DEMO_DEFAULTS: DemoSettings = {
 	tillBill: false,
 	points: true,
 	storeInfo: DEMO_STORE_INFO_DEFAULT,
+	profileLanguage: "follow_zalo",
 };
 
 const MAX_DEMO_DELAY_MS = 10_000;
@@ -332,6 +342,9 @@ export function demoSettingsFrom(search: string): DemoSettings {
 				: DEMO_STORE_INFO.filter((name) =>
 						(params.get("info") ?? "").split(",").includes(name),
 					),
+		profileLanguage: isCustomerLanguage(params.get("profileLang"))
+			? (params.get("profileLang") as CustomerLanguage)
+			: "follow_zalo",
 	};
 }
 
@@ -410,6 +423,7 @@ interface Claim {
 }
 
 const CHANGING_FUNCTIONS: ReadonlySet<string> = new Set([
+	LANGUAGE_FUNCTIONS.setLanguage,
 	CUSTOMER_FUNCTIONS.submitClaim,
 	CUSTOMER_FUNCTIONS.redeem,
 	CUSTOMER_FUNCTIONS.stopMarketing,
@@ -436,6 +450,10 @@ export interface DemoWorld {
 	marketing(): boolean;
 	/** C12 "Nhận tin ưu đãi qua Zalo": the marketing consent given (true) or withdrawn, for the ordering world's inbox */
 	setMarketing(on: boolean): void;
+	/** screen 28: the language kept on the customer's login (customer_set_language), for tests */
+	language(): CustomerLanguage;
+	/** how many times customer_set_language really changed the login's language */
+	languageSaves(): number;
 	deletionRequested(): boolean;
 	setOffline(offline: boolean): void;
 	/**
@@ -531,6 +549,8 @@ export function createDemoWorld(
 	let tokenCount = 0;
 	let joined = settings.member;
 	let marketing = settings.marketing;
+	let language: CustomerLanguage = settings.profileLanguage;
+	let languageSaves = 0;
 	let memberSince = isoDateIn(now() - 40 * DAY_MS);
 	let entryCount = 0;
 	let claimCount = 0;
@@ -1097,6 +1117,7 @@ export function createDemoWorld(
 							points_to_next: next === null ? null : next.min_points - points,
 						},
 			marketing_consent: marketing,
+			language,
 			history: [...entries]
 				.sort((left, right) => right.at - left.at)
 				.map((value) => ({
@@ -1519,7 +1540,18 @@ export function createDemoWorld(
 				}))
 			: [],
 		menu: DEMO_MENU,
+		language,
 	});
+
+	// customer_set_language: any customer session, joined or not (the app saves it for members only); 22023 for
+	// anything but the three codes, before the session is read
+	const setLanguage = (value: unknown) => {
+		if (!isCustomerLanguage(value)) throw new RestError(400, REFUSAL_INVALID);
+		const changed = language !== value;
+		if (changed) languageSaves += 1;
+		language = value;
+		return { language: value, changed };
+	};
 
 	const answer = (
 		fn: string,
@@ -1529,6 +1561,8 @@ export function createDemoWorld(
 		const extended = extension?.answer(fn, args);
 		if (extended !== undefined) return extended;
 		if (fn === CUSTOMER_FUNCTIONS.home) return home();
+		if (fn === LANGUAGE_FUNCTIONS.setLanguage)
+			return setLanguage(args.p_language);
 		if (!member) throw new RestError(403, REFUSAL_NOT_MEMBER);
 		switch (fn) {
 			case CUSTOMER_FUNCTIONS.wallet:
@@ -1666,6 +1700,8 @@ export function createDemoWorld(
 		setMarketing(on) {
 			marketing = on;
 		},
+		language: () => language,
+		languageSaves: () => languageSaves,
 		deletionRequested: () =>
 			deletion !== null && deletion.request_id === DEMO_DELETION_REQUEST_ID,
 	};

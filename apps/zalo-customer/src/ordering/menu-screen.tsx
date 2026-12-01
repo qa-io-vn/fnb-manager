@@ -1,9 +1,14 @@
-import type { Menu, MenuItem, OrderSummary } from "@fnb/zalo-mini/ordering";
+import {
+	type Menu,
+	type MenuItem,
+	type OrderSummary,
+	pickOptionalText,
+	pickText,
+} from "@fnb/zalo-mini/ordering";
 import {
 	ChipGroup,
 	FloatingBar,
 	PriceText,
-	StatusPill,
 	Toast,
 	useI18n,
 } from "@fnb/zalo-mini/react";
@@ -13,16 +18,19 @@ import { useOnline } from "../data/offline";
 import { Failed } from "../ui";
 import {
 	cartCount,
+	cartOption,
 	cartSubtotal,
 	defaultChoice,
+	english,
 	groupsOf,
 	selectionProblem,
 } from "./cart";
 import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
+import { fallbackLang, MenuMarks } from "./menu-text";
 import { closedKind, openOrderLines, openOrders } from "./order-view";
 import { useMenuPoll, useOrdering } from "./ordering-data";
-import { MenuIcon, PlusIcon, SearchIcon } from "./parts";
+import { kicker, MenuIcon, PlusIcon, SearchIcon } from "./parts";
 import { searchMenu } from "./search";
 import {
 	ClosedState,
@@ -35,7 +43,11 @@ import { orderingOpen, preOrderOpen } from "./takeaway";
 // C02 Thực đơn (design spec 6.2): search with or without marks, a sticky row of sections, the items with their
 // lowest price, an add button when the shop takes orders, and the basket bar. Sold-out items are not listed (the
 // server leaves them out and the version poll removes them within 5 seconds); C15 sits on top when the shop is
-// closed, C16 replaces the screen offline with nothing to show.
+// closed, C16 replaces the screen offline with nothing to show. In English (screen 29, ADR-080) every text is the
+// menu's English one where it has one, field by field: the group's name with its line under it and its line at the
+// end, the item's name with the Vietnamese name kept beside the description (what the counter calls it), the marks
+// ★ ✦ MỚI in the catalogue's or the brand's words. Archived items and items hidden from the app never come from the
+// server.
 
 /** The lowest price of an item: its only size, or "from" the cheapest. */
 function ItemPrice({ item }: { readonly item: MenuItem }) {
@@ -61,8 +73,16 @@ function ItemRow({
 	readonly canAdd: boolean;
 	readonly onAdd: (item: MenuItem) => void;
 }) {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const navigate = useNavigate();
+	const name = pickText(item.name, item.nameEn, language);
+	// in English the Vietnamese name stays beside the description, as the printed menu has it: the counter knows it so
+	const viName = language === "en" && name !== item.name ? item.name : null;
+	const description = pickOptionalText(
+		item.description,
+		item.descriptionEn,
+		language,
+	);
 	return (
 		<li
 			className="flex items-center gap-3 rounded-card-2xl border-card border-line/60 bg-surface-raised p-3"
@@ -82,23 +102,38 @@ function ItemRow({
 				</span>
 				<span className="flex min-w-0 flex-col gap-0.5">
 					<span className="flex flex-wrap items-center gap-2">
-						<span className="text-[15px] font-bold text-ink">{item.name}</span>
-						{item.labels
-							.filter((label) => label === "best_seller" || label === "new")
-							.map((label) => (
-								<span
-									key={label}
-									data-testid="menu-item-badge"
-									data-badge={label}
-								>
-									<StatusPill tone="badge">
-										{t(`menu.badge.${label}`)}
-									</StatusPill>
-								</span>
-							))}
+						<span
+							className="text-[15px] font-bold text-ink"
+							lang={fallbackLang(item.nameEn, language)}
+							data-testid="menu-item-name"
+						>
+							{name}
+						</span>
+						<MenuMarks labels={item.labels} />
 					</span>
-					{item.description === null ? null : (
-						<span className="text-sm text-ink-muted">{item.description}</span>
+					{viName === null && description === null ? null : (
+						<span
+							className="text-sm text-ink-muted"
+							data-testid="menu-item-description"
+						>
+							{viName === null ? null : (
+								<>
+									<span
+										lang="vi"
+										className="font-semibold text-ink"
+										data-testid="menu-item-vi-name"
+									>
+										{viName}
+									</span>
+									{description === null ? null : " · "}
+								</>
+							)}
+							{description === null ? null : (
+								<span lang={fallbackLang(item.descriptionEn, language)}>
+									{description}
+								</span>
+							)}
+						</span>
 					)}
 					<ItemPrice item={item} />
 				</span>
@@ -106,7 +141,7 @@ function ItemRow({
 			{canAdd ? (
 				<button
 					type="button"
-					aria-label={t("menu.add", { name: item.name })}
+					aria-label={t("menu.add", { name })}
 					onClick={() => onAdd(item)}
 					className="flex size-11 shrink-0 items-center justify-center rounded-control bg-accent text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 					data-testid="menu-item-add"
@@ -151,7 +186,7 @@ function OpenOrderLink({ order: latest }: { readonly order: OrderSummary }) {
 }
 
 function ReadyMenu({ menu }: { readonly menu: Menu }) {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const navigate = useNavigate();
 	const { add, cart, store, unavailable, fulfilment, setFulfilment, orders } =
 		useOrdering();
@@ -202,23 +237,16 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 		const options = groups.flatMap((group) =>
 			(choice.options[group.id] ?? []).flatMap((id) => {
 				const option = group.options.find((entry) => entry.id === id);
-				return option === undefined
-					? []
-					: [
-							{
-								id,
-								name: option.name,
-								groupName: group.name,
-								price: option.priceDelta,
-							},
-						];
+				return option === undefined ? [] : [cartOption(option, group)];
 			}),
 		);
 		const outcome = add({
 			itemId: item.id,
 			itemName: item.name,
+			...english("itemNameEn", item.nameEn),
 			sizeId: size.id,
 			sizeLabel: size.label,
+			...english("sizeLabelEn", size.labelEn),
 			unitPrice: size.price,
 			options,
 			quantity: 1,
@@ -231,7 +259,10 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 				? t("menu.addFull")
 				: outcome === "capped"
 					? t("menu.addCapped", { count: inCart })
-					: t("menu.added", { name: item.name, count }),
+					: t("menu.added", {
+							name: pickText(item.name, item.nameEn, language),
+							count,
+						}),
 		);
 	};
 
@@ -292,7 +323,7 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 						label={t("menu.groups")}
 						chips={visible.map((category) => ({
 							key: category.id,
-							label: category.name,
+							label: pickText(category.name, category.nameEn, language),
 						}))}
 						selected={selected}
 						onSelect={jump}
@@ -310,37 +341,72 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 						{t("menu.noResults", { query: query.trim() })}
 					</p>
 				) : (
-					shown.map((category) => (
-						<section
-							key={category.id}
-							ref={(element) => {
-								if (element === null) sectionRefs.current.delete(category.id);
-								else sectionRefs.current.set(category.id, element);
-							}}
-							aria-labelledby={`section-${category.id}`}
-							className="flex scroll-mt-16 flex-col gap-2"
-							data-testid="menu-section"
-							data-section={category.id}
-						>
-							<h2
-								id={`section-${category.id}`}
-								tabIndex={-1}
-								className="text-[15px] font-bold text-ink"
+					shown.map((category) => {
+						// the group's line under its name and its line at the end (the printed menu's), each in the customer's
+						// language or the Vietnamese one
+						const subtitle = pickOptionalText(
+							category.subtitleVi,
+							category.subtitleEn,
+							language,
+						);
+						const tagline = pickOptionalText(
+							category.taglineVi,
+							category.taglineEn,
+							language,
+						);
+						return (
+							<section
+								key={category.id}
+								ref={(element) => {
+									if (element === null) sectionRefs.current.delete(category.id);
+									else sectionRefs.current.set(category.id, element);
+								}}
+								aria-labelledby={`section-${category.id}`}
+								className="flex scroll-mt-16 flex-col gap-2"
+								data-testid="menu-section"
+								data-section={category.id}
 							>
-								{category.name}
-							</h2>
-							<ul className="flex flex-col gap-2">
-								{category.items.map((item) => (
-									<ItemRow
-										key={item.id}
-										item={item}
-										canAdd={canAdd}
-										onAdd={onAdd}
-									/>
-								))}
-							</ul>
-						</section>
-					))
+								<div>
+									<h2
+										id={`section-${category.id}`}
+										tabIndex={-1}
+										className="text-[15px] font-bold text-ink"
+										lang={fallbackLang(category.nameEn, language)}
+									>
+										{pickText(category.name, category.nameEn, language)}
+									</h2>
+									{subtitle === null ? null : (
+										<p
+											className={kicker}
+											lang={fallbackLang(category.subtitleEn, language)}
+											data-testid="menu-section-subtitle"
+										>
+											{subtitle}
+										</p>
+									)}
+								</div>
+								<ul className="flex flex-col gap-2">
+									{category.items.map((item) => (
+										<ItemRow
+											key={item.id}
+											item={item}
+											canAdd={canAdd}
+											onAdd={onAdd}
+										/>
+									))}
+								</ul>
+								{tagline === null ? null : (
+									<p
+										className="px-1 text-[15px] text-ink-muted italic"
+										lang={fallbackLang(category.taglineEn, language)}
+										data-testid="menu-section-tagline"
+									>
+										{tagline}
+									</p>
+								)}
+							</section>
+						);
+					})
 				)}
 			</div>
 			<FloatingBar kind="cart" testId="cart-bar" show={inCart > 0}>

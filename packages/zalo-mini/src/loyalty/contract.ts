@@ -1,6 +1,7 @@
 import {
 	type CustomerLanguage,
 	readCustomerLanguage,
+	type SetLanguageAnswer,
 } from "../ordering/language-contract";
 import type { LegalDocument } from "../session/types";
 import {
@@ -276,6 +277,11 @@ export interface CustomerHome {
 	readonly legal: CustomerLegal;
 	readonly stores: readonly CustomerStore[];
 	readonly menu: readonly MenuHighlight[];
+	/**
+	 * the language the signed-in customer chose (ADR-080), which a phone that never chose adopts; the reader always
+	 * fills it (follow_zalo from a server before it)
+	 */
+	readonly language?: CustomerLanguage;
 }
 
 export interface MemberCard {
@@ -637,6 +643,8 @@ export interface LoyaltyClient {
 	confirmBill(billId: string, total: number): Promise<BillConfirmResult>;
 	disputeBill(billId: string): Promise<BillDisputeResult>;
 	submitCounterClaim(input: CounterClaimInput): Promise<CounterClaimResult>;
+	/** Tôi → Cài đặt → "Ngôn ngữ" (ADR-080): keeps the member's language on their login (customer_set_language) */
+	setLanguage(language: CustomerLanguage): Promise<SetLanguageAnswer>;
 }
 
 type Row = Readonly<Record<string, unknown>>;
@@ -931,6 +939,7 @@ export function readCustomerHome(value: unknown): CustomerHome {
 		legal: readCustomerLegal(row.legal),
 		stores: list(row.stores, "stores").map(readCustomerStore),
 		menu: list(row.menu ?? [], "menu").map(readMenuHighlight),
+		language: readCustomerLanguage(row.language),
 	};
 }
 

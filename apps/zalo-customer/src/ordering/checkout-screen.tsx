@@ -6,6 +6,8 @@ import {
 	deliveryRequest,
 	firstProblemField,
 	isVoucherRefusal,
+	lineItemName,
+	lineSizeLabel,
 	ORDERING_REASONS,
 	type OrderingState,
 	type PaymentMethod,
@@ -41,11 +43,13 @@ import { DeliveryForm, WithPrice } from "./delivery-form";
 import { rememberDelivery } from "./delivery-memory";
 import { methodSelectable, ONLINE_PAYMENT_ENABLED } from "./flag";
 import { PRICE_MARK, splitAtPrice } from "./inbox";
+import { fallbackLang } from "./menu-text";
 import { offerRefusalText, offerRequest } from "./offers";
 import {
 	deliveryReasonKey,
 	refusalBacksToCart,
 	refusalKey,
+	removedRefusalKey,
 } from "./order-view";
 import { basketSignature, useMenuPoll, useOrdering } from "./ordering-data";
 import {
@@ -94,7 +98,12 @@ type CheckoutProblem =
 			/** the way the refused order was to be paid (payment_not_allowed lifts once the store takes it) */
 			readonly payment: PaymentMethod;
 	  }
-	| { readonly kind: "check"; readonly refusal: string | null }
+	| {
+			readonly kind: "check";
+			readonly refusal: string | null;
+			/** the words of an item or option gone from the menu (ADR-080), null for another refusal */
+			readonly removedKey: string | null;
+	  }
 	/** C13: the basket's offer did not apply (at the check or at placement); "Bỏ ưu đãi" takes it off */
 	| {
 			readonly kind: "offer";
@@ -209,7 +218,7 @@ function lostAnswer(error: unknown): boolean {
 }
 
 export function CheckoutScreen() {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const navigate = useNavigate();
 	const online = useOnline();
 	const { recover, home, session, reloadHome } = useCustomerData();
@@ -281,6 +290,10 @@ export function CheckoutScreen() {
 
 	// only the last check asked counts: an answer that comes back after a newer question (another zone) is dropped
 	const checks = useRef(latestOnly());
+	// the refusal of a check the menu was read again for: reading the menu again hands the basket back, which asks the
+	// check again; the same refusal then reads the menu no more, so an item gone at checkout (sold out, archived or
+	// hidden, ADR-080) is checked twice, not in a loop
+	const reloadedFor = useRef<string | null>(null);
 	const runCheck = useCallback(() => {
 		if (client === null || store === null || cart.lines.length === 0) return;
 		const question = checks.current.next();
@@ -302,10 +315,29 @@ export function CheckoutScreen() {
 					if (!checks.current.latest(question)) return;
 					setCheck({ status: "ready", check: answer });
 					if (answer.state === "refused") {
-						setProblem({ kind: "check", refusal: answer.refusal });
-						reloadMenu();
+						setProblem({
+							kind: "check",
+							refusal: answer.refusal,
+							removedKey: removedRefusalKey(
+								answer.refusal,
+								answer.removedItems,
+								answer.removedOptions,
+							),
+						});
+						const refused = JSON.stringify([
+							answer.refusal,
+							answer.unavailableItems,
+							answer.removedItems ?? [],
+							answer.removedOptions ?? [],
+							answer.badLines,
+						]);
+						if (reloadedFor.current !== refused) {
+							reloadedFor.current = refused;
+							reloadMenu();
+						}
 						return;
 					}
+					reloadedFor.current = null;
 					// a zone switched off since the menu was read: the menu is read again with the zones left
 					if (answer.delivery?.state === "zone_not_served") reloadMenu();
 					// the store takes this order again (it opened, a pause ended, the way to pay is back, C14): a refusal it
@@ -645,6 +677,17 @@ export function CheckoutScreen() {
 			: forDelivery && code === "payment_not_allowed"
 				? "checkout.deliveryPayNotAllowed"
 				: refusalKey(code);
+	// an item or option gone from the menu since the basket was filled reads as removed, not sold out (ADR-080)
+	const removedKey =
+		problem?.kind === "refused"
+			? removedRefusalKey(
+					problem.answer.refusal,
+					problem.answer.removedItems,
+					problem.answer.removedOptions,
+				)
+			: problem?.kind === "check"
+				? problem.removedKey
+				: null;
 	const minimum =
 		problem?.kind === "refused" && problem.answer.refusal === "below_minimum"
 			? problem.answer.minOrder
@@ -697,7 +740,7 @@ export function CheckoutScreen() {
 							<span className="block">
 								{problem.kind === "network"
 									? t("order.problem.network")
-									: t(refusalWords(refusal))}
+									: t(removedKey ?? refusalWords(refusal))}
 							</span>
 							{minimum === null ? null : (
 								<span
@@ -1077,9 +1120,16 @@ export function CheckoutScreen() {
 									data-testid="checkout-line"
 								>
 									<span className="min-w-0">
-										{line.itemName}
-										{line.sizeLabel === null ? "" : ` (${line.sizeLabel})`} ×
-										{line.quantity}
+										<span
+											lang={fallbackLang(line.itemNameEn, language)}
+											data-testid="checkout-line-name"
+										>
+											{lineItemName(line, language)}
+										</span>
+										{lineSizeLabel(line, language) === null
+											? ""
+											: ` (${lineSizeLabel(line, language)})`}{" "}
+										×{line.quantity}
 										{line.note === null ? null : (
 											<span className="block text-[13px] text-ink-muted break-words">
 												{line.note}

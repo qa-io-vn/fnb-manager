@@ -1,5 +1,10 @@
 import type { RestClient } from "../data/rest-client";
 import {
+	LANGUAGE_FUNCTIONS,
+	readSetLanguageAnswer,
+	setLanguageArgs,
+} from "../ordering/language-contract";
+import {
 	CUSTOMER_FUNCTIONS,
 	claimArgs,
 	confirmBillArgs,
@@ -69,6 +74,14 @@ export function createRestLoyaltyClient(rest: RestClient): LoyaltyClient {
 				await rest.rpc(
 					CUSTOMER_FUNCTIONS.confirmBill,
 					confirmBillArgs(billId, total),
+				),
+			);
+		},
+		async setLanguage(language) {
+			return readSetLanguageAnswer(
+				await rest.rpc(
+					LANGUAGE_FUNCTIONS.setLanguage,
+					setLanguageArgs(language),
 				),
 			);
 		},

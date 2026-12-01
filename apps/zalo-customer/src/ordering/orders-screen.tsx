@@ -209,7 +209,7 @@ function OrderCard({
 }
 
 export function OrdersScreen() {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const navigate = useNavigate();
 	const ordering = useOrdering();
 	const { client, orders, reloadOrders, store, cart } = ordering;
@@ -306,7 +306,7 @@ export function OrdersScreen() {
 					);
 					return;
 				}
-				const plan = planReorder(order, menu);
+				const plan = planReorder(order, menu, new Set(), language);
 				if (plan.lines.length === 0) {
 					setReorder({
 						state: "nothing",
@@ -350,7 +350,7 @@ export function OrdersScreen() {
 				},
 			);
 		},
-		[client, store, t, recover, finish],
+		[client, store, t, recover, finish, language],
 	);
 
 	// C16: offline with no list read yet, the screen is the offline state; a list read before stays with the banner
