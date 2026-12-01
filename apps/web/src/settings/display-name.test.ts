@@ -11,10 +11,13 @@ import {
 // Techniques:
 // - equivalence partitions: a valid name (Vietnamese with diacritics, digits and punctuation, an emoji), empty and
 //   blank (cleared for a store, refused for a brand), a C0 control, DEL, a C1 control, a line break, a tab, the two
-//   Unicode line separators, each bidirectional control, a lone < and a lone >, both;
+//   Unicode line separators, each bidirectional control (the Arabic letter mark U+061C too), each invisible character
+//   the server refuses (U+200B, U+2060 to U+2064, U+FEFF; migration menu_text_invisible, merged with this branch), an
+//   emoji's joiner kept, a lone < and a lone >, both;
 // - boundary values: 79, 80 and 81 characters counted in code points (an emoji is one), spaces around 80 characters;
-//   the code points either side of each refused range (U+001F/U+0020, U+007E/U+007F, U+009F/U+00A0, U+200D/U+200E,
-//   U+2029/U+202A, U+202E/U+202F, U+2065/U+2066, U+2069/U+206A);
+//   the code points either side of each refused range (U+001F/U+0020, U+007E/U+007F, U+009F/U+00A0, U+061B/U+061C/
+//   U+061D, U+200A/U+200B/U+200C, U+200D/U+200E, U+2029/U+202A, U+202E/U+202F, U+205F/U+2060, U+2064/U+2065,
+//   U+2065/U+2066, U+2069/U+206A); a byte order mark at either end is trimmed, inside the name refused;
 // - the order of the checks (a refused character is named before the length);
 // - security (error guessing): markup and bidirectional overrides that would spoof a name on a ticket or a screen.
 
@@ -70,6 +73,38 @@ describe("readDisplayName", () => {
 	])("refuses %s", (_case, name) => {
 		expect(readDisplayName(name, true).issue).toBe("controlChars");
 		expect(hasRefusedCharacter(name)).toBe(true);
+	});
+
+	// what app.display_name_valid refuses by code point since migrations menu_text_letter_mark and menu_text_invisible
+	it.each([
+		["the Arabic letter mark U+061C", "Quán؜A"],
+		["the zero-width space U+200B", "Quán​A"],
+		["the word joiner U+2060", "Quán⁠A"],
+		["the invisible plus U+2064", "Quán⁤A"],
+		["a byte order mark U+FEFF inside the name", "Quán﻿A"],
+	])("refuses %s, for a store and a brand alike", (_case, name) => {
+		expect(hasRefusedCharacter(name)).toBe(true);
+		expect(readDisplayName(name, true).issue).toBe("controlChars");
+		expect(readDisplayName(name, false).issue).toBe("controlChars");
+	});
+
+	it("trims a byte order mark at either end, as the name is sent trimmed", () => {
+		expect(readDisplayName("﻿Quán A﻿", false)).toEqual({
+			value: "Quán A",
+			issue: null,
+		});
+	});
+
+	it.each([
+		["U+061B", "Quán؛A"],
+		["U+061D", "Quán؝A"],
+		["U+200A", "Quán A"],
+		["U+200C, the zero-width non-joiner", "Quán‌A"],
+		["U+205F", "Quán A"],
+		["an emoji's zero-width joiner", "Quán \u{1f468}‍\u{1f373}"],
+	])("accepts %s beside the invisible characters", (_case, name) => {
+		expect(hasRefusedCharacter(name)).toBe(false);
+		expect(readDisplayName(name, true)).toEqual({ value: name, issue: null });
 	});
 
 	it.each([

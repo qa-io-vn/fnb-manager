@@ -1,8 +1,9 @@
 // The owner's display names of a brand and its stores (ADR-081) as the database reads them before it decides again:
 // app.display_name_valid takes a text trimmed and NFC of 1 to 80 characters on one line, without control characters,
-// bidirectional controls (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), line or paragraph separators (U+2028,
-// U+2029), or the markup characters < and >. A store's name may be cleared (the apps then show the iPOS name); a
-// brand's may not.
+// bidirectional controls (the Bidi_Control set: U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), line or
+// paragraph separators (U+2028, U+2029), the invisible U+200B, U+2060 to U+2064 and U+FEFF (migrations
+// menu_text_letter_mark and menu_text_invisible; the joiners U+200C and U+200D stay for emoji), or the markup
+// characters < and >. A store's name may be cleared (the apps then show the iPOS name); a brand's may not.
 
 export const DISPLAY_NAME_MAX = 80;
 
@@ -31,6 +32,7 @@ export function displayNameLength(text: string): number {
 
 function isBidirectionalControl(code: number): boolean {
 	return (
+		code === 0x061c ||
 		code === 0x200e ||
 		code === 0x200f ||
 		(code >= 0x202a && code <= 0x202e) ||
@@ -38,9 +40,16 @@ function isBidirectionalControl(code: number): boolean {
 	);
 }
 
+/** A character that shows nothing and could make two names look the same; the joiners U+200C and U+200D stay. */
+function isInvisible(code: number): boolean {
+	return (
+		code === 0x200b || (code >= 0x2060 && code <= 0x2064) || code === 0xfeff
+	);
+}
+
 /**
  * A character a display name may not hold besides < and >: a control character as Postgres's [[:cntrl:]] reads it
- * (C0, DEL and C1), a bidirectional control, or one of the two Unicode line separators.
+ * (C0, DEL and C1), a bidirectional control, one of the two Unicode line separators, or an invisible character.
  */
 export function hasRefusedCharacter(text: string): boolean {
 	for (const character of text) {
@@ -48,6 +57,7 @@ export function hasRefusedCharacter(text: string): boolean {
 		if (code < 0x20 || (code >= 0x7f && code < 0xa0)) return true;
 		if (code === 0x2028 || code === 0x2029) return true;
 		if (isBidirectionalControl(code)) return true;
+		if (isInvisible(code)) return true;
 	}
 	return false;
 }
