@@ -130,14 +130,20 @@ test("the owner changes a price; the log names them; a store manager is refused 
 	seeded,
 	db,
 }) => {
+	// the menu editor (ADR-080): the item opens as a page on a phone, a price change asks first and reminds of iPOS
+	const setMilkCoffee = async (price: number) => {
+		await page.goto(`/#/quan-ly/thuc-don/mon/${seeded.items.coffee}`);
+		await page.getByLabel("Giá cỡ Vừa (đồng)").fill(String(price));
+		await page.getByTestId("menu-item-save").click();
+		await expect(page.getByTestId("menu-price-ipos")).toBeVisible();
+		await page.getByTestId("menu-price-confirm-save").click();
+		await expect(page.getByTestId("toast")).toContainText(
+			"Đã lưu Cà phê sữa và ghi nhật ký giá.",
+		);
+		await page.goto("/#/quan-ly/thuc-don/nhat-ky");
+	};
 	await signIn(page, seeded.people.owner);
-	await page.goto("/#/quan-ly/thuc-don");
-	const item = page.locator(
-		'[data-testid="edit-item"][data-item="Cà phê sữa"]',
-	);
-	await item.getByTestId("price-input").first().fill("30000");
-	await item.getByTestId("price-save").first().click();
-	await expect(page.getByTestId("toast")).toContainText("30.000đ");
+	await setMilkCoffee(30_000);
 	await expect(page.getByTestId("price-log-line").first()).toContainText(
 		"29.000đ → 30.000đ",
 	);
@@ -147,23 +153,55 @@ test("the owner changes a price; the log names them; a store manager is refused 
 	const [change] = await db<{ changed_by: string }[]>`
 		select changed_by::text from public.menu_price_changes where brand_id = ${seeded.brandId} order by id desc limit 1`;
 	expect(change?.changed_by).toBe(seeded.people.owner.id);
-	await item.getByTestId("price-input").first().fill(String(COFFEE_M));
-	await item.getByTestId("price-save").first().click();
+	await setMilkCoffee(COFFEE_M);
 	await expect(page.getByTestId("price-log-line").first()).toContainText(
 		"30.000đ → 29.000đ",
 	);
 
+	// a manager of store A only reads the brand's menu: nothing to save, and the function refuses them
 	await signIn(page, seeded.people.manager);
+	await page.goto(`/#/quan-ly/thuc-don/mon/${seeded.items.tea}`);
+	await expect(page.getByTestId("menu-item-name")).toBeDisabled();
+	await expect(page.getByTestId("menu-item-save")).toHaveCount(0);
 	await page.goto("/#/quan-ly/thuc-don");
-	await page
-		.locator('[data-testid="edit-item"][data-item="Trà đào"]')
-		.getByTestId("price-input")
-		.fill("41000");
-	await page
-		.locator('[data-testid="edit-item"][data-item="Trà đào"]')
-		.getByTestId("price-save")
-		.click();
-	await expect(page.getByTestId("menu-edit-message")).toContainText("mọi quán");
+	await expect(page.getByTestId("menu-edit-readonly")).toContainText(
+		"mọi quán",
+	);
+	const [read] = await db<{ version: number; category_id: string }[]>`
+		select version, category_id::text from public.menu_items where id = ${seeded.items.tea}`;
+	const teaAt41 = {
+		id: seeded.items.tea,
+		brand_id: seeded.brandId,
+		category_id: read?.category_id,
+		name: "Trà đào",
+		name_en: null,
+		description: null,
+		description_en: null,
+		labels: [],
+		photo_path: null,
+		visible: true,
+		in_app: true,
+		counts_for_stamps: true,
+		order_types: ["table", "takeaway"],
+		sizes: [
+			{
+				id: seeded.sizes.tea,
+				label: null,
+				label_en: null,
+				price: 41_000,
+				is_default: true,
+			},
+		],
+		option_group_ids: [],
+	};
+	expect(
+		await refusalOf(
+			db,
+			seeded.people.manager.id,
+			(tx) =>
+				tx`select public.manager_save_menu_item(${tx.json(teaAt41 as never)}::jsonb, ${read?.version ?? 1})`,
+		),
+	).toBe("42501");
 	const [tea] = await db<
 		{ price: string }[]
 	>`select price::text from public.menu_item_sizes where id = ${seeded.sizes.tea}`;

@@ -146,11 +146,31 @@ describe("the account button's name", () => {
 			const initial = button.querySelector('[aria-hidden="true"]');
 			expect(initial?.textContent).toBe("L");
 			// the words the wider screens show are inside the name (label in name)
-			const name = button.getAttribute("aria-label") ?? "";
-			expect(name).toContain("Lan Mẫu");
-			expect(name).toContain(word);
+			expect(button).toHaveAccessibleName(
+				expect.stringContaining(`Lan Mẫu, ${word}`),
+			);
 		},
 	);
+
+	it("is named by text inside it, not an aria-label that would leave out the initial the eye sees (axe label-content-name-mismatch on a tablet)", () => {
+		render(
+			<I18nProvider language="vi" catalogs={catalogs} copy={null}>
+				<TopBar
+					member={{ ...MEMBER, role: "owner" }}
+					pills={null}
+					onSignOut={() => undefined}
+				/>
+			</I18nProvider>,
+		);
+		const button = screen.getByTestId("account");
+		expect(button).not.toHaveAttribute("aria-label");
+		expect(button).not.toHaveAttribute("aria-labelledby");
+		expect(button).toHaveAccessibleName("Tài khoản: Lan Mẫu, Chủ quán");
+		// the wider screens' words read as separate words (name, then role), and are not read twice
+		const [initial, shown] = button.querySelectorAll('[aria-hidden="true"]');
+		expect(initial?.textContent).toBe("L");
+		expect(shown?.textContent).toBe("Lan Mẫu Chủ quán");
+	});
 
 	it("says it in English", () => {
 		bar({ language: "en" });
@@ -170,9 +190,7 @@ describe("the account button's name", () => {
 			</I18nProvider>,
 		);
 		const button = screen.getByTestId("account");
-		expect(button.getAttribute("aria-label")).toBe(
-			"Tài khoản: <i>Lan</i>, Nhân viên",
-		);
+		expect(button).toHaveAccessibleName("Tài khoản: <i>Lan</i>, Nhân viên");
 		expect(button.querySelector("i")).toBeNull();
 	});
 });

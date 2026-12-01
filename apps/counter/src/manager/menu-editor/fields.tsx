@@ -27,7 +27,7 @@ export function NoEnglish({
 			<span className="inline-flex items-center gap-1 font-bold text-warning">
 				<GlobeIcon size={16} />
 				{t("menuEdit.noEnglish")}
-			</span>
+			</span>{" "}
 			<span className="text-ink-muted">{what}</span>
 		</p>
 	);
