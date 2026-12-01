@@ -5,14 +5,16 @@
 -- parts); a decision table of enabled × token in Vault (none, malformed, usable) × job known; state transitions
 -- off → dispatch → enable → dispatch → check → dispatch again → disable → disable again, enable twice; the pg_cron rows
 -- after enable and disable; the exact request pg_net queues (URL, body, headers, timeout); every answer class from rows
--- of net._http_response with the boundaries of 2xx and of the 10-minute wait; the night boundary at midnight in
--- Asia/Ho_Chi_Minh; the 90-day retention; privileges of anon, authenticated and service_role; and error guessing of the
--- token leaking into a table, a result, a cron command, a notice or a stored error.
+-- of net._http_response with the boundaries of 2xx, of the status (99, 600), of the 200-character detail and of the
+-- 10-minute wait; a decision table of the once-a-night rule over every outcome of the night's row; the night boundary
+-- at midnight in Asia/Ho_Chi_Minh, on its own and through that rule; a dispatch settling earlier attempts first; the
+-- token's length at 1,024 and 1,025; the 90-day retention; privileges of anon, authenticated and service_role; and
+-- error guessing of the token leaking into a table, a result, a cron command, a notice or a stored error, whole or cut.
 --
 -- Nothing here reaches GitHub: the whole file runs in one transaction that is rolled back, and pg_net's worker sends
 -- only committed rows of net.http_request_queue. The token is a fake made in this transaction with vault.create_secret.
 begin;
-select plan(84);
+select plan(91);
 
 create temp table results (step text primary key, answer jsonb);
 create temp table other_jobs as
@@ -393,7 +395,8 @@ select is((select answer ->> 'outcome' from results where step = 'regression-3')
 insert into app.github_dispatches (job, workflow, request_id, outcome, requested_at)
 select 'sync', 'sync.yml', v.request_id, 'pending', now()
 from (values (-352001), (-352002), (-352003), (-352004), (-352005), (-352006), (-352007), (-352008), (-352009), (-352010),
-             (-352011), (-352012), (-352013), (-352014), (-352015), (-352016), (-352017)) as v (request_id);
+             (-352011), (-352012), (-352013), (-352014), (-352015), (-352016), (-352017), (-352019), (-352020), (-352021),
+             (-352022), (-352023)) as v (request_id);
 insert into app.github_dispatches (job, workflow, request_id, outcome, requested_at)
 values ('sync', 'sync.yml', -352018, 'pending', now() - interval '11 minutes');
 insert into net._http_response (id, status_code, content, timed_out, error_msg, created)
@@ -414,10 +417,16 @@ values
   (-352014, 422, '{"message": "token test-token-not-real is not allowed"}', false, null, now()),
   (-352015, null, null, false, 'proxy said Bearer test-token-not-real', now()),
   (-352016, 422, '{"message": "line one\nline two\tend"}', false, null, now()),
-  (-352017, 422, '[1, 2]', false, null, now());
-select is(app.check_github_dispatches(now() + interval '1 minute'), 18, 'the check settles every answered row and the old unanswered one');
+  (-352017, 422, '[1, 2]', false, null, now()),
+  -- The token straddles the cut at 200 characters: 180 + 7 characters come before it.
+  (-352019, 422, jsonb_build_object('message', repeat('x', 180) || ' token test-token-not-real')::text, false, null, now()),
+  (-352020, 422, jsonb_build_object('message', repeat('m', 300))::text, false, null, now()),
+  (-352021, 99, '', false, null, now()),
+  (-352022, 600, '{"message": "odd"}', false, null, now()),
+  (-352023, null, null, true, 'Operation aborted', now());
+select is(app.check_github_dispatches(now() + interval '1 minute'), 23, 'the check settles every answered row and the old unanswered one');
 select results_eq(
-  $$select request_id, outcome, http_status, detail from app.github_dispatches where request_id between -352018 and -352001 order by request_id desc$$,
+  $$select request_id, outcome, http_status, detail from app.github_dispatches where request_id between -352023 and -352001 order by request_id desc$$,
   $$values
     (-352001::bigint, 'ok'::text, 200, null::text),
     (-352002, 'ok', 299, null),
@@ -436,8 +445,13 @@ select results_eq(
     (-352015, 'failed', null, 'withheld: the answer quoted the token'),
     (-352016, 'rejected', 422, 'line one line two end'),
     (-352017, 'rejected', 422, null),
-    (-352018, 'no_answer', null, 'pg_net kept no answer')$$,
-  'each answer class: 2xx ok at 200 and 299, 199 and 300 http_error, 401/403 token_refused, 404 not_found, 422 rejected, 500 and 429 http_error, a timeout by flag or by message, a transport error, an answer quoting the token withheld, control characters flattened, a JSON answer without a message, and an old request pg_net neither holds nor answered'
+    (-352018, 'no_answer', null, 'pg_net kept no answer'),
+    (-352019, 'rejected', 422, 'withheld: the answer quoted the token'),
+    (-352020, 'rejected', 422, repeat('m', 200)),
+    (-352021, 'http_error', null, null),
+    (-352022, 'http_error', null, 'odd'),
+    (-352023, 'timed_out', null, 'Operation aborted')$$,
+  'each answer class: 2xx ok at 200 and 299, 199 and 300 http_error, 401/403 token_refused, 404 not_found, 422 rejected, 500 and 429 http_error, a timeout by flag or by message, a transport error, an answer quoting the token withheld, control characters flattened, a JSON answer without a message, an old request pg_net neither holds nor answered, a token straddling the 200-character cut withheld, a 300-character message cut to 200, statuses 99 and 600 kept as http_error without a status, and a timeout by flag alone'
 );
 
 -- Retention.
@@ -451,6 +465,141 @@ select is(
   2,
   'it deletes rows older than 90 days and keeps the rows of exactly 90 and of 89 days'
 );
+
+-- 6b. The once-a-night rule, outcome by outcome ---------------------------------------------------------------------------
+
+-- Each case leaves one row of the Sync, with the given outcome, at the given instant (none: no row), and dispatches the
+-- Sync: the answer and how many requests that dispatch queued.
+create temp table once_a_night (step text primary key, answer text);
+create function pg_temp.dispatch_after(p_outcome text, p_requested_at timestamptz default now())
+returns text
+language plpgsql
+as $$
+declare
+  v_queued integer;
+  v_answer jsonb;
+begin
+  delete from app.github_dispatches d where d.job = 'sync';
+  if p_outcome is not null then
+    insert into app.github_dispatches (job, workflow, request_id, outcome, requested_at, checked_at)
+    values (
+      'sync',
+      'sync.yml',
+      case when p_outcome in ('not_configured', 'already_dispatched', 'error') then null else -352900 end,
+      p_outcome,
+      p_requested_at,
+      case when p_outcome = 'pending' then null else p_requested_at end
+    );
+  end if;
+  select count(*)::int into v_queued from net.http_request_queue q where q.url like 'https://api.github.com/%';
+  v_answer := app.dispatch_github_workflow('sync');
+  return format(
+    '%s, %s queued',
+    v_answer ->> 'outcome',
+    (select count(*)::int from net.http_request_queue q where q.url like 'https://api.github.com/%') - v_queued
+  );
+end;
+$$;
+
+-- A decision table over the outcome of the night's only row: GitHub may already run the job after pending, ok,
+-- timed_out (pg_net gave up, GitHub may have accepted it) and no_answer, so those block; every other outcome means
+-- GitHub never accepted it (or nothing was sent), so a retry the same night, by hand after a token rotation, is sent.
+insert into once_a_night
+select 'outcome ' || coalesce(v.outcome, '(no row)'), pg_temp.dispatch_after(v.outcome)
+from (
+  values ('pending'), ('ok'), ('timed_out'), ('no_answer'), ('failed'), ('http_error'), ('token_refused'), ('not_found'),
+         ('rejected'), ('error'), ('not_configured'), ('already_dispatched'), ('not_sent'), (null)
+) as v (outcome);
+select results_eq(
+  $$select step, answer from once_a_night where step like 'outcome %' order by step$$,
+  $$values
+    ('outcome (no row)'::text, 'pending, 1 queued'::text),
+    ('outcome already_dispatched', 'pending, 1 queued'),
+    ('outcome error', 'pending, 1 queued'),
+    ('outcome failed', 'pending, 1 queued'),
+    ('outcome http_error', 'pending, 1 queued'),
+    ('outcome no_answer', 'already_dispatched, 0 queued'),
+    ('outcome not_configured', 'pending, 1 queued'),
+    ('outcome not_found', 'pending, 1 queued'),
+    ('outcome not_sent', 'pending, 1 queued'),
+    ('outcome ok', 'already_dispatched, 0 queued'),
+    ('outcome pending', 'already_dispatched, 0 queued'),
+    ('outcome rejected', 'pending, 1 queued'),
+    ('outcome timed_out', 'already_dispatched, 0 queued'),
+    ('outcome token_refused', 'pending, 1 queued')$$,
+  'the night''s only row blocks a second Sync when it is pending, ok, timed_out or no_answer, and no other outcome does'
+);
+
+-- The night is the date in Vietnam: an ok Sync a microsecond before the last midnight in Vietnam is the previous night,
+-- one at that midnight is tonight's, whatever the hour the suite runs (a UTC date or a rolling window fails one of them).
+insert into once_a_night
+select 'ok just before midnight', pg_temp.dispatch_after('ok', date_trunc('day', now() at time zone 'Asia/Ho_Chi_Minh') at time zone 'Asia/Ho_Chi_Minh' - interval '1 microsecond');
+insert into once_a_night
+select 'ok at midnight', pg_temp.dispatch_after('ok', date_trunc('day', now() at time zone 'Asia/Ho_Chi_Minh') at time zone 'Asia/Ho_Chi_Minh');
+select results_eq(
+  $$select step, answer from once_a_night where step like 'ok %' order by step$$,
+  $$values ('ok at midnight'::text, 'already_dispatched, 0 queued'::text), ('ok just before midnight', 'pending, 1 queued')$$,
+  'an ok Sync at 23:59:59.999999 in Vietnam does not block tonight; one at 00:00 does'
+);
+
+-- A dispatch first settles the night's earlier attempts. A Sync that pg_net timed out (by its flag, whatever the
+-- message) may have reached GitHub: the next dispatch records it timed_out and sends nothing.
+delete from app.github_dispatches where job = 'sync';
+insert into app.github_dispatches (job, workflow, request_id, outcome, requested_at) values ('sync', 'sync.yml', -352901, 'pending', now());
+insert into net._http_response (id, status_code, content, timed_out, error_msg, created) values (-352901, null, null, true, 'Operation aborted', now());
+insert into results select 'sync-after-timeout', app.dispatch_github_workflow('sync');
+select results_eq(
+  $$select (select answer ->> 'outcome' from results where step = 'sync-after-timeout'), (select outcome from app.github_dispatches where request_id = -352901)$$,
+  $$values ('already_dispatched'::text, 'timed_out'::text)$$,
+  'a Sync that timed out in pg_net is settled timed_out by the next dispatch, which sends nothing'
+);
+
+-- A Sync pg_net still holds unsent after 10 minutes (a stopped worker): the next dispatch removes it from the queue,
+-- token and all, records it not_sent and sends the Sync again.
+delete from app.github_dispatches where job = 'sync';
+insert into results select 'sync-stuck', app.dispatch_github_workflow('sync');
+update app.github_dispatches set requested_at = requested_at - interval '11 minutes'
+where id = (select (answer ->> 'id')::bigint from results where step = 'sync-stuck');
+insert into results select 'sync-after-stuck', app.dispatch_github_workflow('sync');
+select results_eq(
+  $$select d.outcome, (select count(*)::int from net.http_request_queue q where q.id = d.request_id),
+           (select answer ->> 'outcome' from results where step = 'sync-after-stuck')
+    from app.github_dispatches d where d.id = (select (answer ->> 'id')::bigint from results where step = 'sync-stuck')$$,
+  $$values ('not_sent'::text, 0, 'pending'::text)$$,
+  'a dispatch settles a Sync left unsent for 11 minutes as not_sent, empties its queue row, and sends again'
+);
+
+-- An answer the log can only keep after the clamp and the cut (status 600, a 300-character message) is settled by the
+-- next dispatch, which still sends: without them the log's CHECKs would fail every later dispatch.
+delete from app.github_dispatches where job = 'sync';
+insert into app.github_dispatches (job, workflow, request_id, outcome, requested_at) values ('sync', 'sync.yml', -352902, 'pending', now());
+insert into net._http_response (id, status_code, content, timed_out, error_msg, created)
+values (-352902, 600, jsonb_build_object('message', repeat('m', 300))::text, false, null, now());
+select lives_ok(
+  $$insert into results select 'sync-after-odd-answer', app.dispatch_github_workflow('sync')$$,
+  'a dispatch that first settles an answer with status 600 and a 300-character message does not fail'
+);
+select results_eq(
+  $$select d.outcome, d.http_status, length(d.detail), (select answer ->> 'outcome' from results where step = 'sync-after-odd-answer')
+    from app.github_dispatches d where d.request_id = -352902$$,
+  $$values ('http_error'::text, null::integer, 200, 'pending'::text)$$,
+  'it records http_error without a status and with the message cut to 200 characters, and sends the Sync'
+);
+
+-- The token's length at its bound: 1,024 characters are sent (1,025 were refused above).
+do $$ begin perform vault.update_secret((select id from vault.secrets where name = 'github_dispatch_token'), repeat('t', 1024)); end $$;
+insert into once_a_night select 'token of 1,024 characters', pg_temp.dispatch_after(null);
+select results_eq(
+  $$select o.answer, q.headers ->> 'Authorization' = 'Bearer ' || repeat('t', 1024)
+    from once_a_night o
+    cross join app.github_dispatches d
+    join net.http_request_queue q on q.id = d.request_id
+    where o.step = 'token of 1,024 characters' and d.job = 'sync' and d.outcome = 'pending'$$,
+  $$values ('pending, 1 queued'::text, true)$$,
+  'a token of exactly 1,024 characters is sent as the bearer'
+);
+delete from net.http_request_queue q where q.headers ->> 'Authorization' = 'Bearer ' || repeat('t', 1024);
+do $$ begin perform vault.update_secret((select id from vault.secrets where name = 'github_dispatch_token'), 'test-token-not-real'); end $$;
 
 -- 7. Disable, disable again, enable again -------------------------------------------------------------------------------
 

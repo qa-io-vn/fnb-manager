@@ -1,7 +1,8 @@
 // node --test scripts/test-report.test.mjs: which Regression runs the morning report counts as nights, and its exit
 // code (docs/test-plan.md 13.5, ADR-082), over runs shaped as the Actions API answers them; no test reaches GitHub.
 // Techniques: equivalence partitions of a run (dispatched full pack on main or on a branch, by-hand smoke, scheduled
-// with the pack run, skipped by the gate or run after a failed gate, a scheduled run from before the gate existed);
+// with the pack run, skipped by the gate or run after a failed gate, a scheduled run from before the gate existed, a
+// fallback cancelled while it waited or in its gate, a pack cancelled after it started, a run with no job yet);
 // a decision table of the exit code (no night, the latest failed, cancelled, older than 36 hours, CI failed or still
 // running); boundary values of the 36 hours; and the pack summary read from a job log.
 
@@ -187,6 +188,60 @@ test("a scheduled run still in progress, before its pack job exists, is listed a
 	assert.deepEqual(
 		(await selectNights([running], jobsOf, 7)).map((night) => night.id),
 		[running.id],
+	);
+});
+
+test("a fallback GitHub cancelled before any job started is no night, so a passing dispatched night stays the latest", async () => {
+	const tonight = dispatched({ createdAt: "2026-12-01T19:40:05Z" });
+	const cancelledWaiting = scheduled({ conclusion: "cancelled" });
+	const cancelledInGate = scheduled({ conclusion: "cancelled" });
+	const packCancelled = scheduled({
+		createdAt: "2026-11-30T21:40:30Z",
+		conclusion: "cancelled",
+	});
+	const runningNoJobs = scheduled({ status: "in_progress" });
+	const gate = {
+		name: "Skip the fallback when tonight's run exists",
+		conclusion: "cancelled",
+	};
+	const { jobsOf } = jobsBook(
+		new Map([
+			[cancelledWaiting.id, []],
+			[cancelledInGate.id, [gate]],
+			[
+				packCancelled.id,
+				[
+					{ ...gate, conclusion: "success" },
+					{ name: PACK_JOB, conclusion: "cancelled" },
+				],
+			],
+			[runningNoJobs.id, []],
+		]),
+	);
+	const nights = await selectNights(
+		[cancelledWaiting, cancelledInGate, tonight, packCancelled],
+		jobsOf,
+		7,
+	);
+	assert.deepEqual(
+		nights.map((night) => night.id),
+		[tonight.id, packCancelled.id],
+		"cancelled while waiting or in the gate: not a night; a pack that started and was cancelled: a night",
+	);
+	const latest = nights.find((night) => night.status === "completed");
+	assert.equal(latest.id, tonight.id);
+	assert.equal(
+		exitCodeFor({
+			latest,
+			ci: { conclusion: "success" },
+			now: Date.parse("2026-12-02T03:00:00Z"),
+		}),
+		0,
+	);
+	assert.deepEqual(
+		(await selectNights([runningNoJobs], jobsOf, 7)).map((night) => night.id),
+		[runningNoJobs.id],
+		"a scheduled run still in progress with no job yet is listed",
 	);
 });
 

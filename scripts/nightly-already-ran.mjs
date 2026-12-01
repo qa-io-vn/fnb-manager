@@ -72,7 +72,7 @@ function slotMinutes(slot) {
  *   skips, since the dispatch, or the next fallback, loads the same window (the nightly Sync takes 14 days);
  * - it skips when a dispatched nightly run (by its run-name) was created the same night, before or after it, or when an
  *   earlier scheduled run of the same night, created after the dispatch time, exists (GitHub started the schedule
- *   twice);
+ *   twice; earlier by created_at, and by the lower run id within the same second);
  * - otherwise it runs: the dispatcher is off or failed, and the night must not be lost.
  */
 export function decideNight({ profile, self, runs }) {
@@ -108,10 +108,13 @@ export function decideNight({ profile, self, runs }) {
 			found: dispatched.id,
 		};
 	}
+	// created_at has whole seconds only: of two runs GitHub created in the same second, the one with the lower run id is
+	// the earlier, so exactly one of them runs.
 	const earlierSchedule = sameNight.find(
 		(run) =>
 			run.event === "schedule" &&
-			Date.parse(run.created_at) < ownTime &&
+			(Date.parse(run.created_at) < ownTime ||
+				(Date.parse(run.created_at) === ownTime && run.id < self.id)) &&
 			localParts(run.created_at).minutes >= slot,
 	);
 	if (earlierSchedule) {

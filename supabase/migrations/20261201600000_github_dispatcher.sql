@@ -98,7 +98,7 @@ create index github_dispatches_pending_idx on app.github_dispatches (id) where o
 
 comment on table app.github_dispatches is 'one row per attempt of the GitHub dispatcher (ADR-082): what was asked, the pg_net request id and, once app.check_github_dispatches has read pg_net''s answer, the outcome and HTTP status; kept 90 days; never the token';
 comment on column app.github_dispatches.outcome is 'not_configured (off, no token in Vault, or a token that is not a bearer token: nothing sent), already_dispatched (this job was sent this night: nothing sent), error (pg_net refused the call), pending (sent, not checked yet), ok (2xx), token_refused (401 or 403), not_found (404: the repository, the workflow or the token''s access), rejected (422: inputs or a disabled workflow), http_error (any other status), failed (no HTTP answer), timed_out, not_sent (pg_net never sent it; removed from its queue), no_answer (sent, but pg_net kept no answer)';
-comment on column app.github_dispatches.detail is 'why, in at most 200 characters: the reason nothing was sent, GitHub''s "message" or pg_net''s error; withheld if it ever quotes the token';
+comment on column app.github_dispatches.detail is 'why, in at most 200 characters: the reason nothing was sent, GitHub''s "message" or pg_net''s error; withheld if the whole answer, before the cut, ever quotes the token';
 
 alter table app.github_dispatch_settings enable row level security;
 alter table app.github_dispatches enable row level security;
@@ -164,10 +164,13 @@ begin
     else
       continue;
     end if;
-    v_detail := nullif(btrim(left(regexp_replace(v_detail, '[[:cntrl:]]+', ' ', 'g'), 200)), '');
+    -- The token is looked for in the whole answer before the cut to 200 characters, so a token that straddles the cut,
+    -- or one longer than 200 characters, is never kept in part.
+    v_detail := regexp_replace(v_detail, '[[:cntrl:]]+', ' ', 'g');
     if v_detail is not null and coalesce(v_token, '') <> '' and strpos(v_detail, v_token) > 0 then
       v_detail := 'withheld: the answer quoted the token';
     end if;
+    v_detail := nullif(btrim(left(v_detail, 200)), '');
     update app.github_dispatches d
     set outcome = v_outcome, http_status = v_status, detail = v_detail, checked_at = p_at
     where d.id = v_row.id;

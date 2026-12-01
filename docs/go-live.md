@@ -117,7 +117,7 @@ GitHub starts scheduled runs hours late and sometimes skips whole nights, so the
 | `ok` | GitHub accepted it (204) and started the run |
 | `pending` | Sent, not checked yet; the check job settles it within 10 minutes (or run `select app.check_github_dispatches();`) |
 | `not_configured` | Nothing was sent: the dispatcher is off, or Vault holds no usable `github_dispatch_token` (the `detail` says which); the fallback runs the night |
-| `already_dispatched` | Nothing was sent: the job already went out this night |
+| `already_dispatched` | Nothing was sent: the job already went out this night (a row `pending`, `ok`, `timed_out` or `no_answer` since midnight in Vietnam, after which GitHub may run it; look in Actions). After any other outcome a retry the same night is sent, for instance once a refused token is rotated |
 | `token_refused` (401, 403) | The token expired, was revoked, or lacks Actions write on this repository: rotate it (below) |
 | `not_found` (404) | The repository in `app.enable_github_dispatch` is misspelt, the workflow file was renamed, or the token was not given this repository |
 | `rejected` (422) | The workflow is disabled (Actions → the workflow → Enable workflow) or its inputs changed; `detail` holds GitHub's message |

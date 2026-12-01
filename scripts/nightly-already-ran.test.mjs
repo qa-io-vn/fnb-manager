@@ -4,9 +4,11 @@
 // Techniques: a decision table of the run's event × a dispatched run of the same night (none, done, failed, running,
 // created after the fallback, of another night, another title, another branch) × the profile; boundary values of the
 // night (23:59:59 and 00:00 in Asia/Ho_Chi_Minh) and of the dispatch time (03:22 and 03:23); state transitions of two
-// scheduled runs of one night (the earlier runs, the later skips); paging; error guessing of a token in an error
-// message, a run without a run id, an unknown workflow; and a consistency check that the workflows, the migration and
-// this script agree on the run-names, the gate and the times.
+// scheduled runs of one night (the earlier runs, the later skips; created in the same second, the lower run id runs);
+// paging; error guessing of a token in an error message, a run without a run id, an unknown workflow; a consistency
+// check that the workflows, the migration and this script agree on the run-names, the gate and the times; and the
+// workflows' wiring read job by job (the gated job's exact needs and if, the gate's condition, permissions, output and
+// decide step, the Sync's single concurrency queue).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -280,6 +282,45 @@ test("when GitHub starts the schedule twice in a night the earlier one runs and 
 	);
 });
 
+test("two scheduled runs created in the same second: the lower run id runs, the higher skips, whatever the list order", () => {
+	const lower = syncFallback({ id: 100 });
+	const higher = syncFallback({ id: 101 });
+	assert.equal(lower.created_at, higher.created_at);
+	for (const runs of [
+		[higher, lower],
+		[lower, higher],
+	]) {
+		assert.equal(
+			decideNight({ profile: NIGHTLY.sync, self: lower, runs }).run,
+			true,
+		);
+		const second = decideNight({ profile: NIGHTLY.sync, self: higher, runs });
+		assert.equal(second.run, false);
+		assert.equal(second.found, lower.id);
+	}
+	const regressionRun = (id) =>
+		run({
+			workflow: "regression.yml",
+			event: "schedule",
+			title: "Regression nightly (GitHub schedule)",
+			createdAt: REGRESSION_FALLBACK,
+			id,
+		});
+	const [first, twin] = [regressionRun(200), regressionRun(201)];
+	assert.deepEqual(
+		[first, twin].map(
+			(self) =>
+				decideNight({
+					profile: NIGHTLY.regression,
+					self,
+					runs: [twin, first],
+				}).run,
+		),
+		[true, false],
+		"the Regression gate breaks the tie the same way",
+	);
+});
+
 test("the gate reads the run and its workflow's runs with GET only and reports the decision", async () => {
 	const self = syncFallback({ id: 9001 });
 	const dispatched = syncDispatched({ id: 9000 });
@@ -513,4 +554,140 @@ test("the workflows, the migration and the gate agree on the run-names, the gate
 	}
 	assert.match(migration, /'\{"kind": "nightly"\}'/);
 	assert.match(migration, /'\{"pack": "regression"\}'/);
+});
+
+/** A GitHub Actions expression as a workflow writes it: a dollar sign and the inner text in double braces. */
+const expression = (inner) => `\${{ ${inner} }}`;
+
+/** The jobs of a workflow as { id: the lines of its block }, read by indentation (two spaces a level, as written). */
+function workflowJobs(text) {
+	const lines = text.replace(/\r\n/g, "\n").split("\n");
+	const jobs = {};
+	let current = null;
+	for (const line of lines.slice(lines.indexOf("jobs:") + 1)) {
+		if (/^\S/.test(line)) break;
+		const head = line.match(/^ {2}([A-Za-z0-9_-]+):\s*$/);
+		if (head) {
+			current = head[1];
+			jobs[current] = [];
+		} else if (current) {
+			jobs[current].push(line);
+		}
+	}
+	return jobs;
+}
+
+/** A job's own key (four spaces): its value as written, undefined when absent. */
+function jobKey(block, key) {
+	return block
+		.find((line) => line.startsWith(`    ${key}:`))
+		?.slice(`    ${key}:`.length)
+		.trim();
+}
+
+/** A job's map (permissions, outputs) as { key: value as written }. */
+function jobMap(block, key) {
+	const at = block.indexOf(`    ${key}:`);
+	if (at < 0) return undefined;
+	const map = {};
+	for (const line of block.slice(at + 1)) {
+		const entry = line.match(/^ {6}([A-Za-z0-9_-]+): (.*)$/);
+		if (!entry) break;
+		map[entry[1]] = entry[2];
+	}
+	return map;
+}
+
+/** A job's steps, each as { key: value as written } of its own keys (the env map's entries under "env."). */
+function jobSteps(block) {
+	const steps = [];
+	let map = null;
+	let nested = null;
+	for (const line of block.slice(block.indexOf("    steps:") + 1)) {
+		const start = line.match(/^ {6}- ([A-Za-z0-9_-]+):\s*(.*)$/);
+		const own = line.match(/^ {8}([A-Za-z0-9_-]+):\s*(.*)$/);
+		const inner = line.match(/^ {10}([A-Za-z0-9_-]+): (.*)$/);
+		if (start) {
+			map = { [start[1]]: start[2] };
+			nested = start[2] === "" ? start[1] : null;
+			steps.push(map);
+		} else if (own && map) {
+			map[own[1]] = own[2];
+			nested = own[2] === "" ? own[1] : null;
+		} else if (inner && map && nested) {
+			map[`${nested}.${inner[1]}`] = inner[2];
+		} else if (/^ {0,4}\S/.test(line)) {
+			break;
+		}
+	}
+	return steps;
+}
+
+test("the workflows wire the gate exactly: only its decision lets a scheduled Sync or pack run (the Sync fails closed, the pack open)", () => {
+	const gated = {
+		sync: {
+			job: "sync",
+			if: expression(
+				"!cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run == 'true')",
+			),
+		},
+		regression: {
+			job: "pack",
+			if: expression(
+				"!cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run != 'false')",
+			),
+		},
+	};
+	for (const [name, profile] of Object.entries(NIGHTLY)) {
+		const text = readFileSync(
+			`${ROOT}.github/workflows/${profile.workflow}`,
+			"utf8",
+		);
+		const jobs = workflowJobs(text);
+		const { job, if: condition } = gated[name];
+		assert.deepEqual(
+			Object.keys(jobs),
+			["tonight", job],
+			`${profile.workflow} holds the gate and the one job it gates, nothing that runs ungated`,
+		);
+		const tonight = jobs.tonight;
+		assert.equal(
+			jobKey(tonight, "if"),
+			"github.event_name == 'schedule'",
+			`${profile.workflow}'s gate runs for scheduled runs only`,
+		);
+		assert.deepEqual(
+			jobMap(tonight, "permissions"),
+			{ actions: "read", contents: "read" },
+			`${profile.workflow}'s gate reads Actions and the code, nothing more`,
+		);
+		assert.deepEqual(
+			jobMap(tonight, "outputs"),
+			{ run: expression("steps.decide.outputs.run") },
+			`${profile.workflow}'s gate hands on the script's decision`,
+		);
+		const decide = jobSteps(tonight).filter((step) => step.id === "decide");
+		assert.equal(decide.length, 1, `${profile.workflow} has one decide step`);
+		assert.equal(decide[0].run, `node scripts/nightly-already-ran.mjs ${name}`);
+		assert.equal(decide[0]["env.GITHUB_TOKEN"], expression("github.token"));
+		assert.equal(
+			jobKey(jobs[job], "needs"),
+			"tonight",
+			`${profile.workflow}'s ${job} job waits for the gate`,
+		);
+		assert.equal(
+			jobKey(jobs[job], "if"),
+			condition,
+			`${profile.workflow}'s ${job} job runs exactly when the gate allows it`,
+		);
+	}
+	const sync = readFileSync(
+		`${ROOT}.github/workflows/sync.yml`,
+		"utf8",
+	).replace(/\r\n/g, "\n");
+	assert.match(
+		sync,
+		/\nconcurrency:\n {2}group: sync\n {2}cancel-in-progress: false\n/,
+		"every Sync run joins one queue, so a second scheduled run waits and then finds the first",
+	);
 });

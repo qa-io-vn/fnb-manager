@@ -8,7 +8,8 @@
 //
 // A night is a full pack on main that the database dispatched (ADR-082; the run-name "Regression nightly
 // (dispatched)", which a by-hand full pack on main also carries) or a scheduled run whose pack job ran. A scheduled
-// fallback that skipped itself because the night's dispatched run existed is not a night, and neither is a smoke run.
+// fallback that skipped itself because the night's dispatched run existed is not a night, nor one GitHub cancelled
+// before any job started, and neither is a smoke run.
 
 import { spawnSync } from "node:child_process";
 import { NIGHTLY } from "./nightly-already-ran.mjs";
@@ -29,7 +30,8 @@ export function isDispatchedNight(run) {
 
 /**
  * The runs that count as nights, newest first, at most `wanted`: dispatched nights, and scheduled runs whose pack job
- * did not skip itself (`jobsOf(run)` answers a run's jobs; it is asked only for scheduled runs).
+ * did not skip itself, or that are still in progress (`jobsOf(run)` answers a run's jobs; it is asked only for
+ * scheduled runs). A completed scheduled run without a pack job was cancelled before it started and is left out.
  */
 export async function selectNights(runs, jobsOf, wanted) {
 	const nights = [];
@@ -42,6 +44,10 @@ export async function selectNights(runs, jobsOf, wanted) {
 		if (run.event !== "schedule") continue;
 		const pack = (await jobsOf(run)).find((job) => job.name === PACK_JOB);
 		if (pack?.conclusion === "skipped") continue;
+		// A completed scheduled run without a pack job never got as far as the pack: GitHub cancelled the fallback while
+		// it waited in the concurrency group (a run started by hand on main replaced it). It is no night; a run still
+		// in progress, before its pack job exists, is listed.
+		if (!pack && run.status === "completed") continue;
 		nights.push(run);
 	}
 	return nights;
