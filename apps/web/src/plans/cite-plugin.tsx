@@ -2,6 +2,7 @@ import { type DataPack, type PackUnit, resolveCell } from "@fnb/datapack";
 import type { ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { type TextRewrite, UNCHANGED_TEXT } from "../data/shown-names";
 import { useT } from "../i18n";
 import type { Formatters } from "../lib/format";
 import { formatKpiChange, formatKpiValue, isFraction } from "./display";
@@ -163,17 +164,41 @@ export function citationView(
 
 export { formatKpiChange };
 
+/**
+ * A cited cell as the plan shows it. A text cell goes through the page's rewrite: a pack built before a store was
+ * renamed holds the store's iPOS name in its stores table (store_profiles), which the chip shows as the store's name
+ * now (ADR-081); a number is never rewritten.
+ */
+export function shownCitationText(
+	pack: DataPack,
+	formatters: Formatters,
+	reference: string,
+	rewrite: TextRewrite,
+): CitationView {
+	const view = citationView(pack, formatters, reference);
+	if (view.text === null) return view;
+	const [table = "", row = "", column = ""] = reference
+		.split(":")
+		.map((part) => part.trim());
+	const cell = resolveCell(pack, table, row, column)?.cell;
+	return typeof cell === "number"
+		? view
+		: { ...view, text: rewrite(view.text) };
+}
+
 function CiteChip({
 	pack,
 	formatters,
 	reference,
+	rewrite,
 }: {
 	pack: DataPack;
 	formatters: Formatters;
 	reference: string;
+	rewrite: TextRewrite;
 }) {
 	const t = useT();
-	const view = citationView(pack, formatters, reference);
+	const view = shownCitationText(pack, formatters, reference, rewrite);
 	const unresolved = view.title === null;
 	const label = unresolved
 		? t("plans.detail.citeMissing", { ref: reference })
@@ -204,17 +229,25 @@ export function PlanMarkdown({
 	content,
 	pack,
 	formatters,
+	rewrite = UNCHANGED_TEXT,
 }: {
 	content: string;
 	pack: DataPack;
 	formatters: Formatters;
+	/** the page's store-name rewrite (ADR-081), applied to the cited text cells */
+	rewrite?: TextRewrite;
 }): ReactNode {
 	const components: Components = {
 		cite: (props) => {
 			const reference = (props as Record<string, unknown>)[CITE_REF_ATTRIBUTE];
 			if (typeof reference !== "string") return <>{props.children}</>;
 			return (
-				<CiteChip pack={pack} formatters={formatters} reference={reference} />
+				<CiteChip
+					pack={pack}
+					formatters={formatters}
+					reference={reference}
+					rewrite={rewrite}
+				/>
 			);
 		},
 	};

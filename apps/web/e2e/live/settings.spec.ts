@@ -100,7 +100,7 @@ test("the owner saves a store's profile through row-level security and sees the 
 	);
 	const second = storeBlock(page, storeIds[1]);
 	await second.getByLabel("Mã cửa hàng").fill("e1a");
-	await second.getByRole("button", { name: "Lưu" }).click();
+	await second.getByRole("button", { name: "Lưu", exact: true }).click();
 	await expect(second.getByTestId("settings-save-bar-status")).toHaveText(
 		"Không lưu được: mã này đã dùng cho một cửa hàng khác của chuỗi.",
 	);

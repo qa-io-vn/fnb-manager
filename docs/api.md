@@ -3994,6 +3994,17 @@ returns text
 - **Who may call:** `authenticated`; it reads only the row it is given, which the `stores` policies already let the caller read.
 - **Notes:** `app.store_name`: the owner's display name, else the iPOS name.
 
+#### `public.report_cashier_logins`
+
+```sql
+public.report_cashier_logins(p_tenant_id uuid)
+returns TABLE(cashier_name text, first_opened_at timestamp with time zone, first_shift_id uuid)
+```
+
+- **Status:** written in migration `report_cashier_logins` (20261201500000) with pgTAP `350`, not yet applied; called by `apps/web` (`src/data/names.ts`), which reads the shifts by `(opened_at, id)` pages until the function exists (`PGRST202`).
+- **Who may call:** `authenticated` and `service_role`; `security invoker`, so the `shifts` policies decide: a member limited to some stores is told the logins of those stores only, staff only while the tenant shows them revenue, another tenant's members and users with no membership no row. `anon` may not call it.
+- **Notes:** the web app's cashier labels (the amendment of ADR-081): each distinct non-empty `shifts.cashier_name` of the tenant with its first shift (`opened_at`, then `id`), oldest first, at most 1,000 rows; the web folds case and spaces and numbers them "Thu ngân 1, 2…" per tenant. Called by POST, so the tenant id travels in the body and the logins (e-mails today) only in the answer, never in a URL. A null tenant answers no row.
+
 The internal functions are for the server only: `app.display_name_valid(text)` (also the CHECK of `stores.display_name` and `brands_display_name_plain`, executable by `authenticated` and `service_role` for that), `app.store_name(stores)` (the helper every read uses, executable by `authenticated` and `service_role` for `shown_name`), `app.store_names_json(stores)`, `app.owner_set_store_name(store, name)` and `app.owner_set_brand_name(brand, name)` behind the RPCs, and the triggers `app.display_name_log()` and `app.display_name_changes_append_only()`.
 
 ## 4. Tables and views

@@ -3,7 +3,6 @@ import { useId, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { TextLink } from "../../components/ui/text-link";
 import type { StoreRow } from "../../data/row-source";
-import { storeNameRewrite } from "../../data/shown-names";
 import { useT } from "../../i18n";
 import type { Formatters } from "../../lib/format";
 import { storeNames, storeSetKey } from "../../plans/display";
@@ -21,6 +20,7 @@ import {
 import { useMembership } from "../../settings/queries";
 import { PageHeading } from "../../shell/page-heading";
 import { useFormatters } from "../../state/formatters";
+import { useStoreNameRewrite } from "../../state/store-name-rewrite";
 import { useReadyTenantScope } from "../../state/tenant-scope";
 import { PACK_TAB_PATH, PLAN_PASTE_PATH } from "../exports/paths";
 
@@ -182,7 +182,7 @@ function GroupView({
 	const id = useId();
 	const newest = group.plans.find(({ plan }) => plan.archivedAt === null);
 	// a title written before a store was renamed names it by its iPOS name; the list shows the store's name now
-	const rewrite = useMemo(() => storeNameRewrite(stores), [stores]);
+	const rewrite = useStoreNameRewrite();
 	return (
 		<section
 			aria-labelledby={id}

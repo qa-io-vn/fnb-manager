@@ -863,3 +863,100 @@ describe("the store's information for customers", () => {
 		expect(await infoBlock("MOCK-S1")).toBeInTheDocument();
 	});
 });
+
+// web:unit/cua-hang-page, "Tên hiển thị" (ADR-081): the section that saves a store's display name and reads it back.
+// Techniques: state transitions (unset → saved → cleared) against the demo source; a decision table of the
+// membership (owner, manager) → field or read-only; error guessing of the server's refusals (22023 as
+// STORE_NAME_REFUSED, 42501 as forbidden, a network failure) shown in their own words with the name kept.
+describe("the Cửa hàng page's display name", () => {
+	beforeEach(() => {
+		current.analytics = { status: "loading" };
+	});
+
+	afterEach(() => window.localStorage.clear());
+
+	async function nameBlock(storeId: string): Promise<HTMLElement> {
+		const block = await storeBlock(storeId);
+		await membershipLoaded(block);
+		return within(block).getByTestId("store-display-name");
+	}
+
+	it("saves, shows and clears an owner's name, keeping the POS name apart", async () => {
+		const user = userEvent.setup();
+		const client = renderPage(sourceFor(new DemoSettingsStore()));
+		const invalidate = vi.spyOn(client, "invalidateQueries");
+		const names = await nameBlock("MOCK-S1");
+		await user.type(
+			within(names).getByTestId("store-display-name-input"),
+			"Tên mới 1",
+		);
+		await user.click(within(names).getByTestId("store-display-name-save"));
+		await waitFor(() =>
+			expect(
+				within(names).getByTestId("store-display-name-status"),
+			).toHaveTextContent("Đã lưu tên hiển thị."),
+		);
+		const block = await storeBlock("MOCK-S1");
+		expect(
+			within(block).getByRole("heading", { level: 3, name: "Tên mới 1" }),
+		).toBeInTheDocument();
+		expect(within(block).getByTestId("store-pos-name")).toHaveTextContent(
+			"Cửa hàng mẫu 1",
+		);
+		// the store picker, the reports and the exports read the store list again
+		expect(invalidate).toHaveBeenCalledWith({
+			queryKey: ["demo", "stores", TENANT.id],
+		});
+		await user.click(within(names).getByTestId("store-display-name-use-pos"));
+		await waitFor(() =>
+			expect(
+				within(names).getByTestId("store-display-name-status"),
+			).toHaveTextContent("Đã bỏ tên hiển thị"),
+		);
+		expect(
+			within(block).getByRole("heading", { level: 3, name: "Cửa hàng mẫu 1" }),
+		).toBeInTheDocument();
+	});
+
+	it("shows a manager the name read-only", async () => {
+		renderPage(
+			sourceFor(new DemoSettingsStore(), { role: "manager", storeIds: null }),
+		);
+		const names = await nameBlock("MOCK-S1");
+		expect(within(names).queryByTestId("store-display-name-input")).toBeNull();
+		expect(
+			within(names).getByTestId("store-display-name-read-only"),
+		).toBeInTheDocument();
+	});
+
+	it.each([
+		[
+			"the server's 22023",
+			new SettingsWriteError("invalid", "stores_display_name_check"),
+			"Không lưu được: tên cần từ 1 đến 80 ký tự",
+		],
+		[
+			"the server's 42501",
+			new SettingsWriteError("forbidden"),
+			"Không lưu được: chỉ chủ của cửa hàng này mới đổi được tên hiển thị.",
+		],
+	])("words %s and keeps the name typed", async (_case, error, message) => {
+		const user = userEvent.setup();
+		renderPage({
+			...sourceFor(new DemoSettingsStore()),
+			updateStoreName: async () => {
+				throw error;
+			},
+		});
+		const names = await nameBlock("MOCK-S1");
+		const input = within(names).getByTestId("store-display-name-input");
+		await user.type(input, "Tên mới 1");
+		await user.click(within(names).getByTestId("store-display-name-save"));
+		await waitFor(() =>
+			expect(
+				within(names).getByTestId("store-display-name-status"),
+			).toHaveTextContent(message),
+		);
+		expect(input).toHaveValue("Tên mới 1");
+	});
+});

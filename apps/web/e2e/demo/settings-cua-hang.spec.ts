@@ -107,7 +107,7 @@ test("an incomplete opening span and another store's code are refused with their
 	);
 	const young = storeBlock(page, YOUNG);
 	await young.getByLabel("Mã cửa hàng").fill("ch1");
-	await young.getByRole("button", { name: "Lưu" }).click();
+	await young.getByRole("button", { name: "Lưu", exact: true }).click();
 	await expect(young.getByTestId("settings-save-bar-status")).toHaveText(
 		"Không lưu được: mã này đã dùng cho một cửa hàng khác của chuỗi.",
 	);
@@ -199,5 +199,49 @@ test("Cửa hàng passes axe at 360 and 1280 px and reads in English without raw
 	const text = (await page.locator("main").textContent()) ?? "";
 	expect(RAW_KEY.test(text)).toBe(false);
 	await page.getByRole("button", { name: "VI", exact: true }).click();
+	expectNoConsoleErrors(page);
+});
+
+// ADR-081 in the demo (the review of 2026-12-01, #7): a display name saved here reaches the store picker and the
+// report pages at once, the POS name stays as the "Tên trên POS", and "Dùng tên trên POS" brings the POS name back.
+test("a display name saved in Cửa hàng names the store in the picker and on a report, and clears", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await openStores(page);
+	const block = storeBlock(page, ESTABLISHED);
+	const names = block.getByTestId("store-display-name");
+	await names.getByTestId("store-display-name-input").fill("Tên hiển thị mẫu");
+	await names.getByTestId("store-display-name-save").click();
+	await expect(names.getByTestId("store-display-name-status")).toContainText(
+		"Đã lưu tên hiển thị.",
+	);
+	await expect(
+		block.getByRole("heading", { level: 3, name: "Tên hiển thị mẫu" }),
+	).toBeVisible();
+	await page.getByTestId("store-select").click();
+	await expect(
+		page.locator(`input[data-store-id="${ESTABLISHED}"]`).locator(".."),
+	).toContainText("Tên hiển thị mẫu");
+	await page.keyboard.press("Escape");
+	// a report page of the same session names the store the same way
+	await openTheme(page, "revenue");
+	await page.getByTestId("store-select").click();
+	await expect(
+		page.locator(`input[data-store-id="${ESTABLISHED}"]`).locator(".."),
+	).toContainText("Tên hiển thị mẫu");
+	await page.keyboard.press("Escape");
+	await openStores(page);
+	await storeBlock(page, ESTABLISHED)
+		.getByTestId("store-display-name-use-pos")
+		.click();
+	await expect(
+		storeBlock(page, ESTABLISHED).getByTestId("store-display-name-status"),
+	).toContainText("Đã bỏ tên hiển thị");
+	await page.getByTestId("store-select").click();
+	await expect(
+		page.locator(`input[data-store-id="${ESTABLISHED}"]`).locator(".."),
+	).not.toContainText("Tên hiển thị mẫu");
+	await page.keyboard.press("Escape");
 	expectNoConsoleErrors(page);
 });

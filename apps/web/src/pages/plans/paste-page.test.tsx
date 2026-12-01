@@ -16,6 +16,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { storeNameRewrite } from "../../data/shown-names";
 import { cachedPackText, rememberPack } from "../../datapack/pack-cache";
 import {
 	I18nProvider,
@@ -501,5 +502,41 @@ describe("the lint messages", () => {
 		expect(issueMessage(t, "vi", "citation_unknown:kpi:ALL/x:w29")).toBe(
 			"Trích dẫn [[kpi:ALL/x:w29]] không trỏ tới ô nào của gói dữ liệu; phần context không bao giờ được trích dẫn.",
 		);
+	});
+});
+
+// web:unit/paste-page store names (ADR-081, the review of 2026-12-01, #4): the check's quoted excerpts and the copied
+// list of problems show a store renamed since the pack or the answer was made by its name now. Technique: error guessing
+// of the old name surviving in an excerpt or in the copy box.
+describe("the paste box and the store names", () => {
+	it("quotes the checked lines with the store's name now", async () => {
+		rememberPack(LINT_PACK.pack_id, LINT_PACK_TEXT, NOW);
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: undefined,
+		});
+		render(
+			<I18nProvider language="vi" onLanguageChange={() => undefined}>
+				<MemoryRouter initialEntries={["/ke-hoach/dan"]}>
+					<PlanPasteBox
+						formatters={vndFormatters()}
+						now={() => NOW}
+						rewrite={storeNameRewrite([
+							{ name: "Bờ Hồ và An Phú", posName: "hai cửa hàng" },
+						])}
+					/>
+				</MemoryRouter>
+			</I18nProvider>,
+		);
+		await checkPasted(lintFixture("citation_mismatch.md"));
+		await screen.findByTestId("plan-result");
+		const mismatch = issueItem("citation_mismatch:kpi:ALL/net_revenue:w28");
+		expect(mismatch).toHaveTextContent("của Bờ Hồ và An Phú đạt");
+		expect(mismatch).not.toHaveTextContent("của hai cửa hàng đạt");
+		await userEvent.click(screen.getByTestId("plan-copy"));
+		const box = (await screen.findByTestId(
+			"plan-copy-text",
+		)) as HTMLTextAreaElement;
+		expect(box.value).not.toContain("của hai cửa hàng đạt");
 	});
 });

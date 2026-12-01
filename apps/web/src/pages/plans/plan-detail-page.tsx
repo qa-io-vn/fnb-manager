@@ -248,7 +248,8 @@ function KpiTable({
 	);
 }
 
-function Actions({
+/** Đổi tên, lưu trữ and xóa of a plan, for a member who may manage it. */
+export function PlanActions({
 	plan,
 	context,
 	membership,
@@ -261,8 +262,11 @@ function Actions({
 	const id = useId();
 	const navigate = useNavigate();
 	const client = useQueryClient();
+	// the field starts from the title as the page shows it: a title written before a store was renamed names it by its
+	// iPOS name, which the field must neither show nor save back
+	const rewrite = useStoreNameRewrite();
 	const [renaming, setRenaming] = useState(false);
-	const [title, setTitle] = useState(plan.title);
+	const [title, setTitle] = useState(() => rewrite(plan.title));
 	const [confirming, setConfirming] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [busy, setBusy] = useState(false);
@@ -295,7 +299,10 @@ function Actions({
 				<Button
 					tone="secondary"
 					disabled={busy}
-					onClick={() => setRenaming(true)}
+					onClick={() => {
+						setTitle(rewrite(plan.title));
+						setRenaming(true);
+					}}
 					data-testid="plan-rename"
 				>
 					{t("plans.detail.rename")}
@@ -551,7 +558,7 @@ function DetailView({
 						{t("plans.detail.print")}
 					</button>
 				</div>
-				<Actions plan={plan} context={context} membership={membership} />
+				<PlanActions plan={plan} context={context} membership={membership} />
 			</header>
 			<section className="space-y-3" aria-labelledby="plan-kpi-title">
 				<h2 id="plan-kpi-title" className="text-lg font-semibold">
@@ -584,6 +591,7 @@ function DetailView({
 					content={rewrite(plan.content)}
 					pack={plan.pack}
 					formatters={formatters}
+					rewrite={rewrite}
 				/>
 			</section>
 		</article>

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
+import { createFakeRest } from "../../data/testing/fake-rest";
 import { createSupabaseRewardsSource } from "./supabase-rewards-source";
 
 // web:unit/rewards-source (regression of C13 and S13, ADR-074 and ADR-075): the reward editor of Cài đặt → Khách hàng
@@ -118,6 +119,132 @@ describe("the web's reward editor and the native offers", () => {
 				id: REWARD,
 				status: "active",
 			}),
+		).rejects.toThrow();
+	});
+});
+
+// web:unit/rewards-source discount days (the review of 2026-12-01, #1): Cài đặt → Ưu đãi's discount-days table names
+// an item by the catalogue of the reward's stores, as the reports do (ADR-081), not by the name printed on the year's
+// bills. Techniques: equivalence partitions of a row's key (an item code the catalogue knows, a bill-line name used as
+// the key), of the reward's stores (its own, every active store for a tenant-wide reward), no row (no names read);
+// error guessing of a failed names read (the table fails and is retried, never showing the bills' names).
+describe("the discount days of a reward", () => {
+	const ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
+	const S1 = "55555555-5555-4555-8555-000000000001";
+	const S9 = "55555555-5555-4555-8555-000000000009";
+
+	function daysRow(key: string, name: string | null) {
+		return {
+			item_external_id: key,
+			item_name: name,
+			price_discount_days: 3,
+			line_price_discount_days: 3,
+			bill_discount_days: 0,
+			gift_days: 1,
+			voucher_days: 0,
+			limit_days: null,
+			over_limit: false,
+		};
+	}
+
+	function rest(storeIds: string[] | null, rows: unknown[]) {
+		return createFakeRest(
+			{
+				coupons: [{ id: REWARD, tenant_id: TENANT, store_ids: storeIds }],
+				stores: [
+					{
+						id: S1,
+						tenant_id: TENANT,
+						pos_account_id: ACCOUNT,
+						name: "Cửa hàng mẫu 1",
+						display_name: null,
+						active: true,
+					},
+					{
+						id: S9,
+						tenant_id: TENANT,
+						pos_account_id: ACCOUNT,
+						name: "Cửa hàng đã đóng",
+						display_name: null,
+						active: false,
+					},
+				],
+				items: [
+					{
+						pos_account_id: ACCOUNT,
+						external_id: "I001",
+						name: "Món mới",
+						base_name: null,
+					},
+				],
+				menu_items: [],
+				menu_item_sizes: [],
+				menu_options: [],
+				menu_imports: [],
+			},
+			{ coupon_discount_days: () => ({ data: rows }) },
+		);
+	}
+
+	it("names an item by the catalogue and keeps a bill-line name used as the key", async () => {
+		const fake = rest(
+			[S1],
+			[
+				daysRow("I001", "Món cũ trên bill"),
+				daysRow("Món không mã", "Món không mã"),
+			],
+		);
+		const days = await createSupabaseRewardsSource(fake.client).discountDays(
+			TENANT,
+			REWARD,
+			2026,
+		);
+		expect(days.map((row) => [row.itemExternalId, row.itemName])).toEqual([
+			["I001", "Món mới"],
+			["Món không mã", "Món không mã"],
+		]);
+		expect(JSON.stringify(days)).not.toContain("Món cũ trên bill");
+	});
+
+	it("reads every active store's catalogue for a tenant-wide reward, as the function does", async () => {
+		const fake = rest(null, [daysRow("I001", "Món cũ trên bill")]);
+		const days = await createSupabaseRewardsSource(fake.client).discountDays(
+			TENANT,
+			REWARD,
+			2026,
+		);
+		expect(days[0]?.itemName).toBe("Món mới");
+		const storeList = fake.requests.find(
+			(request) =>
+				request.path === "stores" && request.params.get("active") !== null,
+		);
+		expect(storeList?.params.get("active")).toBe("eq.true");
+		expect(storeList?.params.get("limit")).toBe("50");
+	});
+
+	it("reads no name when the year has no discount day", async () => {
+		const fake = rest([S1], []);
+		expect(
+			await createSupabaseRewardsSource(fake.client).discountDays(
+				TENANT,
+				REWARD,
+				2026,
+			),
+		).toEqual([]);
+		expect(fake.requests.map((request) => request.path)).toEqual([
+			"rpc/coupon_discount_days",
+		]);
+	});
+
+	it("fails rather than show the bills' names when the names cannot be read", async () => {
+		const fake = rest([S1], [daysRow("I001", "Món cũ trên bill")]);
+		fake.failWhen((request) => request.path === "items");
+		await expect(
+			createSupabaseRewardsSource(fake.client).discountDays(
+				TENANT,
+				REWARD,
+				2026,
+			),
 		).rejects.toThrow();
 	});
 });

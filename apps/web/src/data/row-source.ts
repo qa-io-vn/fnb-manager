@@ -52,6 +52,18 @@ export interface StoreRow {
 	posAccountId: string;
 }
 
+/**
+ * A store's names, for every store the member reads, closed ones too: what text written before a rename is rewritten
+ * with (ADR-081). The owner can rename a closed store, and old alerts, digests and plans still name it.
+ */
+export interface NamedStore {
+	readonly id: string;
+	/** the shown name: the owner's display name when set, else the name on iPOS */
+	readonly name: string;
+	/** the name on iPOS (stores.name) */
+	readonly posName?: string;
+}
+
 export interface InvoiceRow {
 	id: string;
 	storeId: string;
@@ -111,6 +123,8 @@ export interface RowSource {
 	readonly kind: "supabase" | "demo";
 	tenants(): Promise<TenantRow[]>;
 	stores(tenantId: string): Promise<StoreRow[]>;
+	/** every store of the tenant the member reads, active or not, with its names; stores() when absent */
+	storeNames?(tenantId: string): Promise<NamedStore[]>;
 	paymentMethods(tenantId: string): Promise<PaymentMethodRow[]>;
 	excludedDates(
 		tenant: TenantRow,

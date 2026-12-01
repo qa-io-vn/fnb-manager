@@ -1,9 +1,10 @@
-import type { RpcClient } from "@fnb/reports";
+import type { RpcClient, RpcError } from "@fnb/reports";
 import type { Language } from "../i18n";
 import {
-	bookOrNothing,
+	type ItemWhere,
 	type NameBook,
 	type NameNeeds,
+	NamesUnavailableError,
 	type ReportNames,
 	shownCashier,
 } from "./names";
@@ -11,14 +12,20 @@ import { namesLanguageNow } from "./names-language";
 
 // The names in the rows the report functions answer, put right before the reports read them (the owner's decision of
 // 2026-12-01, beyond ADR-081's server side):
-// - an item row that carries its id (item_external_id, item_a_/item_b_external_id) takes the catalogue's current name
-//   and base name, so a name from old bills follows the renamed menu; a row without an id (modifier_summary, which
+// - an item row that carries its id (item_external_id, item_a_/item_b_external_id) takes the current name and base
+//   name of the catalogue of its own account (the row's pos_account_id, else its store's account, else each account of
+//   the call's stores), so a name from old bills follows the renamed menu; a row without an id (modifier_summary, which
 //   only has modifier_name) keeps the name it has;
-// - a shift row's cashier_name (an iPOS login, an e-mail today) becomes "Thu ngân n" of its store, never the login;
+// - a shift row's cashier_name (an iPOS login, an e-mail today) becomes "Thu ngân n" of the tenant, never the login;
 // - store_profiles' name (the data pack's store table) becomes the store's shown name.
-// Every other value is left as the function answered it.
+// When the names cannot be read the call answers an error (NAMES_UNAVAILABLE_CODE) instead of rows: the card or the
+// data pack shows its load error and is retried, and no row with an old name, an iPOS store name or a login is ever
+// handed on, nor cached as a success. Every other value is left as the function answered it.
 
 type Row = Record<string, unknown>;
+
+/** The error code of a report call whose names could not be read. */
+export const NAMES_UNAVAILABLE_CODE = "names_unavailable";
 
 const ITEM_KEYS = [
 	["item_external_id", "item_name", "base_name"],
@@ -48,6 +55,18 @@ export function namesNeededBy(fn: string, rows: readonly unknown[]): NameNeeds {
 	return { items, cashiers, stores: STORE_NAME_FUNCTIONS.has(fn) };
 }
 
+function whereOf(row: Row): ItemWhere {
+	if (typeof row.pos_account_id === "string") {
+		return { posAccountId: row.pos_account_id };
+	}
+	if (typeof row.store_id === "string") return { storeId: row.store_id };
+	return {};
+}
+
+/**
+ * The row with the names the app shows. Throws NamesUnavailableError for a store_profiles row whose store the book
+ * does not name, so its iPOS name is never handed on.
+ */
 export function renameReportRow(
 	fn: string,
 	row: Row,
@@ -60,12 +79,11 @@ export function renameReportRow(
 		next ??= { ...row };
 		next[key] = value;
 	};
-	const account =
-		typeof row.pos_account_id === "string" ? row.pos_account_id : null;
+	const where = whereOf(row);
 	for (const [idKey, nameKey, baseKey] of ITEM_KEYS) {
 		const id = row[idKey];
 		if (typeof id !== "string" || !(nameKey in row)) continue;
-		const current = book.item(id, account);
+		const current = book.item(id, where);
 		if (current === null) continue;
 		set(nameKey, current.name);
 		if (baseKey !== null && baseKey in row && current.baseName !== null) {
@@ -82,9 +100,11 @@ export function renameReportRow(
 				: null,
 		);
 	}
-	if (STORE_NAME_FUNCTIONS.has(fn) && typeof row.store_id === "string") {
-		const shown = book.storeName(row.store_id);
-		if (shown !== null) set("name", shown);
+	if (STORE_NAME_FUNCTIONS.has(fn) && "name" in row) {
+		const shown =
+			typeof row.store_id === "string" ? book.storeName(row.store_id) : null;
+		if (shown === null) throw new NamesUnavailableError();
+		set("name", shown);
 	}
 	return next ?? row;
 }
@@ -107,9 +127,19 @@ function storeIdsOf(args: Record<string, unknown>): string[] {
 		: [];
 }
 
+function namesUnavailable(fn: string): { data: null; error: RpcError } {
+	return {
+		data: null,
+		error: {
+			code: NAMES_UNAVAILABLE_CODE,
+			message: `${fn}: the names of its rows could not be read`,
+		},
+	};
+}
+
 /**
- * An RpcClient whose answers carry the names above. A function's error, an answer that is not a list of rows and a
- * call without stores pass through untouched; a book that cannot be read leaves the names, but never a cashier login.
+ * An RpcClient whose answers carry the names above. A function's error, an answer that is not a list of rows and rows
+ * that need no name pass through untouched; names that cannot be read turn the answer into an error.
  */
 export function namingRpcClient(
 	inner: RpcClient,
@@ -125,11 +155,15 @@ export function namingRpcClient(
 			if (!needs.items && !needs.cashiers && needs.stores !== true) {
 				return answer;
 			}
-			const book = await bookOrNothing(names, storeIdsOf(args), needs);
-			return {
-				data: renameReportRows(fn, rows, book, language()),
-				error: null,
-			};
+			try {
+				const book = await names.book(storeIdsOf(args), needs);
+				return {
+					data: renameReportRows(fn, rows, book, language()),
+					error: null,
+				};
+			} catch {
+				return namesUnavailable(fn);
+			}
 		},
 	};
 }

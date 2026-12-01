@@ -299,14 +299,18 @@ function textCell(value: string | null | undefined): string | null {
 
 /**
  * The names an export writes instead of what the bills and shifts hold (the owner's decision of 2026-12-01): a cashier
- * is "Thu ngân n" of the store, never the POS login (an e-mail today), and a line's item takes the catalogue's current
- * name. Without them an export writes no cashier at all.
+ * is "Thu ngân n", numbered per tenant, never the POS login (an e-mail today), and a line's item takes the current name
+ * in the catalogue of its store's account. Without them an export writes no cashier at all.
  */
 export interface ExportNames {
-	/** the store's label for a POS login ("Thu ngân 2"), null for none */
+	/** the label of a POS login at the store ("Thu ngân 2"), null for none */
 	cashier(storeId: string, login: string | null | undefined): string | null;
-	/** the catalogue's current names of an item id, null when no catalogue knows it */
+	/**
+	 * the current names of an item id in the catalogue of the store's own account, null when that catalogue does not
+	 * know it (the line keeps the bill's name)
+	 */
 	item(
+		storeId: string,
 		key: string,
 	): { readonly name: string; readonly baseName: string | null } | null;
 }
@@ -380,7 +384,7 @@ export function lineRow(
 	const current =
 		record.item_external_id === null
 			? null
-			: (names?.item(record.item_external_id) ?? null);
+			: (names?.item(store.id, record.item_external_id) ?? null);
 	return {
 		store_name: store.name,
 		invoice_id: record.invoice_id,

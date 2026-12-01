@@ -16,7 +16,7 @@ import {
 	syntheticTables,
 } from "../../exports/testing/synthetic-data";
 import { I18nProvider } from "../../i18n";
-import { ExportWorkflow } from "./export-tab";
+import { type ExportNamesLoader, ExportWorkflow } from "./export-tab";
 
 const NOW = new Date("2026-11-16T03:00:00Z");
 
@@ -61,6 +61,7 @@ function renderWorkflow(
 	reader: ExportReader,
 	stores: readonly FakeStore[] = [STORE_ONE, STORE_TWO],
 	personalAllowed = true,
+	loadNames?: ExportNamesLoader,
 ) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
@@ -77,6 +78,7 @@ function renderWorkflow(
 						personalAllowed={personalAllowed}
 						dialect="semicolon"
 						now={NOW}
+						{...(loadNames === undefined ? {} : { loadNames })}
 					/>
 				</MemoryRouter>
 			</QueryClientProvider>
@@ -291,6 +293,46 @@ describe("the export form", () => {
 			"Tháng 10/2026 · S1 · Dữ liệu thay đổi trong lúc xuất; thử lại sau ít phút",
 		);
 		expect(within(result).getByTestId("export-download")).toBeInTheDocument();
+	});
+
+	// web:unit/export-tab names (the review of 2026-12-01, #5, #11): the names are read before the first file, only what
+	// the plan writes (cashiers with the personal columns only), and a names read that fails stops the export with its
+	// error, so no file is written with the bills' old names or blank cashiers. Techniques: a decision table of the
+	// personal columns → the names asked for; error guessing of a failed read.
+	it("asks for the cashiers' names only with the personal columns", async () => {
+		const user = userEvent.setup();
+		const asked: unknown[] = [];
+		const loadNames: ExportNamesLoader = async (storeIds, needs) => {
+			asked.push({ storeIds, needs });
+			return { cashier: () => null, item: () => null };
+		};
+		renderWorkflow(fakeReader(), [STORE_ONE], true, loadNames);
+		await formReady();
+		await user.click(screen.getByRole("button", { name: "Xuất dữ liệu" }));
+		await screen.findByTestId("export-result");
+		await user.click(screen.getByRole("button", { name: "Xuất lần khác" }));
+		await user.click(
+			await screen.findByRole("checkbox", { name: "Kèm thông tin cá nhân" }),
+		);
+		await user.click(screen.getByRole("button", { name: "Xuất dữ liệu" }));
+		await screen.findByTestId("export-result");
+		expect(asked).toEqual([
+			{ storeIds: [STORE_ONE.id], needs: { items: true, cashiers: false } },
+			{ storeIds: [STORE_ONE.id], needs: { items: true, cashiers: true } },
+		]);
+	});
+
+	it("stops with its error when the names cannot be read, writing no file", async () => {
+		const user = userEvent.setup();
+		const loadNames: ExportNamesLoader = async () => {
+			throw new Error("names unavailable");
+		};
+		renderWorkflow(fakeReader(), [STORE_ONE], true, loadNames);
+		await formReady();
+		await user.click(screen.getByRole("button", { name: "Xuất dữ liệu" }));
+		expect(await screen.findByTestId("exports-failed")).toBeInTheDocument();
+		expect(screen.queryByTestId("export-result")).toBeNull();
+		expect(URL.createObjectURL).not.toHaveBeenCalled();
 	});
 
 	it("stops an export with Dừng", async () => {

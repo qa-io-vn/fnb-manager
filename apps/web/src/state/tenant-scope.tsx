@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
-import type { RowSource, StoreRow, TenantRow } from "../data/row-source";
+import type {
+	NamedStore,
+	RowSource,
+	StoreRow,
+	TenantRow,
+} from "../data/row-source";
 import { useRowSourceState } from "../data/row-source-context";
 import { usePreferences } from "./preferences";
 
@@ -14,6 +19,8 @@ export type TenantScope =
 			tenants: TenantRow[];
 			tenant: TenantRow;
 			stores: StoreRow[];
+			/** every store the member reads, closed ones too, with its names: for text written before a rename */
+			namedStores: readonly NamedStore[];
 			selectedStores: StoreRow[];
 			allStoresSelected: boolean;
 			selectTenant: (tenantId: string) => void;
@@ -54,23 +61,39 @@ export function TenantScopeProvider({ children }: { children: ReactNode }) {
 		enabled: source !== null && tenant !== undefined,
 	});
 
+	// under the stores' key, so a rename that reads the store list again reads these too
+	const namedStoresQuery = useQuery({
+		queryKey: [source?.kind, "stores", tenant?.id, "named"],
+		queryFn: async (): Promise<readonly NamedStore[]> => {
+			if (!source || !tenant) return [];
+			return source.storeNames
+				? source.storeNames(tenant.id)
+				: source.stores(tenant.id);
+		},
+		enabled: source !== null && tenant !== undefined,
+	});
+
 	const scope = useMemo<TenantScope>(() => {
 		if (
 			sourceState.status === "failed" ||
 			tenantsQuery.isError ||
-			storesQuery.isError
+			storesQuery.isError ||
+			namedStoresQuery.isError
 		) {
 			return {
 				status: "failed",
 				retry: () => {
 					void tenantsQuery.refetch();
 					void storesQuery.refetch();
+					void namedStoresQuery.refetch();
 				},
 			};
 		}
 		if (!source || tenantsQuery.isPending) return { status: "loading" };
 		if (!tenant) return { status: "no-membership" };
-		if (storesQuery.isPending) return { status: "loading" };
+		if (storesQuery.isPending || namedStoresQuery.isPending) {
+			return { status: "loading" };
+		}
 		const stores = storesQuery.data ?? [];
 		const selectedStores = selectedStoresOf(stores, preferences.storeIds);
 		return {
@@ -79,6 +102,7 @@ export function TenantScopeProvider({ children }: { children: ReactNode }) {
 			tenants,
 			tenant,
 			stores,
+			namedStores: namedStoresQuery.data ?? stores,
 			selectedStores,
 			allStoresSelected: selectedStores.length === stores.length,
 			selectTenant: (tenantId) => update({ tenantId, storeIds: null }),
@@ -89,6 +113,7 @@ export function TenantScopeProvider({ children }: { children: ReactNode }) {
 		source,
 		tenantsQuery,
 		storesQuery,
+		namedStoresQuery,
 		tenant,
 		tenants,
 		preferences.storeIds,

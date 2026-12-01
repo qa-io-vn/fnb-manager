@@ -1,12 +1,14 @@
 import { miniPack } from "@fnb/datapack/testing";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { storeNameRewrite } from "../data/shown-names";
 import { I18nProvider } from "../i18n";
 import { vndFormatters } from "../test/render";
 import {
 	citationView,
 	PlanMarkdown,
 	planBody,
+	shownCitationText,
 	splitCitations,
 } from "./cite-plugin";
 
@@ -81,5 +83,60 @@ describe("the citation plugin", () => {
 		for (const tag of ["h2", "ul", "li", "strong", "em", "table", "td"]) {
 			expect(container.querySelector(tag)).not.toBeNull();
 		}
+	});
+});
+
+// web:unit/cite-plugin store names (ADR-081, the review of 2026-12-01, #4): a pack saved before a store was renamed
+// holds the store's iPOS name in its stores table, and a chip citing it shows the store's name now, in its text and its
+// label. Techniques: equivalence partitions of a cited cell (text, number), the rewrite left out (the default), and a
+// number the rewrite would match never changed.
+describe("the citation plugin and the store names", () => {
+	const rewrite = storeNameRewrite([
+		{ name: "Tên mới 1", posName: "Demo Tea House" },
+		{ name: "Hai mươi bốn", posName: "24" },
+	]);
+
+	it("rewrites a cited text cell and never a number", () => {
+		expect(
+			shownCitationText(pack, formatters, "stores:S1:name", rewrite).text,
+		).toBe("Tên mới 1");
+		const seats = shownCitationText(
+			pack,
+			formatters,
+			"stores:S1:seats",
+			rewrite,
+		);
+		expect(seats.text).toBe(
+			citationView(pack, formatters, "stores:S1:seats").text,
+		);
+		expect(seats.text).not.toContain("Hai mươi");
+	});
+
+	it("draws the chip with the store's name now, in its text and its label", () => {
+		render(
+			<I18nProvider language="vi" onLanguageChange={() => undefined}>
+				<PlanMarkdown
+					content={`${front}Cửa hàng [[stores:S1:name]] có [[stores:S1:seats]] chỗ.\n`}
+					pack={pack}
+					formatters={formatters}
+					rewrite={rewrite}
+				/>
+			</I18nProvider>,
+		);
+		const [name, seats] = screen.getAllByTestId("plan-cite");
+		expect(name).toHaveTextContent("Tên mới 1");
+		expect(name?.getAttribute("aria-label")).toContain("Tên mới 1");
+		expect(name?.getAttribute("aria-label")).not.toContain("Demo Tea House");
+		expect(seats?.textContent).toBe(
+			citationView(pack, formatters, "stores:S1:seats").text,
+		);
+		expect(screen.getByTestId("plan-body")).not.toHaveTextContent(
+			"Demo Tea House",
+		);
+	});
+
+	it("shows the pack's text as it is without a rewrite", () => {
+		renderPlan(`${front}Cửa hàng [[stores:S1:name]].\n`);
+		expect(screen.getByTestId("plan-cite")).toHaveTextContent("Demo Tea House");
 	});
 });

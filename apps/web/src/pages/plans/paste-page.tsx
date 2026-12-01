@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../components/ui/cn";
 import { TextLink } from "../../components/ui/text-link";
+import { type TextRewrite, UNCHANGED_TEXT } from "../../data/shown-names";
 import { PACK_ID_SHOWN } from "../../datapack/pack-files";
 import { type Translate, useLanguage, useT } from "../../i18n";
 import type { Formatters } from "../../lib/format";
@@ -28,6 +29,7 @@ import { controlClass } from "../../settings/forms/field";
 import { useMembership } from "../../settings/queries";
 import { PageHeading } from "../../shell/page-heading";
 import { useFormatters } from "../../state/formatters";
+import { useStoreNameRewrite } from "../../state/store-name-rewrite";
 import { useReadyTenantScope } from "../../state/tenant-scope";
 import { FIELDSET } from "../exports/export-form";
 import { PACK_TAB_PATH } from "../exports/paths";
@@ -58,13 +60,24 @@ export interface PlanPasteBoxProps {
 	readonly onSave?: ((checked: CheckedPlan) => void) | undefined;
 	readonly saving?: boolean;
 	readonly preview?: (checked: CheckedPlan) => ReactNode;
+	/**
+	 * The store-name rewrite of the page (ADR-081) for the excerpts the check quotes: a pack or an answer written before
+	 * a store was renamed names it by its iPOS name.
+	 */
+	readonly rewrite?: TextRewrite;
 }
 
 function shortId(packId: string): string {
 	return packId.slice(0, PACK_ID_SHOWN);
 }
 
-function IssueItem({ issue }: { issue: PlanIssueView }) {
+function IssueItem({
+	issue,
+	rewrite,
+}: {
+	issue: PlanIssueView;
+	rewrite: TextRewrite;
+}) {
 	const t = useT();
 	const { language } = useLanguage();
 	return (
@@ -100,7 +113,7 @@ function IssueItem({ issue }: { issue: PlanIssueView }) {
 			)}
 			{issue.excerpt === null ? null : (
 				<p className="whitespace-pre-wrap break-words rounded bg-surface-sunken px-2 py-1 font-mono text-sm">
-					{issue.excerpt}
+					{rewrite(issue.excerpt)}
 				</p>
 			)}
 		</li>
@@ -110,9 +123,11 @@ function IssueItem({ issue }: { issue: PlanIssueView }) {
 function CheckedView({
 	checked,
 	formatters,
+	rewrite,
 }: {
 	checked: CheckedPlan;
 	formatters: Formatters;
+	rewrite: TextRewrite;
 }) {
 	const t = useT();
 	const { language } = useLanguage();
@@ -122,7 +137,7 @@ function CheckedView({
 	const [copy, setCopy] = useState<CopyState>("idle");
 	const { lint, pack } = checked;
 	const packShown = shortId(pack.packId);
-	const listText = issueListText(t, language, checked, packShown);
+	const listText = rewrite(issueListText(t, language, checked, packShown));
 	const copyList = async () => {
 		try {
 			if (typeof navigator.clipboard?.writeText !== "function") {
@@ -203,6 +218,7 @@ function CheckedView({
 							<IssueItem
 								key={`${issue.code}/${issue.line}/${issue.detail}`}
 								issue={issue}
+								rewrite={rewrite}
 							/>
 						))}
 					</ul>
@@ -365,6 +381,7 @@ export function PlanPasteBox({
 	onSave,
 	saving = false,
 	preview,
+	rewrite = UNCHANGED_TEXT,
 }: PlanPasteBoxProps) {
 	const t = useT();
 	const id = useId();
@@ -521,6 +538,7 @@ export function PlanPasteBox({
 					key={phase.serial}
 					checked={phase.checked}
 					formatters={formatters}
+					rewrite={rewrite}
 				/>
 			)}
 			{phase.kind === "checked" &&
@@ -624,6 +642,8 @@ export function PastePage() {
 	const t = useT();
 	const scope = useReadyTenantScope();
 	const formatters = useFormatters(scope.tenant);
+	// a pack or an answer made before a store was renamed names it by its iPOS name; the preview shows the name now
+	const rewrite = useStoreNameRewrite();
 	const membership = useMembership();
 	const context = usePlansContext();
 	const navigate = useNavigate();
@@ -660,6 +680,7 @@ export function PastePage() {
 						: undefined
 				}
 				saving={state.kind === "saving"}
+				rewrite={rewrite}
 				preview={(checked) => (
 					<section
 						className="space-y-2 rounded-xl border border-line p-4"
@@ -670,9 +691,10 @@ export function PastePage() {
 							{t("plans.paste.preview")}
 						</h2>
 						<PlanMarkdown
-							content={checked.lint.normalized}
+							content={rewrite(checked.lint.normalized)}
 							pack={checked.pack.pack}
 							formatters={formatters}
+							rewrite={rewrite}
 						/>
 					</section>
 				)}

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { IsoDate } from "../lib/business-dates";
-import { bookOrNothing, reportNamesFor } from "./names";
+import { reportNamesFor } from "./names";
 import {
 	afterCompositeKey,
 	fetchAllByKey,
@@ -12,6 +12,7 @@ import {
 	type Freshness,
 	type InvoiceLineRow,
 	type InvoiceRow,
+	type NamedStore,
 	type PaymentMethodRow,
 	type PaymentRow,
 	paymentKinds,
@@ -56,7 +57,8 @@ function byKeyNumber(
 
 /**
  * The tenant as the app names it (ADR-081): its brands' display names, one after the other by brand key; tenants.name
- * (the legal entity) only when no brand is readable, which is so for a viewer (brands_select_for_managers).
+ * (the legal entity) only when no brand is readable, which is so for a viewer (brands_select_for_managers). A failed
+ * read of the brands fails the tenant list (the app offers to try again) rather than falling back to tenants.name.
  */
 export function tenantShownName(
 	legalName: string,
@@ -71,6 +73,12 @@ export function tenantShownName(
 		.filter((name) => name !== "");
 	return names.length === 0 ? legalName : [...new Set(names)].join(" · ");
 }
+
+const storeNameRow = z.object({
+	id: z.string(),
+	name: z.string(),
+	display_name: z.string().nullable().optional(),
+});
 
 const storeRow = z.object({
 	id: z.string(),
@@ -168,7 +176,7 @@ export function createSupabaseRowSource(client: SupabaseClient): RowSource {
 								)
 								.order("id")
 								.range(from, to),
-						).catch(() => []);
+						);
 			return rows.map(({ tenants }) => ({
 				id: tenants.id,
 				name: tenantShownName(
@@ -210,6 +218,23 @@ export function createSupabaseRowSource(client: SupabaseClient): RowSource {
 						left.name.localeCompare(right.name, "vi") ||
 						(left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
 				);
+		},
+
+		async storeNames(tenantId): Promise<NamedStore[]> {
+			// closed stores too: the owner may rename one, and old alerts, digests and plans still name it
+			const rows = await fetchAllPages(storeNameRow, (from, to) =>
+				client
+					.from("stores")
+					.select("id,name,display_name")
+					.eq("tenant_id", tenantId)
+					.order("id")
+					.range(from, to),
+			);
+			return rows.map((row) => ({
+				id: row.id,
+				name: shownStoreName(row),
+				posName: row.name,
+			}));
 		},
 
 		async paymentMethods(tenantId): Promise<PaymentMethodRow[]> {
@@ -298,8 +323,9 @@ export function createSupabaseRowSource(client: SupabaseClient): RowSource {
 						.limit(pageSize);
 				},
 			);
-			// a line names its item as the bill printed it; Hôm nay shows the catalogue's current name when it knows the id
-			const book = await bookOrNothing(reportNamesFor(client), scope.storeIds, {
+			// a line names its item as the bill printed it; Hôm nay shows the current name in the catalogue of the line's
+			// store's account when it knows the id; a names read that fails fails the lines (retried), never the old name
+			const book = await reportNamesFor(client).book(scope.storeIds, {
 				items: true,
 			});
 			return rows.map((row) => ({
@@ -310,7 +336,8 @@ export function createSupabaseRowSource(client: SupabaseClient): RowSource {
 				itemName:
 					(row.item_external_id === null
 						? null
-						: book.item(row.item_external_id)?.name) ?? row.item_name,
+						: book.item(row.item_external_id, { storeId: row.store_id })
+								?.name) ?? row.item_name,
 				quantity: row.quantity,
 				netAmount: row.net_amount,
 			}));

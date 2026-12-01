@@ -5,12 +5,14 @@ import {
 	DEMO_TENANT_ID,
 	DEMO_TIME_ZONE,
 	type DemoDayCache,
+	type DemoSettingsStore,
 	sharedDemoDays,
 	toDbLineKind,
 } from "@fnb/demo-analytics";
 import type {
 	InvoiceLineRow,
 	InvoiceRow,
+	NamedStore,
 	PaymentMethodRow,
 	PaymentRow,
 	RowSource,
@@ -24,6 +26,7 @@ import {
 	type IsoDate,
 } from "../lib/business-dates";
 import { sharedDemoSettings } from "./demo-settings";
+import { demoDisplayName } from "./demo-store-names";
 
 export { DEMO_TENANT_ID };
 
@@ -99,19 +102,27 @@ function soldBy(rows: DemoDayRows, instant: Date): DemoDayRows {
 export function createDemoRowSource(
 	now: () => Date = () => new Date(),
 	days: DemoDayCache = sharedDemoDays(),
+	settings: DemoSettingsStore = sharedDemoSettings(),
 ): RowSource {
 	const wholeDays = new Map<string, Promise<DemoDayRows>>();
 
+	// a store is named as live (ADR-081): the display name saved in Cài đặt → Cửa hàng this session, else the sample's
+	// synthetic name, which plays the POS name
 	const storeRows = (): StoreRow[] =>
-		days.stores().map((store) => ({
-			id: store.id,
-			tenantId: DEMO_TENANT_ID,
-			name: store.name,
-			code: store.id,
-			timeZone: store.timeZone,
-			businessDayStartMinutes: store.businessDayStartMinutes,
-			posAccountId: store.posAccountId,
-		}));
+		days.stores().map((store) => {
+			const displayName = demoDisplayName(settings, store.id);
+			return {
+				id: store.id,
+				tenantId: DEMO_TENANT_ID,
+				name: displayName ?? store.name,
+				posName: store.name,
+				displayName,
+				code: store.id,
+				timeZone: store.timeZone,
+				businessDayStartMinutes: store.businessDayStartMinutes,
+				posAccountId: store.posAccountId,
+			};
+		});
 
 	const wholeDay = (storeId: string, date: IsoDate): Promise<DemoDayRows> => {
 		const key = `${days.asOf()}|${storeId}|${date}`;
@@ -167,6 +178,14 @@ export function createDemoRowSource(
 		tenants: async () => [demoTenant],
 		stores: async (tenantId) =>
 			tenantId === DEMO_TENANT_ID ? storeRows() : [],
+		storeNames: async (tenantId): Promise<NamedStore[]> =>
+			tenantId === DEMO_TENANT_ID
+				? storeRows().map((store) => ({
+						id: store.id,
+						name: store.name,
+						posName: store.posName ?? store.name,
+					}))
+				: [],
 		paymentMethods: async () => paymentMethods,
 		excludedDates: async (_tenant, dates) => {
 			const holidays = sharedDemoSettings().holidays();

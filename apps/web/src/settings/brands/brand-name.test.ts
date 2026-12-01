@@ -108,3 +108,31 @@ describe("the display name (boundary values)", () => {
 		expect(brandNameIssue(`${A.repeat(90)}\nb`)).toBe("controlChars");
 	});
 });
+
+// ADR-081's rule of every display name, as the brand's field reads it (the review of 2026-12-01, #16): each
+// bidirectional control, and a lone < or > (not only markup holding both), refused before the server.
+describe("the display name under ADR-081 (equivalence partitions)", () => {
+	it.each([
+		["LRM", "Brand‎One"],
+		["RLM", "Brand‏One"],
+		["RLE", "Brand‫One"],
+		["RLO", "Brand‮One"],
+		["LRI", "Brand⁦One"],
+		["PDI", "Brand⁩One"],
+	])("refuses the bidirectional control %s", (_name, text) => {
+		expect(brandNameIssue(text)).toBe("controlChars");
+		expect(hasControlCharacter(text)).toBe(true);
+	});
+
+	it.each([["Brand < One"], ["Brand > One"], ["<"], [">"]])(
+		"refuses %j: a lone angle bracket is markup too",
+		(text) => {
+			expect(brandNameIssue(text)).toBe("markup");
+		},
+	);
+
+	it("accepts the characters beside the refused ones", () => {
+		expect(brandNameIssue("Brand‍One")).toBeNull();
+		expect(brandNameIssue("Brand ≤ One ≥")).toBeNull();
+	});
+});

@@ -2,18 +2,23 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { type Language, translate } from "../i18n";
 import { namesLanguageNow } from "./names-language";
-import { fetchAllPages, fetchOnce, quotedFilterValue } from "./paginate";
+import { afterCompositeKey, fetchAllByKey, fetchAllPages } from "./paginate";
 import { shownStoreName } from "./shown-names";
 
 // The names the web app shows (ADR-081, extended to the owner's reports by the owner's decision of 2026-12-01):
 // - a store: the owner's display name (stores.display_name) when set, else the name on iPOS (stores.name), the rule of
 //   app.store_name;
-// - an item of a report row or a bill line that carries its id: the item's current name in the catalogue, so a name
-//   printed on old bills follows the renamed menu. The native menu comes first (the owner's catalogue: a native sale's
-//   own item, size or topping, or the menu size or topping imported from that iPOS item), then the iPOS catalogue of
-//   the stores' POS account (items);
+// - an item of a report row or a bill line that carries its id: the item's current name in the catalogue of the row's
+//   own POS account, so a name printed on old bills follows the renamed menu. The native menu comes first (the owner's
+//   catalogue: a native sale's own item, size or topping, or the menu size or topping imported from that iPOS item of
+//   the account), then the iPOS catalogue of that account (items). A row whose account is known never takes another
+//   account's name (two accounts may use one item code for different items);
 // - a cashier: never the iPOS login (shifts.cashier_name holds login e-mails) and no POS-user-to-person mapping exists,
-//   so a neutral "Thu ngân 1, 2…", numbered per store by the cashier's first shift, which keeps a number stable.
+//   so a neutral "Thu ngân 1, 2…", numbered per tenant by the login's first shift over the shifts the member reads:
+//   one login keeps one number at every store, two logins never share one, and a number stays the same from one visit
+//   to the next. The logins are read in a response body only, never sent as a filter, so no request URL holds one.
+// A read that fails fails the book (NamesUnavailableError): the callers fail too and are retried, and never fall back
+// to the names printed on old bills, the iPOS names or the logins.
 // Everything here reads through the caller's own RLS and writes nothing.
 
 /** "Thu ngân 3": a cashier's neutral label. */
@@ -29,12 +34,22 @@ export interface CatalogueName {
 	readonly baseName: string | null;
 }
 
+/** Where an item was sold: its POS account, or its store (whose account the book knows). */
+export interface ItemWhere {
+	readonly posAccountId?: string | null | undefined;
+	readonly storeId?: string | null | undefined;
+}
+
 export interface NameBook {
 	/** the store's shown name, null for a store the caller does not see */
 	storeName(storeId: string): string | null;
-	/** the current catalogue name of an item key sold at the book's stores, null when no catalogue knows it */
-	item(key: string, posAccountId?: string | null): CatalogueName | null;
-	/** the cashier's number at the store (1, 2…), null for a shift or bill without a cashier */
+	/**
+	 * The current catalogue name of an item key, null when no catalogue knows it. With an account (or a store, by its
+	 * account) only that account's native menu and iPOS items are searched, then the native menu's own ids; without one,
+	 * each account of the book's stores in turn.
+	 */
+	item(key: string, where?: ItemWhere): CatalogueName | null;
+	/** the cashier's number in the store's tenant (1, 2…), null for a shift or bill without a cashier */
 	cashier(storeId: string, login: string | null | undefined): number | null;
 }
 
@@ -45,10 +60,31 @@ export interface NameNeeds {
 }
 
 export interface ReportNames {
+	/** the names of the stores and what they sold; rejects with NamesUnavailableError when a read fails */
 	book(storeIds: readonly string[], needs: NameNeeds): Promise<NameBook>;
 	/** forgets what was read, after a store, the brand or an item was renamed */
 	forget(): void;
 }
+
+/** A read of the names failed: the caller shows its load error and retries, never the old names. */
+export class NamesUnavailableError extends Error {
+	constructor(cause?: unknown) {
+		super("the names could not be read", { cause });
+		this.name = "NamesUnavailableError";
+	}
+}
+
+/**
+ * The function that lists a tenant's cashier logins in the order of their first shift (migration
+ * report_cashier_logins), called by POST so the tenant travels in the body and the logins only in the answer.
+ */
+export const CASHIER_LOGINS_FUNCTION = "report_cashier_logins";
+
+/** PostgREST's "no such function" (the migration is not applied yet) and Postgres's undefined_function. */
+const MISSING_FUNCTION_CODES: ReadonlySet<string> = new Set([
+	"PGRST202",
+	"42883",
+]);
 
 const storeRow = z.object({
 	id: z.string(),
@@ -85,14 +121,20 @@ const menuOptionRow = z.object({
 	source_item_external_id: z.string().nullable(),
 });
 
-const menuImportRow = z.object({ brand_id: z.string(), store_id: z.string() });
-
-const importStoreRow = z.object({
-	id: z.string(),
+// menu_imports is read tenant-wide by owners, managers and viewers (menu_imports_select), whatever their store scope,
+// so a member limited to other stores of the account still learns the account of the brand's import
+const menuImportRow = z.object({
+	brand_id: z.string(),
 	pos_account_id: z.string(),
 });
 
-const firstCashierRow = z.object({ cashier_name: z.string() });
+const cashierLoginRow = z.object({ cashier_name: z.string() });
+
+const shiftLoginRow = z.object({
+	id: z.string(),
+	cashier_name: z.string(),
+	opened_at: z.string(),
+});
 
 type StoreFacts = z.output<typeof storeRow>;
 
@@ -103,9 +145,7 @@ interface NativeMenu {
 	readonly bySource: ReadonlyMap<string, ReadonlyMap<string, CatalogueName>>;
 }
 
-const CACHE_MILLIS = 5 * 60_000;
-/** at most this many cashiers numbered from the database per store; later ones are numbered as they appear */
-const MAX_CASHIERS_PER_STORE = 60;
+export const NAMES_CACHE_MILLIS = 5 * 60_000;
 
 interface Cached<T> {
 	readonly at: number;
@@ -119,7 +159,9 @@ function cachedRead<T>(
 	now: () => number,
 ): Promise<T> {
 	const kept = cache.get(key);
-	if (kept !== undefined && now() - kept.at < CACHE_MILLIS) return kept.value;
+	if (kept !== undefined && now() - kept.at < NAMES_CACHE_MILLIS) {
+		return kept.value;
+	}
 	const value = read();
 	cache.set(key, { at: now(), value });
 	value.catch(() => {
@@ -132,12 +174,13 @@ function sizedName(item: string, label: string | null): string {
 	return label === null || label.trim() === "" ? item : `${item} ${label}`;
 }
 
-function loginKey(login: string): string {
+/** One login however it is written: NFC, trimmed, lower case. */
+export function loginKey(login: string): string {
 	return login.normalize("NFC").trim().toLowerCase();
 }
 
-/** The cashiers of a store in the order of their first shift (the database's order), then any seen since. */
-class CashierOrder {
+/** A tenant's cashiers in the order of their first shift (the database's order), then any seen since. */
+export class CashierOrder {
 	private readonly numbers = new Map<string, number>();
 
 	constructor(logins: readonly string[]) {
@@ -166,21 +209,24 @@ export function createReportNames(
 	>();
 	const menuCache = new Map<string, Cached<NativeMenu>>();
 	const cashierCache = new Map<string, Cached<CashierOrder>>();
+	// set once the server answers that report_cashier_logins does not exist: the shifts are read directly from then on
+	let loginsFunctionMissing = false;
 
 	const readStores = async (
 		storeIds: readonly string[],
 	): Promise<(StoreFacts | null)[]> => {
-		const missing = storeIds.filter((id) => {
+		const missing = [...new Set(storeIds)].filter((id) => {
 			const kept = storeCache.get(id);
-			return kept === undefined || now() - kept.at >= CACHE_MILLIS;
+			return kept === undefined || now() - kept.at >= NAMES_CACHE_MILLIS;
 		});
 		if (missing.length > 0) {
-			const read = fetchOnce(
-				storeRow,
+			const read = fetchAllPages(storeRow, (from, to) =>
 				client
 					.from("stores")
 					.select("id,tenant_id,pos_account_id,name,display_name")
-					.in("id", missing),
+					.in("id", missing)
+					.order("id")
+					.range(from, to),
 			);
 			for (const id of missing) {
 				const value = read.then(
@@ -253,33 +299,15 @@ export function createReportNames(
 					fetchAllPages(menuImportRow, (from, to) =>
 						client
 							.from("menu_imports")
-							.select("brand_id,store_id")
+							.select("brand_id,pos_account_id")
 							.eq("tenant_id", tenantId)
 							.order("brand_id")
 							.range(from, to),
 					),
 				]);
-				const importStores =
-					imports.length === 0
-						? []
-						: await fetchOnce(
-								importStoreRow,
-								client
-									.from("stores")
-									.select("id,pos_account_id")
-									.in(
-										"id",
-										imports.map((row) => row.store_id),
-									),
-							);
-				const accountOfStore = new Map(
-					importStores.map((row) => [row.id, row.pos_account_id]),
+				const accountOfBrand = new Map(
+					imports.map((row) => [row.brand_id, row.pos_account_id]),
 				);
-				const accountOfBrand = new Map<string, string>();
-				for (const row of imports) {
-					const account = accountOfStore.get(row.store_id);
-					if (account !== undefined) accountOfBrand.set(row.brand_id, account);
-				}
 				const itemName = new Map(items.map((row) => [row.id, row.name]));
 				const byId = new Map<string, CatalogueName>();
 				const bySource = new Map<string, Map<string, CatalogueName>>();
@@ -314,97 +342,145 @@ export function createReportNames(
 			now,
 		);
 
-	const readCashiers = (storeId: string) =>
+	/** the logins from the shifts themselves, oldest first, paged by (opened_at, id): no login in any filter */
+	const scanLogins = async (tenantId: string): Promise<string[]> => {
+		const rows = await fetchAllByKey(
+			shiftLoginRow,
+			(row) => row.id,
+			(after, pageSize) => {
+				const query = client
+					.from("shifts")
+					.select("id,cashier_name,opened_at")
+					.eq("tenant_id", tenantId)
+					.not("cashier_name", "is", null);
+				return (
+					after === null
+						? query
+						: query.or(
+								afterCompositeKey(
+									{ column: "opened_at", value: after.opened_at },
+									{ column: "id", value: after.id },
+								),
+							)
+				)
+					.order("opened_at")
+					.order("id")
+					.limit(pageSize);
+			},
+		);
+		return rows.map((row) => row.cashier_name);
+	};
+
+	const readLogins = async (tenantId: string): Promise<string[]> => {
+		if (!loginsFunctionMissing) {
+			const answer = await client.rpc(CASHIER_LOGINS_FUNCTION, {
+				p_tenant_id: tenantId,
+			});
+			if (answer.error === null) {
+				return z
+					.array(cashierLoginRow)
+					.parse(answer.data ?? [])
+					.map((row) => row.cashier_name);
+			}
+			if (!MISSING_FUNCTION_CODES.has(answer.error.code ?? "")) {
+				throw new Error(answer.error.message);
+			}
+			loginsFunctionMissing = true;
+		}
+		return scanLogins(tenantId);
+	};
+
+	const readCashiers = (tenantId: string) =>
 		cachedRead(
 			cashierCache,
-			storeId,
-			async () => {
-				const logins: string[] = [];
-				for (let found = 0; found < MAX_CASHIERS_PER_STORE; found += 1) {
-					// the first shift of a login not numbered yet (nor empty); a store has few cashiers, so few calls
-					const seen = `(${["", ...logins].map(quotedFilterValue).join(",")})`;
-					const [first] = await fetchOnce(
-						firstCashierRow,
-						client
-							.from("shifts")
-							.select("cashier_name")
-							.eq("store_id", storeId)
-							.not("cashier_name", "is", null)
-							.not("cashier_name", "in", seen)
-							.order("opened_at")
-							.order("id")
-							.limit(1),
-					);
-					if (first === undefined) break;
-					logins.push(first.cashier_name);
-				}
-				return new CashierOrder(logins);
-			},
+			tenantId,
+			async () => new CashierOrder(await readLogins(tenantId)),
 			now,
 		);
 
+	const readBook = async (
+		storeIds: readonly string[],
+		needs: NameNeeds,
+	): Promise<NameBook> => {
+		const stores = (await readStores(storeIds)).filter(
+			(store): store is StoreFacts => store !== null,
+		);
+		const accounts = [...new Set(stores.map((store) => store.pos_account_id))];
+		const tenants = [...new Set(stores.map((store) => store.tenant_id))];
+		const [itemMaps, menus, cashiers] = await Promise.all([
+			needs.items === true
+				? Promise.all(
+						accounts.map(
+							async (account) => [account, await readItems(account)] as const,
+						),
+					)
+				: Promise.resolve([]),
+			needs.items === true
+				? Promise.all(tenants.map(readMenu))
+				: Promise.resolve([]),
+			needs.cashiers === true
+				? Promise.all(
+						tenants.map(
+							async (tenant) => [tenant, await readCashiers(tenant)] as const,
+						),
+					)
+				: Promise.resolve([]),
+		]);
+		const shown = new Map(
+			stores.map((store) => [store.id, shownStoreName(store)]),
+		);
+		const accountOfStore = new Map(
+			stores.map((store) => [store.id, store.pos_account_id]),
+		);
+		const tenantOfStore = new Map(
+			stores.map((store) => [store.id, store.tenant_id]),
+		);
+		const iposOf = new Map(itemMaps);
+		const cashierOf = new Map(cashiers);
+		const accountsFor = (where: ItemWhere): readonly string[] => {
+			if (typeof where.posAccountId === "string") return [where.posAccountId];
+			if (typeof where.storeId === "string") {
+				const account = accountOfStore.get(where.storeId);
+				return account === undefined ? [] : [account];
+			}
+			return accounts;
+		};
+		return {
+			storeName: (storeId) => shown.get(storeId) ?? null,
+			item(key, where = {}) {
+				const order = accountsFor(where);
+				for (const account of order) {
+					for (const menu of menus) {
+						const found = menu.bySource.get(account)?.get(key);
+						if (found !== undefined) return found;
+					}
+				}
+				for (const account of order) {
+					const found = iposOf.get(account)?.get(key);
+					if (found !== undefined) return found;
+				}
+				for (const menu of menus) {
+					const found = menu.byId.get(key);
+					if (found !== undefined) return found;
+				}
+				return null;
+			},
+			cashier(storeId, login) {
+				if (login === null || login === undefined) return null;
+				const tenant = tenantOfStore.get(storeId);
+				if (tenant === undefined) return null;
+				return cashierOf.get(tenant)?.numberOf(login) ?? null;
+			},
+		};
+	};
+
 	return {
 		async book(storeIds, needs) {
-			const stores = (await readStores(storeIds)).filter(
-				(store): store is StoreFacts => store !== null,
-			);
-			const accounts = [
-				...new Set(stores.map((store) => store.pos_account_id)),
-			];
-			const tenants = [...new Set(stores.map((store) => store.tenant_id))];
-			const [itemMaps, menus, cashiers] = await Promise.all([
-				needs.items === true
-					? Promise.all(
-							accounts.map(
-								async (account) => [account, await readItems(account)] as const,
-							),
-						)
-					: Promise.resolve([]),
-				needs.items === true
-					? Promise.all(tenants.map(readMenu))
-					: Promise.resolve([]),
-				needs.cashiers === true
-					? Promise.all(
-							stores.map(
-								async (store) =>
-									[store.id, await readCashiers(store.id)] as const,
-							),
-						)
-					: Promise.resolve([]),
-			]);
-			const shown = new Map(
-				stores.map((store) => [store.id, shownStoreName(store)]),
-			);
-			const iposOf = new Map(itemMaps);
-			const cashierOf = new Map(cashiers);
-			return {
-				storeName: (storeId) => shown.get(storeId) ?? null,
-				item(key, posAccountId) {
-					const order =
-						posAccountId === undefined || posAccountId === null
-							? accounts
-							: [posAccountId, ...accounts];
-					for (const account of order) {
-						for (const menu of menus) {
-							const found = menu.bySource.get(account)?.get(key);
-							if (found !== undefined) return found;
-						}
-					}
-					for (const account of order) {
-						const found = iposOf.get(account)?.get(key);
-						if (found !== undefined) return found;
-					}
-					for (const menu of menus) {
-						const found = menu.byId.get(key);
-						if (found !== undefined) return found;
-					}
-					return null;
-				},
-				cashier(storeId, login) {
-					if (login === null || login === undefined) return null;
-					return cashierOf.get(storeId)?.numberOf(login) ?? null;
-				},
-			};
+			try {
+				return await readBook(storeIds, needs);
+			} catch (error) {
+				throw new NamesUnavailableError(error);
+			}
 		},
 		forget() {
 			storeCache.clear();
@@ -417,32 +493,13 @@ export function createReportNames(
 
 const namesOfClient = new WeakMap<SupabaseClient, ReportNames>();
 
-/** One set of names per Supabase client, shared by the report rows, Hôm nay and the data exports. */
+/** One set of names per Supabase client, shared by the report rows, Hôm nay, the rewards and the data exports. */
 export function reportNamesFor(client: SupabaseClient): ReportNames {
 	const kept = namesOfClient.get(client);
 	if (kept !== undefined) return kept;
 	const created = createReportNames(client);
 	namesOfClient.set(client, created);
 	return created;
-}
-
-const noBook: NameBook = {
-	storeName: () => null,
-	item: () => null,
-	cashier: () => null,
-};
-
-/** The book, or one that knows nothing when it cannot be read (the rows then keep their names, cashiers hidden). */
-export async function bookOrNothing(
-	names: ReportNames,
-	storeIds: readonly string[],
-	needs: NameNeeds,
-): Promise<NameBook> {
-	try {
-		return await names.book(storeIds, needs);
-	} catch {
-		return noBook;
-	}
 }
 
 /** A cashier as the app shows them: "Thu ngân 2", never the login; null for none or when no number is known. */

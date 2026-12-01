@@ -14,6 +14,7 @@ import {
 	type PaymentKindOverride,
 } from "@fnb/demo-analytics";
 import { isDefaultReportSettings } from "@fnb/reports";
+import { demoDisplayName, setDemoDisplayName } from "../demo/demo-store-names";
 import type { Language } from "../i18n";
 import {
 	demoMenuImportPreview,
@@ -127,17 +128,8 @@ function tenantProfileOf(store: DemoSettingsStore): TenantProfile {
 	};
 }
 
-// The demo stores' display names (ADR-081), kept for the session only: the sample data keeps its synthetic names.
-const demoDisplayNames = new WeakMap<DemoSettingsStore, Map<string, string>>();
-
-function demoDisplayNamesOf(store: DemoSettingsStore): Map<string, string> {
-	const kept = demoDisplayNames.get(store);
-	if (kept !== undefined) return kept;
-	const created = new Map<string, string>();
-	demoDisplayNames.set(store, created);
-	return created;
-}
-
+// The demo stores' display names (ADR-081), kept for the session only in demo-store-names, which the demo row source
+// reads too: the sample data keeps its synthetic names as the POS names.
 function saveDemoStoreName(
 	store: DemoSettingsStore,
 	storeId: string,
@@ -151,11 +143,8 @@ function saveDemoStoreName(
 	if (reading.issue !== null) {
 		throw new SettingsWriteError("invalid", STORE_NAME_REFUSED);
 	}
-	const names = demoDisplayNamesOf(store);
-	const before = names.get(storeId) ?? null;
 	const after = reading.value === "" ? null : reading.value;
-	if (after === null) names.delete(storeId);
-	else names.set(storeId, after);
+	const before = setDemoDisplayName(store, storeId, after);
 	return {
 		state: before === after ? "unchanged" : "saved",
 		storeId,
@@ -173,7 +162,7 @@ function storeProfileOf(
 		(candidate) => candidate.id === profile.storeId,
 	);
 	if (definition === undefined) return null;
-	const displayName = demoDisplayNamesOf(store).get(profile.storeId) ?? null;
+	const displayName = demoDisplayName(store, profile.storeId);
 	return {
 		storeId: profile.storeId,
 		posAccountId: store.accountOf(profile.storeId),
