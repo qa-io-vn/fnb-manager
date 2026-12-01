@@ -5,8 +5,12 @@
 -- counter) x in_app and x archived; state transitions of an item (on sale -> archived, replayed); boundaries of the
 -- log's page (0/1/200/201, cursor 0); error guessing (a later rename, an order from before the English names, a
 -- favourite of an archived item, a removed size and topping in a basket).
+-- Section 8 (the security review of 2026-12-01, migration offer_archived_items): an offer and an archived item, as a
+-- decision table of where the item is named (gift, discount exclusion; alone or beside an item still on the menu) x who
+-- writes (Quản lý → Ưu đãi, any writer through the coupon guard; named before or after the archive), and the state
+-- transition of a voucher (usable -> unavailable when its every gift is archived; a hidden item is temporary).
 begin;
-select plan(79);
+select plan(98);
 
 -- The shared fixture of the menu editor suites (338 to 341): two tenants; brand A over stores A1 and A2 (A1 native,
 -- open all day, taking table and takeaway orders paid at the counter), brand B over B1; an owner and a manager of every
@@ -240,6 +244,43 @@ where id = pg_temp.id('cat_drink');
 update public.menu_option_groups set name_en = 'Add-ons' where id = pg_temp.id('g_top');
 update public.menu_options set name_en = 'Pearls' where id = pg_temp.id('top_tc');
 
+-- Native offers of brand A naming its items (their own rules are pgTAP 310 to 316), each running one with a voucher of
+-- customer 1 issued an hour before noon: a gift of the coffee alone, a gift of the coffee or the bread, 10 % off all but
+-- the coffee; and a draft gift of the coffee. Section 8 reads them after the coffee is archived in section 5.
+create temp table offers (key text primary key, id uuid not null default gen_random_uuid(), voucher uuid);
+grant select on offers to authenticated, anon;
+insert into offers (key) values ('gift_cf'), ('gift_cf_bm'), ('pct_no_cf'), ('draft_cf');
+insert into public.coupons (id, tenant_id, brand_id, reward_key, name, reward_kind, reward_percent, reward_menu_item_ids, excluded_menu_item_ids,
+  min_bill_amount, valid_days, status)
+select o.id, fx.tenant_a, fx.brand_a, 'm341-' || replace(o.key, '_', '-'), c.name, c.kind::public.coupon_reward_kind, c.pct, c.items, c.excluded,
+  0, 30, c.status::public.coupon_status
+from fx cross join lateral (values
+  ('gift_cf', 'Tặng cà phê', 'free_item', null::numeric, array[pg_temp.id('item_cf')], '{}'::uuid[], 'active'),
+  ('gift_cf_bm', 'Tặng cà phê hoặc bánh mì', 'free_item', null, array[pg_temp.id('item_cf'), pg_temp.id('item_bm')], '{}', 'active'),
+  ('pct_no_cf', 'Giảm 10% trừ cà phê', 'percent_off', 10, null, array[pg_temp.id('item_cf')], 'active'),
+  ('draft_cf', 'Nháp tặng cà phê', 'free_item', null, array[pg_temp.id('item_cf')], '{}', 'draft')
+) as c (key, name, kind, pct, items, excluded, status)
+join offers o on o.key = c.key;
+update offers o
+set voucher = (app.offer_voucher_issue(c, l, 'campaign', null, fx.noon - interval '1 hour')).id
+from public.coupons c, app.customer_logins l, fx
+where c.id = o.id and l.user_id = fx.cust1_u and o.key <> 'draft_cf';
+create function pg_temp.offer(p_key text) returns uuid language sql stable as $$ select id from offers where key = p_key $$;
+-- a voucher of customer 1 as C13 reads it (customer_offers at noon)
+create function pg_temp.voucher_of(p_key text) returns jsonb language sql as $$
+  select v from jsonb_array_elements(pg_temp.call((select cust1_u from fx), format('select app.customer_offers(null, %L)', (select noon from fx))) -> 'vouchers') v
+  where v ->> 'coupon_id' = pg_temp.offer(p_key)::text;
+$$;
+-- a statement run by the database owner: ok, or its SQLSTATE
+create function pg_temp.run(p_sql text) returns text language plpgsql as $$
+begin
+  execute p_sql;
+  return 'ok';
+exception when others then
+  return sqlstate;
+end;
+$$;
+
 -- 1. The editor's read: who may, and what it answers ----------------------------------------------------------------
 select is(pg_temp.manager_menu((select owner_u from fx), (select store_a1 from fx)) ->> 'can_edit', 'true', 'an owner reads the menu and may edit it');
 select is(pg_temp.manager_menu((select manager_u from fx), (select store_a2 from fx)) ->> 'can_edit', 'true', 'a manager with every store reads it from either store');
@@ -320,6 +361,7 @@ create temp table p1 as select pg_temp.place((select cust2_u from fx), jsonb_bui
 select is((select r ->> 'refusal' || '|' || (r -> 'removed_items' ->> 0) from p1), 'item_unavailable|' || pg_temp.id('item_ts'), 'a customer cannot order it');
 select is(pg_temp.keyed(jsonb_build_array(pg_temp.line('ts_m'))) ->> 'state', 'placed', 'a counter order of it is placed');
 update public.menu_items set in_app = true where id = pg_temp.id('item_ts');
+select is(pg_temp.voucher_of('gift_cf') ->> 'state', 'usable', 'before "Xóa món", the voucher of a gift of the coffee is usable');
 
 -- 5. "Xóa món": who may, then its effects everywhere -------------------------------------------------------------------
 select is(pg_temp.archive((select manager_a1_u from fx), pg_temp.id('item_cf'), 1) ->> 'error', '42501', 'a store-limited manager cannot archive');
@@ -392,6 +434,61 @@ select is(jsonb_array_length(pg_temp.price_log((select owner_u from fx), (select
   (select count(*)::int - 1 from public.menu_price_changes where brand_id = (select brand_a from fx)), 'the next page starts after it');
 select is((select string_agg(distinct e ->> 'kind', ',') from jsonb_array_elements(pg_temp.price_log((select owner_u from fx), null, 200) -> 'entries') e), 'new_item,new_option',
   'the fixture''s first prices read as new items (derived for sizes set outside an editor save) and new toppings');
+
+-- 8. An offer and an archived item (the coffee, archived in section 5): never picked or named again; a voucher whose
+--    every gift was archived is unavailable, one with a gift left stays usable for it -----------------------------------
+create temp table mo as select pg_temp.call((select owner_u from fx), format('select app.manager_offers(%L, %L)', (select store_a1 from fx), (select noon from fx))) as r;
+select is((select string_agg(i ->> 'name', ',' order by n) from mo, jsonb_array_elements(r -> 'menu') with ordinality as x (i, n)), 'Trà sữa,Bánh mì',
+  'Quản lý → Ưu đãi no longer offers the archived coffee to pick');
+select is((select string_agg(i ->> 'name', ',') from mo, jsonb_array_elements(r -> 'offers') o, jsonb_array_elements(o -> 'items') i where o ->> 'id' = pg_temp.offer('gift_cf')::text),
+  'Cà phê', 'the manager still reads what an older offer names, the archived item included');
+create function pg_temp.create_offer(p_offer jsonb) returns jsonb language sql as $$
+  select pg_temp.call((select owner_u from fx), format('select app.manager_create_offer(%L, %L::jsonb, %L)', (select store_a1 from fx),
+    jsonb_build_object('request_id', gen_random_uuid(), 'name', 'Ưu đãi 341') || p_offer, (select noon from fx)));
+$$;
+select is((select r ->> 'state' || '|' || (r ->> 'refusal') || '|' || (r ->> 'field')
+  from (select pg_temp.create_offer(jsonb_build_object('kind', 'free_item', 'items', jsonb_build_array(pg_temp.id('item_cf')))) as r) x),
+  'refused|not_in_menu|items', 'a new gift of the archived coffee is refused as not on the menu');
+select is((select r ->> 'refusal' || '|' || (r ->> 'field')
+  from (select pg_temp.create_offer(jsonb_build_object('kind', 'free_item', 'items', jsonb_build_array(pg_temp.id('item_bm'), pg_temp.id('item_cf')))) as r) x),
+  'not_in_menu|items', 'even beside an item still on the menu');
+select is((select r ->> 'refusal' || '|' || (r ->> 'field')
+  from (select pg_temp.create_offer(jsonb_build_object('kind', 'percent_off', 'percent', 10, 'excluded', jsonb_build_array(pg_temp.id('item_cf')))) as r) x),
+  'not_in_menu|excluded', 'nor can a new discount exclude it');
+create temp table bread_offer as select pg_temp.create_offer(jsonb_build_object('kind', 'free_item', 'items', jsonb_build_array(pg_temp.id('item_bm')))) as r;
+select is((select r ->> 'state' from bread_offer), 'created', 'a gift of the bread, still on the menu, is drafted');
+select is(pg_temp.run(format($q$insert into public.coupons (tenant_id, brand_id, reward_key, name, reward_kind, reward_menu_item_ids, valid_days, status)
+  values (%L, %L, 'm341-new-cf', 'Tặng cà phê mới', 'free_item', array[%L]::uuid[], 30, 'draft')$q$, (select tenant_a from fx), (select brand_a from fx), pg_temp.id('item_cf'))),
+  '22023', 'no writer names the archived item in a new offer (the coupon guard)');
+select is(pg_temp.run(format($q$insert into public.coupons (tenant_id, brand_id, reward_key, name, reward_kind, reward_percent, excluded_menu_item_ids, valid_days, status)
+  values (%L, %L, 'm341-new-ex', 'Giảm 10%% mới', 'percent_off', 10, array[%L]::uuid[], 30, 'draft')$q$, (select tenant_a from fx), (select brand_a from fx), pg_temp.id('item_cf'))),
+  '22023', 'nor excludes it in a new one');
+select is(pg_temp.run(format('update public.coupons set reward_menu_item_ids = reward_menu_item_ids || %L::uuid where id = %L', pg_temp.id('item_cf'),
+  (select r -> 'offer' ->> 'id' from bread_offer))), '22023', 'nor adds it to an offer that did not name it');
+select is(pg_temp.run(format('update public.coupons set reward_menu_item_ids = reward_menu_item_ids where id = %L', pg_temp.offer('gift_cf_bm'))), 'ok',
+  'an offer that named it before the archive is not rewritten: writing its list again passes');
+select is(pg_temp.run(format('update public.coupons set status = %L where id = %L', 'approved', pg_temp.offer('draft_cf'))), 'ok',
+  'and an older draft naming it can still be approved');
+select is((select v ->> 'state' || '|' || (v -> 'items')::text from (select pg_temp.voucher_of('gift_cf') as v) x), 'unavailable|["Cà phê"]',
+  'the voucher of a gift whose only item was archived is unavailable, and still says what it gave');
+select is((select v ->> 'state' || '|' || (v -> 'items')::text from (select pg_temp.voucher_of('gift_cf_bm') as v) x), 'usable|["Bánh mì"]',
+  'a voucher with another gift left stays usable and names only the item still on the menu');
+select is((select v ->> 'state' || '|' || (v -> 'excluded')::text from (select pg_temp.voucher_of('pct_no_cf') as v) x), 'usable|[]',
+  'a discount no longer names the archived item it excluded');
+create function pg_temp.check_voucher(p_key text, p_lines jsonb) returns jsonb language sql as $$
+  select pg_temp.call((select cust1_u from fx), format('select app.customer_check_cart(%L::jsonb, %L)',
+    jsonb_build_object('store', 'ma-1', 'type', 'table', 'lines', p_lines, 'voucher', (select voucher from offers where key = p_key)), (select noon from fx)));
+$$;
+select is(pg_temp.check_voucher('gift_cf', jsonb_build_array(pg_temp.line('bm'))) ->> 'voucher', 'voucher_unavailable',
+  'the basket''s check answers that voucher unavailable, not "not for these items"');
+select is((select pg_temp.call((select cust1_u from fx), format('select app.customer_place_order(%L::jsonb, %L)', jsonb_build_object('request_id', gen_random_uuid(),
+    'store', 'ma-1', 'type', 'table', 'table_token', (select token from tok), 'payment', 'counter', 'lines', jsonb_build_array(pg_temp.line('bm')), 'expected_total', 30000,
+    'voucher', (select voucher from offers where key = 'gift_cf')), (select noon from fx))) ->> 'refusal'), 'voucher_unavailable', 'and placement refuses it');
+select is((select r ->> 'voucher' || '|' || (r ->> 'discount_amount') from (select pg_temp.check_voucher('gift_cf_bm', jsonb_build_array(pg_temp.line('bm'))) as r) x),
+  'applied|30000', 'the gift left still applies');
+update public.menu_items set in_app = false where id = pg_temp.id('item_bm');
+select is(pg_temp.voucher_of('gift_cf_bm') ->> 'state', 'usable', 'hiding the bread from the app is temporary, like sold out: the voucher stays usable');
+update public.menu_items set in_app = true where id = pg_temp.id('item_bm');
 
 select * from finish();
 rollback;

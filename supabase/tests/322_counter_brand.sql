@@ -10,7 +10,7 @@
 -- the answer holds (the display name and nothing else of the brand); and the definition (security definer, an empty
 -- search_path, stable, grants).
 begin;
-select plan(42);
+select plan(43);
 
 create temp table fx as
 select
@@ -183,6 +183,8 @@ select is(
   'an 80-character name (the longest the table allows) is answered whole');
 update public.brands set display_name = 'B' where id = (select brand_a from fx);
 select is(pg_temp.name_at((select staff_u from fx), (select store_a1 from fx)), 'ok:B', 'a one-character name is answered');
+select throws_ok(format($q$update public.brands set display_name = %L where id = %L$q$, 'Brand' || U&'\200B' || 'A', (select brand_a from fx)), '23514', null,
+  'the table refuses a brand name holding a zero-width space, whoever writes it (brands_display_name_plain)');
 
 -- 6. The definition ----------------------------------------------------------------------------------------------------
 

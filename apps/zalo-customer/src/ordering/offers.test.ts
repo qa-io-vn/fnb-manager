@@ -250,6 +250,37 @@ describe("C13's cards", () => {
 		expect(later?.meta).toBe("Dùng được từ 10/12/2026");
 	});
 
+	it("word an unavailable voucher whose first day has passed as paused, not as starting on a past day", () => {
+		// the server answers unavailable for an offer switched off after its first day, and for one whose every gift
+		// was archived by "Xóa món" (migration offer_archived_items); now is 2026-11-30 (08:00 in Vietnam)
+		const [started, today, tomorrow] = offerCards(
+			offers([
+				voucher({
+					id: "66666666-0000-4000-8000-000000000031",
+					state: "unavailable",
+					startsOn: "2026-11-20",
+				}),
+				voucher({
+					id: "66666666-0000-4000-8000-000000000032",
+					state: "unavailable",
+					startsOn: "2026-11-30",
+				}),
+				voucher({
+					id: "66666666-0000-4000-8000-000000000033",
+					state: "unavailable",
+					startsOn: "2026-12-01",
+				}),
+			]),
+			t,
+		);
+		expect(started).toMatchObject({
+			meta: "Quán đang tạm ngưng ưu đãi này",
+			pill: "paused",
+		});
+		expect(today?.meta).toBe("Quán đang tạm ngưng ưu đãi này");
+		expect(tomorrow?.meta).toBe("Dùng được từ 01/12/2026");
+	});
+
 	it("leave out the stamp card's gifts when the card is off", () => {
 		const cards = offerCards(
 			{

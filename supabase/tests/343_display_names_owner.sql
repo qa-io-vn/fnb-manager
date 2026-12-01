@@ -13,7 +13,7 @@
 -- on the log (update, delete, truncate, writes through the API, a deleted login, a deleted store or tenant) and on who
 -- reads it.
 begin;
-select plan(154);
+select plan(158);
 
 create temp table fx as
 select
@@ -225,6 +225,10 @@ insert into cases (name, expected, label) values
   ('Quán ' || U&'\200F' || 'A2', 'error:22023', 'a right-to-left mark is refused'),
   ('Quán ' || U&'\2066' || 'A2' || U&'\2069', 'error:22023', 'a left-to-right isolate is refused'),
   ('Quán ' || U&'\061C' || 'A2', 'error:22023', 'an Arabic letter mark, the bidirectional mark that was missing from the rule, is refused'),
+  ('Quán' || U&'\200B' || 'A2', 'error:22023', 'a zero-width space is refused (two names would look the same)'),
+  ('Quán' || U&'\2060' || 'A2', 'error:22023', 'a word joiner is refused'),
+  (U&'\FEFF' || 'Quán A2', 'error:22023', 'a zero-width no-break space (a byte order mark) is refused, also where a trim does not see it'),
+  ('Quán A2 ' || U&'\+01F468\200D\+01F373', 'ok:saved:Quán A2 ' || U&'\+01F468\200D\+01F373', 'an emoji joined by a zero-width joiner is kept'),
   ('<b>Quán A2</b>', 'error:22023', 'markup is refused (the Zalo templates use <store_name>)'),
   ('Quán > A2', 'error:22023', 'a lone > is refused'),
   ('Trà & ''Cà phê'' "A2"', 'ok:saved:Trà & ''Cà phê'' "A2"', 'quotes and an ampersand are kept as typed, as data'),

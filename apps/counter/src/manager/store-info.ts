@@ -91,10 +91,11 @@ export interface BrandNameAnswer {
 	readonly brand: BrandName;
 }
 
-// what app.display_name_valid refuses besides the length: control, bidirectional and line-separator characters, < and >
+// what app.display_name_valid refuses besides the length: control, bidirectional (U+061C included) and line-separator
+// characters, the invisible U+200B, U+2060 to U+2064 and U+FEFF, < and >
 const NAME_REFUSED =
 	// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what the check looks for
-	/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029<>]/;
+	/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u2028\u2029\ufeff<>]/;
 
 export type DisplayNameCheck =
 	| { readonly ok: true; readonly value: string | null }

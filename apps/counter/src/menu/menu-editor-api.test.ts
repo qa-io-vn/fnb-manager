@@ -158,6 +158,22 @@ describe("the texts a form checks", () => {
 		expect(textProblem("<b>Trà</b> ♡ — ✦", 60, true)).toBeNull();
 	});
 
+	it("refuse what app.menu_text_valid refuses by code point: the Arabic letter mark, the separators and invisible characters", () => {
+		for (const broken of [
+			"Trà\u{61c}đào",
+			"Trà\u{2028}đào",
+			"Trà\u{2029}đào",
+			"Trà\u{200b}đào",
+			"Trà\u{2060}đào",
+			"Trà\u{2064}đào",
+			"\u{feff}Trà đào",
+		])
+			expect(textProblem(broken, 60, true)).toBe("one_line");
+		// the joiners stay: an emoji sequence and a script need them
+		expect(textProblem("Trà\u{200c}đào", 60, true)).toBeNull();
+		expect(textProblem("Bếp \u{1f468}\u{200d}\u{1f373}", 60, true)).toBeNull();
+	});
+
 	it("refuse a description with a link or a phone number, keep one with prices", () => {
 		expect(descriptionProblem("xem www.example.com")).toBe("link");
 		expect(descriptionProblem("shop.vn/menu")).toBe("link");

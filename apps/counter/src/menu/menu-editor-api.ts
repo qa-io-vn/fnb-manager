@@ -608,14 +608,28 @@ export interface FieldProblem {
 	readonly rule: FieldRule;
 }
 
-/** A control character (C0, DEL, C1: what [[:cntrl:]] matches) or a bidirectional control, by code point. */
+/**
+ * What app.menu_text_valid refuses by code point: a control character (C0, DEL, C1: what [[:cntrl:]] matches), the
+ * line and paragraph separators, a bidirectional control (the Bidi_Control set) and the invisible characters that
+ * could make two texts look the same (U+200B, U+2060 to U+2064, U+FEFF); the joiners U+200C and U+200D stay.
+ */
 function breaksLine(text: string): boolean {
 	for (const char of text) {
 		const code = char.codePointAt(0) ?? 0;
 		if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
-		if (code === 0x200e || code === 0x200f) return true;
+		if (
+			code === 0x061c ||
+			code === 0x200b ||
+			code === 0x200e ||
+			code === 0x200f ||
+			code === 0x2028 ||
+			code === 0x2029 ||
+			code === 0xfeff
+		)
+			return true;
 		if (
 			(code >= 0x202a && code <= 0x202e) ||
+			(code >= 0x2060 && code <= 0x2064) ||
 			(code >= 0x2066 && code <= 0x2069)
 		)
 			return true;

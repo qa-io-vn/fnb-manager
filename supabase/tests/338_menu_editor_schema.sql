@@ -5,7 +5,7 @@
 -- bidirectional characters; markup kept as text), a decision table of role x direct write, regression of the price
 -- log trigger.
 begin;
-select plan(56);
+select plan(57);
 
 -- The shared fixture of the menu editor suites (338 to 341): two tenants; brand A over stores A1 and A2 (A1 native,
 -- open all day, taking table and takeaway orders paid at the counter), brand B over B1; an owner and a manager of every
@@ -222,6 +222,14 @@ select is(
   'a menu text: 1 to the bound, trimmed, one line, no control and no bidirectional control; markup and symbols are text'
 );
 select is(app.menu_text_valid(null, 10), false, 'a missing text is not a valid text');
+select is(
+  (select string_agg(r, ',' order by n) from (
+    select n, app.menu_text_valid(t, 10)::text as r
+    from unnest(array['a' || U&'\061C' || 'b', 'a' || U&'\2028' || 'b', 'a' || U&'\2029' || 'b', 'a' || U&'\200B' || 'b', 'a' || U&'\2060' || 'b',
+      'a' || U&'\2064' || 'b', U&'\FEFF' || 'ab', 'a' || U&'\200C' || 'b', U&'\+01F468\200D\+01F373']) with ordinality as x (t, n)) y),
+  'false,false,false,false,false,false,false,true,true',
+  'whatever the locale (the stacks'' ICU [[:cntrl:]] misses U+2028 and U+2029): no Arabic letter mark, line or paragraph separator, zero-width space, word joiner, invisible operator or zero-width no-break space; the joiners of an emoji or a script stay'
+);
 
 create function pg_temp.try(p_sql text) returns text language plpgsql as $$
 begin

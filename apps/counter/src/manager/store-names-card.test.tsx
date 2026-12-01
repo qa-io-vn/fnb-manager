@@ -551,6 +551,32 @@ describe("checkDisplayName and nameSaveError (the rules apart from the screen)",
 			true,
 			{ ok: false, key: "storeInfo.names.error.characters" },
 		],
+		// what app.display_name_valid refuses by code point besides: the Arabic letter mark and invisible characters
+		[
+			"Quán\u{61c}A",
+			true,
+			{ ok: false, key: "storeInfo.names.error.characters" },
+		],
+		[
+			"Quán\u{200b}A",
+			true,
+			{ ok: false, key: "storeInfo.names.error.characters" },
+		],
+		[
+			"Quán\u{2060}A",
+			false,
+			{ ok: false, key: "storeInfo.names.error.characters" },
+		],
+		[
+			"Quán\u{feff}A",
+			true,
+			{ ok: false, key: "storeInfo.names.error.characters" },
+		],
+		[
+			"Quán \u{1f468}\u{200d}\u{1f373}",
+			true,
+			{ ok: true, value: "Quán \u{1f468}\u{200d}\u{1f373}" },
+		],
 	] as const)("reads %j (clearable %s)", (text, clearable, expected) => {
 		expect(checkDisplayName(text, clearable)).toEqual(expected);
 	});
