@@ -86,9 +86,13 @@ async function main() {
 	const ci = workflows.workflows.find((entry) =>
 		entry.path.endsWith("/ci.yml"),
 	);
+	// a night is a run on main; the pack's runs on a pull request (the release check) test the branch, not main
 	const nights = (
-		await get(`/actions/workflows/${regression.id}/runs?per_page=${days}`, auth)
-	).workflow_runs;
+		await get(
+			`/actions/workflows/${regression.id}/runs?branch=main&per_page=${days}`,
+			auth,
+		)
+	).workflow_runs.filter((run) => run.event !== "pull_request");
 	const out = [];
 	out.push(
 		`Daily test report for ${REPOSITORY} (${new Date().toISOString().slice(0, 16)}Z)`,
