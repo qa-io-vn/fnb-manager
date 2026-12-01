@@ -190,6 +190,10 @@ const GATE_VARIABLES = [
 	"NOTIFY_INTEGRATION",
 	"ZALO_INTEGRATION",
 	"LOYALTY_INTEGRATION",
+	// the regression workflow sets these two as well (DATAPACK_INTEGRATION since 2026-11-24): left in, the jobs unit
+	// step ran the datapack integration suite without a database and failed every night
+	"DATAPACK_INTEGRATION",
+	"PARITY_POSTGRES",
 	"ZALO_LOCAL_DEV",
 	"PARITY_DATABASE",
 	"SUPABASE_URL",
