@@ -117,9 +117,40 @@ export function useMembership() {
 	);
 }
 
+/**
+ * A POS account is named by the stores it serves, with the names the app shows (ADR-081), not by the label the
+ * account was set up with; an account without a visible store (the native till's) keeps its label.
+ */
+export function withAccountNames<
+	T extends { readonly posAccountId: string; readonly posAccountName: string },
+>(
+	entries: readonly T[],
+	stores: readonly { readonly name: string; readonly posAccountId: string }[],
+): T[] {
+	const names = new Map<string, string[]>();
+	for (const store of stores) {
+		names.set(store.posAccountId, [
+			...(names.get(store.posAccountId) ?? []),
+			store.name,
+		]);
+	}
+	return entries.map((entry) => {
+		const served = names.get(entry.posAccountId);
+		return served === undefined || served.length === 0
+			? entry
+			: {
+					...entry,
+					posAccountName: [...served]
+						.sort((left, right) => left.localeCompare(right, "vi"))
+						.join(", "),
+				};
+	});
+}
+
 export function useItemTypes() {
-	return useSettingsRead("itemTypes", (source, tenantId) =>
-		source.itemTypes(tenantId),
+	const { stores } = useReadyTenantScope();
+	return useSettingsRead("itemTypes", async (source, tenantId) =>
+		withAccountNames(await source.itemTypes(tenantId), stores),
 	);
 }
 
@@ -178,8 +209,9 @@ export function useItems() {
 }
 
 export function usePaymentMethods() {
-	return useSettingsRead("paymentMethods", (source, tenantId) =>
-		source.paymentMethods(tenantId),
+	const { stores } = useReadyTenantScope();
+	return useSettingsRead("paymentMethods", async (source, tenantId) =>
+		withAccountNames(await source.paymentMethods(tenantId), stores),
 	);
 }
 

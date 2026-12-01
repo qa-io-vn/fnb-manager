@@ -52,8 +52,11 @@ export const CONSTRAINT_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
 		"settings.store.customer.refused",
 	"store_customer_info.seller_address": "settings.store.customer.refused",
 	"store_customer_info.rate_limited": "settings.store.customer.rateLimited",
-	// the column check of public.brands (1 to 80 characters, no control character)
+	// the column checks of public.brands (1 to 80 characters, no control character; ADR-081's app.display_name_valid)
 	brands_display_name_check: "settings.brands.name.refused",
+	brands_display_name_plain: "settings.brands.name.refused",
+	// owner_set_store_name's 22023 and the column check of stores.display_name (ADR-081)
+	stores_display_name_check: "settings.store.displayName.refused",
 };
 
 export function writeErrorKey(

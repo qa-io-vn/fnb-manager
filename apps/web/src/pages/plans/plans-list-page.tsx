@@ -20,6 +20,7 @@ import {
 import { useMembership } from "../../settings/queries";
 import { PageHeading } from "../../shell/page-heading";
 import { useFormatters } from "../../state/formatters";
+import { useStoreNameRewrite } from "../../state/store-name-rewrite";
 import { useReadyTenantScope } from "../../state/tenant-scope";
 import { PACK_TAB_PATH, PLAN_PASTE_PATH } from "../exports/paths";
 
@@ -180,6 +181,8 @@ function GroupView({
 	const t = useT();
 	const id = useId();
 	const newest = group.plans.find(({ plan }) => plan.archivedAt === null);
+	// a title written before a store was renamed names it by its iPOS name; the list shows the store's name now
+	const rewrite = useStoreNameRewrite();
 	return (
 		<section
 			aria-labelledby={id}
@@ -200,7 +203,7 @@ function GroupView({
 				{group.plans.map(({ plan, version }) => (
 					<PlanCard
 						key={plan.id}
-						plan={plan}
+						plan={{ ...plan, title: rewrite(plan.title) }}
 						version={version}
 						formatters={formatters}
 						followUp={

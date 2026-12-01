@@ -14,6 +14,7 @@ import {
 	type PaymentKindOverride,
 } from "@fnb/demo-analytics";
 import { isDefaultReportSettings } from "@fnb/reports";
+import { demoDisplayName, setDemoDisplayName } from "../demo/demo-store-names";
 import type { Language } from "../i18n";
 import {
 	demoMenuImportPreview,
@@ -30,6 +31,7 @@ import {
 	markDemoSaved,
 	requireUniqueKeys,
 } from "./demo-writes";
+import { readDisplayName, STORE_NAME_REFUSED } from "./display-name";
 import {
 	type BrandEntry,
 	type BrandNameSaved,
@@ -53,6 +55,7 @@ import {
 	type StoreCustomerInfo,
 	type StoreCustomerInfoChange,
 	type StoreCustomerInfoFields,
+	type StoreNameSaved,
 	type StoreProfile,
 	type StoreProfileChange,
 	type TenantProfile,
@@ -125,6 +128,32 @@ function tenantProfileOf(store: DemoSettingsStore): TenantProfile {
 	};
 }
 
+// The demo stores' display names (ADR-081), kept for the session only in demo-store-names, which the demo row source
+// reads too: the sample data keeps its synthetic names as the POS names.
+function saveDemoStoreName(
+	store: DemoSettingsStore,
+	storeId: string,
+	displayName: string | null,
+): StoreNameSaved {
+	const definition = demoStores(currentDemoAsOf()).find(
+		(candidate) => candidate.id === storeId,
+	);
+	if (definition === undefined) throw new SettingsWriteError("forbidden");
+	const reading = readDisplayName(displayName ?? "", true);
+	if (reading.issue !== null) {
+		throw new SettingsWriteError("invalid", STORE_NAME_REFUSED);
+	}
+	const after = reading.value === "" ? null : reading.value;
+	const before = setDemoDisplayName(store, storeId, after);
+	return {
+		state: before === after ? "unchanged" : "saved",
+		storeId,
+		name: after ?? definition.name,
+		posName: definition.name,
+		displayName: after,
+	};
+}
+
 function storeProfileOf(
 	store: DemoSettingsStore,
 	profile: DemoStoreProfile,
@@ -133,10 +162,13 @@ function storeProfileOf(
 		(candidate) => candidate.id === profile.storeId,
 	);
 	if (definition === undefined) return null;
+	const displayName = demoDisplayName(store, profile.storeId);
 	return {
 		storeId: profile.storeId,
 		posAccountId: store.accountOf(profile.storeId),
-		name: definition.name,
+		name: displayName ?? definition.name,
+		posName: definition.name,
+		displayName,
 		address: mockStore(definition.index, definition.profile).address ?? null,
 		timeZone: definition.timeZone,
 		businessDayStartMinutes: definition.businessDayStartMinutes,
@@ -295,6 +327,14 @@ export function createDemoSettingsSource(
 			const profile = saved === null ? null : storeProfileOf(store, saved);
 			if (profile === null) throw new SettingsWriteError("forbidden");
 			return profile;
+		},
+
+		async updateStoreName(
+			_tenantId,
+			storeId,
+			displayName,
+		): Promise<StoreNameSaved> {
+			return saveDemoStoreName(store, storeId, displayName);
 		},
 
 		async storeCustomerInfo(_tenantId, storeId): Promise<StoreCustomerInfo> {

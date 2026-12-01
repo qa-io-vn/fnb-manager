@@ -1,10 +1,13 @@
 import { asOfDate, type IsoDate } from "@fnb/reports";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppMode } from "../../app-mode/app-mode";
 import { useSession } from "../../auth/session";
 import { TextLink } from "../../components/ui/text-link";
+import { reportNamesFor, shownCashier } from "../../data/names";
 import type { StoreRow, TenantRow } from "../../data/row-source";
+import type { ExportNames } from "../../exports/columns";
 import {
 	addToMonthlyTally,
 	deviceMonth,
@@ -146,6 +149,32 @@ export interface ExportWorkflowProps {
 	readonly personalAllowed: boolean;
 	readonly dialect: CsvDialect;
 	readonly now?: Date;
+	/**
+	 * the cashier labels and item names of the chosen stores, read before the first file; a read that fails stops the
+	 * export (try again) rather than write the bills' old names; without it the export writes no cashier
+	 */
+	readonly loadNames?: ExportNamesLoader;
+}
+
+/** What an export needs named: the line items (dong-hoa-don), the cashiers (the personal columns of hoa-don and ca). */
+export interface ExportNameNeeds {
+	readonly items: boolean;
+	readonly cashiers: boolean;
+}
+
+export type ExportNamesLoader = (
+	storeIds: readonly string[],
+	needs: ExportNameNeeds,
+) => Promise<ExportNames>;
+
+/** The names a plan writes: items when it has lines, cashiers only with the personal columns of invoices or shifts. */
+export function exportNameNeeds(plan: ExportPlan): ExportNameNeeds {
+	const tables = new Set(plan.storeTables);
+	return {
+		items: tables.has("invoice_lines"),
+		cashiers:
+			plan.request.personal && (tables.has("invoices") || tables.has("shifts")),
+	};
 }
 
 export function ExportWorkflow({
@@ -156,6 +185,7 @@ export function ExportWorkflow({
 	personalAllowed,
 	dialect,
 	now: fixedNow,
+	loadNames,
 }: ExportWorkflowProps) {
 	const t = useT();
 	const formatters = useFormatters(tenant);
@@ -271,7 +301,16 @@ export function ExportWorkflow({
 			controller.current = abort;
 			setPhase({ kind: "running", progress: { lines: [], done: [] } });
 			try {
+				const needs = exportNameNeeds(plan);
+				const names =
+					loadNames === undefined || (!needs.items && !needs.cashiers)
+						? null
+						: await loadNames(
+								plan.stores.map((store) => store.id),
+								needs,
+							);
 				const result = await runExport(plan, reader, {
+					...(names === null ? {} : { names }),
 					signal: abort.signal,
 					estimatedBytes: estimate?.bytes ?? null,
 					onProgress: (event: ExportProgress) =>
@@ -305,7 +344,7 @@ export function ExportWorkflow({
 				if (controller.current === abort) controller.current = null;
 			}
 		},
-		[reader],
+		[reader, loadNames],
 	);
 
 	const estimate = useCallback(
@@ -436,7 +475,13 @@ function LiveExport({ personalAllowed }: { personalAllowed: boolean }) {
 		() => (client ? createSupabaseExportReader(client) : null),
 		[client],
 	);
-	if (reader === null) return <p role="status">{t("exports.loading")}</p>;
+	const loadNames = useMemo(
+		() => (client ? exportNamesLoader(client) : null),
+		[client],
+	);
+	if (reader === null || loadNames === null) {
+		return <p role="status">{t("exports.loading")}</p>;
+	}
 	return (
 		<ExportWorkflow
 			key={scope.tenant.id}
@@ -446,8 +491,25 @@ function LiveExport({ personalAllowed }: { personalAllowed: boolean }) {
 			defaultStoreIds={scope.selectedStores.map((store) => store.id)}
 			personalAllowed={personalAllowed}
 			dialect={dialect}
+			loadNames={loadNames}
 		/>
 	);
+}
+
+/**
+ * The names an export writes: "Thu ngân n" for a cashier (in Vietnamese, as the export's guide is), numbered per
+ * tenant, and the current item names of the catalogue of each line's store's account, read once for the chosen stores
+ * and only what the plan writes. A read that fails rejects (NamesUnavailableError), so the export stops with its error
+ * and can be run again; it never writes the bills' old item names or a login instead.
+ */
+export function exportNamesLoader(client: SupabaseClient): ExportNamesLoader {
+	return async (storeIds, needs) => {
+		const book = await reportNamesFor(client).book(storeIds, needs);
+		return {
+			cashier: (storeId, login) => shownCashier(book, storeId, login, "vi"),
+			item: (storeId, key) => book.item(key, { storeId }),
+		};
+	};
 }
 
 export function ExportTab({ personalAllowed }: { personalAllowed: boolean }) {

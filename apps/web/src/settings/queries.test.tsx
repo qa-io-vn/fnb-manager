@@ -14,6 +14,7 @@ import {
 	useTargets,
 	useTenantDefaultLanguage,
 	useTenantProfile,
+	withAccountNames,
 } from "./queries";
 import { type CatchUpStatus, NO_CATCH_UP } from "./source";
 
@@ -212,5 +213,36 @@ describe("the 10b settings reads", () => {
 				TENANT,
 			),
 		).toBe(true);
+	});
+});
+
+// web:unit/settings-queries withAccountNames (ADR-081): a POS account in Phân loại and Thanh toán is named by the stores
+// it serves with the names the app shows, never by the label it was set up with (which may hold an old name).
+// Techniques: equivalence partitions of an account (serving one store, several stores, no visible store) and the order
+// of several names (Vietnamese collation).
+describe("withAccountNames", () => {
+	const entry = (posAccountId: string, posAccountName: string) => ({
+		posAccountId,
+		posAccountName,
+		externalId: "x",
+	});
+
+	it("names an account by its stores' shown names, sorted, and keeps one without a visible store", () => {
+		const stores = [
+			{ name: "Đống Đa", posAccountId: "a" },
+			{ name: "Bờ Hồ", posAccountId: "a" },
+			{ name: "An Phú", posAccountId: "b" },
+		];
+		expect(
+			withAccountNames(
+				[entry("a", "Tài khoản cũ"), entry("b", "B"), entry("c", "Quầy mới")],
+				stores,
+			).map((row) => row.posAccountName),
+		).toEqual(["Bờ Hồ, Đống Đa", "An Phú", "Quầy mới"]);
+	});
+
+	it("leaves the entries as they are when no store is visible", () => {
+		const entries = [entry("a", "Tài khoản")];
+		expect(withAccountNames(entries, [])).toEqual(entries);
 	});
 });

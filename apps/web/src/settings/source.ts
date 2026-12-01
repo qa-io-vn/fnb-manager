@@ -119,7 +119,12 @@ export interface StoreProfileFields {
 export interface StoreProfile extends StoreProfileFields {
 	readonly storeId: string;
 	readonly posAccountId: string;
+	/** the name the app shows (app.store_name, ADR-081): the owner's display name when set, else the name on iPOS */
 	readonly name: string;
+	/** the name on iPOS (stores.name), written by the nightly sync; the name when absent */
+	readonly posName?: string;
+	/** the owner's display name (stores.display_name), null or absent when unset */
+	readonly displayName?: string | null;
 	readonly address: string | null;
 	readonly timeZone: string;
 	readonly businessDayStartMinutes: number;
@@ -127,6 +132,16 @@ export interface StoreProfile extends StoreProfileFields {
 }
 
 export type StoreProfileChange = Partial<StoreProfileFields>;
+
+/** A store's names after owner_set_store_name (ADR-081): saved or unchanged, with the names it now has. */
+export interface StoreNameSaved {
+	readonly state: "saved" | "unchanged";
+	readonly storeId: string;
+	/** the shown name: the display name, else the iPOS name */
+	readonly name: string;
+	readonly posName: string;
+	readonly displayName: string | null;
+}
 
 /**
  * What a store tells its customers in the Mini App (C08, ADR-076): the phone they may call (kept as E.164), the shop's
@@ -294,6 +309,15 @@ export interface SettingsSource {
 		storeId: string,
 		change: StoreProfileChange,
 	): Promise<StoreProfile>;
+	/**
+	 * Sets the store's display name, or clears it with null (the apps show the iPOS name again), through
+	 * owner_set_store_name: an owner of the store only (forbidden otherwise), a name the server refuses is invalid.
+	 */
+	updateStoreName(
+		tenantId: string,
+		storeId: string,
+		displayName: string | null,
+	): Promise<StoreNameSaved>;
 	storeCustomerInfo(
 		tenantId: string,
 		storeId: string,

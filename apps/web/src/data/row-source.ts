@@ -27,6 +27,10 @@ export type LineKind = "item" | "modifier" | "service" | "package" | "other";
 
 export interface TenantRow {
 	id: string;
+	/**
+	 * The name the app shows for the tenant: its brands' display names (ADR-081), else tenants.name when no brand is
+	 * readable (a viewer reads no brand).
+	 */
 	name: string;
 	currencyCode: string;
 	timeZone: string;
@@ -36,11 +40,28 @@ export interface TenantRow {
 export interface StoreRow {
 	id: string;
 	tenantId: string;
+	/** the name the app shows (app.store_name): the owner's display name when set, else the name on iPOS */
 	name: string;
+	/** the name on iPOS (stores.name), which the nightly sync writes */
+	posName?: string;
+	/** the owner's display name (stores.display_name), null when unset */
+	displayName?: string | null;
 	code: string | null;
 	timeZone: string;
 	businessDayStartMinutes: number;
 	posAccountId: string;
+}
+
+/**
+ * A store's names, for every store the member reads, closed ones too: what text written before a rename is rewritten
+ * with (ADR-081). The owner can rename a closed store, and old alerts, digests and plans still name it.
+ */
+export interface NamedStore {
+	readonly id: string;
+	/** the shown name: the owner's display name when set, else the name on iPOS */
+	readonly name: string;
+	/** the name on iPOS (stores.name) */
+	readonly posName?: string;
 }
 
 export interface InvoiceRow {
@@ -102,6 +123,8 @@ export interface RowSource {
 	readonly kind: "supabase" | "demo";
 	tenants(): Promise<TenantRow[]>;
 	stores(tenantId: string): Promise<StoreRow[]>;
+	/** every store of the tenant the member reads, active or not, with its names; stores() when absent */
+	storeNames?(tenantId: string): Promise<NamedStore[]>;
 	paymentMethods(tenantId: string): Promise<PaymentMethodRow[]>;
 	excludedDates(
 		tenant: TenantRow,

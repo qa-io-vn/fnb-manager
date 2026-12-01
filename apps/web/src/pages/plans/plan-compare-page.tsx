@@ -6,7 +6,7 @@ import {
 	type StoredKpi,
 } from "@fnb/datapack";
 import { useQuery } from "@tanstack/react-query";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { cn } from "../../components/ui/cn";
 import { TextLink } from "../../components/ui/text-link";
@@ -29,6 +29,7 @@ import { controlClass } from "../../settings/forms/field";
 import { useMembership } from "../../settings/queries";
 import { PageHeading } from "../../shell/page-heading";
 import { useFormatters } from "../../state/formatters";
+import { useStoreNameRewrite } from "../../state/store-name-rewrite";
 import { useReadyTenantScope } from "../../state/tenant-scope";
 import { previousPlanOf } from "./plan-detail-page";
 
@@ -329,11 +330,33 @@ function Compare({ context }: { context: PlansContext }) {
 		queryFn: () => loadComparison(context, a as string, b as string),
 		enabled: a !== null && b !== null && a !== b,
 	});
+	// titles written before a store was renamed name it by its iPOS name; the page shows the store's name now
+	const rewrite = useStoreNameRewrite();
+	const shownPlans = useMemo(
+		() =>
+			(all.data ?? []).map((plan) => ({ ...plan, title: rewrite(plan.title) })),
+		[all.data, rewrite],
+	);
+	const shownComparison = useMemo(() => {
+		const data = comparison.data;
+		if (data === undefined || data === null) return null;
+		return {
+			comparison: {
+				...data.comparison,
+				initiatives: data.comparison.initiatives.map((row) => ({
+					...row,
+					title: rewrite(row.title),
+				})),
+			},
+			left: { ...data.left, title: rewrite(data.left.title) },
+			right: { ...data.right, title: rewrite(data.right.title) },
+		};
+	}, [comparison.data, rewrite]);
 	return (
 		<div className="space-y-4">
 			{current === null ? null : (
 				<Picker
-					plans={all.data ?? []}
+					plans={shownPlans}
 					current={current}
 					partner={a}
 					onPick={(picked) => setParams({ a: picked, b: current.id })}
@@ -341,12 +364,12 @@ function Compare({ context }: { context: PlansContext }) {
 			)}
 			{a === null || b === null || a === b ? null : comparison.isPending ? (
 				<p role="status">{t("plans.detail.loading")}</p>
-			) : comparison.isError || comparison.data === null ? (
+			) : comparison.isError || shownComparison === null ? (
 				<p role="alert" data-testid="compare-unreadable">
 					{t("plans.compare.unreadable")}
 				</p>
 			) : (
-				<ComparisonView data={comparison.data} formatters={formatters} />
+				<ComparisonView data={shownComparison} formatters={formatters} />
 			)}
 		</div>
 	);

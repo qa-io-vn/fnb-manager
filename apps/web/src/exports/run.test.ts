@@ -1,6 +1,7 @@
 import * as fflate from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExportManifest } from "./archive";
+import type { ExportNames } from "./columns";
 import { type ExportRequest, type ExportStore, planExport } from "./plan";
 import { createExportReader, isAbortError } from "./reader";
 import { type ExportProgress, runExport } from "./run";
@@ -76,6 +77,7 @@ async function exportWith(
 		readonly fake?: Partial<FakePostgrestOptions>;
 		readonly pageSize?: number;
 		readonly signal?: AbortSignal;
+		readonly names?: ExportNames;
 	} = {},
 ): Promise<RunOutcome> {
 	const planned = planExport(request(options.request));
@@ -95,6 +97,7 @@ async function exportWith(
 			onProgress: (event) => progress.push(event),
 			...(options.pageSize === undefined ? {} : { pageSize: options.pageSize }),
 			...(options.signal === undefined ? {} : { signal: options.signal }),
+			...(options.names === undefined ? {} : { names: options.names }),
 		},
 	);
 	const bytes = new Uint8Array(await result.archive.arrayBuffer());
@@ -210,11 +213,100 @@ describe("running an export", () => {
 		});
 		expect(manifest.personal_columns).toBe(true);
 		expect(fileText(bytes, "2026-10/S1/hoa-don.csv")).toContain("Khách Nguyễn");
-		expect(fileText(bytes, "2026-10/S1/ca.csv")).toContain(
+		// a cashier's login e-mail is never written, not even with the personal columns
+		expect(fileText(bytes, "2026-10/S1/ca.csv")).not.toContain(
 			"cashier@example.com",
 		);
 		expect(fileText(bytes, "2026-10/S1/thanh-toan.csv")).toContain("REF-001");
 		expect(fileText(bytes, "doc-truoc.txt")).toContain("customer_phone");
+	});
+
+	// web:unit/export-run names (ADR-081's amendment, the review of 2026-12-01, #16): with the names of the export's
+	// book, the cashier columns hold the tenant's labels (one login, one label at both stores; two logins, two labels)
+	// and dong-hoa-don the catalogue's name of each line's own store; a login and a renamed item's old name are never
+	// written. Techniques: equivalence partitions of a line (an item code the store's catalogue knows, one it does not, no
+	// code) and of a cashier (a login with a label, an empty one), and the personal columns off (no cashier at all).
+	it("writes the cashier labels and the catalogue's item names it is given, never a login or an old name", async () => {
+		const tables = baseTables();
+		const loginOf = (storeId: string) =>
+			storeId === STORE_ONE.id ? "lan@example.com" : "minh@example.com";
+		tables.shifts = tables.shifts.map((shift) => ({
+			...shift,
+			cashier_name: loginOf(shift.store_id),
+		}));
+		tables.invoices = tables.invoices.map(
+			(invoice) =>
+				({
+					...invoice,
+					employee_name: loginOf(invoice.store_id),
+				}) as typeof invoice,
+		);
+		tables.invoice_lines = tables.invoice_lines.map(
+			(line) =>
+				({
+					...line,
+					item_name:
+						line.external_id === "L1" ? "Tên cũ trên bill" : line.item_name,
+					item_external_id:
+						line.external_id === "L1"
+							? "I001"
+							: line.external_id === "L2"
+								? "I404"
+								: null,
+				}) as typeof line,
+		);
+		const labels = new Map([
+			["lan@example.com", "Thu ngân 1"],
+			["minh@example.com", "Thu ngân 2"],
+		]);
+		const names: ExportNames = {
+			cashier: (_storeId, login) =>
+				login ? (labels.get(login) ?? null) : null,
+			item: (storeId, key) =>
+				key !== "I001"
+					? null
+					: storeId === STORE_ONE.id
+						? { name: "Món mới S1", baseName: "Món mới" }
+						: { name: "Món mới S2", baseName: "Món mới" },
+		};
+		const { bytes } = await exportWith({
+			request: { personal: true },
+			fake: { tables },
+			names,
+		});
+		const shiftsOne = fileText(bytes, "2026-10/S1/ca.csv");
+		const shiftsTwo = fileText(bytes, "2026-10/S2/ca.csv");
+		expect(shiftsOne).toContain("Thu ngân 1");
+		expect(shiftsTwo).toContain("Thu ngân 2");
+		expect(fileText(bytes, "2026-10/S1/hoa-don.csv")).toContain("Thu ngân 1");
+		expect(fileText(bytes, "2026-10/S2/hoa-don.csv")).toContain("Thu ngân 2");
+		const linesOne = fileText(bytes, "2026-10/S1/dong-hoa-don.csv");
+		const linesTwo = fileText(bytes, "2026-10/S2/dong-hoa-don.csv");
+		expect(linesOne).toContain("Món mới S1");
+		expect(linesOne).not.toContain("Món mới S2");
+		expect(linesTwo).toContain("Món mới S2");
+		for (const month of ["2026-10", "2026-11"]) {
+			for (const store of ["S1", "S2"]) {
+				for (const file of ["ca", "hoa-don", "dong-hoa-don"]) {
+					const text = fileText(bytes, `${month}/${store}/${file}.csv`);
+					expect(text, `${month}/${store}/${file}`).not.toContain(
+						"@example.com",
+					);
+					expect(text, `${month}/${store}/${file}`).not.toContain(
+						"Tên cũ trên bill",
+					);
+				}
+			}
+		}
+		// a line whose code the store's catalogue does not know, or without a code, keeps the bill's name
+		expect(linesOne).toMatch(/,I404,/);
+		const plain = await exportWith({ fake: { tables }, names });
+		expect(fileText(plain.bytes, "2026-10/S1/ca.csv")).not.toContain(
+			"Thu ngân",
+		);
+		expect(fileText(plain.bytes, "2026-10/S1/hoa-don.csv")).not.toContain(
+			"Thu ngân",
+		);
 	});
 
 	it("gives identical archives with 97-row and 1,000-row pages", async () => {

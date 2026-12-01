@@ -5,6 +5,7 @@
 	"app.error": "The data could not be loaded. Try again later.",
 	"app.retry": "Try again",
 	"app.skipToContent": "Skip to content",
+	"names.cashier": "Cashier {number}",
 	"nav.main": "Main navigation",
 	"nav.today": "Today",
 	"nav.reports": "Reports",

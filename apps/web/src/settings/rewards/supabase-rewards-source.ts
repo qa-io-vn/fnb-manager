@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { reportNamesFor } from "../../data/names";
 import { fetchAllPages, fetchOnce } from "../../data/paginate";
 import {
 	auditAuthorOf,
@@ -86,6 +87,13 @@ const discountDaysRow = z.object({
 	limit_days: z.number().nullable(),
 	over_limit: z.boolean(),
 });
+
+const rewardStoresRow = z.object({ store_ids: z.array(z.string()).nullable() });
+
+const storeIdRow = z.object({ id: z.string() });
+
+/** coupon_discount_days' own limit of the stores of a tenant-wide reward */
+const DISCOUNT_DAYS_STORE_LIMIT = 50;
 
 const READ_PAGE = 500;
 
@@ -222,6 +230,34 @@ export function createSupabaseRewardsSource(
 	client: SupabaseClient,
 ): RewardsSource {
 	const audits = createSupabaseAudits(client);
+	/** the stores coupon_discount_days reads: the reward's own, else every active store of the tenant, at most 50 */
+	const rewardStoreIds = async (
+		tenantId: string,
+		rewardId: string,
+	): Promise<string[]> => {
+		const [reward] = await fetchOnce(
+			rewardStoresRow,
+			client
+				.from("coupons")
+				.select("store_ids")
+				.eq("tenant_id", tenantId)
+				.eq("id", rewardId),
+		);
+		if (reward !== undefined && reward.store_ids !== null) {
+			return reward.store_ids;
+		}
+		const stores = await fetchOnce(
+			storeIdRow,
+			client
+				.from("stores")
+				.select("id")
+				.eq("tenant_id", tenantId)
+				.eq("active", true)
+				.order("id")
+				.limit(DISCOUNT_DAYS_STORE_LIMIT),
+		);
+		return stores.map((store) => store.id);
+	};
 	const context = async (tenantId: string) => {
 		const [userId, members] = await Promise.all([
 			audits.currentUserId().catch(() => null),
@@ -332,7 +368,7 @@ export function createSupabaseRewardsSource(
 				})),
 			};
 		},
-		async discountDays(_tenantId, rewardId, year) {
+		async discountDays(tenantId, rewardId, year) {
 			const rows = await fetchOnce(
 				discountDaysRow,
 				client.rpc("coupon_discount_days", {
@@ -340,9 +376,17 @@ export function createSupabaseRewardsSource(
 					p_calendar_year: year,
 				}),
 			);
+			if (rows.length === 0) return [];
+			// item_name is the name printed on the year's bills (max over invoice_lines), so the table shows the current
+			// name in the catalogue of the reward's stores, as the reports do (ADR-081); a names read that fails fails the
+			// table (retried), never showing the bills' old names
+			const book = await reportNamesFor(client).book(
+				await rewardStoreIds(tenantId, rewardId),
+				{ items: true },
+			);
 			return rows.map((row) => ({
 				itemExternalId: row.item_external_id,
-				itemName: row.item_name,
+				itemName: book.item(row.item_external_id)?.name ?? row.item_name,
 				priceDiscountDays: row.price_discount_days,
 				giftDays: row.gift_days,
 				voucherDays: row.voucher_days,

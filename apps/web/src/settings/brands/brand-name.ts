@@ -1,46 +1,41 @@
 // A brand's display name as Cài đặt → Thương hiệu checks it before the database decides again: the column check of
-// public.brands (char_length(display_name) between 1 and 80, and no [[:cntrl:]]). The page also trims the name and
-// refuses one of spaces only, so what it saves is what the counter's top bar can show on one line.
+// public.brands (char_length(display_name) between 1 and 80, and no [[:cntrl:]]) and, since ADR-081, the one rule of
+// every display name (app.display_name_valid, the check brands_display_name_plain): one line, no bidirectional
+// control, no < or >. The page also trims the name and refuses one of spaces only, since a brand keeps a name.
 
-export const BRAND_NAME_MAX = 80;
+import {
+	DISPLAY_NAME_MAX,
+	type DisplayNameIssue,
+	type DisplayNameReading,
+	displayNameLength,
+	hasRefusedCharacter,
+	readDisplayName,
+} from "../display-name";
+
+export const BRAND_NAME_MAX = DISPLAY_NAME_MAX;
 
 /** The constraint the database names when it refuses the name (the column check of public.brands). */
 export const BRAND_NAME_CONSTRAINT = "brands_display_name_check";
 
-export type BrandNameIssue = "empty" | "tooLong" | "controlChars";
+export type BrandNameIssue = DisplayNameIssue;
 
-export interface BrandNameReading {
-	/** the name as it would be saved: NFC, without spaces at either end */
-	readonly value: string;
-	readonly issue: BrandNameIssue | null;
-}
+export type BrandNameReading = DisplayNameReading;
 
 /** Characters as char_length counts them: code points, not UTF-16 units. */
 export function brandNameLength(text: string): number {
-	return [...text].length;
+	return displayNameLength(text);
 }
 
 /**
- * A control character as Postgres's [[:cntrl:]] reads it (C0, DEL and C1), and the two Unicode line separators, which
- * would break the one line of the top bar the same way.
+ * A control character as Postgres's [[:cntrl:]] reads it (C0, DEL and C1), a bidirectional control, and the two Unicode
+ * line separators, which would break the one line of the top bar the same way.
  */
 export function hasControlCharacter(text: string): boolean {
-	for (const character of text) {
-		const code = character.codePointAt(0) ?? 0;
-		if (code < 0x20 || (code >= 0x7f && code < 0xa0)) return true;
-		if (code === 0x2028 || code === 0x2029) return true;
-	}
-	return false;
+	return hasRefusedCharacter(text);
 }
 
 export function readBrandName(text: string): BrandNameReading {
-	const value = text.normalize("NFC").trim();
-	if (value === "") return { value, issue: "empty" };
-	if (hasControlCharacter(value)) return { value, issue: "controlChars" };
-	if (brandNameLength(value) > BRAND_NAME_MAX) {
-		return { value, issue: "tooLong" };
-	}
-	return { value, issue: null };
+	return readDisplayName(text, false);
 }
 
 export function brandNameIssue(text: string): BrandNameIssue | null {

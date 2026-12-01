@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
-import type { StoreRow } from "../../data/row-source";
+import type { NamedStore, StoreRow } from "../../data/row-source";
+import { storeNameRewrite } from "../../data/shown-names";
 import { useT } from "../../i18n";
 import { ErrorLine, LoadState, NotifySection, useNotifyAction } from "./common";
 import { useAlertHistory, useMessageLog } from "./queries";
@@ -210,11 +211,14 @@ function MessageRow({
 export function HistorySection({
 	source,
 	stores,
+	namedStores = stores,
 	unlimitedManager,
 	formatInstant,
 }: {
 	source: NotifySource | null;
 	stores: readonly StoreRow[];
+	/** every store the member reads, closed ones too: the names old messages are rewritten with */
+	namedStores?: readonly NamedStore[];
 	unlimitedManager: boolean;
 	formatInstant: (iso: string) => string;
 }) {
@@ -226,7 +230,10 @@ export function HistorySection({
 	const storeName = (id: string | null) =>
 		id === null
 			? null
-			: (stores.find((store) => store.id === id)?.name ?? null);
+			: (namedStores.find((store) => store.id === id)?.name ?? null);
+	// a message sent before a store was renamed names it by its iPOS name; the log shows the store's name now, a closed
+	// store's too
+	const rewrite = useMemo(() => storeNameRewrite(namedStores), [namedStores]);
 	return (
 		<>
 			<NotifySection
@@ -284,7 +291,11 @@ export function HistorySection({
 							<MessageRow
 								key={message.id}
 								source={source}
-								message={message}
+								message={
+									message.body === null
+										? message
+										: { ...message, body: rewrite(message.body) }
+								}
 								canResendHere={unlimitedManager}
 								formatInstant={formatInstant}
 							/>

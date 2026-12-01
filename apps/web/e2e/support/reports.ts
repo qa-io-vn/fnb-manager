@@ -104,10 +104,23 @@ function isExpected(error: ConsoleError, expected: ExpectedConsoleError) {
 	return expected.text.test(error.text) && expected.url.test(error.url);
 }
 
+/**
+ * Until migration report_cashier_numbers (20261201510000) is applied to the stack the specs run against, the web's
+ * first read of the cashier numbers in a tab is answered 404 (PGRST202) and the browser logs it; the web remembers that
+ * for the tab's session and numbers the cashiers from the shifts itself. At most once per page; drop this once the
+ * migration is applied wherever the live project runs.
+ */
+export const CASHIER_NUMBERS_NOT_APPLIED: ExpectedConsoleError = {
+	text: /status of 404/,
+	url: /\/rest\/v1\/rpc\/report_cashier_numbers$/,
+	atMost: 1,
+};
+
 export function expectNoConsoleErrors(
 	page: Page,
-	expected: readonly ExpectedConsoleError[] = [],
+	allowedBySpec: readonly ExpectedConsoleError[] = [],
 ): void {
+	const expected = [...allowedBySpec, CASHIER_NUMBERS_NOT_APPLIED];
 	const errors = consoleErrors.get(page) ?? [];
 	const unexpected = errors.filter(
 		(error) => !expected.some((allowed) => isExpected(error, allowed)),

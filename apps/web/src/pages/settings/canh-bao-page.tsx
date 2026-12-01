@@ -18,7 +18,7 @@ import { useReadyTenantScope } from "../../state/tenant-scope";
 
 function CanhBaoBody() {
 	const t = useT();
-	const { tenant, stores } = useReadyTenantScope();
+	const { tenant, stores, namedStores } = useReadyTenantScope();
 	const { source, failed } = useNotifySource();
 	const retrySource = useRetrySettingsSource();
 	const membership = useMembership();
@@ -95,6 +95,7 @@ function CanhBaoBody() {
 							<HistorySection
 								source={source}
 								stores={stores}
+								namedStores={namedStores}
 								unlimitedManager={unlimitedManager}
 								formatInstant={formatInstant}
 							/>

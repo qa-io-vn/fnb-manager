@@ -2,6 +2,7 @@ import { type DataPack, type PackUnit, resolveCell } from "@fnb/datapack";
 import type { ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { type TextRewrite, UNCHANGED_TEXT } from "../data/shown-names";
 import { useT } from "../i18n";
 import type { Formatters } from "../lib/format";
 import { formatKpiChange, formatKpiValue, isFraction } from "./display";
@@ -86,6 +87,32 @@ export function remarkPlanCitations() {
 	};
 }
 
+/** the Markdown nodes whose value is shown as it is: text, and code in a line or a block */
+const SHOWN_TEXT_NODES: ReadonlySet<string> = new Set([
+	"text",
+	"inlineCode",
+	"code",
+]);
+
+function rewriteShownText(node: MdNode, rewrite: TextRewrite): void {
+	if (node.type === "planCite") return;
+	if (SHOWN_TEXT_NODES.has(node.type) && node.value !== undefined) {
+		node.value = rewrite(node.value);
+	}
+	for (const child of node.children ?? []) rewriteShownText(child, rewrite);
+}
+
+/**
+ * The page's store-name rewrite (ADR-081) on the text the plan shows, after it is parsed: a name is swapped inside the
+ * text it stands in, so a shown name holding Markdown ('|', '*', '_', '[') never splits a table row, starts emphasis or
+ * a link. Citations are left to their chips, which rewrite their own text cells.
+ */
+export function remarkRewriteStoreNames(rewrite: TextRewrite) {
+	return () => (tree: unknown) => {
+		rewriteShownText(tree as MdNode, rewrite);
+	};
+}
+
 export function planBody(content: string): string {
 	const lines = content.split("\n");
 	if (lines[0] !== "---") return content;
@@ -163,17 +190,41 @@ export function citationView(
 
 export { formatKpiChange };
 
+/**
+ * A cited cell as the plan shows it. A text cell goes through the page's rewrite: a pack built before a store was
+ * renamed holds the store's iPOS name in its stores table (store_profiles), which the chip shows as the store's name
+ * now (ADR-081); a number is never rewritten.
+ */
+export function shownCitationText(
+	pack: DataPack,
+	formatters: Formatters,
+	reference: string,
+	rewrite: TextRewrite,
+): CitationView {
+	const view = citationView(pack, formatters, reference);
+	if (view.text === null) return view;
+	const [table = "", row = "", column = ""] = reference
+		.split(":")
+		.map((part) => part.trim());
+	const cell = resolveCell(pack, table, row, column)?.cell;
+	return typeof cell === "number"
+		? view
+		: { ...view, text: rewrite(view.text) };
+}
+
 function CiteChip({
 	pack,
 	formatters,
 	reference,
+	rewrite,
 }: {
 	pack: DataPack;
 	formatters: Formatters;
 	reference: string;
+	rewrite: TextRewrite;
 }) {
 	const t = useT();
-	const view = citationView(pack, formatters, reference);
+	const view = shownCitationText(pack, formatters, reference, rewrite);
 	const unresolved = view.title === null;
 	const label = unresolved
 		? t("plans.detail.citeMissing", { ref: reference })
@@ -204,24 +255,40 @@ export function PlanMarkdown({
 	content,
 	pack,
 	formatters,
+	rewrite = UNCHANGED_TEXT,
 }: {
 	content: string;
 	pack: DataPack;
 	formatters: Formatters;
+	/**
+	 * The page's store-name rewrite (ADR-081), applied to the text the plan shows once it is parsed (never to the
+	 * Markdown source, which a name holding '|' or '*' would break) and to the cited text cells. The content is passed
+	 * as it was written.
+	 */
+	rewrite?: TextRewrite;
 }): ReactNode {
 	const components: Components = {
 		cite: (props) => {
 			const reference = (props as Record<string, unknown>)[CITE_REF_ATTRIBUTE];
 			if (typeof reference !== "string") return <>{props.children}</>;
 			return (
-				<CiteChip pack={pack} formatters={formatters} reference={reference} />
+				<CiteChip
+					pack={pack}
+					formatters={formatters}
+					reference={reference}
+					rewrite={rewrite}
+				/>
 			);
 		},
 	};
 	return (
 		<div className="plan-body space-y-3 break-words" data-testid="plan-body">
 			<Markdown
-				remarkPlugins={[remarkGfm, remarkPlanCitations]}
+				remarkPlugins={
+					rewrite === UNCHANGED_TEXT
+						? [remarkGfm, remarkPlanCitations]
+						: [remarkGfm, remarkPlanCitations, remarkRewriteStoreNames(rewrite)]
+				}
 				skipHtml
 				allowedElements={[...PLAN_ELEMENTS]}
 				unwrapDisallowed

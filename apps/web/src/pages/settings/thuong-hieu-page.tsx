@@ -34,7 +34,7 @@ import { useFormatters } from "../../state/formatters";
 import { useReadyTenantScope } from "../../state/tenant-scope";
 
 // Cài đặt → Thương hiệu: each brand of the tenant with its display name (what the counter's top bar shows through
-// counter_brand) and, while its menu is empty and was never imported, the owner's one-time import of the menu from a
+// counter_brand and, since ADR-081, every app, report and Zalo message; this app names the tenant by it) and, while its menu is empty and was never imported, the owner's one-time import of the menu from a
 // store's POS catalogue (import_menu_from_pos). Owners and managers read the brands (brands_select_for_managers);
 // only an owner with every store renames one, and only an owner whose scope holds every store of the brand imports
 // its menu. Everyone else sees no control at all, and the database refuses them anyway.
@@ -80,6 +80,10 @@ function BrandNameSection({ brand }: { readonly brand: BrandEntry }) {
 				settingsQueryKey(source.kind, tenantId, "brands"),
 				(previous) => withSavedBrandName(previous, saved),
 			);
+			// the app names the tenant by its brands (the tenant picker, Cảnh báo)
+			void queryClient.invalidateQueries({
+				queryKey: [source.kind, "tenants"],
+			});
 		},
 		[queryClient],
 	);

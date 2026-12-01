@@ -328,6 +328,16 @@ describe("settingsAccess", () => {
 			viewer: "ownerOnly ownerOnly ownerOnly",
 			publisher: "ownerOnly ownerOnly ownerOnly",
 		},
+		// owner_set_store_name (ADR-081): has_store_scope(tenant, store, owner)
+		storeName: {
+			owner: "write write write",
+			"store-limited owner": "scope write scope",
+			manager: "ownerOnly ownerOnly ownerOnly",
+			"store-limited manager": "ownerOnly ownerOnly ownerOnly",
+			staff: "ownerOnly ownerOnly ownerOnly",
+			viewer: "ownerOnly ownerOnly ownerOnly",
+			publisher: "ownerOnly ownerOnly ownerOnly",
+		},
 		// brands_update_for_owners: has_store_scope(tenant, null, owner), so an owner with every store only
 		brandName: {
 			owner: "write write write",

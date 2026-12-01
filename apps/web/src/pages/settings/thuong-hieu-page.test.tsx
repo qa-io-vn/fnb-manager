@@ -733,7 +733,7 @@ describe("Cài đặt → Thương hiệu", () => {
 			const field = await nameField();
 			fireEvent.change(field, { target: { value: "Brand\u0007One" } });
 			expect(screen.getByTestId("settings-field-error")).toHaveTextContent(
-				"Không dùng ký tự xuống dòng hay ký tự không in được.",
+				"Tên chỉ có một dòng: không dùng dấu xuống dòng, ký tự điều khiển hay ký tự đổi chiều chữ.",
 			);
 		});
 
@@ -761,7 +761,7 @@ describe("Cài đặt → Thương hiệu", () => {
 			[
 				"the column check",
 				new SettingsWriteError("invalid", "brands_display_name_check"),
-				"Không lưu được: tên cần từ 1 đến 80 ký tự trên một dòng.",
+				"Không lưu được: tên cần từ 1 đến 80 ký tự trên một dòng, không có ký tự điều khiển, dấu < hoặc dấu >.",
 			],
 			[
 				"no network",
@@ -861,5 +861,63 @@ describe("Cài đặt → Thương hiệu", () => {
 				expect(readFileSync(file, "utf8"), file).not.toMatch(/\bconsole\./);
 			}
 		});
+	});
+});
+
+// Test design (ISTQB) of the brand name under ADR-081 (the review of 2026-12-01, #16): a reader sees the name itself
+// beside the reason; a rename reads the tenant list again, so the business is named by the new name at once; the
+// field refuses before the server each class app.display_name_valid refuses (a bidirectional override and isolate, a
+// lone < and a lone >, a line separator).
+describe("Cài đặt → Thương hiệu and ADR-081", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		window.localStorage.clear();
+	});
+
+	it.each([
+		["a manager", { role: "manager", storeIds: null }],
+		["an owner limited to one store", { role: "owner", storeIds: ["MOCK-S1"] }],
+	] as const)(
+		"shows %s the brand's name read-only",
+		async (_who, membership) => {
+			renderPage({ membership });
+			const brand = await card();
+			expect(within(brand).getByTestId("brand-name-value")).toHaveTextContent(
+				"Tên hiển thịThương hiệu mẫu",
+			);
+		},
+	);
+
+	it("reads the tenant list again after a rename", async () => {
+		const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+		renderPage();
+		const brand = await card();
+		const field = within(brand).getByLabelText("Tên hiển thị");
+		const user = userEvent.setup();
+		await user.clear(field);
+		await user.type(field, "Brand One");
+		await user.click(screen.getByTestId("settings-save"));
+		await waitFor(() =>
+			expect(invalidate).toHaveBeenCalledWith({
+				queryKey: ["demo", "tenants"],
+			}),
+		);
+	});
+
+	it.each([
+		["a right-to-left override", "Brand\u202eOne", "ký tự đổi chiều chữ"],
+		["a first-strong isolate", "Brand\u2068One", "ký tự đổi chiều chữ"],
+		["a line separator", "Brand\u2028One", "dấu xuống dòng"],
+		["a lone <", "Brand < One", "Không dùng dấu < hoặc dấu >."],
+		["a lone >", "Brand > One", "Không dùng dấu < hoặc dấu >."],
+	])("refuses %s before the server", async (_case, typed, words) => {
+		const { calls } = renderPage();
+		const brand = await card();
+		fireEvent.change(within(brand).getByLabelText("Tên hiển thị"), {
+			target: { value: typed },
+		});
+		expect(screen.getByTestId("settings-field-error")).toHaveTextContent(words);
+		await userEvent.setup().click(screen.getByTestId("settings-save"));
+		expect(calls.updateBrandName).not.toHaveBeenCalled();
 	});
 });

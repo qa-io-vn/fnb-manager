@@ -1,5 +1,6 @@
 import type { ReportSource } from "@fnb/reports";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { useQueryClient } from "@tanstack/react-query";
 import {
 	createContext,
 	type ReactNode,
@@ -7,10 +8,14 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { useAppMode } from "../app-mode/app-mode";
 import { useSession } from "../auth/session";
+import { useLanguage } from "../i18n";
+import { ANALYTICS_QUERY_ROOT } from "./invalidate-analytics";
+import { CASHIER_FUNCTIONS, setNamesLanguage } from "./names-language";
 
 export type AnalyticsSourceState =
 	| { status: "loading" }
@@ -60,7 +65,29 @@ function useLoadedAnalyticsSource(
 	return state;
 }
 
+/**
+ * The cashier labels of report rows ("Thu ngân 2", "Cashier 2") are written in the app's language when the rows are
+ * read, so a change of language reads the shift rows again.
+ */
+function useNamesLanguage(): void {
+	const { language } = useLanguage();
+	const queryClient = useQueryClient();
+	setNamesLanguage(language);
+	const seen = useRef(language);
+	useEffect(() => {
+		if (seen.current === language) return;
+		seen.current = language;
+		void queryClient.invalidateQueries({
+			predicate: (query) =>
+				query.queryKey[0] === ANALYTICS_QUERY_ROOT &&
+				typeof query.queryKey[3] === "string" &&
+				CASHIER_FUNCTIONS.has(query.queryKey[3]),
+		});
+	}, [language, queryClient]);
+}
+
 export function AnalyticsSourceProvider({ children }: { children: ReactNode }) {
+	useNamesLanguage();
 	const { mode } = useAppMode();
 	const { client, clientFailed } = useSession();
 	const [requested, setRequested] = useState(false);

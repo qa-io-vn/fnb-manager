@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useT } from "../../i18n";
 import { todayIn } from "../../lib/business-dates";
@@ -14,6 +14,7 @@ import {
 } from "../../settings/settings-source-context";
 import type {
 	SettingsSource,
+	StoreNameSaved,
 	StoreProfile,
 	StoreProfileChange,
 	TenantProfile,
@@ -22,6 +23,10 @@ import type {
 import { profileOutcomeOf } from "../../settings/store/profile-outcome";
 import { StoreCustomerInfoSection } from "../../settings/store/store-customer-info-form";
 import { touchesOpeningHours } from "../../settings/store/store-fields";
+import {
+	StoreNameForm,
+	type StoreNameOutcome,
+} from "../../settings/store/store-name-form";
 import { StoreProfileForm } from "../../settings/store/store-profile-form";
 import { TenantProfileForm } from "../../settings/store/tenant-profile-form";
 import {
@@ -44,6 +49,79 @@ export function withSavedStore(
 ): StoreProfile[] | undefined {
 	return profiles?.map((profile) =>
 		profile.storeId === saved.storeId ? saved : profile,
+	);
+}
+
+export function withSavedStoreName(
+	profiles: readonly StoreProfile[] | undefined,
+	saved: StoreNameSaved,
+): StoreProfile[] | undefined {
+	return profiles?.map((profile) =>
+		profile.storeId === saved.storeId
+			? {
+					...profile,
+					name: saved.name,
+					posName: saved.posName,
+					displayName: saved.displayName,
+				}
+			: profile,
+	);
+}
+
+/**
+ * The store's display name (ADR-081): owner_set_store_name, then every place that shows the store's name reads it
+ * again (the store picker and the reports through the tenant's store list, the settings pages, the analytics).
+ */
+function StoreNameSection({ profile }: { readonly profile: StoreProfile }) {
+	const access = useSettingsAccess("storeName", profile.storeId);
+	const queryClient = useQueryClient();
+	const [last, setLast] = useState<StoreNameSaved | null>(null);
+	const write = useCallback(
+		async (source: SettingsSource, tenantId: string, name: string | null) => {
+			const saved = await source.updateStoreName(
+				tenantId,
+				profile.storeId,
+				name,
+			);
+			setLast(saved);
+			queryClient.setQueryData<StoreProfile[]>(
+				settingsQueryKey(source.kind, tenantId, "storeProfiles"),
+				(previous) => withSavedStoreName(previous, saved),
+			);
+			void queryClient.invalidateQueries({
+				queryKey: [source.kind, "stores", tenantId],
+			});
+		},
+		[queryClient, profile.storeId],
+	);
+	const mutation = useSettingsMutation(write);
+	const outcome: StoreNameOutcome =
+		mutation.errorCode !== null
+			? {
+					kind: "refused",
+					errorKey:
+						mutation.errorCode === "forbidden"
+							? "settings.store.displayName.forbidden"
+							: (mutation.errorKey ?? "settings.error.invalid"),
+				}
+			: mutation.saved && last !== null
+				? {
+						kind: "saved",
+						state: last.state,
+						cleared: last.displayName === null,
+					}
+				: { kind: "idle" };
+	return (
+		<StoreNameForm
+			profile={profile}
+			access={access}
+			saving={mutation.saving}
+			outcome={outcome}
+			onSave={(name) => void mutation.save(name)}
+			onEdit={() => {
+				if (outcome.kind !== "idle" && !mutation.saving) mutation.reset();
+			}}
+		/>
 	);
 }
 
@@ -171,6 +249,7 @@ function StoreSection({
 				onEdit={() => {
 					if (outcome.kind !== "idle" && !mutation.saving) mutation.reset();
 				}}
+				names={<StoreNameSection profile={profile} />}
 			/>
 			<StoreCustomerInfoSection profile={profile} />
 		</div>
