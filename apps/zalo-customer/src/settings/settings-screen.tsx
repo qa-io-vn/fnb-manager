@@ -24,6 +24,7 @@ import {
 	Spinner,
 	secondaryButton,
 } from "../ui";
+import { LanguageCard } from "./language-card";
 
 type Confirm = "stop-marketing" | "delete" | null;
 
@@ -372,17 +373,20 @@ function AccountPart({
  */
 export function SettingsScreen({
 	onDeletionRequested,
+	titleKey = "settings.title",
 }: {
 	readonly onDeletionRequested?: () => void;
+	/** the screen's title: "Tài khoản" as the loyalty build's tab, "Cài đặt" when the ordering build opens it from Tôi */
+	readonly titleKey?: string;
 } = {}) {
 	const { t } = useI18n();
 	return (
 		<Screen testId="settings">
-			<h1 className="text-xl font-semibold text-ink">{t("settings.title")}</h1>
+			<h1 className="text-xl font-semibold text-ink">{t(titleKey)}</h1>
+			<LanguageCard />
 			<AccountPart
 				{...(onDeletionRequested === undefined ? {} : { onDeletionRequested })}
 			/>
-			<p className="text-sm text-ink-muted">{t("settings.language")}</p>
 			<LegalButtons />
 		</Screen>
 	);

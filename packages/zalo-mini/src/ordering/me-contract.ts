@@ -25,6 +25,8 @@ const CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 export interface FavouriteItem {
 	readonly itemId: string;
 	readonly name: string;
+	/** the item's English name (ADR-080), null when none: the customer reading English sees the Vietnamese one */
+	readonly nameEn?: string | null;
 	readonly photoPath: string | null;
 	/** false once the brand hides or restricts the item: it stays in the list until the customer removes it */
 	readonly shown: boolean;
@@ -160,6 +162,7 @@ export function readFavourites(value: unknown): Favourites {
 			return {
 				itemId: uuid(item.item_id, "favourite item"),
 				name: text(item.name, "favourite name"),
+				nameEn: optionalText(item.name_en, "favourite English name"),
 				photoPath: optionalText(item.photo_path, "favourite photo"),
 				shown: item.shown === true,
 				addedAt: instant(item.added_at, "favourite time"),

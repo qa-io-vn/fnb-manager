@@ -1,23 +1,30 @@
+import type { Language } from "@fnb/zalo-mini";
 import {
 	LINE_NOTE_MAX,
 	MAX_CART_LINES,
 	MAX_LINE_QUANTITY,
 	type Menu,
 	type MenuItem,
+	type MenuOption,
 	MIN_LINE_QUANTITY,
 	type OptionGroup,
 	type PlaceRequest,
+	pickOptionalText,
+	pickText,
 } from "@fnb/zalo-mini/ordering";
 
 // The basket of the customer app (design spec C03, C04; native-till.md 5.3). It lives in memory only, for one store,
 // and never prices an order: the prices it holds are the menu's, to show a total before the server's check, and the
 // server prices the order again from its own menu at placement. Its limits are the database's (app.order_lines_valid):
-// 1 to 20 of a line, 30 lines, a line note of at most 100 characters without a control character.
+// 1 to 20 of a line, 30 lines, a line note of at most 100 characters without a control character. A line holds the
+// menu's Vietnamese and English names (ADR-080), so the basket follows the customer's language when it changes.
 
 export interface CartOption {
 	readonly id: string;
 	readonly name: string;
+	readonly nameEn?: string | null;
 	readonly groupName: string;
+	readonly groupNameEn?: string | null;
 	readonly price: number;
 }
 
@@ -25,8 +32,10 @@ export interface CartLine {
 	readonly key: string;
 	readonly itemId: string;
 	readonly itemName: string;
+	readonly itemNameEn?: string | null;
 	readonly sizeId: string;
 	readonly sizeLabel: string | null;
+	readonly sizeLabelEn?: string | null;
 	readonly unitPrice: number;
 	readonly options: readonly CartOption[];
 	readonly quantity: number;
@@ -226,13 +235,17 @@ export function unavailableLines(
 export interface PriceChange {
 	readonly key: string;
 	readonly itemName: string;
+	readonly itemNameEn?: string | null;
 	readonly before: number;
 	readonly after: number;
 }
 
 /**
- * The basket against a menu the server answered again: the prices of each line from the new menu (size and options),
- * which lines changed price, and the items gone from it (not listed any more, or listed as unavailable).
+ * The basket against a menu the server answered again: the prices and names of each line from the new menu (size and
+ * options), which lines changed price, the items gone from it (not listed any more, or listed as unavailable) and, of
+ * those, the ones removed from the app's menu (ADR-080: archived, hidden from the app, or a size that no longer exists),
+ * which the basket words as removed, not sold out. A topping the menu no longer has is taken off its line, so the next
+ * placement does not send it again; a required choice it leaves open is asked for (choiceNeeded).
  */
 export function againstMenu(
 	cart: Cart,
@@ -241,39 +254,120 @@ export function againstMenu(
 	readonly cart: Cart;
 	readonly changes: readonly PriceChange[];
 	readonly gone: ReadonlySet<string>;
+	readonly removed: ReadonlySet<string>;
 } {
-	const sizes = new Map<string, { item: MenuItem; price: number }>();
+	const sizes = new Map<
+		string,
+		{ item: MenuItem; price: number; labelEn: string | null }
+	>();
 	for (const category of menu.categories) {
 		for (const item of category.items) {
 			for (const size of item.sizes)
-				sizes.set(size.id, { item, price: size.price });
+				sizes.set(size.id, {
+					item,
+					price: size.price,
+					labelEn: size.labelEn ?? null,
+				});
 		}
 	}
-	const optionPrices = new Map<string, number>();
+	const menuOptions = new Map<
+		string,
+		{ option: MenuOption; group: OptionGroup }
+	>();
 	for (const group of menu.optionGroups) {
 		for (const option of group.options)
-			optionPrices.set(option.id, option.priceDelta);
+			menuOptions.set(option.id, { option, group });
 	}
+	const unavailable = new Set(menu.unavailableItems);
 	const gone = new Set<string>(menu.unavailableItems);
+	const removed = new Set<string>();
 	const changes: PriceChange[] = [];
 	const lines = cart.lines.map((line) => {
 		const found = sizes.get(line.sizeId);
 		if (found === undefined) {
 			gone.add(line.itemId);
+			if (!unavailable.has(line.itemId)) removed.add(line.itemId);
 			return line;
 		}
-		const options = line.options.map((option) => ({
-			...option,
-			price: optionPrices.get(option.id) ?? option.price,
-		}));
-		const repriced = { ...line, unitPrice: found.price, options };
+		const options = line.options.flatMap((option): CartOption[] => {
+			const known = menuOptions.get(option.id);
+			if (known === undefined) return [];
+			const { nameEn: _name, groupNameEn: _group, ...rest } = option;
+			return [
+				{
+					...rest,
+					...english("nameEn", known.option.nameEn),
+					...english("groupNameEn", known.group.nameEn),
+					price: known.option.priceDelta,
+				},
+			];
+		});
+		const { itemNameEn: _item, sizeLabelEn: _size, ...rest } = line;
+		const repriced: CartLine = {
+			...rest,
+			...english("itemNameEn", found.item.nameEn),
+			...english("sizeLabelEn", found.labelEn),
+			unitPrice: found.price,
+			options,
+		};
 		const before = lineUnit(line);
 		const after = lineUnit(repriced);
 		if (before !== after)
-			changes.push({ key: line.key, itemName: line.itemName, before, after });
+			changes.push({
+				key: line.key,
+				itemName: line.itemName,
+				...english("itemNameEn", repriced.itemNameEn),
+				before,
+				after,
+			});
 		return repriced;
 	});
-	return { cart: { ...cart, lines }, changes, gone };
+	return { cart: { ...cart, lines }, changes, gone, removed };
+}
+
+/** A basket line's item name in the customer's language (falls back to Vietnamese). */
+export function cartLineName(
+	line: Pick<CartLine, "itemName" | "itemNameEn">,
+	language: Language,
+): string {
+	return pickText(line.itemName, line.itemNameEn, language);
+}
+
+/** A basket line's size and toppings in a few words, in the customer's language: "Lớn · Kem muối". */
+export function cartLineDetails(
+	line: Pick<CartLine, "sizeLabel" | "sizeLabelEn" | "options">,
+	language: Language,
+): string {
+	return [
+		pickOptionalText(line.sizeLabel, line.sizeLabelEn, language),
+		...line.options.map((option) =>
+			pickText(option.name, option.nameEn, language),
+		),
+	]
+		.filter((part): part is string => part !== null)
+		.join(" · ");
+}
+
+/** { [key]: text } when the English text is there, else nothing: a line keeps no empty English field. */
+export function english<K extends string>(
+	key: K,
+	text: string | null | undefined,
+): { readonly [P in K]?: string } {
+	return typeof text === "string" && text.trim() !== ""
+		? ({ [key]: text } as { readonly [P in K]: string })
+		: {};
+}
+
+/** A chosen topping as a basket line holds it, with both languages' names (ADR-080). */
+export function cartOption(option: MenuOption, group: OptionGroup): CartOption {
+	return {
+		id: option.id,
+		name: option.name,
+		...english("nameEn", option.nameEn),
+		groupName: group.name,
+		...english("groupNameEn", group.nameEn),
+		price: option.priceDelta,
+	};
 }
 
 /** The lines as customer_place_order and customer_check_cart take them: no price, the server prices them. */

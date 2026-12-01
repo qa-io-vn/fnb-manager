@@ -315,6 +315,23 @@ export function refusalKey(refusal: string | null): string {
 	return "order.problem.unknown";
 }
 
+/**
+ * The words of a refused placement or basket check whose item or option left the app's menu (ADR-080: archived, hidden
+ * from the app, a size or a topping that no longer exists): "vừa bị gỡ khỏi thực đơn", not "vừa hết"; null for any
+ * other refusal, which refusalKey words.
+ */
+export function removedRefusalKey(
+	refusal: string | null,
+	removedItems: readonly string[] | undefined,
+	removedOptions: readonly string[] | undefined,
+): string | null {
+	if (refusal === "item_unavailable" && (removedItems?.length ?? 0) > 0)
+		return "order.problem.item_removed";
+	if (refusal === "option_invalid" && (removedOptions?.length ?? 0) > 0)
+		return "order.problem.option_removed";
+	return null;
+}
+
 /** Whether a refusal sends the customer back to the basket (the basket changed under them). */
 export function refusalBacksToCart(refusal: string | null): boolean {
 	return (

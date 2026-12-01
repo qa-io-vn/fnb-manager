@@ -22,11 +22,13 @@ const DAY_MS = 86_400_000;
 export interface DemoMeItem {
 	readonly id: string;
 	readonly name: string;
+	readonly name_en?: string | null;
 }
 
 interface DemoFavourite {
 	readonly itemId: string;
 	readonly name: string;
+	readonly nameEn: string | null;
 	readonly addedAt: string;
 	shown: boolean;
 }
@@ -88,6 +90,8 @@ export function createMeWorld(
 	options: {
 		/** the items the brand shows now (the store's menu) */
 		readonly items: () => readonly DemoMeItem[];
+		/** an item archived or hidden from the app since (ADR-080): its favourite stays, not shown */
+		readonly gone?: (itemId: string) => boolean;
 		readonly store: string;
 		/** the number of one of the customer's own orders at the store, or null (another's or unknown alike) */
 		readonly orderNo: (orderId: string) => string | null;
@@ -121,8 +125,9 @@ export function createMeWorld(
 		items: [...favourites].reverse().map((entry) => ({
 			item_id: entry.itemId,
 			name: entry.name,
+			name_en: entry.nameEn,
 			photo_path: null,
-			shown: entry.shown,
+			shown: entry.shown && options.gone?.(entry.itemId) !== true,
 			added_at: entry.addedAt,
 		})),
 		count: favourites.length,
@@ -162,6 +167,7 @@ export function createMeWorld(
 			favourites.push({
 				itemId: item,
 				name: shown.name,
+				nameEn: shown.name_en ?? null,
 				addedAt: iso(),
 				shown: true,
 			});
@@ -323,6 +329,7 @@ export function createMeWorld(
 					favourites.unshift({
 						itemId: syntheticId(index),
 						name: `Món mẫu ${index}`,
+						nameEn: null,
 						addedAt: new Date(now() - index * 60_000).toISOString(),
 						shown: true,
 					});

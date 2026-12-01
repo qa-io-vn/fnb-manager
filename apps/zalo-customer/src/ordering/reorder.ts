@@ -1,4 +1,7 @@
+import type { Language } from "@fnb/zalo-mini";
 import {
+	lineItemName,
+	lineSizeLabel,
 	MAX_LINE_QUANTITY,
 	type Menu,
 	type MenuItem,
@@ -11,7 +14,9 @@ import {
 	addToCart,
 	type Cart,
 	type CartOption,
+	cartOption,
 	cleanNote,
+	english,
 	groupsOf,
 	type NewLine,
 	noteProblem,
@@ -62,14 +67,22 @@ export interface ReorderReport {
 	readonly toChoose: readonly string[];
 }
 
-/** A line's name for the customer: the item, with its size when it has one. */
-export function lineName(line: {
-	readonly itemName: string;
-	readonly sizeLabel: string | null;
-}): string {
-	return line.sizeLabel === null
-		? line.itemName
-		: `${line.itemName} (${line.sizeLabel})`;
+/**
+ * A line's name for the customer: the item, with its size when it has one, in the customer's language (the English
+ * names the order or the menu holds, ADR-080; Vietnamese otherwise, field by field).
+ */
+export function lineName(
+	line: {
+		readonly itemName: string;
+		readonly itemNameEn?: string | null;
+		readonly sizeLabel: string | null;
+		readonly sizeLabelEn?: string | null;
+	},
+	language: Language = "vi",
+): string {
+	const item = lineItemName(line, language);
+	const size = lineSizeLabel(line, language);
+	return size === null ? item : `${item} (${size})`;
 }
 
 function itemsOf(menu: Menu): ReadonlyMap<string, MenuItem> {
@@ -124,21 +137,17 @@ function rebuildLine(
 		const ids = chosen.map((option) => option.id);
 		if (selectionProblem(group, ids) !== null) choose = true;
 		for (const option of group.options)
-			if (ids.includes(option.id))
-				options.push({
-					id: option.id,
-					name: option.name,
-					groupName: group.name,
-					price: option.priceDelta,
-				});
+			if (ids.includes(option.id)) options.push(cartOption(option, group));
 	}
 	return {
 		kind: "line",
 		line: {
 			itemId: item.id,
 			itemName: item.name,
+			...english("itemNameEn", item.nameEn),
 			sizeId: size.id,
 			sizeLabel: size.label,
+			...english("sizeLabelEn", size.labelEn),
 			unitPrice: size.price,
 			options,
 			quantity,
@@ -157,6 +166,7 @@ export function planReorder(
 	order: Pick<Order, "lines">,
 	menu: Menu,
 	unavailable: ReadonlySet<string> = new Set(),
+	language: Language = "vi",
 ): ReorderPlan {
 	const items = itemsOf(menu);
 	const lines: NewLine[] = [];
@@ -166,7 +176,7 @@ export function planReorder(
 	const toChoose: string[] = [];
 	for (const line of order.lines) {
 		if (!Number.isInteger(line.quantity) || line.quantity < MIN_LINE_QUANTITY) {
-			leftOut.push({ name: lineName(line), reason: "quantity" });
+			leftOut.push({ name: lineName(line, language), reason: "quantity" });
 			continue;
 		}
 		const quantity = Math.min(line.quantity, MAX_LINE_QUANTITY);
@@ -175,10 +185,10 @@ export function planReorder(
 			line.note === null || refusedNote ? null : cleanNote(line.note);
 		const rebuilt = rebuildLine(line, menu, items, unavailable, quantity, note);
 		if (rebuilt.kind === "left") {
-			leftOut.push({ name: lineName(line), reason: rebuilt.reason });
+			leftOut.push({ name: lineName(line, language), reason: rebuilt.reason });
 			continue;
 		}
-		const name = lineName(rebuilt.line);
+		const name = lineName(rebuilt.line, language);
 		lines.push(rebuilt.line);
 		if (line.quantity > MAX_LINE_QUANTITY) capped.push(name);
 		if (refusedNote) notesDropped.push(name);
@@ -197,6 +207,7 @@ export function applyReorder(
 	store: string,
 	plan: ReorderPlan,
 	mode: ReorderMode,
+	language: Language = "vi",
 ): { readonly cart: Cart; readonly report: ReorderReport } {
 	let next: Cart =
 		mode === "replace" || cart.store !== store ? { store, lines: [] } : cart;
@@ -205,7 +216,7 @@ export function applyReorder(
 	const capped = [...plan.capped];
 	const added = new Set<string>();
 	for (const line of plan.lines) {
-		const name = lineName(line);
+		const name = lineName(line, language);
 		const result = addToCart(next, store, line);
 		if (result.outcome === "full") {
 			full.push(name);

@@ -3,7 +3,7 @@ import type {
 	Order,
 	PlaceRequest,
 } from "@fnb/zalo-mini/ordering";
-import type { NewLine } from "./cart";
+import { english, type NewLine } from "./cart";
 
 // The state of an online payment as the screens show it (native-till.md 5.1 and 6; online-ordering.md 6.2 and 6.6).
 // The server's order decides: accepted (or moved on) means paid, cancelled with payment_timeout means expired, a failed
@@ -200,13 +200,17 @@ export function basketLinesOf(order: Order): readonly NewLine[] {
 					{
 						itemId: line.itemId,
 						itemName: line.itemName,
+						...english("itemNameEn", line.itemNameEn),
 						sizeId: line.sizeId,
 						sizeLabel: line.sizeLabel,
+						...english("sizeLabelEn", line.sizeLabelEn),
 						unitPrice: line.unitPrice,
 						options: line.options.map((option) => ({
 							id: option.optionId,
 							name: option.name,
+							...english("nameEn", option.nameEn),
 							groupName: option.group,
+							...english("groupNameEn", option.groupEn),
 							price: option.price,
 						})),
 						quantity: line.quantity,

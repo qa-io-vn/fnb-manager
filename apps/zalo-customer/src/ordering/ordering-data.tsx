@@ -8,7 +8,7 @@ import {
 	type PlaceAnswer,
 	type PlaceRequest,
 } from "@fnb/zalo-mini/ordering";
-import { useDataEndpoint } from "@fnb/zalo-mini/react";
+import { useDataEndpoint, useI18n } from "@fnb/zalo-mini/react";
 import {
 	createContext,
 	type ReactNode,
@@ -123,6 +123,11 @@ export interface OrderingValue {
 	readonly menu: Load<Menu>;
 	/** items the store does not sell now (sold out, not offered, gone from the menu) */
 	readonly unavailable: ReadonlySet<string>;
+	/**
+	 * of the basket's unavailable items, those removed from the app's menu (ADR-080: archived, hidden from the app, or a
+	 * size that no longer exists), which the basket words as removed, not sold out
+	 */
+	readonly removed: ReadonlySet<string>;
 	readonly cart: Cart;
 	readonly priceChanges: readonly PriceChange[];
 	readonly orders: Load<OrderList>;
@@ -238,6 +243,7 @@ export function OrderingProvider({
 	readonly checkoutFor?: (endpoint: DataEndpoint) => CheckoutPort;
 }) {
 	const { session, home, recover } = useCustomerData();
+	const { language } = useI18n();
 	const endpoint = useDataEndpoint();
 	const { currentStore, opening } = useStoreLink();
 	const online = useOnline();
@@ -351,6 +357,7 @@ export function OrderingProvider({
 	const [menu, setMenu] = useState<Load<Menu>>({ status: "loading" });
 	const [polled, setPolled] = useState<ReadonlySet<string>>(() => new Set());
 	const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
+	const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
 	const [cart, setCart] = useState<Cart>(EMPTY_CART);
 	const cartRef = useRef(cart);
 	cartRef.current = cart;
@@ -378,10 +385,12 @@ export function OrderingProvider({
 					cartRef.current = checked.cart;
 					setCart(checked.cart);
 					setGone(checked.gone);
+					setRemoved(checked.removed);
 					if (checked.changes.length > 0)
 						setPriceChanges((known) => [...known, ...checked.changes]);
 				} else {
 					setGone(new Set());
+					setRemoved(new Set());
 				}
 			},
 			(error: unknown) => {
@@ -515,14 +524,20 @@ export function OrderingProvider({
 	const reorder = useCallback(
 		(plan: ReorderPlan, mode: ReorderMode): ReorderReport | null => {
 			if (store === null) return null;
-			const applied = applyReorder(cartRef.current, store, plan, mode);
+			const applied = applyReorder(
+				cartRef.current,
+				store,
+				plan,
+				mode,
+				language,
+			);
 			cartRef.current = applied.cart;
 			setCart(applied.cart);
 			// the replaced basket's price notices belong to lines that are gone
 			if (mode === "replace") setPriceChanges([]);
 			return applied.report;
 		},
-		[store],
+		[store, language],
 	);
 
 	const unavailable = useMemo(() => union(polled, gone), [polled, gone]);
@@ -546,6 +561,7 @@ export function OrderingProvider({
 			table,
 			menu,
 			unavailable,
+			removed,
 			cart,
 			priceChanges,
 			orders,
@@ -591,6 +607,7 @@ export function OrderingProvider({
 			table,
 			menu,
 			unavailable,
+			removed,
 			cart,
 			priceChanges,
 			orders,
