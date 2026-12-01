@@ -19,7 +19,8 @@ import { CheckDialog, FixDialog, TillBillsPage } from "./till-bills-page";
 // counter:component/till-bills (ADR-079, Design 1 screens 12 to 14): Quản lý → "Hóa đơn cần đối chiếu".
 // - use case: the open bills after the nightly sync, as cards on a phone and a table on a tablet (both drawn, one shown
 //   by the width), each with its state, the number typed, the totals, who typed it and the actions; the filters with
-//   their counts ask the server again; the empty states; the last sync's time or that there was none;
+//   their counts ask the server again; the empty states; the last sync's time or that there was none; after a missed
+//   night the bills still waiting for the sync are on no filter and in no count (operations.md);
 // - roles: the database's 42501 for someone who is not a manager of the store is said, never a list;
 // - "Sửa số hóa đơn": what was typed and why it did not match, the bill's photo (a 60-second signed link, enlarged on a
 //   tap; removed after 30 days said), the suggestions of the synced data (the first chosen and its number filled, any
@@ -232,6 +233,29 @@ describe("the list", () => {
 		expect(screen.getByTestId("till-bills-lead").textContent).toContain(
 			"Chưa có lần đồng bộ iPOS nào.",
 		);
+	});
+
+	it("after a missed night shows no waiting bill and no count of them, only the store's last sync (operations.md)", async () => {
+		state.answers.set("manager_till_bill_queue", [
+			queueOf([], { open: 0, checked: 0, matched: 0, pending: 2 }),
+		]);
+		wrap(<TillBillsPage />);
+		expect((await screen.findByTestId("till-bills-empty")).textContent).toBe(
+			"Không có hóa đơn nào cần xem.",
+		);
+		expect(
+			within(screen.getByTestId("till-bills-filter"))
+				.getAllByRole("button")
+				.map((chip) => chip.textContent),
+		).toEqual(["Cần xem · 0", "Đã kiểm tra · 0", "Khớp · 0"]);
+		expect(screen.queryByText(/Chờ đồng bộ/)).toBeNull();
+		expect(screen.queryByTestId("till-bill-row")).toBeNull();
+		expect(screen.getByTestId("till-bills-lead").textContent).toContain(
+			"So với dữ liệu iPOS đồng bộ lúc 01/12 02:10.",
+		);
+		expect(
+			state.calls.map((call) => call.args.p_state as string),
+		).not.toContain("pending");
 	});
 
 	it("offers only 'Sửa số hóa đơn' on a matched or checked bill", async () => {

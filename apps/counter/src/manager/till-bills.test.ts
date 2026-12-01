@@ -14,6 +14,7 @@ import {
 	shownState,
 	stampsChoices,
 	stateTone,
+	TILL_BILL_FILTERS,
 	typedWords,
 	whoWords,
 } from "./till-bills";
@@ -27,7 +28,9 @@ import {
 // - the small print: the photo (not once removed), a member's stamps, the reason and note given, why it went first,
 //   when it was delivered or completed, who checked it and their note (as text);
 // - the stamps' choices by state: held or pending → keep, credit, take back; credited → keep, take back; else none;
-// - the badge count: a whole positive number, else 0 (error guessing: missing, negative, fractional).
+// - the badge count: a whole positive number, else 0 (error guessing: missing, negative, fractional), never the bills
+//   still waiting for the sync; the filters are the design's three, none of them pending (operations.md, after a
+//   missed night).
 
 const t = createTranslator(catalogs.vi);
 
@@ -235,11 +238,19 @@ describe("the badge", () => {
 		[undefined, 0],
 		[{ counts: { open: 3, checked: 0, matched: 0, pending: 0 } }, 3],
 		[{ counts: { open: 0, checked: 5, matched: 41, pending: 0 } }, 0],
+		// after a missed night (operations.md): bills waiting for the store's sync count on no badge
+		[{ counts: { open: 0, checked: 0, matched: 0, pending: 2 } }, 0],
+		[{ counts: { open: 1, checked: 0, matched: 0, pending: 7 } }, 1],
 		[{ counts: { open: -1, checked: 0, matched: 0, pending: 0 } }, 0],
 		[{ counts: { open: 1.5, checked: 0, matched: 0, pending: 0 } }, 0],
 		[{ counts: undefined as never }, 0],
 	])("counts %j as %d", (queue, count) => {
 		expect(openBills(queue)).toBe(count);
+	});
+	it("draws the design's three filters, none for a bill still waiting for the sync", () => {
+		expect(TILL_BILL_FILTERS).toEqual(["open", "checked", "matched"]);
+		expect(TILL_BILL_FILTERS).not.toContain("pending");
+		expect(TILL_BILL_FILTERS).not.toContain("all");
 	});
 	it("writes an ISO date as day/month", () => {
 		expect(shortDate("2026-11-30")).toBe("30/11");

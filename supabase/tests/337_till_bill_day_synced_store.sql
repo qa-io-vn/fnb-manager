@@ -6,12 +6,14 @@
 -- of both stores); boundary values of the run's start and end at the store's day end (one second before, exactly, after)
 -- and of its range (the day before, the day itself, the day after); a decision table of app.till_bill_day_synced over
 -- store coverage × kind × status × range × start; state transitions of a bill through the match (pending kept with
--- every non-counting run together, then not_found, its stamps held and the managers' count moving once); error guessing
+-- every non-counting run together, then not_found, its stamps held and the managers' count moving once; a pending bill
+-- on none of the page's three filters, listed under Cần xem only once flagged, as the runbook says); error guessing
 -- (the run of store A after store B's day end that the review found, a morning run after a missed nightly); security:
--- tenant isolation (another tenant's run naming the store), the store's own POS account, the grants and attributes of
--- the function, and the managers' "last sync" read from the store's own runs only.
+-- tenant isolation (another tenant's run naming the store), store isolation of the waiting bills (another store's
+-- manager, the store's staff), the store's own POS account, the grants and attributes of the function, and the
+-- managers' "last sync" read from the store's own runs only.
 begin;
-select plan(52);
+select plan(59);
 
 -- Fixture (synthetic): tenant 1 with stores A and B on one POS account (both till iPOS with the bill step required,
 -- delivery zones free) and a second POS account without stores; tenant 2 with store C on its own account. An owner,
@@ -202,6 +204,26 @@ $$;
 create function pg_temp.queue(p_user uuid, p_store uuid) returns jsonb language sql as $$
   select pg_temp.call(p_user, format($q$select app.manager_till_bill_queue(%L, 'open', %L)$q$, p_store, pg_temp.at('2026-12-02 08:00')));
 $$;
+create function pg_temp.queue_in(p_user uuid, p_store uuid, p_state text) returns jsonb language sql as $$
+  select pg_temp.call(p_user, format($q$select app.manager_till_bill_queue(%L, %L, %L)$q$, p_store, p_state, pg_temp.at('2026-12-02 08:00')));
+$$;
+-- the bills the page can show: those of its three filters (Cần xem, Đã kiểm tra, Khớp; TILL_BILL_FILTERS), never pending
+create function pg_temp.shown(p_user uuid, p_store uuid) returns text language plpgsql as $$
+declare
+  v_state text;
+  v jsonb;
+  v_out text[] := '{}';
+begin
+  foreach v_state in array array['open', 'checked', 'matched'] loop
+    v := pg_temp.queue_in(p_user, p_store, v_state);
+    if v ? 'error' then
+      return 'error ' || (v ->> 'error');
+    end if;
+    v_out := v_out || array(select v_state || ':' || (i ->> 'bill_no') from jsonb_array_elements(v -> 'items') i);
+  end loop;
+  return array_to_string(array(select x from unnest(v_out) x order by x), ',');
+end;
+$$;
 
 create temp table m (k text primary key, id uuid);
 insert into m values
@@ -313,6 +335,15 @@ select is(pg_temp.b(), 'pending|pending', 'B''s bills stay pending');
 select is(pg_temp.flagged(), 0, 'no flagged event was ever logged for them');
 select is(pg_temp.cap(), 'queued:disagreement', 'the member''s stamps are not held for the bill (queue reason unchanged)');
 select is(pg_temp.queue((select manager_b_u from fx), (select store_b from fx)) #>> '{counts,open}', '0', 'and nothing counts on B''s Quản lý button');
+-- what the runbook (operations.md, "after a missed night") tells a manager: the waiting bills are on none of the page's
+-- three filters; the server keeps them only under pending, which the page never asks for nor counts on a chip
+select is(pg_temp.shown((select manager_b_u from fx), (select store_b from fx)), '',
+  'B''s page lists none of them: Cần xem, Đã kiểm tra and Khớp hold no pending bill');
+select is(pg_temp.queue((select manager_b_u from fx), (select store_b from fx)) #>> '{counts,pending}', '5',
+  'they count only as pending (B''s five bills of four days)');
+select is((select string_agg(i ->> 'bill_no', ',' order by i ->> 'bill_no')
+           from jsonb_array_elements(pg_temp.queue_in((select manager_b_u from fx), (select store_b from fx), 'pending') -> 'items') i),
+  '7001,7002,7101,7201,7301', 'the server lists them under pending alone');
 
 -- 2. Runs that decide: B's own sync after the day end ---------------------------------------------------------------
 
@@ -322,6 +353,10 @@ select is(pg_temp.b(), 'not_found|not_found', 'not_found: B''s day is synced and
 select is(pg_temp.flagged(), 2, 'each flagged once');
 select is(pg_temp.cap(), 'queued:till_bill', 'the member''s waiting stamps are now held for the bill');
 select is(pg_temp.queue((select manager_b_u from fx), (select store_b from fx)) #>> '{counts,open}', '2', 'and B''s Quản lý button counts two');
+select is(pg_temp.shown((select manager_b_u from fx), (select store_b from fx)), 'open:7001,open:7002',
+  'pending → not_found moves the two bills onto Cần xem, the page''s only list of them');
+select is(pg_temp.queue((select manager_b_u from fx), (select store_b from fx)) #>> '{counts,pending}', '3',
+  'and out of pending (the three earlier days still wait)');
 select is(pg_temp.queue((select manager_b_u from fx), (select store_b from fx)) ->> 'last_sync_at', to_jsonb(pg_temp.at('2026-12-02 00:46')) #>> '{}',
   'B''s list reads B''s own last sync');
 select pg_temp.decide();
@@ -394,6 +429,10 @@ select ok(not has_function_privilege('authenticated', 'app.manager_till_bill_que
   and not has_function_privilege('anon', 'public.manager_till_bill_queue(uuid, text)', 'execute'),
   'the managers'' list is still reached through its RPC only, by signed-in members');
 select is(pg_temp.queue((select owner_2_u from fx), (select store_b from fx)) ->> 'error', '42501', 'another tenant''s owner reads nothing of B, its last sync included');
+select is(pg_temp.queue_in((select manager_b_u from fx), (select store_a from fx), 'pending') ->> 'error', '42501',
+  'store isolation: B''s manager reads nothing of A''s waiting bills');
+select is(pg_temp.queue_in((select staff_u from fx), (select store_b from fx), 'pending') ->> 'error', '42501',
+  'staff of the store read no waiting bills either (owners and managers only)');
 
 select * from finish();
 rollback;
