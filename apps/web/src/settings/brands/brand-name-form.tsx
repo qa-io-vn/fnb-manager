@@ -21,6 +21,7 @@ export const BRAND_NAME_ISSUE_KEYS: Readonly<
 	empty: "settings.brands.name.issue.empty",
 	tooLong: "settings.brands.name.issue.tooLong",
 	controlChars: "settings.brands.name.issue.controlChars",
+	markup: "settings.brands.name.issue.markup",
 };
 
 export interface BrandNameFormProps {
@@ -35,8 +36,9 @@ export interface BrandNameFormProps {
 }
 
 /**
- * The brand's display name: a field and a save bar for an owner with every store (brands_update_for_owners), and for
- * everyone else only the reason, since the name is already the card's heading. The name is always written as text.
+ * The brand's display name (ADR-081: every app, report, ticket and Zalo message shows it): a field and a save bar for an
+ * owner with every store (brands_update_for_owners), and for everyone else the name read-only with the reason. The name
+ * is always written as text.
  */
 export function BrandNameForm({
 	brand,
@@ -59,15 +61,23 @@ export function BrandNameForm({
 	}
 	if (!access.canWrite) {
 		return (
-			<ReadOnlyNotice
-				access={access}
-				messages={{
-					ownerOnly: "settings.brands.name.readOnly",
-					scope: "settings.brands.name.readOnly",
-					role: "settings.brands.name.readOnly",
-				}}
-				testId="brand-name-read-only"
-			/>
+			<div className="min-w-0 space-y-2">
+				<dl data-testid="brand-name-value">
+					<dt className="text-sm font-medium">
+						{t("settings.brands.name.label")}
+					</dt>
+					<dd className="break-words">{saved}</dd>
+				</dl>
+				<ReadOnlyNotice
+					access={access}
+					messages={{
+						ownerOnly: "settings.brands.name.readOnly",
+						scope: "settings.brands.name.readOnly",
+						role: "settings.brands.name.readOnly",
+					}}
+					testId="brand-name-read-only"
+				/>
+			</div>
 		);
 	}
 	const reading = readBrandName(draft);

@@ -72,8 +72,11 @@ describe("export columns", () => {
 		}
 	});
 
-	it("writes a shift name such as a cashier's e-mail only when the box is ticked", () => {
-		const row = shiftRow(SHIFT, STORE);
+	it("writes the cashier's label only when the box is ticked, and never a login e-mail or the POS login", () => {
+		const row = shiftRow(SHIFT, STORE, {
+			cashier: () => "Thu ngân 1",
+			item: () => null,
+		});
 		const plain = csvText(
 			columnsFor("shifts", false),
 			[withColumns(row, columnsFor("shifts", false))],
@@ -81,9 +84,16 @@ describe("export columns", () => {
 		);
 		const personal = csvText(columnsFor("shifts", true), [row], "comma");
 		expect(plain).not.toContain("cashier@example.com");
-		expect(plain).not.toContain("Thu ngân Lê");
-		expect(personal).toContain("cashier@example.com");
-		expect(personal).toContain("Thu ngân Lê");
+		expect(plain).not.toContain("Thu ngân");
+		expect(personal).not.toContain("cashier@example.com");
+		expect(personal).not.toContain("Thu ngân Lê");
+		expect(personal).toContain("Thu ngân 1");
+		const unnamed = csvText(
+			columnsFor("shifts", true),
+			[shiftRow(SHIFT, STORE)],
+			"comma",
+		);
+		expect(unnamed).not.toContain("Thu ngân");
 	});
 
 	it("adds local times in the store's zone and the shift's business date after the day start", () => {

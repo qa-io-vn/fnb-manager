@@ -1,10 +1,13 @@
 import { asOfDate, type IsoDate } from "@fnb/reports";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppMode } from "../../app-mode/app-mode";
 import { useSession } from "../../auth/session";
 import { TextLink } from "../../components/ui/text-link";
+import { bookOrNothing, reportNamesFor, shownCashier } from "../../data/names";
 import type { StoreRow, TenantRow } from "../../data/row-source";
+import type { ExportNames } from "../../exports/columns";
 import {
 	addToMonthlyTally,
 	deviceMonth,
@@ -146,6 +149,8 @@ export interface ExportWorkflowProps {
 	readonly personalAllowed: boolean;
 	readonly dialect: CsvDialect;
 	readonly now?: Date;
+	/** the cashier labels and item names of the chosen stores; without it the export writes no cashier */
+	readonly loadNames?: (storeIds: readonly string[]) => Promise<ExportNames>;
 }
 
 export function ExportWorkflow({
@@ -156,6 +161,7 @@ export function ExportWorkflow({
 	personalAllowed,
 	dialect,
 	now: fixedNow,
+	loadNames,
 }: ExportWorkflowProps) {
 	const t = useT();
 	const formatters = useFormatters(tenant);
@@ -271,7 +277,12 @@ export function ExportWorkflow({
 			controller.current = abort;
 			setPhase({ kind: "running", progress: { lines: [], done: [] } });
 			try {
+				const names =
+					loadNames === undefined
+						? null
+						: await loadNames(plan.stores.map((store) => store.id));
 				const result = await runExport(plan, reader, {
+					...(names === null ? {} : { names }),
 					signal: abort.signal,
 					estimatedBytes: estimate?.bytes ?? null,
 					onProgress: (event: ExportProgress) =>
@@ -305,7 +316,7 @@ export function ExportWorkflow({
 				if (controller.current === abort) controller.current = null;
 			}
 		},
-		[reader],
+		[reader, loadNames],
 	);
 
 	const estimate = useCallback(
@@ -436,7 +447,13 @@ function LiveExport({ personalAllowed }: { personalAllowed: boolean }) {
 		() => (client ? createSupabaseExportReader(client) : null),
 		[client],
 	);
-	if (reader === null) return <p role="status">{t("exports.loading")}</p>;
+	const loadNames = useMemo(
+		() => (client ? exportNamesLoader(client) : null),
+		[client],
+	);
+	if (reader === null || loadNames === null) {
+		return <p role="status">{t("exports.loading")}</p>;
+	}
 	return (
 		<ExportWorkflow
 			key={scope.tenant.id}
@@ -446,8 +463,29 @@ function LiveExport({ personalAllowed }: { personalAllowed: boolean }) {
 			defaultStoreIds={scope.selectedStores.map((store) => store.id)}
 			personalAllowed={personalAllowed}
 			dialect={dialect}
+			loadNames={loadNames}
 		/>
 	);
+}
+
+/**
+ * The names an export writes: "Thu ngân n" for a cashier (in Vietnamese, as the export's guide is) and the catalogue's
+ * current item names, read once for the chosen stores; a book that cannot be read writes no cashier and keeps the
+ * bills' item names.
+ */
+export function exportNamesLoader(
+	client: SupabaseClient,
+): (storeIds: readonly string[]) => Promise<ExportNames> {
+	return async (storeIds) => {
+		const book = await bookOrNothing(reportNamesFor(client), storeIds, {
+			items: true,
+			cashiers: true,
+		});
+		return {
+			cashier: (storeId, login) => shownCashier(book, storeId, login, "vi"),
+			item: (key) => book.item(key),
+		};
+	};
 }
 
 export function ExportTab({ personalAllowed }: { personalAllowed: boolean }) {

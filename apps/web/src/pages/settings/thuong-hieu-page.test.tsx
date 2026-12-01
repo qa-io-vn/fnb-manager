@@ -733,7 +733,7 @@ describe("Cài đặt → Thương hiệu", () => {
 			const field = await nameField();
 			fireEvent.change(field, { target: { value: "Brand\u0007One" } });
 			expect(screen.getByTestId("settings-field-error")).toHaveTextContent(
-				"Không dùng ký tự xuống dòng hay ký tự không in được.",
+				"Tên chỉ có một dòng: không dùng dấu xuống dòng, ký tự điều khiển hay ký tự đổi chiều chữ.",
 			);
 		});
 
@@ -761,7 +761,7 @@ describe("Cài đặt → Thương hiệu", () => {
 			[
 				"the column check",
 				new SettingsWriteError("invalid", "brands_display_name_check"),
-				"Không lưu được: tên cần từ 1 đến 80 ký tự trên một dòng.",
+				"Không lưu được: tên cần từ 1 đến 80 ký tự trên một dòng, không có ký tự điều khiển, dấu < hoặc dấu >.",
 			],
 			[
 				"no network",

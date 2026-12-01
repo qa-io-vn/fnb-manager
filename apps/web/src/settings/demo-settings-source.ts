@@ -30,6 +30,7 @@ import {
 	markDemoSaved,
 	requireUniqueKeys,
 } from "./demo-writes";
+import { readDisplayName, STORE_NAME_REFUSED } from "./display-name";
 import {
 	type BrandEntry,
 	type BrandNameSaved,
@@ -53,6 +54,7 @@ import {
 	type StoreCustomerInfo,
 	type StoreCustomerInfoChange,
 	type StoreCustomerInfoFields,
+	type StoreNameSaved,
 	type StoreProfile,
 	type StoreProfileChange,
 	type TenantProfile,
@@ -125,6 +127,44 @@ function tenantProfileOf(store: DemoSettingsStore): TenantProfile {
 	};
 }
 
+// The demo stores' display names (ADR-081), kept for the session only: the sample data keeps its synthetic names.
+const demoDisplayNames = new WeakMap<DemoSettingsStore, Map<string, string>>();
+
+function demoDisplayNamesOf(store: DemoSettingsStore): Map<string, string> {
+	const kept = demoDisplayNames.get(store);
+	if (kept !== undefined) return kept;
+	const created = new Map<string, string>();
+	demoDisplayNames.set(store, created);
+	return created;
+}
+
+function saveDemoStoreName(
+	store: DemoSettingsStore,
+	storeId: string,
+	displayName: string | null,
+): StoreNameSaved {
+	const definition = demoStores(currentDemoAsOf()).find(
+		(candidate) => candidate.id === storeId,
+	);
+	if (definition === undefined) throw new SettingsWriteError("forbidden");
+	const reading = readDisplayName(displayName ?? "", true);
+	if (reading.issue !== null) {
+		throw new SettingsWriteError("invalid", STORE_NAME_REFUSED);
+	}
+	const names = demoDisplayNamesOf(store);
+	const before = names.get(storeId) ?? null;
+	const after = reading.value === "" ? null : reading.value;
+	if (after === null) names.delete(storeId);
+	else names.set(storeId, after);
+	return {
+		state: before === after ? "unchanged" : "saved",
+		storeId,
+		name: after ?? definition.name,
+		posName: definition.name,
+		displayName: after,
+	};
+}
+
 function storeProfileOf(
 	store: DemoSettingsStore,
 	profile: DemoStoreProfile,
@@ -133,10 +173,13 @@ function storeProfileOf(
 		(candidate) => candidate.id === profile.storeId,
 	);
 	if (definition === undefined) return null;
+	const displayName = demoDisplayNamesOf(store).get(profile.storeId) ?? null;
 	return {
 		storeId: profile.storeId,
 		posAccountId: store.accountOf(profile.storeId),
-		name: definition.name,
+		name: displayName ?? definition.name,
+		posName: definition.name,
+		displayName,
 		address: mockStore(definition.index, definition.profile).address ?? null,
 		timeZone: definition.timeZone,
 		businessDayStartMinutes: definition.businessDayStartMinutes,
@@ -295,6 +338,14 @@ export function createDemoSettingsSource(
 			const profile = saved === null ? null : storeProfileOf(store, saved);
 			if (profile === null) throw new SettingsWriteError("forbidden");
 			return profile;
+		},
+
+		async updateStoreName(
+			_tenantId,
+			storeId,
+			displayName,
+		): Promise<StoreNameSaved> {
+			return saveDemoStoreName(store, storeId, displayName);
 		},
 
 		async storeCustomerInfo(_tenantId, storeId): Promise<StoreCustomerInfo> {

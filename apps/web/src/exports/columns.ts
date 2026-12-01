@@ -297,9 +297,41 @@ function textCell(value: string | null | undefined): string | null {
 	return value === undefined ? null : value;
 }
 
+/**
+ * The names an export writes instead of what the bills and shifts hold (the owner's decision of 2026-12-01): a cashier
+ * is "Thu ngân n" of the store, never the POS login (an e-mail today), and a line's item takes the catalogue's current
+ * name. Without them an export writes no cashier at all.
+ */
+export interface ExportNames {
+	/** the store's label for a POS login ("Thu ngân 2"), null for none */
+	cashier(storeId: string, login: string | null | undefined): string | null;
+	/** the catalogue's current names of an item id, null when no catalogue knows it */
+	item(
+		key: string,
+	): { readonly name: string; readonly baseName: string | null } | null;
+}
+
+const EMAIL_LIKE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+
+/** A shift's POS label, unless it is a login e-mail (iPOS may name a shift by its cashier's login). */
+function shiftLabelCell(value: string | null | undefined): string | null {
+	if (value === undefined || value === null) return null;
+	return EMAIL_LIKE.test(value) ? null : value;
+}
+
+function cashierCell(
+	names: ExportNames | undefined,
+	storeId: string,
+	login: string | null | undefined,
+): string | null {
+	if (login === undefined || login === null) return null;
+	return names?.cashier(storeId, login) ?? null;
+}
+
 export function invoiceRow(
 	record: InvoiceRecord,
 	store: ExportStore,
+	names?: ExportNames,
 ): ExportRow {
 	return {
 		store_name: store.name,
@@ -335,12 +367,20 @@ export function invoiceRow(
 		primary_payment_method_name: record.primary_payment_method_name,
 		customer_phone: textCell(record.customer_phone),
 		customer_name: textCell(record.customer_name),
-		employee_name: textCell(record.employee_name),
+		employee_name: cashierCell(names, store.id, record.employee_name),
 		voucher_code: textCell(record.voucher_code),
 	};
 }
 
-export function lineRow(record: LineRecord, store: ExportStore): ExportRow {
+export function lineRow(
+	record: LineRecord,
+	store: ExportStore,
+	names?: ExportNames,
+): ExportRow {
+	const current =
+		record.item_external_id === null
+			? null
+			: (names?.item(record.item_external_id) ?? null);
 	return {
 		store_name: store.name,
 		invoice_id: record.invoice_id,
@@ -350,8 +390,8 @@ export function lineRow(record: LineRecord, store: ExportStore): ExportRow {
 		parent_line_external_id: record.parent_line_external_id,
 		line_kind: record.line_kind,
 		item_external_id: record.item_external_id,
-		item_name: record.item_name,
-		base_name: record.base_name,
+		item_name: current?.name ?? record.item_name,
+		base_name: current?.baseName ?? record.base_name,
 		size_label: record.size_label,
 		item_type_name: record.item_type_name,
 		item_class_name: record.item_class_name,
@@ -387,12 +427,16 @@ export function paymentRow(
 	};
 }
 
-export function shiftRow(record: ShiftRecord, store: ExportStore): ExportRow {
+export function shiftRow(
+	record: ShiftRecord,
+	store: ExportStore,
+	names?: ExportNames,
+): ExportRow {
 	return {
 		store_name: store.name,
 		id: record.id,
 		external_id: record.external_id,
-		name: textCell(record.name),
+		name: shiftLabelCell(record.name),
 		business_date: shiftBusinessDate(record.opened_at, store),
 		opened_at: record.opened_at,
 		opened_at_local: localDateTime(record.opened_at, store.timeZone),
@@ -407,7 +451,7 @@ export function shiftRow(record: ShiftRecord, store: ExportStore): ExportRow {
 		changed_after_close: record.changed_after_close,
 		status: record.status,
 		device_code: record.device_code,
-		cashier_name: textCell(record.cashier_name),
+		cashier_name: cashierCell(names, store.id, record.cashier_name),
 	};
 }
 
@@ -415,16 +459,17 @@ export function storeTableRow<T extends StoreTableId>(
 	table: T,
 	record: RecordOf<T>,
 	store: ExportStore,
+	names?: ExportNames,
 ): ExportRow {
 	switch (table) {
 		case "invoices":
-			return invoiceRow(record as InvoiceRecord, store);
+			return invoiceRow(record as InvoiceRecord, store, names);
 		case "invoice_lines":
-			return lineRow(record as LineRecord, store);
+			return lineRow(record as LineRecord, store, names);
 		case "invoice_payments":
 			return paymentRow(record as PaymentRecord, store);
 		default:
-			return shiftRow(record as ShiftRecord, store);
+			return shiftRow(record as ShiftRecord, store, names);
 	}
 }
 

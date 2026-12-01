@@ -13,7 +13,9 @@ import {
 } from "@fnb/reports";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { reportNamesFor } from "../data/names";
 import { fetchAllPages, fetchOnce } from "../data/paginate";
+import { shownStoreName } from "../data/shown-names";
 import type { Language } from "../i18n";
 import {
 	callMenuImport,
@@ -47,6 +49,7 @@ import {
 	SettingsWriteError,
 	type StoreCustomerInfo,
 	type StoreCustomerInfoChange,
+	type StoreNameSaved,
 	type StoreProfile,
 	type StoreProfileChange,
 	type TenantProfile,
@@ -57,6 +60,7 @@ import {
 	readStoreCustomerInfo,
 	saveStoreCustomerInfo,
 } from "./store/supabase-customer-info";
+import { saveStoreName } from "./store/supabase-store-name";
 import {
 	type AuditOf,
 	clearedByAccount,
@@ -142,6 +146,7 @@ const storeRow = z.object({
 	id: z.string(),
 	pos_account_id: z.string(),
 	name: z.string(),
+	display_name: z.string().nullable().optional(),
 	address: z.string().nullable(),
 	timezone: z.string(),
 	business_day_start_minutes: numeric,
@@ -157,7 +162,7 @@ const storeRow = z.object({
 });
 
 const STORE_SELECT =
-	"id,pos_account_id,name,address,timezone,business_day_start_minutes,code,opening_hours,seat_count,opened_on,e_invoice_status,tran_no_reset_period,member_capture_status,profile_updated_at,profile_updated_by";
+	"id,pos_account_id,name,display_name,address,timezone,business_day_start_minutes,code,opening_hours,seat_count,opened_on,e_invoice_status,tran_no_reset_period,member_capture_status,profile_updated_at,profile_updated_by";
 
 const STORE_COLUMNS = {
 	code: "code",
@@ -254,7 +259,9 @@ export function storeProfileOf(
 	return {
 		storeId: row.id,
 		posAccountId: row.pos_account_id,
-		name: row.name,
+		name: shownStoreName(row),
+		posName: row.name,
+		displayName: row.display_name ?? null,
 		address: row.address,
 		timeZone: row.timezone,
 		businessDayStartMinutes: row.business_day_start_minutes,
@@ -507,7 +514,21 @@ export function createSupabaseSettingsSource(
 				storeRows(tenantId),
 				audits.auditsFor(tenantId),
 			]);
-			return rows.map((row) => storeProfileOf(row, auditsOf));
+			// read in the iPOS name's order, listed by the name the app shows (a renamed store moves to its new place)
+			return rows
+				.map((row) => storeProfileOf(row, auditsOf))
+				.sort((left, right) => left.name.localeCompare(right.name, "vi"));
+		},
+
+		async updateStoreName(
+			_tenantId,
+			storeId,
+			displayName,
+		): Promise<StoreNameSaved> {
+			const saved = await saveStoreName(client, storeId, displayName);
+			// the report rows, Hôm nay and the exports read the store's names again
+			reportNamesFor(client).forget();
+			return saved;
 		},
 
 		async updateStoreProfile(

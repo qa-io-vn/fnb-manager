@@ -31,6 +31,7 @@ import { useMembership } from "../../settings/queries";
 import type { Membership } from "../../settings/source";
 import { PageHeading } from "../../shell/page-heading";
 import { useFormatters } from "../../state/formatters";
+import { useStoreNameRewrite } from "../../state/store-name-rewrite";
 import { useReadyTenantScope } from "../../state/tenant-scope";
 
 export async function packIdMatches(pack: DataPack): Promise<boolean> {
@@ -427,6 +428,8 @@ function DetailView({
 		alreadySaved?: boolean;
 	} | null;
 	const lint = useMemo(() => lintPlan(plan.content, plan.pack), [plan]);
+	// a plan written before a store was renamed names it by its iPOS name; the page shows the store's name now
+	const rewrite = useStoreNameRewrite();
 	const errors = lint.issues.filter((issue) => issue.level === "error").length;
 	const names = new Map(scope.stores.map((store) => [store.id, store.name]));
 	const labels = plan.pack.request.stores.map((store) => ({
@@ -448,7 +451,7 @@ function DetailView({
 		<article className="space-y-5 print:space-y-3" data-testid="plan-detail">
 			<header className="space-y-2">
 				<PageHeading
-					title={plan.title}
+					title={rewrite(plan.title)}
 					className="break-words text-2xl font-semibold"
 				/>
 				<p className="text-sm text-ink-muted">
@@ -578,7 +581,7 @@ function DetailView({
 					})}
 				</p>
 				<PlanMarkdown
-					content={plan.content}
+					content={rewrite(plan.content)}
 					pack={plan.pack}
 					formatters={formatters}
 				/>

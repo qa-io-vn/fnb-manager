@@ -52,6 +52,8 @@ export interface StoreProfileFormProps {
 	readonly outcome: ProfileOutcome;
 	readonly onSave: (change: StoreProfileChange) => void;
 	readonly onEdit: () => void;
+	/** the store's display name (ADR-081), shown above the POS facts with its own save */
+	readonly names?: ReactNode;
 }
 
 function domIdOf(storeId: string): string {
@@ -96,6 +98,7 @@ export function StoreProfileForm({
 	outcome,
 	onSave,
 	onEdit,
+	names,
 }: StoreProfileFormProps) {
 	const t = useT();
 	const id = domIdOf(profile.storeId);
@@ -149,10 +152,11 @@ export function StoreProfileForm({
 					scope: "settings.store.readOnly.scope",
 				}}
 			/>
+			{names}
 			<div className="space-y-2">
 				<dl className="grid gap-3 sm:grid-cols-2" data-testid="store-pos-facts">
 					<PosFact label={t("settings.store.pos.name")} testId="store-pos-name">
-						{profile.name}
+						{profile.posName ?? profile.name}
 					</PosFact>
 					<PosFact
 						label={t("settings.store.pos.address")}

@@ -3,6 +3,7 @@ import { useId, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { TextLink } from "../../components/ui/text-link";
 import type { StoreRow } from "../../data/row-source";
+import { storeNameRewrite } from "../../data/shown-names";
 import { useT } from "../../i18n";
 import type { Formatters } from "../../lib/format";
 import { storeNames, storeSetKey } from "../../plans/display";
@@ -180,6 +181,8 @@ function GroupView({
 	const t = useT();
 	const id = useId();
 	const newest = group.plans.find(({ plan }) => plan.archivedAt === null);
+	// a title written before a store was renamed names it by its iPOS name; the list shows the store's name now
+	const rewrite = useMemo(() => storeNameRewrite(stores), [stores]);
 	return (
 		<section
 			aria-labelledby={id}
@@ -200,7 +203,7 @@ function GroupView({
 				{group.plans.map(({ plan, version }) => (
 					<PlanCard
 						key={plan.id}
-						plan={plan}
+						plan={{ ...plan, title: rewrite(plan.title) }}
 						version={version}
 						formatters={formatters}
 						followUp={

@@ -210,7 +210,8 @@ describe("running an export", () => {
 		});
 		expect(manifest.personal_columns).toBe(true);
 		expect(fileText(bytes, "2026-10/S1/hoa-don.csv")).toContain("Khách Nguyễn");
-		expect(fileText(bytes, "2026-10/S1/ca.csv")).toContain(
+		// a cashier's login e-mail is never written, not even with the personal columns
+		expect(fileText(bytes, "2026-10/S1/ca.csv")).not.toContain(
 			"cashier@example.com",
 		);
 		expect(fileText(bytes, "2026-10/S1/thanh-toan.csv")).toContain("REF-001");

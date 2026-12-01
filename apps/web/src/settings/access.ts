@@ -20,7 +20,8 @@ export type SettingsArea =
 	| "rewards"
 	| "rewardApproval"
 	| "loyaltyConfirmation"
-	| "brandName";
+	| "brandName"
+	| "storeName";
 
 export type ReadOnlyReason =
 	| "notMember"
@@ -129,6 +130,8 @@ const AREA_ACCESS: Readonly<
 	loyaltyConfirmation: storeOwnerAccess,
 	// brands_update_for_owners: an owner with every store of the tenant
 	brandName: unlimitedOwnerAccess,
+	// owner_set_store_name (ADR-081): an owner whose scope holds the store
+	storeName: storeOwnerAccess,
 };
 
 export function settingsAccess(

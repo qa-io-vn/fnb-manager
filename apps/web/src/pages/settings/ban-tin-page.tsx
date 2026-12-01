@@ -14,6 +14,7 @@ import type {
 import { kindKey, MESSAGE_STATUS_KEYS } from "../../settings/notify/words";
 import { useRetrySettingsSource } from "../../settings/settings-source-context";
 import { useFormatters } from "../../state/formatters";
+import { useStoreNameRewrite } from "../../state/store-name-rewrite";
 import { useReadyTenantScope } from "../../state/tenant-scope";
 
 const STATE_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -83,7 +84,11 @@ function DigestCard({
 	const t = useT();
 	const { tenant } = useReadyTenantScope();
 	const formatters = useFormatters(tenant);
-	const { text, correction } = digestText(digest);
+	// a digest sent before a store was renamed names it by its iPOS name; the page shows the store's name now
+	const rewrite = useStoreNameRewrite();
+	const sent = digestText(digest);
+	const text = sent.text === null ? null : rewrite(sent.text);
+	const correction = sent.correction === null ? null : rewrite(sent.correction);
 	const corrected =
 		digest.revision > 0 ||
 		digest.deliveries.some((row) => row.kind === "digest_correction");

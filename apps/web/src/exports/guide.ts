@@ -20,7 +20,8 @@ const TABLE_TITLES: Readonly<Record<ExportTableId, string>> = {
 };
 
 const SHARED_MEANINGS: Readonly<Record<string, string>> = {
-	store_name: "Tên cửa hàng",
+	store_name:
+		"Tên cửa hàng: tên hiển thị chủ quán đặt, nếu chưa đặt thì tên trên POS",
 	business_date: "Ngày kinh doanh, tính theo giờ bắt đầu ngày của cửa hàng",
 	invoice_id: "Mã hóa đơn trong ứng dụng (UUID)",
 	invoice_external_id: "Mã hóa đơn trên máy bán hàng",
@@ -64,7 +65,8 @@ const TABLE_MEANINGS: Readonly<
 		primary_payment_method_name: "Phương thức thanh toán chính",
 		customer_phone: "Số điện thoại khách (thông tin cá nhân)",
 		customer_name: "Tên khách (thông tin cá nhân)",
-		employee_name: "Tên nhân viên (thông tin cá nhân)",
+		employee_name:
+			"Thu ngân của hóa đơn: nhãn Thu ngân 1, 2… của cửa hàng như ở cột cashier_name của Ca, không phải tên đăng nhập POS; để trống khi chưa có nhãn (thông tin cá nhân)",
 		voucher_code: "Mã voucher (thông tin cá nhân)",
 	},
 	invoice_lines: {
@@ -74,8 +76,9 @@ const TABLE_MEANINGS: Readonly<
 		line_kind:
 			"Loại dòng: item (món), modifier (topping, tùy chọn), service (dịch vụ), package (combo), other (khác)",
 		item_external_id: "Mã món trên máy bán hàng",
-		item_name: "Tên món như in trên hóa đơn",
-		base_name: "Tên món không kèm cỡ",
+		item_name:
+			"Tên món hiện tại trong thực đơn khi thực đơn biết mã món; nếu không, tên như in trên hóa đơn",
+		base_name: "Tên món không kèm cỡ, theo cùng cách",
 		size_label: "Cỡ (S, M, L…)",
 		item_type_name: "Nhóm món",
 		item_class_name: "Lớp món",
@@ -101,7 +104,7 @@ const TABLE_MEANINGS: Readonly<
 	shifts: {
 		id: "Mã ca trong ứng dụng (UUID)",
 		external_id: "Mã ca trên máy bán hàng",
-		name: "Tên ca; có thể chứa tên đăng nhập của thu ngân (thông tin cá nhân)",
+		name: "Tên ca trên máy bán hàng; để trống khi đó là địa chỉ e-mail đăng nhập của thu ngân (thông tin cá nhân)",
 		business_date: "Ngày kinh doanh của giờ mở ca",
 		opened_at: "Thời điểm mở ca, giờ UTC",
 		opened_at_local: "Thời điểm mở ca theo giờ cửa hàng",
@@ -115,7 +118,8 @@ const TABLE_MEANINGS: Readonly<
 		cash_variance_amount: "Chênh lệch tiền mặt = đếm được − dự kiến (₫)",
 		changed_after_close: "Ca bị sửa sau khi đóng (true/false)",
 		status: "Trạng thái ca",
-		cashier_name: "Tên thu ngân (thông tin cá nhân)",
+		cashier_name:
+			"Thu ngân mở ca: nhãn Thu ngân 1, 2… đánh số theo ca đầu tiên của từng tài khoản ở cửa hàng, không phải tên đăng nhập POS (thông tin cá nhân)",
 	},
 	daily_summary: {
 		scope: "Phạm vi: ALL (mọi cửa hàng đã chọn) hoặc nhãn cửa hàng S1, S2…",

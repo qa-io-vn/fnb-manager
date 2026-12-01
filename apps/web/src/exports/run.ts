@@ -12,7 +12,7 @@ import {
 	manifestBytes,
 	type ZipEngine,
 } from "./archive";
-import type { ExportCell, ExportRow, RecordOf } from "./columns";
+import type { ExportCell, ExportNames, ExportRow, RecordOf } from "./columns";
 import { columnsFor, storeTableRow } from "./columns";
 import { dailySummaryIncludesAll, megabytes } from "./estimate";
 import { guideText } from "./guide";
@@ -80,6 +80,8 @@ export interface RunExportOptions {
 	readonly now?: () => Date;
 	readonly estimatedBytes?: number | null;
 	readonly zipEngine?: ZipEngine;
+	/** the cashier labels and the catalogue's item names; without them no cashier is written */
+	readonly names?: ExportNames;
 }
 
 export interface StoreMonthCheck {
@@ -465,7 +467,7 @@ export async function runExport(
 							},
 							columns,
 							rows: tableResult.records.map((record) =>
-								storeTableRow(table, record, storeMonth.store),
+								storeTableRow(table, record, storeMonth.store, options.names),
 							),
 						}),
 						files,

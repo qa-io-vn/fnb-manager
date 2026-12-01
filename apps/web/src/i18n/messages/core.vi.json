@@ -5,6 +5,7 @@
 	"app.error": "Không tải được dữ liệu. Thử lại sau.",
 	"app.retry": "Thử lại",
 	"app.skipToContent": "Bỏ qua tới nội dung",
+	"names.cashier": "Thu ngân {number}",
 	"nav.main": "Điều hướng chính",
 	"nav.today": "Hôm nay",
 	"nav.reports": "Báo cáo",

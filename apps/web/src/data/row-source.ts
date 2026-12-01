@@ -27,6 +27,10 @@ export type LineKind = "item" | "modifier" | "service" | "package" | "other";
 
 export interface TenantRow {
 	id: string;
+	/**
+	 * The name the app shows for the tenant: its brands' display names (ADR-081), else tenants.name when no brand is
+	 * readable (a viewer reads no brand).
+	 */
 	name: string;
 	currencyCode: string;
 	timeZone: string;
@@ -36,7 +40,12 @@ export interface TenantRow {
 export interface StoreRow {
 	id: string;
 	tenantId: string;
+	/** the name the app shows (app.store_name): the owner's display name when set, else the name on iPOS */
 	name: string;
+	/** the name on iPOS (stores.name), which the nightly sync writes */
+	posName?: string;
+	/** the owner's display name (stores.display_name), null when unset */
+	displayName?: string | null;
 	code: string | null;
 	timeZone: string;
 	businessDayStartMinutes: number;

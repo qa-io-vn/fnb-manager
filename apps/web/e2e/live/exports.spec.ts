@@ -389,7 +389,10 @@ test("the same month as JSON carries no byte order mark and, when ticked, the pe
 	const shifts = JSON.parse(
 		strictUtf8.decode(files[`${target.month}/${label}/ca.json`]),
 	);
-	expect(shifts.rows[0]?.name).toBe(CASHIER_LOGIN);
+	// a cashier's login e-mail is never written; the cashier is the store's "Thu ngân n"
+	expect(shifts.rows[0]?.name).toBeNull();
+	expect(JSON.stringify(shifts.rows)).not.toContain(CASHIER_LOGIN);
+	expect(shifts.rows[0]?.cashier_name).toMatch(/^Thu ngân \d+$/);
 	expectNoConsoleErrors(page);
 });
 
