@@ -204,6 +204,22 @@ describe("the home's data from the Data API", () => {
 		},
 	);
 
+	it("reads each store's shown name under name, sorted by it: the owner's display name, else the iPOS one (ADR-081)", async () => {
+		const { rest, calls } = fakeRest();
+		const data = await createRestHomeSource(rest).load(query("staff"), NOW);
+		// shown_name is the computed field app.store_name answers; the sync's iPOS name (name) is never asked for
+		expect(calls[1]?.query?.select).toBe(
+			"id,name:shown_name,timezone,business_day_start_minutes,opening_hours",
+		);
+		expect(calls[1]?.query?.select?.split(",")).not.toContain("name");
+		expect(calls[1]?.query?.order).toBe("shown_name.asc,id.asc");
+		// the answer's name is the shown one, drawn as the server gave it
+		expect(data.stores.map((store) => store.name)).toEqual([
+			"Cửa hàng Một",
+			"Cửa hàng Hai",
+		]);
+	});
+
 	it("reads every tenant of the member when the session names none", async () => {
 		const { rest, calls } = fakeRest();
 		await createRestHomeSource(rest).load(

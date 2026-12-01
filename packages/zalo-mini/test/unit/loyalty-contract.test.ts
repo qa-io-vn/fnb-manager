@@ -233,6 +233,21 @@ describe("the loyalty contract's readers", () => {
 		);
 	});
 
+	it("read the profile's language on the home, which a phone that never chose adopts (ADR-080)", () => {
+		expect(readCustomerHome(HOME).language).toBe("follow_zalo");
+		expect(readCustomerHome({ ...HOME, language: null }).language).toBe(
+			"follow_zalo",
+		);
+		expect(readCustomerHome({ ...HOME, language: "en" }).language).toBe("en");
+		expect(
+			readCustomerHome({ ...HOME, language: "follow_zalo" }).language,
+		).toBe("follow_zalo");
+		for (const bad of ["fr", "EN", "", 1, ["en"]])
+			expect(() => readCustomerHome({ ...HOME, language: bad })).toThrow(
+				"customer language",
+			);
+	});
+
 	it("read the last valid day and the instant of ADR-047, the new key first, and refuse a malformed one", () => {
 		const wallet = readWallet({
 			...WALLET,

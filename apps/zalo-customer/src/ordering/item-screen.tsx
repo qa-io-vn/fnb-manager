@@ -201,6 +201,12 @@ function ItemView({
 							value: entry.id,
 							label:
 								pickOptionalText(entry.label, entry.labelEn, language) ?? name,
+							// a size label in Vietnamese for want of an English one reads in Vietnamese (an unlabelled
+							// size reads the item's name, in its own language)
+							lang:
+								entry.label === null && entry.labelEn == null
+									? fallbackLang(item.nameEn, language)
+									: fallbackLang(entry.labelEn, language),
 							note: (
 								<PriceText amount={entry.price} size="note" tone="inherit" />
 							),
@@ -222,6 +228,7 @@ function ItemView({
 							options={group.options.map((option) => ({
 								value: option.id,
 								label: pickText(option.name, option.nameEn, language),
+								lang: fallbackLang(option.nameEn, language),
 								...(option.priceDelta > 0
 									? {
 											note: (
@@ -249,6 +256,7 @@ function ItemView({
 							options={group.options.map((option) => ({
 								value: option.id,
 								label: pickText(option.name, option.nameEn, language),
+								lang: fallbackLang(option.nameEn, language),
 								...(option.priceDelta > 0
 									? {
 											note: (
