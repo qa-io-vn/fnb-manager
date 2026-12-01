@@ -36,12 +36,13 @@ function useMemberStores(): readonly StoreChoice[] | null {
 	const [read, setRead] = useState<readonly StoreChoice[] | null>(null);
 	useEffect(() => {
 		if (given !== null) return;
+		// shown_name: the owner's display name of the store, else its iPOS name (ADR-081)
 		query<{ id: string; name: string }[]>(
 			client
 				.from("stores")
-				.select("id, name")
+				.select("id, name:shown_name")
 				.eq("tenant_id", member.tenant_id)
-				.order("name"),
+				.order("shown_name"),
 		)
 			.then((rows) =>
 				setRead(rows.map((row) => ({ id: row.id, name: row.name }))),

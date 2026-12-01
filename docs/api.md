@@ -1950,7 +1950,8 @@ returns jsonb
   - `reward_summary` lists the active rewards, else it is null. `summary`, `stamp_rule`, `points_rule` and `retention_months` are null, so the app words them, and `tiers` is empty: the programme holds none of these yet.
   - `oa_id` is the brand's OA id.
   - `legal` is `{"entity_name"`: the tenant's name, `"policy_version"`: the published Vietnamese privacy notice version, `"documents"}`: the published `privacy_notice` and `mini_app_terms` in every language.
-  - `stores` are the brand's active stores with their link key, name, address and opening hours; the address and hours are null when unknown.
+  - `stores` are the brand's active stores with their link key, name, address and opening hours; the address and hours are null when unknown. The name is the shown one: the owner's display name, else the iPOS name (section 3.38).
+  - `brand_name` is the brand's display name (since ADR-081).
   - Each store also has `receipt_numbers_reset`: `daily`, `yearly`, `never` or `unknown`. It is the owner's `stores.tran_no_reset_period` when set, else what the POS reports in `stores.receipt_numbers_reset`. For `daily` the claim form warns, without blocking, when a receipt number does not start with the chosen date's day of month.
   - Since migration `store_customer_info` (C08, ADR-076), a store also carries, only when set, so a store without them answers as before: `contact_phone` (E.164), `wifi` `{name, password}` (the password null for an open network), `seller` `{name, registration_no, address}` (Thông tin người bán; any of them may be null) and `booking` `{answer_minutes}` (a store with ordering settings that takes bookings: the minutes it promises to answer one in). They are written by the store's owners and managers ([`manager_set_store_info`](#publicmanager_set_store_info)); this is the only way a customer reads them, for the stores of their app's brand (section 3.34).
   - `menu` is empty until the highlights have a source. No amount or price is ever returned.
@@ -3623,7 +3624,7 @@ returns jsonb
 
 - **Status:** built (C08); called by `apps/counter` (Quản lý → Cửa hàng) and `apps/web` (Cài đặt → Cửa hàng).
 - **Who may call:** an owner or a manager whose scope holds the store (`42501` otherwise, an unknown store too: staff, viewers, another store's or tenant's members, customers).
-- **Notes:** `{store: {id, code, name, address}, entity_name, info: {contact_phone, wifi_name, wifi_password, seller_name, seller_registration_no, seller_address, updated_at}}`: every field, null when unset (`updated_at` null before the first save); `entity_name` is the tenant's name and `store.address` the store's, which the app shows when the seller's name or address is empty. A read: it writes nothing.
+- **Notes:** `{store: {id, code, name, pos_name, display_name, address}, brand, can_name_store, can_name_brand, entity_name, info: {contact_phone, wifi_name, wifi_password, seller_name, seller_registration_no, seller_address, updated_at}}`: every field, null when unset (`updated_at` null before the first save); `entity_name` is the tenant's name and `store.address` the store's, which the app shows when the seller's name or address is empty. `store.name` is the shown name, `pos_name` the iPOS one and `display_name` the owner's; `brand` and the two `can_name_*` flags feed the display names (section 3.38). A read: it writes nothing.
 
 #### `public.manager_set_store_info`
 
@@ -3947,6 +3948,54 @@ returns jsonb
 
 The internal functions are for the server only (no API role): the text rules `app.menu_text_valid(text, max)` and `app.menu_description_valid(text)` (also the tables' CHECK helpers), the input helpers `app.menu_input_keys`, `app.menu_input_uuid`, `app.menu_input_text`, `app.menu_input_description`, `app.menu_input_bool`, `app.menu_input_whole`, `app.menu_input_uuids`, the reads `app.menu_labels_sorted`, `app.menu_item_state`, `app.menu_editor_item_json`, `app.menu_group_state`, `app.menu_editor_group_json`, `app.menu_toppings_state`, `app.menu_editor_toppings_json`, `app.menu_price_change_json`, `app.menu_price_changes_since`, the guard `app.menu_editor_brand(brand)` (the role rule and the brand's lock), `app.menu_save_answer(...)`, and `app.order_price_lines(store, brand, type, lines, at, for)`, whose last argument (`app` or `counter`) decides whether an item hidden from the app may be sold.
 
+### 3.38 The owner's display names (ADR-081)
+
+The owner names the brand and each store; every app, receipt and Zalo message shows those names, and the iPOS sync never overwrites them ([decisions.md ADR-081](decisions.md#adr-081--the-owners-display-names-of-the-brand-and-its-stores-kept-apart-from-the-ipos-names), [sync.md](sync.md#what-the-sync-owns-of-a-store)). Built in migration `display_names` (20261201250000). A store's name on iPOS stays in `stores.name`, which the sync writes on every run; the owner's name is `stores.display_name`, null until set, which no API role may write directly (section 4). The brand has one name, `brands.display_name`, which no sync or import writes; it is set, never cleared. The e-invoice seller and legal names are separate and unchanged (the provider's seller, `store_customer_info`'s seller, `tenants.name` as the legal entity).
+
+Every read that shows a store's name to a customer, a member of staff or on paper answers the shown name, `app.store_name(store)`: the owner's display name, else the iPOS one. That covers `customer_home` and `customer_menu` (the stores of `app.customer_app_stores`), the customer's orders, wallet, stamp card, pending bills, counter claims, vouchers, redemptions and member code, the data export, the checkout answer and its refund description, the customer Zalo messages' `store_name`, the e-invoice job's store name and mail, the staff and counter sign-in's `stores` (`zalo_member_profile`, ordered by the shown name), the staff member lookup, the staff's loyalty requests and voucher checks, the managers' offers, `manager_store_info`, the owner alerts (`claim_next_message`'s `store_name`) and the daily digest. REST readers select the computed field `shown_name` (below). The web app's reports (`store_profiles`, `pack_fence`, the order of `loyalty_rail_flags`) and the sync keep the iPOS name.
+
+- **`customer_home`** answers `brand_name`, the brand's display name.
+- **`manager_store_info`** answers `store.pos_name` (the iPOS name), `store.display_name` (the owner's, null when unset), `brand` `{id, display_name}` (null for a store of no brand), `can_name_store` (the caller is an owner of the store) and `can_name_brand` (an owner with every store of the brand); `store.name` is the shown name.
+
+Every change of either name, by any path (the two functions below, Cài đặt → Thương hiệu's table update), is one row of `display_name_changes` (section 4), written by a trigger.
+
+#### `public.owner_set_store_name`
+
+```sql
+public.owner_set_store_name(p_store uuid, p_name text)
+returns jsonb
+```
+
+- **Status:** built (migration `display_names`); called by `apps/counter` (Quản lý → Cửa hàng → Tên hiển thị).
+- **Who may call:** an owner whose scope holds the store (`42501` otherwise, an unknown store too: managers, staff, viewers, customers, another tenant's owners).
+- **Bad input:** a name that is not 1 to 80 characters on one line after trimming, or that holds a control, bidirectional or line-separator character, `<` or `>` (`app.display_name_valid`), is `22023`, before any lookup.
+- **Notes:** sets the store's display name, trimmed and NFC; null or an empty text clears it, and the apps show the iPOS name again. The same name again answers `unchanged` and writes nothing. Answers `{state: "saved" | "unchanged", store: {id, name, pos_name, display_name}}`, `name` being the shown name.
+
+#### `public.owner_set_brand_name`
+
+```sql
+public.owner_set_brand_name(p_brand uuid, p_name text)
+returns jsonb
+```
+
+- **Status:** built (migration `display_names`); called by `apps/counter` (Quản lý → Cửa hàng → Tên hiển thị).
+- **Who may call:** an owner whose scope holds every store of the brand (`42501` otherwise, an unknown brand too).
+- **Bad input:** the same rule as the store's name, and an empty name: a brand keeps one (`22023`, before any lookup).
+- **Notes:** sets `brands.display_name`, trimmed and NFC; the same name again answers `unchanged` and writes nothing. Answers `{state: "saved" | "unchanged", brand: {id, display_name}}`. Cài đặt → Thương hiệu in the web app still renames through the table (`brands_update_for_owners`); since ADR-081 that update is held to the same rule by the constraint `brands_display_name_plain` and logged the same way.
+
+#### `public.shown_name`
+
+```sql
+public.shown_name(p_store stores)
+returns text
+```
+
+- **Status:** built (migration `display_names`); a computed field of `stores` for REST readers: `select=id,name:shown_name&order=shown_name.asc` (the counter's store list for an owner with every store, the staff app's home and shift).
+- **Who may call:** `authenticated`; it reads only the row it is given, which the `stores` policies already let the caller read.
+- **Notes:** `app.store_name`: the owner's display name, else the iPOS name.
+
+The internal functions are for the server only: `app.display_name_valid(text)` (also the CHECK of `stores.display_name` and `brands_display_name_plain`, executable by `authenticated` and `service_role` for that), `app.store_name(stores)` (the helper every read uses, executable by `authenticated` and `service_role` for `shown_name`), `app.store_names_json(stores)`, `app.owner_set_store_name(store, name)` and `app.owner_set_brand_name(brand, name)` behind the RPCs, and the triggers `app.display_name_log()` and `app.display_name_changes_append_only()`.
+
 ## 4. Tables and views
 
 Every table in `public` has RLS enabled, and `anon` holds no privilege on any table or view. `authenticated` reads through the policies below, which [`schema.md`](schema.md#row-level-security) defines exactly. A future table created by a migration starts read-only for `authenticated` and invisible to `anon` (default privileges), but it still needs RLS and its policies: `supabase/tests/03_rls_enabled.sql` fails on a `public` table without RLS and pins the table count and the tables that carry write policies. "Data roles" are `owner`, `manager`, `staff` and `viewer`. "In scope" means a store within the member's store scope.
@@ -3969,7 +4018,8 @@ Every table in `public` has RLS enabled, and `anon` holds no privilege on any ta
 
 | Relation | Purpose | Who reads | Client writes | Read by a client today |
 |---|---|---|---|---|
-| `stores` | store profile: time zone, business-day start, opening hours, seats, opening date, e-invoice status, receipt-number reset, settings | every member, stores in scope | none (store settings designed for 10b) | web app (store picker) |
+| `stores` | store profile: the iPOS name (`name`, the sync's) and the owner's display name (`display_name`, ADR-081), time zone, business-day start, opening hours, seats, opening date, e-invoice status, receipt-number reset, settings | every member, stores in scope | none (store settings designed for 10b); `display_name` only through `owner_set_store_name` (no column grant) | web app (store picker), the counter's store list and the staff app through the computed field `shown_name` |
+| `display_name_changes` | the append-only log of every change of a brand's or store's display name (ADR-081): who, when, before and after, written by a trigger | owners of the store, or with every store of the brand | none | none |
 | `items`, `item_types`, `item_classes`, `units`, `packages`, `customizations`, `sources`, `payment_methods`, `promotions`, `devices` | the POS catalogue, synced per POS account | data roles of the tenant | none | web app reads `payment_methods` |
 | `store_items` | per-store price overrides | data roles, stores in scope | none | none |
 | `customers` | customers attached to invoices and loyalty members | data roles of the tenant, every column but `phone` (column grant); no API role selects `phone`, which reaches screens masked or through an owner's [`loyalty_member_lookup`](#publicloyalty_member_lookup) | none | none |
@@ -4042,7 +4092,7 @@ Built (migration `zalo_configuration`, pgTAP `42_zalo_config.sql`, #203); every 
 
 | Relation | Purpose | Who reads | Client writes | Read by a client today |
 |---|---|---|---|---|
-| `brands` | one row per brand: the neutral key (`brand-1`), the display name, the stores it covers | owners and managers of the tenant | [owners with an unlimited scope](#writes-through-tables) | none |
+| `brands` | one row per brand: the neutral key (`brand-1`), the display name (the owner's, shown everywhere; ADR-081), the stores it covers | owners and managers of the tenant | [owners with an unlimited scope](#writes-through-tables); the name also through `owner_set_brand_name` | none |
 | `zalo_apps` | the brand's Zalo App: its id, the name of its secret (`ZALO_APP_SECRET_<BRAND>`), `active` or `disabled` | the same | the same | none |
 | `oas` | the brand's Official Account: its id, package tier and expiry, verification, the name of its secret (`ZALO_OA_SECRET_<BRAND>`), the webhook mode (`observe` or `enforce`) | the same | the same | none |
 | `mini_apps` | the brand's staff and customer Mini Apps: id, `browsable`, title, header titles and colours, the inputs of `app-config.json` | the same | the same | none |

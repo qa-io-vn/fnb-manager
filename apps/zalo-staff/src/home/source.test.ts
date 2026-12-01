@@ -138,7 +138,7 @@ describe("the home's data from the Data API", () => {
 		expect(calls[1]?.query).toMatchObject({
 			tenant_id: `eq.${TENANT}`,
 			active: "eq.true",
-			order: "name.asc,id.asc",
+			order: "shown_name.asc,id.asc",
 		});
 		expect(calls[2]?.query).toMatchObject({
 			tenant_id: `eq.${TENANT}`,

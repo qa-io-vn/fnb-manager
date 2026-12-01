@@ -206,6 +206,13 @@ Every run that wrote sales ends with `app.reconcile_loyalty` over its business d
 
 The master-data run writes the POS option groups next to the rest of the catalogue (the source of the one-time menu import of a native store, ADR-060): `item_option_groups` upserted like the other catalogue tables (a group the POS no longer lists turns inactive), and the account's `item_option_group_options` and `item_option_group_targets` deleted and written again in the same transaction. A catalogue without `optionGroups` leaves the three tables as they are, and so does a database without them, so the rest of the catalogue still syncs before the migration.
 
+### What the sync owns of a store
+
+The sync writes a store's facts as the POS reports them and nothing an owner or manager sets in the platform ([decisions.md ADR-081](decisions.md#adr-081--the-owners-display-names-of-the-brand-and-its-stores-kept-apart-from-the-ipos-names)):
+
+- **It owns** `external_id`, `name` (the store's name on iPOS), `address`, `timezone`, `business_day_start_minutes`, `receipt_numbers_reset` and `raw`, rewritten on every master-data run (`STORE_COLUMNS` and `STORE_UPDATE_COLUMNS` in `packages/sync/src/postgres/columns.ts` and `accounts.ts`); `opened_on` only while it is unknown; `active` (true for a store the POS lists, false for one it no longer lists) and `last_seen_at`.
+- **It never touches** the owner's display name `stores.display_name` (the name every app, receipt and Zalo message shows through `app.store_name` when it is set), the brand's `brands.display_name`, the owner's settings of a store (`opening_hours`, `seat_count`, `code`, `e_invoice_status`, `tran_no_reset_period`, `settings`, `member_capture_status`), its customer information (`store_customer_info`), its ordering settings, or the menu (ADR-080). No sync statement names these columns, so a run cannot overwrite them; `stores.name` keeps the iPOS name for the sync's own reads, the owner's reports and the iPOS bill match.
+
 ## Real or fake iPOS
 
 `IPOS_REAL_API` decides what an `ipos-fabi` account talks to. It is read in one place, `iposApiMode` in `@fnb/runner`, and applied inside `connectAccount`, so the CLI and the Edge Function follow it alike; `mock` accounts ignore it.

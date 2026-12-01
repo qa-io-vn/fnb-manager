@@ -1671,6 +1671,7 @@
 					"type": "string"
 				},
 				"display_name": {
+					"description": "the brand's name the apps, receipts and Zalo messages show (ADR-081): set by the owner (owner_set_brand_name, or Cài đặt → Thương hiệu), inserted once by the Zalo configuration command, never written by the sync; not the legal entity (tenants.name)",
 					"format": "text",
 					"type": "string"
 				},
@@ -3509,6 +3510,48 @@
 				"quarter",
 				"is_weekend"
 			],
+			"type": "object"
+		},
+		"display_name_changes": {
+			"description": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+			"properties": {
+				"after": {
+					"format": "text",
+					"type": "string"
+				},
+				"before": {
+					"format": "text",
+					"type": "string"
+				},
+				"brand_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"changed_at": {
+					"default": "now()",
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"changed_by": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"id": {
+					"description": "Note:\nThis is a Primary Key.<pk/>",
+					"format": "int64",
+					"type": "integer"
+				},
+				"store_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"tenant_id": {
+					"description": "Note:\nThis is a Foreign Key to `tenants.id`.<fk table='tenants' column='id'/>",
+					"format": "uuid",
+					"type": "string"
+				}
+			},
+			"required": ["id", "tenant_id", "changed_at"],
 			"type": "object"
 		},
 		"e_invoices": {
@@ -11086,6 +11129,11 @@
 					"format": "text",
 					"type": "string"
 				},
+				"display_name": {
+					"description": "the owner's name for the store (ADR-081), shown by every app, receipt and Zalo message through app.store_name; null shows the iPOS name; written only by owner_set_store_name (no API role has a column grant, no sync statement names it)",
+					"format": "text",
+					"type": "string"
+				},
 				"e_invoice_status": {
 					"default": "unknown",
 					"enum": ["unknown", "not_configured", "configured", "disabled"],
@@ -11120,6 +11168,7 @@
 					"type": "string"
 				},
 				"name": {
+					"description": "the store's name on iPOS as the sync last wrote it; the apps show app.store_name (the owner's display_name when set, ADR-081)",
 					"format": "text",
 					"type": "string"
 				},
@@ -12516,6 +12565,15 @@
 			"required": false,
 			"schema": {
 				"$ref": "#/definitions/dim_calendar"
+			}
+		},
+		"body.display_name_changes": {
+			"description": "display_name_changes",
+			"in": "body",
+			"name": "display_name_changes",
+			"required": false,
+			"schema": {
+				"$ref": "#/definitions/display_name_changes"
 			}
 		},
 		"body.e_invoices": {
@@ -15150,6 +15208,7 @@
 			"type": "string"
 		},
 		"rowFilter.brands.display_name": {
+			"description": "the brand's name the apps, receipts and Zalo messages show (ADR-081): set by the owner (owner_set_brand_name, or Cài đặt → Thương hiệu), inserted once by the Zalo configuration command, never written by the sync; not the legal entity (tenants.name)",
 			"in": "query",
 			"name": "display_name",
 			"required": false,
@@ -17020,6 +17079,54 @@
 			"description": "ISO weekday, 1 is Monday and 7 is Sunday",
 			"in": "query",
 			"name": "weekday",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.after": {
+			"in": "query",
+			"name": "after",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.before": {
+			"in": "query",
+			"name": "before",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.brand_id": {
+			"in": "query",
+			"name": "brand_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.changed_at": {
+			"in": "query",
+			"name": "changed_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.changed_by": {
+			"in": "query",
+			"name": "changed_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.id": {
+			"in": "query",
+			"name": "id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.store_id": {
+			"in": "query",
+			"name": "store_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.display_name_changes.tenant_id": {
+			"in": "query",
+			"name": "tenant_id",
 			"required": false,
 			"type": "string"
 		},
@@ -25040,6 +25147,13 @@
 			"required": false,
 			"type": "string"
 		},
+		"rowFilter.stores.display_name": {
+			"description": "the owner's name for the store (ADR-081), shown by every app, receipt and Zalo message through app.store_name; null shows the iPOS name; written only by owner_set_store_name (no API role has a column grant, no sync statement names it)",
+			"in": "query",
+			"name": "display_name",
+			"required": false,
+			"type": "string"
+		},
 		"rowFilter.stores.e_invoice_status": {
 			"in": "query",
 			"name": "e_invoice_status",
@@ -25078,6 +25192,7 @@
 			"type": "string"
 		},
 		"rowFilter.stores.name": {
+			"description": "the store's name on iPOS as the sync last wrote it; the apps show app.store_name (the owner's display_name when set, ADR-081)",
 			"in": "query",
 			"name": "name",
 			"required": false,
@@ -35365,6 +35480,172 @@
 					}
 				},
 				"tags": ["dim_calendar"]
+			}
+		},
+		"/display_name_changes": {
+			"delete": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.before"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.after"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+				"tags": ["display_name_changes"]
+			},
+			"get": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.before"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.after"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/order"
+					},
+					{
+						"$ref": "#/parameters/range"
+					},
+					{
+						"$ref": "#/parameters/rangeUnit"
+					},
+					{
+						"$ref": "#/parameters/offset"
+					},
+					{
+						"$ref": "#/parameters/limit"
+					},
+					{
+						"$ref": "#/parameters/preferCount"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"items": {
+								"$ref": "#/definitions/display_name_changes"
+							},
+							"type": "array"
+						}
+					},
+					"206": {
+						"description": "Partial Content"
+					}
+				},
+				"summary": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+				"tags": ["display_name_changes"]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.brand_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.store_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.changed_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.before"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.display_name_changes.after"
+					},
+					{
+						"$ref": "#/parameters/body.display_name_changes"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+				"tags": ["display_name_changes"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/body.display_name_changes"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/preferPost"
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created"
+					}
+				},
+				"summary": "the append-only log of every change of a brand's or a store's display name (ADR-081): who (null for the database's own roles), when, the name before and after (null for a store's iPOS name); written by a trigger whatever the path, read by the owners of the brand or store; no role changes or deletes a row",
+				"tags": ["display_name_changes"]
 			}
 		},
 		"/e_invoices": {
@@ -62126,6 +62407,88 @@
 				"tags": ["(rpc) opening_productivity"]
 			}
 		},
+		"/rpc/owner_set_brand_name": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's Quản lý → Cửa hàng: app.owner_set_brand_name",
+							"properties": {
+								"p_brand": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_name": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_brand", "p_name"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Cửa hàng: app.owner_set_brand_name",
+				"tags": ["(rpc) owner_set_brand_name"]
+			}
+		},
+		"/rpc/owner_set_store_name": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's Quản lý → Cửa hàng: app.owner_set_store_name",
+							"properties": {
+								"p_name": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store", "p_name"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's Quản lý → Cửa hàng: app.owner_set_store_name",
+				"tags": ["(rpc) owner_set_store_name"]
+			}
+		},
 		"/rpc/pack_fence": {
 			"get": {
 				"parameters": [
@@ -65075,6 +65438,66 @@
 					}
 				},
 				"tags": ["(rpc) shift_review"]
+			}
+		},
+		"/rpc/shown_name": {
+			"get": {
+				"parameters": [
+					{
+						"format": "stores",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "computed field of stores for REST readers (select=id,name:shown_name): app.store_name, the owner's display name else the iPOS name (ADR-081)",
+				"tags": ["(rpc) shown_name"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "computed field of stores for REST readers (select=id,name:shown_name): app.store_name, the owner's display name else the iPOS name (ADR-081)",
+							"properties": {
+								"p_store": {
+									"format": "stores",
+									"type": "string"
+								}
+							},
+							"required": ["p_store"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "computed field of stores for REST readers (select=id,name:shown_name): app.store_name, the owner's display name else the iPOS name (ADR-081)",
+				"tags": ["(rpc) shown_name"]
 			}
 		},
 		"/rpc/staff_answer_counter_claim": {
@@ -70561,6 +70984,9 @@
 						"$ref": "#/parameters/rowFilter.stores.receipt_numbers_reset"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.stores.display_name"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -70644,6 +71070,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.stores.receipt_numbers_reset"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.stores.display_name"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -70756,6 +71185,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.stores.receipt_numbers_reset"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.stores.display_name"
 					},
 					{
 						"$ref": "#/parameters/body.stores"

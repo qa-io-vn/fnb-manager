@@ -20,6 +20,7 @@ import {
 	storeInfoError,
 	WIFI_MAX,
 } from "./store-info";
+import { StoreNamesCard } from "./store-names-card";
 
 type Load =
 	| { readonly status: "loading" }
@@ -49,6 +50,7 @@ const ORDER: readonly StoreInfoField[] = [
  * (the sheets "Gọi cho quán" and "Wi-Fi của quán", the screen "Thông tin người bán"). The design draws no manager
  * screen for them, so this is the smallest form: six labelled fields in three groups, each refusal in words under its
  * field, the server's other refusals above the button. Only owners and managers reach it; the server is the control.
+ * Above it, for owners only, the brand's and the store's display names (StoreNamesCard, ADR-081).
  */
 export function StoreInfoPage() {
 	const { t } = useI18n();
@@ -187,8 +189,19 @@ export function StoreInfoPage() {
 		>
 			<PageTitle>{t("storeInfo.title")}</PageTitle>
 			<p className="text-body text-ink-muted">
-				{t("storeInfo.lead", { store: store.name })}
+				{t("storeInfo.lead", {
+					store: load.status === "ready" ? load.data.store.name : store.name,
+				})}
 			</p>
+			{load.status === "ready" &&
+			(load.data.can_name_store === true ||
+				load.data.can_name_brand === true) ? (
+				<StoreNamesCard
+					key={load.data.store.id}
+					data={load.data}
+					onSaved={(next) => setLoad({ status: "ready", data: next })}
+				/>
+			) : null}
 			{load.status === "loading" ? (
 				<Loading label={t("app.loading")} />
 			) : load.status === "failed" ? (

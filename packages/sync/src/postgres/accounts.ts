@@ -115,6 +115,8 @@ export async function listStores(
 	`;
 }
 
+// What the sync owns of a store. `name` is the store's name on iPOS; the owner's display name (stores.display_name,
+// ADR-081) is never listed here or in STORE_COLUMNS, so no run writes or overwrites it.
 const STORE_UPDATE_COLUMNS = [
 	"name",
 	"address",

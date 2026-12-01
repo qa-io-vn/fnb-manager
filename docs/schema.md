@@ -130,7 +130,8 @@ Short-lived session token cache. Service role only: no policy, no grant to `auth
 | `pos_account_id` | uuid | no | Account the store is synced from |
 | `external_id` | text | no | Store id on the POS; unique per account |
 | `code` | text | yes | Short code for labels |
-| `name` | text | no | Display name |
+| `name` | text | no | The store's name on iPOS, written by every sync; the apps show `app.store_name` (ADR-081) |
+| `display_name` | text | yes | The owner's name for the store (ADR-081), shown by every app, receipt and Zalo message through `app.store_name` when set; null shows `name`. Checked by `stores_display_name_check` (`app.display_name_valid`); written only by `owner_set_store_name` (no column grant), never by the sync |
 | `address` | text | yes | Street address |
 | `timezone` | text | no | IANA zone of the store, default `Asia/Ho_Chi_Minh` |
 | `business_day_start_minutes` | integer | no | Minutes after local midnight at which the business day starts, default 0, range 0–1439 |
@@ -2294,6 +2295,16 @@ Per brand: `menu_categories` (name 1–40, order, visible), `menu_items` (catego
 - The six menu tables `menu_categories`, `menu_items`, `menu_item_sizes`, `menu_option_groups`, `menu_options` and `menu_item_option_groups` lose their insert, update and delete policies and grants (with the column grants): the editor functions `manager_save_menu_item`, `manager_save_menu_group`, `manager_reorder_menu`, `manager_archive_menu_item` and `manager_save_toppings` (api.md 3.37) are the only write path, each taking the advisory lock `fnb-menu-edit:<brand>` through `app.menu_editor_brand`. `menu_store_items` keeps its writes.
 - `customer_wallet` and `customer_home` answer `language`; `customer_export_data` holds it under `login`; `customer_set_language` writes it.
 - pgTAP `338_menu_editor_schema` (56), `339_menu_editor_item_save` (101), `340_menu_editor_groups_toppings_order` (96), `341_menu_archive_and_reads` (79), `342_customer_language` (27); `03`, `47`, `67`, `120`, `121`, `260` and `319` follow the closed writes, the new functions and the new keys.
+
+### The owner's display names (migration `display_names`, 2026-12-01, ADR-081)
+
+- `app.display_name_valid(text)`: `app.menu_text_valid(…, 80)` without U+2028, U+2029, `<` or `>`; executable by `authenticated` and `service_role` (the CHECK helper).
+- `stores` gains `display_name` (null, or `app.display_name_valid`); `stores.name` stays the iPOS name. `brands` gains the constraint `brands_display_name_plain` (`app.display_name_valid(display_name)`, added not valid: an existing row is checked when it is next written).
+- `display_name_changes`: `id` (identity), `tenant_id` (cascade), exactly one of `brand_id` and `store_id` (each with the tenant, cascade), `changed_by` (references `auth.users`, set null), `changed_at`, `before` and `after` (the names, null for a store's iPOS name). Written by the trigger `app.display_name_log()` (security definer) after every update of `display_name` on `brands` and `stores`; append-only (`app.display_name_changes_append_only()`: only the deletion of the tenant, brand or store removes rows, and a deleted login only empties `changed_by`). RLS: select for an owner of the store, or an owner with every store of the brand; no API write.
+- `app.store_name(stores)`: the owner's display name, else the iPOS name; every read that shows a store's name to a customer, a member of staff or on paper calls it (api.md section 3.38); executable by `authenticated` and `service_role`. `public.shown_name(stores)` is its computed field for REST readers. `app.store_names_json(stores)` answers `{id, name, pos_name, display_name}`.
+- `owner_set_store_name(store, name)` and `owner_set_brand_name(brand, name)` (owners only; `app.owner_set_store_name`, `app.owner_set_brand_name`); `manager_store_info` answers both names, the brand and `can_name_store`, `can_name_brand`; `customer_home` answers `brand_name`.
+- Redefined to read `app.store_name` (as they stood, changed only there): `app.customer_app_stores`, `customer_pending_bills`, `customer_orders`, `customer_stamp_card`, `customer_counter_claims`, `customer_wallet`, `customer_vouchers`, `customer_export_data`, `customer_message_parameters`, `checkout_attempt_json`, `checkout_job_work`, `einvoice_job_item`, `einvoice_job_work`, `zalo_member_profile`, `staff_member_lookup`, `staff_my_loyalty_requests`, `staff_verify_redemption`, `claim_next_message`, `manager_offer_json`, `manager_offers`, `manager_store_info` (all in `app`).
+- pgTAP `03` (150 tables), `47` (the two RPCs) and `322` (a brand name without `<` and `>`) follow the change.
 
 ## Row-level security
 

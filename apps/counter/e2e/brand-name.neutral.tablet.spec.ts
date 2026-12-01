@@ -14,7 +14,8 @@ import { E2E_APP_PORT, E2E_BRAND_URL, E2E_NEUTRAL_URL } from "./support/ports";
 // - use case: before the sign-in the screen says a line without a brand; after it, the top bar of an owner, a manager and
 //   a staff member (who cannot read the table `brands`) shows the display name of the brand of the store; the owner's edit
 //   shows at the next load; the document title stays "Quầy";
-// - error guessing (security): a name that looks like markup is text and runs nothing; a name of 80 characters does not
+// - error guessing (security): a name with quotes and script-like words is text and runs nothing (since ADR-081 the
+//   database refuses < and > in a brand name); a name of 80 characters does not
 //   push the pills, the account or the clock off the bar at either tablet width (no horizontal scroll);
 // - failure: a call that fails (the server answers 500) leaves no name, no alert and no toast, and the counter works
 //   (the sections are there, the queue opens);
@@ -115,12 +116,13 @@ test.describe("a call that fails", () => {
 	});
 });
 
-test("a name that looks like markup is text and runs nothing", async ({
+test("a name with quotes and script-like words is text and runs nothing", async ({
 	page,
 	seeded,
 	db,
 }) => {
-	const markup = '<img src=x onerror="window.__xss=1"> & <b>x</b>';
+	// since ADR-081 a brand name holds no < or > (brands_display_name_plain): quotes, an ampersand and an attribute stand in
+	const markup = 'Trà "x" onerror="window.__xss=1" & \'b\'';
 	await rename(db, seeded, markup);
 	await signIn(page, seeded.people.manager);
 	await expect(page.getByTestId("brand-name")).toHaveText(markup);

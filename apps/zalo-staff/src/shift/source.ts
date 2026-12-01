@@ -73,11 +73,13 @@ export async function loadShiftContext(
 			order: "id.asc",
 			limit: "1",
 		}),
+		// name:shown_name: the owner's display name, else the iPOS one, as the sign-in's store names (ADR-081)
 		rest.select("stores", {
-			select: "id,name,timezone,business_day_start_minutes,opening_hours",
+			select:
+				"id,name:shown_name,timezone,business_day_start_minutes,opening_hours",
 			...(query.tenantId === null ? {} : { tenant_id: `eq.${query.tenantId}` }),
 			active: "eq.true",
-			order: "name.asc,id.asc",
+			order: "shown_name.asc,id.asc",
 		}),
 	]);
 	const tenant = readTenant(tenants[0]);
