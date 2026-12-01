@@ -137,8 +137,12 @@ async function main() {
 		entry.path.endsWith("/ci.yml"),
 	);
 	const nights = await selectNights(
-		(await get(`/actions/workflows/${regression.id}/runs?per_page=100`, auth))
-			.workflow_runs,
+		(
+			await get(
+				`/actions/workflows/${regression.id}/runs?branch=main&per_page=100`,
+				auth,
+			)
+		).workflow_runs,
 		async (run) => (await get(`/actions/runs/${run.id}/jobs`, auth)).jobs,
 		days,
 	);

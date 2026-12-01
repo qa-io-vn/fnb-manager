@@ -17,6 +17,10 @@ on:
   schedule:
     # The fallback: 21:40 UTC (04:40 Asia/Ho_Chi_Minh), two hours after the database's dispatch at 19:40 UTC.
     - cron: "40 21 * * *"
+  # The release check (docs/test-plan.md section 13.5): a pull request to main runs the whole pack on GitHub, on the
+  # merge result, beside CI's full jobs, so nothing heavy runs on a PC before a release; main moves only when both pass.
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       pack:
@@ -29,7 +33,8 @@ on:
 
 concurrency:
   group: regression-${{ github.ref }}
-  cancel-in-progress: false
+  # a newer push to the same pull request replaces its older run; a night is never cancelled
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
