@@ -588,7 +588,7 @@ function DetailView({
 					})}
 				</p>
 				<PlanMarkdown
-					content={rewrite(plan.content)}
+					content={plan.content}
 					pack={plan.pack}
 					formatters={formatters}
 					rewrite={rewrite}

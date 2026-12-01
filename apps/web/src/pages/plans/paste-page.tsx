@@ -691,7 +691,7 @@ export function PastePage() {
 							{t("plans.paste.preview")}
 						</h2>
 						<PlanMarkdown
-							content={rewrite(checked.lint.normalized)}
+							content={checked.lint.normalized}
 							pack={checked.pack.pack}
 							formatters={formatters}
 							rewrite={rewrite}

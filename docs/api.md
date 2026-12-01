@@ -3994,18 +3994,18 @@ returns text
 - **Who may call:** `authenticated`; it reads only the row it is given, which the `stores` policies already let the caller read.
 - **Notes:** `app.store_name`: the owner's display name, else the iPOS name.
 
-#### `public.report_cashier_logins`
+#### `public.report_cashier_numbers`
 
 ```sql
-public.report_cashier_logins(p_tenant_id uuid)
-returns TABLE(cashier_name text, first_opened_at timestamp with time zone, first_shift_id uuid)
+public.report_cashier_numbers(p_tenant_id uuid)
+returns TABLE(cashier_number integer, cashier_name text)
 ```
 
-- **Status:** written in migration `report_cashier_logins` (20261201500000) with pgTAP `350`, not yet applied; called by `apps/web` (`src/data/names.ts`), which reads the shifts by `(opened_at, id)` pages until the function exists (`PGRST202`).
-- **Who may call:** `authenticated` and `service_role`; `security invoker`, so the `shifts` policies decide: a member limited to some stores is told the logins of those stores only, staff only while the tenant shows them revenue, another tenant's members and users with no membership no row. `anon` may not call it.
-- **Notes:** the web app's cashier labels (the amendment of ADR-081): each distinct non-empty `shifts.cashier_name` of the tenant with its first shift (`opened_at`, then `id`), oldest first, at most 1,000 rows; the web folds case and spaces and numbers them "Thu ngân 1, 2…" per tenant. Called by POST, so the tenant id travels in the body and the logins (e-mails today) only in the answer, never in a URL. A null tenant answers no row.
+- **Status:** written in migration `report_cashier_numbers` (20261201510000) with pgTAP `351`, not yet applied; it replaces `report_cashier_logins` (migration 20261201500000, never applied, which it drops). Called by `apps/web` (`src/data/names.ts`), which numbers the logins itself over the shifts the member reads until the function exists (`PGRST202`, remembered for the browser tab's session).
+- **Who may call:** `authenticated` only (`anon` and `service_role` are refused 42501). `security definer`, `volatile`, empty `search_path`: it numbers over every shift of the tenant but answers only the logins used at the tenant's stores whose revenue the caller reads (`app.current_user_revenue_store_ids`: a data role in scope, staff only while the tenant shows them revenue); another tenant's members, publishers, customers and users with no membership get no row and number nothing.
+- **Notes:** the web app's cashier labels "Thu ngân n" (the amendment of ADR-081 and its second review): each login of the tenant gets one number, once, in the order of its first shift (`opened_at`, then `id`) over every store of the tenant, after the highest number already given, and keeps it in `app.cashier_numbers` (append-only, the digest of the login folded to NFC, trimmed and lower case, never the login), so the owner and a member limited to some stores see one login under one number, and a backfilled store's older logins are numbered after the others instead of renumbering them. Answers each spelling of a login used at the caller's stores with its number, by number, at most 1,000 rows. Volatile, so PostgREST takes it by POST only: the tenant id travels in the body and the logins (e-mails today) only in the answer, never in a URL. A null tenant answers no row.
 
-The internal functions are for the server only: `app.display_name_valid(text)` (also the CHECK of `stores.display_name` and `brands_display_name_plain`, executable by `authenticated` and `service_role` for that), `app.store_name(stores)` (the helper every read uses, executable by `authenticated` and `service_role` for `shown_name`), `app.store_names_json(stores)`, `app.owner_set_store_name(store, name)` and `app.owner_set_brand_name(brand, name)` behind the RPCs, and the triggers `app.display_name_log()` and `app.display_name_changes_append_only()`.
+The internal functions are for the server only: `app.display_name_valid(text)` (also the CHECK of `stores.display_name` and `brands_display_name_plain`, executable by `authenticated` and `service_role` for that), `app.store_name(stores)` (the helper every read uses, executable by `authenticated` and `service_role` for `shown_name`), `app.store_names_json(stores)`, `app.owner_set_store_name(store, name)` and `app.owner_set_brand_name(brand, name)` behind the RPCs, the triggers `app.display_name_log()` and `app.display_name_changes_append_only()`, and, for the cashier numbers, `app.cashier_login_digest(text)` (executable by no API role) and the trigger `app.cashier_numbers_append_only()`.
 
 ## 4. Tables and views
 

@@ -64124,30 +64124,7 @@
 				"tags": ["(rpc) reopen_cash_count"]
 			}
 		},
-		"/rpc/report_cashier_logins": {
-			"get": {
-				"parameters": [
-					{
-						"format": "uuid",
-						"in": "query",
-						"name": "p_tenant_id",
-						"required": true,
-						"type": "string"
-					}
-				],
-				"produces": [
-					"application/json",
-					"application/vnd.pgrst.object+json;nulls=stripped",
-					"application/vnd.pgrst.object+json"
-				],
-				"responses": {
-					"200": {
-						"description": "OK"
-					}
-				},
-				"summary": "the web app's cashier labels \"Thu ngân n\" (ADR-081): each distinct non-empty shifts.cashier_name of the tenant with its first shift (opened_at, then id), oldest first, at most 1000; as the caller (the shifts policies decide), called by POST so no login travels in a URL; the web folds case and spaces itself",
-				"tags": ["(rpc) report_cashier_logins"]
-			},
+		"/rpc/report_cashier_numbers": {
 			"post": {
 				"parameters": [
 					{
@@ -64155,7 +64132,7 @@
 						"name": "args",
 						"required": true,
 						"schema": {
-							"description": "the web app's cashier labels \"Thu ngân n\" (ADR-081): each distinct non-empty shifts.cashier_name of the tenant with its first shift (opened_at, then id), oldest first, at most 1000; as the caller (the shifts policies decide), called by POST so no login travels in a URL; the web folds case and spaces itself",
+							"description": "the web app's cashier labels \"Thu ngân n\" (ADR-081): each spelling of a login used at the tenant's stores whose revenue the caller reads, with the login's number, given once per tenant in the order of its first shift over every store and kept (app.cashier_numbers), so every member sees one login under one number; numbers the tenant's new logins first; no row for another tenant, a user with no membership or staff without the revenue visibility; by number, at most 1000; called by POST so no login travels in a URL; the web folds case and spaces itself",
 							"properties": {
 								"p_tenant_id": {
 									"format": "uuid",
@@ -64180,8 +64157,8 @@
 						"description": "OK"
 					}
 				},
-				"summary": "the web app's cashier labels \"Thu ngân n\" (ADR-081): each distinct non-empty shifts.cashier_name of the tenant with its first shift (opened_at, then id), oldest first, at most 1000; as the caller (the shifts policies decide), called by POST so no login travels in a URL; the web folds case and spaces itself",
-				"tags": ["(rpc) report_cashier_logins"]
+				"summary": "the web app's cashier labels \"Thu ngân n\" (ADR-081): each spelling of a login used at the tenant's stores whose revenue the caller reads, with the login's number, given once per tenant in the order of its first shift over every store and kept (app.cashier_numbers), so every member sees one login under one number; numbers the tenant's new logins first; no row for another tenant, a user with no membership or staff without the revenue visibility; by number, at most 1000; called by POST so no login travels in a URL; the web folds case and spaces itself",
+				"tags": ["(rpc) report_cashier_numbers"]
 			}
 		},
 		"/rpc/report_incident": {

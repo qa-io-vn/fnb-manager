@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	CASHIER_LOGINS_FUNCTION,
+	CASHIER_NUMBERS_FUNCTION,
+	CASHIER_NUMBERS_MISSING_KEY,
 	CashierOrder,
 	cashierLabel,
 	createReportNames,
 	loginKey,
 	NAMES_CACHE_MILLIS,
 	NamesUnavailableError,
+	sessionMissingFunctionMemo,
 	shownCashier,
 } from "./names";
 import { PAGE_SIZE } from "./paginate";
@@ -29,10 +31,16 @@ import {
 // - a member limited to a store that is not the brand's import store (#2, #8): the native names still win;
 // - cashier numbering per tenant (#9, #15): one login at two stores keeps one number, two logins at two stores never
 //   share one; case, spaces and Unicode forms of one login fold; empty, blank and missing logins have no number; a
-//   login first seen after the read is numbered next and kept;
-// - the server function and its fallback (#14): the logins are read by POST, never in a URL; while the function is
-//   missing the shifts are paged by (opened_at, id) across a page boundary, with no login in any filter, and the
-//   function is not asked again; another error of the function fails the book rather than falling back;
+//   login first seen after the read is numbered after the highest number known and kept;
+// - the server's numbers (the second review, #3): the number is the one the server answers, never the login's place in
+//   the answer, so a member limited to some stores, told only some logins, shows the owner's numbers; a login the
+//   server spells twice keeps its first number;
+// - the server function and its fallback (#14): the numbers are read by POST, never in a URL; while the function is
+//   missing each store's shifts are paged by (opened_at, id) across a page boundary, all stores at once, merged by
+//   (opened_at, id), with no login in any filter; another error of the function fails the book rather than falling
+//   back;
+// - the missing function remembered for the tab's session (the second review, #5): a later page load (a new client)
+//   asks no more, and without storage the client still asks only once;
 // - error guessing of a failed read (#5, #11, #17): any failed part rejects with NamesUnavailableError, a failure is
 //   not cached, and the next call reads again;
 // - boundary values of the five-minute cache (just before and at expiry) and forget().
@@ -150,12 +158,15 @@ function tables(stores: FakeRow[] = storeRows()): Record<string, FakeRow[]> {
 	};
 }
 
-function loginsAnswer(logins: readonly string[]): RpcHandler {
+/** report_cashier_numbers' answer: each login with its number, by default its place in the list */
+function numbersAnswer(
+	logins: readonly string[],
+	numbers: readonly number[] = logins.map((_login, index) => index + 1),
+): RpcHandler {
 	return () => ({
 		data: logins.map((login, index) => ({
+			cashier_number: numbers[index],
 			cashier_name: login,
-			first_opened_at: `2026-10-0${index + 1}T01:00:00+00:00`,
-			first_shift_id: `00000000-0000-4000-8000-00000000000${index}`,
 		})),
 	});
 }
@@ -163,6 +174,15 @@ function loginsAnswer(logins: readonly string[]): RpcHandler {
 function readsOf(requests: readonly FakeRequest[], path: string): number {
 	return requests.filter((request) => request.path === path).length;
 }
+
+// the missing function is remembered in the tab's sessionStorage: every test starts with a fresh tab
+beforeEach(() => {
+	window.sessionStorage.clear();
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
 
 describe("cashierLabel and loginKey", () => {
 	it("labels a number in each language", () => {
@@ -206,6 +226,31 @@ describe("CashierOrder", () => {
 			expect(order.numberOf("lan@example.com")).toBe(1);
 		},
 	);
+
+	it("keeps the server's numbers, whatever their place or gaps, and numbers a new login after the highest", () => {
+		// a member limited to one store is told logins 2 and 5 of the tenant: never 1 and 2
+		const order = CashierOrder.numbered([
+			{ number: 2, login: "minh@example.com" },
+			{ number: 5, login: "an@example.com" },
+		]);
+		expect(order.numberOf("MINH@example.com")).toBe(2);
+		expect(order.numberOf("an@example.com")).toBe(5);
+		// a login first seen after the read never takes a number already given
+		expect(order.numberOf("hoa@example.com")).toBe(6);
+		expect(order.numberOf("hoa@example.com")).toBe(6);
+	});
+
+	it("keeps the first number of a login the server spells twice, skips an empty one, and never reuses either number", () => {
+		const order = CashierOrder.numbered([
+			{ number: 1, login: "Lan@Example.com" },
+			{ number: 1, login: "lan@example.com" },
+			{ number: 3, login: "lan@example.com " },
+			{ number: 4, login: "　" },
+		]);
+		expect(order.numberOf("lan@example.com")).toBe(1);
+		expect(order.numberOf("　")).toBeNull();
+		expect(order.numberOf("an@example.com")).toBe(5);
+	});
 });
 
 describe("the book's store names", () => {
@@ -218,7 +263,7 @@ describe("the book's store names", () => {
 		expect(book.storeName(S2)).toBe("Tên mới 2");
 		expect(book.storeName("nope")).toBeNull();
 		expect(readsOf(rest.requests, "items")).toBe(0);
-		expect(readsOf(rest.requests, `rpc/${CASHIER_LOGINS_FUNCTION}`)).toBe(0);
+		expect(readsOf(rest.requests, `rpc/${CASHIER_NUMBERS_FUNCTION}`)).toBe(0);
 	});
 });
 
@@ -336,7 +381,7 @@ describe("the book's item names", () => {
 describe("the book's cashiers", () => {
 	it("numbers the tenant's logins by first shift, one number per login at every store (#9, #15)", async () => {
 		const rest = createFakeRest(tables(), {
-			[CASHIER_LOGINS_FUNCTION]: loginsAnswer([
+			[CASHIER_NUMBERS_FUNCTION]: numbersAnswer([
 				"lan@example.com",
 				"minh@example.com",
 				"an@example.com",
@@ -356,7 +401,7 @@ describe("the book's cashiers", () => {
 
 	it("has no cashier for a missing or empty login, nor at a store it does not hold", async () => {
 		const rest = createFakeRest(tables(), {
-			[CASHIER_LOGINS_FUNCTION]: loginsAnswer(["lan@example.com"]),
+			[CASHIER_NUMBERS_FUNCTION]: numbersAnswer(["lan@example.com"]),
 		});
 		const book = await createReportNames(rest.client).book([S1], {
 			cashiers: true,
@@ -370,7 +415,7 @@ describe("the book's cashiers", () => {
 
 	it("asks the function by POST with the tenant in the body, so no login is in any URL (#14)", async () => {
 		const rest = createFakeRest(tables(), {
-			[CASHIER_LOGINS_FUNCTION]: loginsAnswer([
+			[CASHIER_NUMBERS_FUNCTION]: numbersAnswer([
 				"lan@example.com",
 				"minh@example.com",
 			]),
@@ -380,7 +425,7 @@ describe("the book's cashiers", () => {
 			cashiers: true,
 		});
 		const calls = rest.requests.filter(
-			(request) => request.path === `rpc/${CASHIER_LOGINS_FUNCTION}`,
+			(request) => request.path === `rpc/${CASHIER_NUMBERS_FUNCTION}`,
 		);
 		expect(calls).toHaveLength(1);
 		expect(calls[0]?.method).toBe("POST");
@@ -392,6 +437,20 @@ describe("the book's cashiers", () => {
 			expect(decodeURIComponent(request.url)).not.toContain("@");
 		}
 		expect(readsOf(rest.requests, "shifts")).toBe(0);
+	});
+
+	it("shows the server's number, never the login's place in the answer, so a member limited to a store shows the owner's numbers (second review #3)", async () => {
+		// the owner's tenant numbers lan 1, minh 2 and an 3; a member limited to S3 is told an only, with its number
+		const rest = createFakeRest(tables(), {
+			[CASHIER_NUMBERS_FUNCTION]: numbersAnswer(["an@example.com"], [3]),
+		});
+		const book = await createReportNames(rest.client).book([S3], {
+			cashiers: true,
+		});
+		expect(shownCashier(book, S3, "an@example.com", "vi")).toBe("Thu ngân 3");
+		expect(book.cashier(S3, "AN@example.com")).toBe(3);
+		// a login first seen after the read never takes a number the tenant already gave
+		expect(book.cashier(S3, "hoa@example.com")).toBe(4);
 	});
 
 	it("reads the shifts by (opened_at, id) pages while the function is missing, with no login in any URL (#14)", async () => {
@@ -451,20 +510,99 @@ describe("the book's cashiers", () => {
 		const shiftReads = rest.requests.filter(
 			(request) => request.path === "shifts",
 		);
-		expect(shiftReads.length).toBe(2);
-		expect(shiftReads[1]?.params.get("or")).toContain("opened_at.gt.");
+		// each store of the tenant on its own, along the (store_id, opened_at) index; never the other tenant's store
+		const storeOf = (request: FakeRequest) =>
+			request.params.get("store_id")?.replace(/^eq\./, "");
+		expect(
+			shiftReads.every((request) => !request.params.has("tenant_id")),
+		).toBe(true);
+		expect(new Set(shiftReads.map(storeOf))).toEqual(new Set([S1, S2, S3]));
+		// S1's full first page is followed by a second, after its last (opened_at, id)
+		const s1Reads = shiftReads.filter((request) => storeOf(request) === S1);
+		expect(s1Reads).toHaveLength(2);
+		expect(s1Reads[0]?.params.get("or")).toBeNull();
+		expect(s1Reads[1]?.params.get("or")).toContain("opened_at.gt.");
+		expect(shiftReads).toHaveLength(4);
+		// all stores at once: every store's first page is asked before S1's second
+		const secondPage = rest.requests.indexOf(s1Reads[1] as FakeRequest);
+		for (const store of [S1, S2, S3]) {
+			const first = rest.requests.findIndex(
+				(request) => request.path === "shifts" && storeOf(request) === store,
+			);
+			expect(first).toBeLessThan(secondPage);
+		}
 		for (const request of rest.requests) {
 			expect(decodeURIComponent(request.url)).not.toContain("@");
 		}
 		// the function is not asked again once it is known missing
 		names.forget();
 		await names.book([S1], { cashiers: true });
-		expect(readsOf(rest.requests, `rpc/${CASHIER_LOGINS_FUNCTION}`)).toBe(1);
+		expect(readsOf(rest.requests, `rpc/${CASHIER_NUMBERS_FUNCTION}`)).toBe(1);
+	});
+
+	it("remembers for the tab's session that the function is missing, so a later page load asks no more (second review #5)", async () => {
+		const rest = createFakeRest({
+			...tables(),
+			shifts: [
+				{
+					id: "00000000-0000-4000-8000-000000000001",
+					tenant_id: TENANT,
+					store_id: S1,
+					cashier_name: "lan@example.com",
+					opened_at: "2026-10-01T01:00:00+00:00",
+				},
+			],
+		});
+		const first = await createReportNames(rest.client).book([S1], {
+			cashiers: true,
+		});
+		expect(first.cashier(S1, "lan@example.com")).toBe(1);
+		expect(readsOf(rest.requests, `rpc/${CASHIER_NUMBERS_FUNCTION}`)).toBe(1);
+		expect(window.sessionStorage.getItem(CASHIER_NUMBERS_MISSING_KEY)).toBe(
+			"1",
+		);
+		// the next page load builds a new client and a new book
+		const later = await createReportNames(rest.client).book([S1], {
+			cashiers: true,
+		});
+		expect(later.cashier(S1, "lan@example.com")).toBe(1);
+		expect(readsOf(rest.requests, `rpc/${CASHIER_NUMBERS_FUNCTION}`)).toBe(1);
+	});
+
+	it("asks only once per client when the tab's storage cannot be used", async () => {
+		vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+			throw new Error("storage blocked");
+		});
+		vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+			throw new Error("storage blocked");
+		});
+		const rest = createFakeRest(tables());
+		const names = createReportNames(rest.client);
+		await names.book([S1], { cashiers: true });
+		names.forget();
+		await names.book([S1], { cashiers: true });
+		expect(readsOf(rest.requests, `rpc/${CASHIER_NUMBERS_FUNCTION}`)).toBe(1);
+		expect(sessionMissingFunctionMemo().isMissing()).toBe(false);
+	});
+
+	it("asks the function again in a new tab session once it exists", async () => {
+		const memo = sessionMissingFunctionMemo();
+		memo.rememberMissing();
+		expect(memo.isMissing()).toBe(true);
+		window.sessionStorage.clear();
+		const rest = createFakeRest(tables(), {
+			[CASHIER_NUMBERS_FUNCTION]: numbersAnswer(["lan@example.com"], [2]),
+		});
+		const book = await createReportNames(rest.client).book([S1], {
+			cashiers: true,
+		});
+		expect(book.cashier(S1, "lan@example.com")).toBe(2);
+		expect(readsOf(rest.requests, "shifts")).toBe(0);
 	});
 
 	it("fails the book when the function fails for another reason, without reading the shifts", async () => {
 		const rest = createFakeRest(tables(), {
-			[CASHIER_LOGINS_FUNCTION]: () => ({
+			[CASHIER_NUMBERS_FUNCTION]: () => ({
 				error: { status: 500, code: "XX000", message: "boom" },
 			}),
 		});
@@ -481,12 +619,12 @@ describe("a failed read of the names (#5, #11, #17)", () => {
 		["the iPOS items", "items"],
 		["the native menu", "menu_item_sizes"],
 		["the menu imports", "menu_imports"],
-		["the cashiers", `rpc/${CASHIER_LOGINS_FUNCTION}`],
+		["the cashiers", `rpc/${CASHIER_NUMBERS_FUNCTION}`],
 	])(
 		"rejects with NamesUnavailableError when %s cannot be read",
 		async (_part, path) => {
 			const rest = createFakeRest(tables(), {
-				[CASHIER_LOGINS_FUNCTION]: loginsAnswer(["lan@example.com"]),
+				[CASHIER_NUMBERS_FUNCTION]: numbersAnswer(["lan@example.com"]),
 			});
 			rest.failWhen((request) => request.path === path);
 			await expect(
@@ -501,7 +639,7 @@ describe("a failed read of the names (#5, #11, #17)", () => {
 
 	it("does not keep a failure: the next call reads again and succeeds", async () => {
 		const rest = createFakeRest(tables(), {
-			[CASHIER_LOGINS_FUNCTION]: loginsAnswer(["lan@example.com"]),
+			[CASHIER_NUMBERS_FUNCTION]: numbersAnswer(["lan@example.com"]),
 		});
 		const names = createReportNames(rest.client);
 		const undo = rest.failWhen((request) => request.path === "items");
@@ -519,7 +657,7 @@ describe("the names' five-minute cache", () => {
 	it("reads once within five minutes, again at five minutes, and again after forget()", async () => {
 		let clock = 1_000_000;
 		const rest = createFakeRest(tables(), {
-			[CASHIER_LOGINS_FUNCTION]: loginsAnswer(["lan@example.com"]),
+			[CASHIER_NUMBERS_FUNCTION]: numbersAnswer(["lan@example.com"]),
 		});
 		const names = createReportNames(rest.client, () => clock);
 		const needs = { stores: true, items: true, cashiers: true };

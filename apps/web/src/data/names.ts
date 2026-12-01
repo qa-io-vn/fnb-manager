@@ -14,12 +14,15 @@ import { shownStoreName } from "./shown-names";
 //   the account), then the iPOS catalogue of that account (items). A row whose account is known never takes another
 //   account's name (two accounts may use one item code for different items);
 // - a cashier: never the iPOS login (shifts.cashier_name holds login e-mails) and no POS-user-to-person mapping exists,
-//   so a neutral "Thu ngân 1, 2…", numbered per tenant by the login's first shift over the shifts the member reads:
-//   one login keeps one number at every store, two logins never share one, and a number stays the same from one visit
-//   to the next. The logins are read in a response body only, never sent as a filter, so no request URL holds one.
+//   so a neutral "Thu ngân 1, 2…". The number is the server's (report_cashier_numbers): given once per tenant and
+//   login in the order of the login's first shift over every store of the tenant, then kept, so one login keeps one
+//   number at every store, for every member whatever stores they read, from one visit to the next, and two logins
+//   never share one. Until that function exists the web numbers the logins itself over the shifts the member reads
+//   (a member limited to some stores may then number them otherwise than the owner). The logins are read in a
+//   response body only, never sent as a filter, so no request URL holds one.
 // A read that fails fails the book (NamesUnavailableError): the callers fail too and are retried, and never fall back
 // to the names printed on old bills, the iPOS names or the logins.
-// Everything here reads through the caller's own RLS and writes nothing.
+// Everything here reads through the caller's own RLS and writes nothing (the server function keeps its numbers itself).
 
 /** "Thu ngân 3": a cashier's neutral label. */
 export function cashierLabel(
@@ -75,16 +78,55 @@ export class NamesUnavailableError extends Error {
 }
 
 /**
- * The function that lists a tenant's cashier logins in the order of their first shift (migration
- * report_cashier_logins), called by POST so the tenant travels in the body and the logins only in the answer.
+ * The function that answers the cashier numbers of a tenant's logins at the stores the member reads (migration
+ * report_cashier_numbers): one number per tenant and login, given by the login's first shift over every store of the
+ * tenant and kept. Called by POST (it is volatile: it numbers the logins it has not seen yet), so the tenant travels in
+ * the body and the logins only in the answer.
  */
-export const CASHIER_LOGINS_FUNCTION = "report_cashier_logins";
+export const CASHIER_NUMBERS_FUNCTION = "report_cashier_numbers";
 
 /** PostgREST's "no such function" (the migration is not applied yet) and Postgres's undefined_function. */
 const MISSING_FUNCTION_CODES: ReadonlySet<string> = new Set([
 	"PGRST202",
 	"42883",
 ]);
+
+/** Where the web remembers, for the browser tab's session, that the server has no CASHIER_NUMBERS_FUNCTION yet. */
+export const CASHIER_NUMBERS_MISSING_KEY = "fnb.names.cashier-numbers-missing";
+
+/**
+ * Whether the server lacks CASHIER_NUMBERS_FUNCTION. Remembered for the tab's session, so a page load after the first
+ * neither asks again (its 404 in the console) nor waits for that answer before reading the shifts.
+ */
+export interface MissingFunctionMemo {
+	isMissing(): boolean;
+	rememberMissing(): void;
+}
+
+/** The memo in the tab's sessionStorage; without storage (a private window, a blocked site) for this client only. */
+export function sessionMissingFunctionMemo(): MissingFunctionMemo {
+	let missing = false;
+	return {
+		isMissing() {
+			if (missing) return true;
+			try {
+				missing =
+					window.sessionStorage.getItem(CASHIER_NUMBERS_MISSING_KEY) === "1";
+			} catch {
+				return false;
+			}
+			return missing;
+		},
+		rememberMissing() {
+			missing = true;
+			try {
+				window.sessionStorage.setItem(CASHIER_NUMBERS_MISSING_KEY, "1");
+			} catch {
+				return;
+			}
+		},
+	};
+}
 
 const storeRow = z.object({
 	id: z.string(),
@@ -128,7 +170,12 @@ const menuImportRow = z.object({
 	pos_account_id: z.string(),
 });
 
-const cashierLoginRow = z.object({ cashier_name: z.string() });
+const cashierNumberRow = z.object({
+	cashier_number: z.number().int().positive(),
+	cashier_name: z.string(),
+});
+
+const tenantStoreRow = z.object({ id: z.string() });
 
 const shiftLoginRow = z.object({
 	id: z.string(),
@@ -179,12 +226,38 @@ export function loginKey(login: string): string {
 	return login.normalize("NFC").trim().toLowerCase();
 }
 
-/** A tenant's cashiers in the order of their first shift (the database's order), then any seen since. */
+/** A login with the number the server gave it. */
+export interface NumberedLogin {
+	readonly number: number;
+	readonly login: string;
+}
+
+/**
+ * A tenant's cashiers with their numbers: the server's (numbered), or the logins in the order of their first shift
+ * (the constructor), then any login seen since, numbered after the highest number known so it never takes one already
+ * given.
+ */
 export class CashierOrder {
 	private readonly numbers = new Map<string, number>();
+	private highest = 0;
 
-	constructor(logins: readonly string[]) {
+	constructor(logins: readonly string[] = []) {
 		for (const login of logins) this.numberOf(login);
+	}
+
+	/** The server's numbers; a login it numbered twice (two spellings that fold to one) keeps its first. */
+	static numbered(logins: readonly NumberedLogin[]): CashierOrder {
+		const order = new CashierOrder();
+		for (const { number, login } of logins) order.keep(login, number);
+		return order;
+	}
+
+	private keep(login: string, number: number): void {
+		// every number given counts, even one this browser folds away, so a later login never takes it
+		this.highest = Math.max(this.highest, number);
+		const key = loginKey(login);
+		if (key === "" || this.numbers.has(key)) return;
+		this.numbers.set(key, number);
 	}
 
 	numberOf(login: string): number | null {
@@ -192,8 +265,8 @@ export class CashierOrder {
 		if (key === "") return null;
 		const known = this.numbers.get(key);
 		if (known !== undefined) return known;
-		const next = this.numbers.size + 1;
-		this.numbers.set(key, next);
+		const next = this.highest + 1;
+		this.keep(login, next);
 		return next;
 	}
 }
@@ -201,6 +274,7 @@ export class CashierOrder {
 export function createReportNames(
 	client: SupabaseClient,
 	now: () => number = Date.now,
+	numbersMissing: MissingFunctionMemo = sessionMissingFunctionMemo(),
 ): ReportNames {
 	const storeCache = new Map<string, Cached<StoreFacts | null>>();
 	const itemCache = new Map<
@@ -209,8 +283,6 @@ export function createReportNames(
 	>();
 	const menuCache = new Map<string, Cached<NativeMenu>>();
 	const cashierCache = new Map<string, Cached<CashierOrder>>();
-	// set once the server answers that report_cashier_logins does not exist: the shifts are read directly from then on
-	let loginsFunctionMissing = false;
 
 	const readStores = async (
 		storeIds: readonly string[],
@@ -342,16 +414,16 @@ export function createReportNames(
 			now,
 		);
 
-	/** the logins from the shifts themselves, oldest first, paged by (opened_at, id): no login in any filter */
-	const scanLogins = async (tenantId: string): Promise<string[]> => {
-		const rows = await fetchAllByKey(
+	/** one store's logins from its shifts, oldest first, paged by (opened_at, id) along its index: no login in a filter */
+	const scanStoreShifts = (storeId: string) =>
+		fetchAllByKey(
 			shiftLoginRow,
 			(row) => row.id,
 			(after, pageSize) => {
 				const query = client
 					.from("shifts")
 					.select("id,cashier_name,opened_at")
-					.eq("tenant_id", tenantId)
+					.eq("store_id", storeId)
 					.not("cashier_name", "is", null);
 				return (
 					after === null
@@ -368,35 +440,59 @@ export function createReportNames(
 					.limit(pageSize);
 			},
 		);
-		return rows.map((row) => row.cashier_name);
+
+	/**
+	 * Until the server numbers them: the logins of the tenant's shifts the member reads, oldest first. Each store is read
+	 * on its own and at once (shifts are indexed by store and opening time, not by tenant), then merged by (opened_at, id).
+	 */
+	const scanLogins = async (tenantId: string): Promise<string[]> => {
+		const stores = await fetchAllPages(tenantStoreRow, (from, to) =>
+			client
+				.from("stores")
+				.select("id")
+				.eq("tenant_id", tenantId)
+				.order("id")
+				.range(from, to),
+		);
+		const shifts = (
+			await Promise.all(stores.map((store) => scanStoreShifts(store.id)))
+		).flat();
+		const at = (row: z.output<typeof shiftLoginRow>) =>
+			Date.parse(row.opened_at);
+		shifts.sort(
+			(left, right) =>
+				at(left) - at(right) ||
+				(left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+		);
+		return shifts.map((row) => row.cashier_name);
 	};
 
-	const readLogins = async (tenantId: string): Promise<string[]> => {
-		if (!loginsFunctionMissing) {
-			const answer = await client.rpc(CASHIER_LOGINS_FUNCTION, {
+	const readCashierOrder = async (tenantId: string): Promise<CashierOrder> => {
+		if (!numbersMissing.isMissing()) {
+			const answer = await client.rpc(CASHIER_NUMBERS_FUNCTION, {
 				p_tenant_id: tenantId,
 			});
 			if (answer.error === null) {
-				return z
-					.array(cashierLoginRow)
-					.parse(answer.data ?? [])
-					.map((row) => row.cashier_name);
+				return CashierOrder.numbered(
+					z
+						.array(cashierNumberRow)
+						.parse(answer.data ?? [])
+						.map((row) => ({
+							number: row.cashier_number,
+							login: row.cashier_name,
+						})),
+				);
 			}
 			if (!MISSING_FUNCTION_CODES.has(answer.error.code ?? "")) {
 				throw new Error(answer.error.message);
 			}
-			loginsFunctionMissing = true;
+			numbersMissing.rememberMissing();
 		}
-		return scanLogins(tenantId);
+		return new CashierOrder(await scanLogins(tenantId));
 	};
 
 	const readCashiers = (tenantId: string) =>
-		cachedRead(
-			cashierCache,
-			tenantId,
-			async () => new CashierOrder(await readLogins(tenantId)),
-			now,
-		);
+		cachedRead(cashierCache, tenantId, () => readCashierOrder(tenantId), now);
 
 	const readBook = async (
 		storeIds: readonly string[],

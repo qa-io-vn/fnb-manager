@@ -16,7 +16,7 @@ import {
 } from "@fnb/reports";
 import { describe, expect, it } from "vitest";
 import {
-	CASHIER_LOGINS_FUNCTION,
+	CASHIER_NUMBERS_FUNCTION,
 	type CatalogueName,
 	createReportNames,
 	type ItemWhere,
@@ -435,8 +435,11 @@ function bookOver(logins: readonly string[]): ReportNames {
 	const rest = createFakeRest(
 		{ stores },
 		{
-			[CASHIER_LOGINS_FUNCTION]: () => ({
-				data: logins.map((login) => ({ cashier_name: login })),
+			[CASHIER_NUMBERS_FUNCTION]: () => ({
+				data: logins.map((login, index) => ({
+					cashier_number: index + 1,
+					cashier_name: login,
+				})),
 			}),
 		},
 	);

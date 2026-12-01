@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-	CASHIER_LOGINS_FUNCTION,
+	CASHIER_NUMBERS_FUNCTION,
 	NamesUnavailableError,
 } from "../../data/names";
 import { createFakeRest, type FakeRow } from "../../data/testing/fake-rest";
@@ -87,10 +87,10 @@ function tables(): Record<string, FakeRow[]> {
 describe("exportNamesLoader", () => {
 	it("names each line by its own store's account and labels the tenant's cashiers in Vietnamese", async () => {
 		const rest = createFakeRest(tables(), {
-			[CASHIER_LOGINS_FUNCTION]: () => ({
+			[CASHIER_NUMBERS_FUNCTION]: () => ({
 				data: [
-					{ cashier_name: "lan@example.com" },
-					{ cashier_name: "minh@example.com" },
+					{ cashier_number: 1, cashier_name: "lan@example.com" },
+					{ cashier_number: 2, cashier_name: "minh@example.com" },
 				],
 			}),
 		});
@@ -120,7 +120,7 @@ describe("exportNamesLoader", () => {
 			rest.requests.some(
 				(request) =>
 					request.path === "shifts" ||
-					request.path === `rpc/${CASHIER_LOGINS_FUNCTION}`,
+					request.path === `rpc/${CASHIER_NUMBERS_FUNCTION}`,
 			),
 		).toBe(false);
 	});

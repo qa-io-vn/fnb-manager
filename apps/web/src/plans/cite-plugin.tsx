@@ -87,6 +87,32 @@ export function remarkPlanCitations() {
 	};
 }
 
+/** the Markdown nodes whose value is shown as it is: text, and code in a line or a block */
+const SHOWN_TEXT_NODES: ReadonlySet<string> = new Set([
+	"text",
+	"inlineCode",
+	"code",
+]);
+
+function rewriteShownText(node: MdNode, rewrite: TextRewrite): void {
+	if (node.type === "planCite") return;
+	if (SHOWN_TEXT_NODES.has(node.type) && node.value !== undefined) {
+		node.value = rewrite(node.value);
+	}
+	for (const child of node.children ?? []) rewriteShownText(child, rewrite);
+}
+
+/**
+ * The page's store-name rewrite (ADR-081) on the text the plan shows, after it is parsed: a name is swapped inside the
+ * text it stands in, so a shown name holding Markdown ('|', '*', '_', '[') never splits a table row, starts emphasis or
+ * a link. Citations are left to their chips, which rewrite their own text cells.
+ */
+export function remarkRewriteStoreNames(rewrite: TextRewrite) {
+	return () => (tree: unknown) => {
+		rewriteShownText(tree as MdNode, rewrite);
+	};
+}
+
 export function planBody(content: string): string {
 	const lines = content.split("\n");
 	if (lines[0] !== "---") return content;
@@ -234,7 +260,11 @@ export function PlanMarkdown({
 	content: string;
 	pack: DataPack;
 	formatters: Formatters;
-	/** the page's store-name rewrite (ADR-081), applied to the cited text cells */
+	/**
+	 * The page's store-name rewrite (ADR-081), applied to the text the plan shows once it is parsed (never to the
+	 * Markdown source, which a name holding '|' or '*' would break) and to the cited text cells. The content is passed
+	 * as it was written.
+	 */
 	rewrite?: TextRewrite;
 }): ReactNode {
 	const components: Components = {
@@ -254,7 +284,11 @@ export function PlanMarkdown({
 	return (
 		<div className="plan-body space-y-3 break-words" data-testid="plan-body">
 			<Markdown
-				remarkPlugins={[remarkGfm, remarkPlanCitations]}
+				remarkPlugins={
+					rewrite === UNCHANGED_TEXT
+						? [remarkGfm, remarkPlanCitations]
+						: [remarkGfm, remarkPlanCitations, remarkRewriteStoreNames(rewrite)]
+				}
 				skipHtml
 				allowedElements={[...PLAN_ELEMENTS]}
 				unwrapDisallowed
