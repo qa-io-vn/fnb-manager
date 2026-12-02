@@ -23,6 +23,7 @@ function requestedProjects(
 }
 
 const projects = requestedProjects(process.argv);
+const deployedUrl = process.env.PAGES_URL ?? "";
 const serves = (project: string) => projects === null || projects.has(project);
 
 export default defineConfig({
@@ -56,6 +57,15 @@ export default defineConfig({
 			testMatch: /pages\/.*\.spec\.ts/,
 			use: { baseURL: `http://127.0.0.1:${pagesPort}${pagesBasePath}` },
 		},
+		...(deployedUrl === ""
+			? []
+			: [
+					{
+						name: "deployed",
+						testMatch: /deployed\/.*\.spec\.ts/,
+						use: { baseURL: deployedUrl },
+					},
+				]),
 	],
 	webServer: [
 		...(serves("live")
