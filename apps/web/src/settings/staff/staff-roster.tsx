@@ -6,7 +6,7 @@ import { todayIn } from "../../lib/business-dates";
 import type { Formatters } from "../../lib/format";
 import { useFormatters } from "../../state/formatters";
 import { useReadyTenantScope } from "../../state/tenant-scope";
-import { staffRowAccess } from "../access";
+import { canGrantManager, staffRowAccess } from "../access";
 import { AuditLine } from "../forms/audit-line";
 import type { SaveBarStatus } from "../forms/save-bar";
 import { UNAVAILABLE_CLASS } from "../forms/save-bar";
@@ -315,7 +315,7 @@ function StaffRow({
 	onClosePairing,
 }: RowProps) {
 	const t = useT();
-	const access = staffRowAccess(membership, member.storeIds);
+	const access = staffRowAccess(membership, member.storeIds, member.role);
 	const inactive = member.status === "inactive";
 	const name = member.displayName;
 	const issuing = pairing?.kind === "issuing";
@@ -453,6 +453,7 @@ function StaffRow({
 					onSubmit={onSubmit}
 					onEdit={onFormEdit}
 					onClose={onCloseForm}
+					canGrantManager={canGrantManager(membership)}
 				/>
 			) : null}
 		</li>
@@ -744,6 +745,7 @@ export function StaffRoster() {
 						if (action !== null && !busy) resetAll();
 					}}
 					onClose={closeForm}
+					canGrantManager={canGrantManager(member)}
 				/>
 			) : rows === undefined || profiles.data === undefined ? null : (
 				<Button

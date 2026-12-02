@@ -1368,7 +1368,7 @@ returns uuid
 ```
 
 - **Status:** built (phase 14a, #211).
-- **Who may call:** an owner or a manager of the tenant, for stores within their scope; a store-limited caller who asks for another store or for every store (`null`) gets `42501`, as does any store outside the caller's scope; nobody grants `owner` through it (`22023`); a store of another tenant gives `23503`.
+- **Who may call:** an owner or a manager of the tenant, for stores within their scope; a store-limited caller who asks for another store or for every store (`null`) gets `42501`, as does any store outside the caller's scope; nobody grants `owner` through it (`22023`); a store of another tenant gives `23503`. Only an owner adds a `manager`: anyone else asking for the role gets `42501` with the hint `owner_only` (#351, migration `roster_owner_only_managers`, pgTAP `356_roster_owner_only_managers`).
 - **Notes:** adds a person as `invited` with role `staff` or `manager` and their stores (`null` means every store) and returns the roster id; pairing with the staff app (#213) makes the row `active` and creates the membership.
 
 #### `public.update_staff`
@@ -1380,7 +1380,7 @@ returns void
 
 - **Status:** built (phase 14a, #211).
 - **Who may call:** as `add_staff`, for a row whose every store is in the caller's scope.
-- **Notes:** changes the name, role and stores; on an active row the membership follows at once. Nobody changes the role or the stores of their own entry (`42501` with the hint `own_entry`; the name may change) or of the tenant's only owner (`42501`, hint `last_owner`); the same stores in another order are no change (migration `staff_lock_guards`, pgTAP `275_staff_lock_guards`).
+- **Notes:** changes the name, role and stores; on an active row the membership follows at once. Nobody changes the role or the stores of their own entry (`42501` with the hint `own_entry`; the name may change) or of the tenant's only owner (`42501`, hint `last_owner`); the same stores in another order are no change (migration `staff_lock_guards`, pgTAP `275_staff_lock_guards`). A row whose role is or becomes `manager` is an owner's alone: anyone else gets `42501`, hint `owner_only`, after the lock guard (a manager may still rename their own entry; #351).
 
 #### `public.deactivate_staff`
 
@@ -1391,7 +1391,7 @@ returns void
 
 - **Status:** built (phase 14a, #211).
 - **Who may call:** as `update_staff`.
-- **Notes:** marks the row `inactive` and removes the membership, the person's notification destinations and binding codes, their Zalo identities in the tenant and their Auth sessions and refresh tokens; the phone is cleared. Calling it twice does nothing more. Removing a membership by any other path also deactivates the roster row. Nobody locks their own entry (`42501` with the hint `own_entry`), and the entry of the tenant's only owner is never locked (`42501`, hint `last_owner`); the scope checks come first (migration `staff_lock_guards`, M02).
+- **Notes:** marks the row `inactive` and removes the membership, the person's notification destinations and binding codes, their Zalo identities in the tenant and their Auth sessions and refresh tokens; the phone is cleared. Calling it twice does nothing more. Removing a membership by any other path also deactivates the roster row. Nobody locks their own entry (`42501` with the hint `own_entry`), and the entry of the tenant's only owner is never locked (`42501`, hint `last_owner`); the scope checks come first (migration `staff_lock_guards`, M02). Only an owner locks or unlocks (`reactivate_staff`) a `manager` row, a replay included (`42501`, hint `owner_only`, #351).
 
 #### `public.reactivate_staff`
 

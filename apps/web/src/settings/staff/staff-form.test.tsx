@@ -38,6 +38,7 @@ function renderForm(
 	membership: Membership,
 	member: StaffMember | null = null,
 	onSubmit = vi.fn(),
+	canGrantManager = true,
 ) {
 	const onClose = vi.fn();
 	render(
@@ -51,6 +52,7 @@ function renderForm(
 				onSubmit={onSubmit}
 				onEdit={() => undefined}
 				onClose={onClose}
+				canGrantManager={canGrantManager}
 			/>
 		</I18nProvider>,
 	);
@@ -119,6 +121,22 @@ describe("StaffForm", () => {
 			role: "staff",
 			storeIds: [STORE_1],
 		});
+	});
+
+	it.each([
+		[true, ["staff", "manager"]],
+		[false, ["staff"]],
+	] as const)("offers the manager role only when the login may grant it (%s, #351)", (canGrantManager, values) => {
+		const { form } = renderForm(
+			{ role: canGrantManager ? "owner" : "manager", storeIds: null },
+			null,
+			vi.fn(),
+			canGrantManager,
+		);
+		const role = within(form).getByTestId("staff-form-role");
+		expect(
+			Array.from(role.querySelectorAll("option"), (option) => option.value),
+		).toEqual(values);
 	});
 
 	it("opens an edit on the person's values, sends nothing while they are unchanged and closes on Escape", async () => {

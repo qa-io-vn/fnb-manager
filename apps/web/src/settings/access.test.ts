@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	brandImportAccess,
 	brandsPageAccess,
+	canGrantManager,
 	type SettingsArea,
 	settingsAccess,
 	staffPageAccess,
@@ -424,6 +425,43 @@ describe("settingsAccess", () => {
 			expect(access.canWrite ? "write" : access.reason).toBe(outcome);
 		},
 	);
+
+	// Decision table of a manager row (app.roster_manager_guard, #351): only an owner changes, locks or unlocks a
+	// manager; the scope still comes first, so a store-limited login outside the row's stores reads scope.
+	it.each([
+		["owner", null, "write"],
+		["store-limited owner", [store], "write"],
+		["store-limited owner", [other], "scope"],
+		["manager", null, "ownerOnly"],
+		["manager", [store], "ownerOnly"],
+		["store-limited manager", [store], "ownerOnly"],
+		["store-limited manager", [other], "scope"],
+		["staff", [store], "role"],
+		["viewer", null, "role"],
+	] as const)(
+		"lets the %s change a manager row of the stores %j: %s",
+		(login, storeIds, outcome) => {
+			const access = staffRowAccess(logins[login], storeIds, "manager");
+			expect(access.canWrite ? "write" : access.reason).toBe(outcome);
+		},
+	);
+
+	it.each([
+		["owner", true],
+		["store-limited owner", true],
+		["manager", false],
+		["store-limited manager", false],
+		["staff", false],
+		["viewer", false],
+		["publisher", false],
+	] as const)("offers the manager role to the %s: %s", (login, offered) => {
+		expect(canGrantManager(logins[login])).toBe(offered);
+	});
+
+	it("offers the manager role to nobody without a membership or while it loads", () => {
+		expect(canGrantManager(null)).toBe(false);
+		expect(canGrantManager(undefined)).toBe(false);
+	});
 
 	// Decision table of the Thương hiệu page (brands_select_for_managers: owners and managers of the tenant, any scope).
 	it.each([

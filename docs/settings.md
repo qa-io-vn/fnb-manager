@@ -379,7 +379,7 @@ Two results follow the design and are recorded so nobody reads them as leaks:
 
 ### The staff writes, proven per login
 
-`e2e:live/settings-staff` (#214) does the same for Nhân viên on the same fixture tenant, with three roster rows, a brand, a Zalo App and a staff Mini App of its own (`e2e/support/staff-fixture.ts`). Through PostgREST each login, the publisher and `anon` attempt nine writes. "Store 2's row" is deactivated by then, by an earlier test of the spec.
+`e2e:live/settings-staff` (#214) does the same for Nhân viên on the same fixture tenant, with three roster rows, a brand, a Zalo App and a staff Mini App of its own (`e2e/support/staff-fixture.ts`). Through PostgREST each login, the publisher and `anon` attempt ten writes. "Store 2's row" is deactivated by then, by an earlier test of the spec.
 
 | Write | Owner | Manager | Store-limited | Staff | Viewer | Publisher | `anon` |
 |---|---|---|---|---|---|---|---|
@@ -389,6 +389,7 @@ Two results follow the design and are recorded so nobody reads them as leaks:
 | `add_staff` with the role owner | `22023` | `22023` | `22023` | `42501` | `42501` | `42501` | `42501` |
 | `update_staff` of store 2's row | saved | saved | `42501` | `42501` | `42501` | `42501` | `42501` |
 | `deactivate_staff` of a store 1 row | saved | saved | saved | `42501` | `42501` | `42501` | `42501` |
+| `add_staff` with the role manager (#351) | saved | `42501` | `42501` | `42501` | `42501` | `42501` | `42501` |
 | `set_staff_revenue_visibility` | saved | `42501` | `42501` | `42501` | `42501` | `42501` | `42501` |
 | `issue_pairing_code` for a store 1 row | saved | saved | saved | `42501` | `42501` | `42501` | `42501` |
 | `issue_pairing_code` for store 2's deactivated row | `22023` | `22023` | `42501` | `42501` | `42501` | `42501` | `42501` |

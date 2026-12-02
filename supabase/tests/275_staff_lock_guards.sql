@@ -94,14 +94,14 @@ select is((select count(*)::int from auth.sessions s where s.user_id = (select m
 select is(pg_temp.lock((select manager_u from fx), 'owner'), '42501:last_owner', 'the entry of the tenant''s only owner is never locked');
 select is(pg_temp.lock((select owner_u from fx), 'owner'), '42501:own_entry', 'not by the owner themselves either');
 insert into public.tenant_members (tenant_id, user_id, role, store_ids) select tenant_a, owner2_u, 'owner', null from fx;
-select is(pg_temp.lock((select manager_u from fx), 'owner'), 'ok', 'with a second owner the entry may be locked');
+select is(pg_temp.lock((select owner2_u from fx), 'owner'), 'ok', 'with a second owner the entry may be locked (by that owner: the entry has the manager role, #351)');
 select is(pg_temp.state('owner'), 'inactive/manager/all/owner', 'which leaves the owner membership: the roster removes only staff and manager memberships');
 
 -- 3. Locking another person still works ----------------------------------------------------------------------------
-select is(pg_temp.lock((select manager_u from fx), 'manager_a1'), 'ok', 'a manager of every store locks a manager of one store');
+select is(pg_temp.lock((select owner2_u from fx), 'manager_a1'), 'ok', 'an owner locks a manager of one store');
 select is(pg_temp.state('manager_a1'), 'inactive/manager/' || (select store_a1 from fx)::text || '/none', 'whose membership is removed');
 select is((select count(*)::int from auth.sessions s where s.user_id = (select manager_a1_u from fx)), 0, 'and whose sessions are revoked');
-select is(pg_temp.lock((select manager_u from fx), 'manager_a1'), 'ok', 'locking again is a replay');
+select is(pg_temp.lock((select manager_u from fx), 'manager_a1'), '42501:owner_only', 'a manager of every store does not lock a manager, not even as a replay (#351)');
 
 -- 4. Changing one's own entry (equivalence partitions) ------------------------------------------------------------
 select is(pg_temp.edit((select manager_u from fx), 'manager', 'Quản lý Mới', 'manager', null), 'ok', 'one''s own name may change');
@@ -113,7 +113,7 @@ select is(pg_temp.state('manager'), 'active/manager/all/manager', 'the entry and
 -- 5. Changing another person's entry still works; the same stores in another order are no change ---------------------
 update public.staff_roster set store_ids = array[(select store_a2 from fx), (select store_a1 from fx)] where id = pg_temp.rid('staff');
 update public.tenant_members set store_ids = array[(select store_a2 from fx), (select store_a1 from fx)] where user_id = (select staff_u from fx);
-select is(pg_temp.edit((select manager_u from fx), 'staff', 'Nhân viên', 'manager', array[(select store_a1 from fx)]), 'ok', 'a manager promotes and narrows another person');
+select is(pg_temp.edit((select owner2_u from fx), 'staff', 'Nhân viên', 'manager', array[(select store_a1 from fx)]), 'ok', 'an owner promotes and narrows another person (only an owner promotes, #351)');
 select is(pg_temp.state('staff'), 'active/manager/' || (select store_a1 from fx)::text || '/manager', 'the entry and the membership follow');
 update public.tenant_members set store_ids = array[(select store_a1 from fx), (select store_a2 from fx)] where user_id = (select owner2_u from fx);
 insert into public.staff_roster (tenant_id, display_name, role, store_ids, status, user_id, paired_at)

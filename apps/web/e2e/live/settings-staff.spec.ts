@@ -509,6 +509,18 @@ test("the manager with every store deactivates staff of any store and has no rev
 	await openStaff(page);
 	await expect(row(page, "Quản lý E2E 1")).toHaveCount(1);
 	await deactivate(page, "Nhân viên E2E 2");
+	// #351: a manager row is the owner's alone, and the add form offers the manager no manager role
+	const managerRow = row(page, "Quản lý E2E 1");
+	await expect(managerRow.getByTestId("staff-row-read-only")).toHaveAttribute(
+		"data-reason",
+		"ownerOnly",
+	);
+	await expect(managerRow.getByTestId("staff-deactivate")).toHaveCount(0);
+	await page.getByTestId("staff-add").click();
+	await expect(
+		page.getByTestId("staff-form").getByTestId("staff-form-role").locator("option"),
+	).toHaveText(["Nhân viên"]);
+	await page.keyboard.press("Escape");
 	expect((await rosterRow("Nhân viên E2E 2"))?.status).toBe("inactive");
 	await expect(page.getByTestId("staff-revenue")).toHaveCount(0);
 	expectNoConsoleErrors(page);
@@ -598,6 +610,7 @@ test("through PostgREST, every login's roster, pairing code and revenue writes a
 			"saved",
 			"saved",
 			"22023",
+			"saved",
 		],
 		manager: [
 			"saved",
@@ -609,6 +622,7 @@ test("through PostgREST, every login's roster, pairing code and revenue writes a
 			"42501",
 			"saved",
 			"22023",
+			"42501",
 		],
 		"store-manager": [
 			"saved",
@@ -620,11 +634,12 @@ test("through PostgREST, every login's roster, pairing code and revenue writes a
 			"42501",
 			"saved",
 			"42501",
+			"42501",
 		],
-		staff: Array<Outcome>(9).fill("42501"),
-		viewer: Array<Outcome>(9).fill("42501"),
-		publisher: Array<Outcome>(9).fill("42501"),
-		anon: Array<Outcome>(9).fill("42501"),
+		staff: Array<Outcome>(10).fill("42501"),
+		viewer: Array<Outcome>(10).fill("42501"),
+		publisher: Array<Outcome>(10).fill("42501"),
+		anon: Array<Outcome>(10).fill("42501"),
 	};
 	for (const login of LOGINS) {
 		const client = await clientOf(login);
@@ -663,6 +678,8 @@ test("through PostgREST, every login's roster, pairing code and revenue writes a
 			outcomeOf(
 				await client.rpc("issue_pairing_code", { p_roster_id: store2Row }),
 			),
+			// #351: only an owner adds a manager
+			outcomeOf(await add([store1], "manager")),
 		];
 		expect(outcomes, login).toEqual(expected[login]);
 		if (issued.error === null) {

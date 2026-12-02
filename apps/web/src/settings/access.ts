@@ -152,7 +152,28 @@ export function staffPageAccess(
 	return managesData(membership) ? ALLOWED : denied("role");
 }
 
+/**
+ * A roster row: the caller's scope must hold every store of the row, and a manager row is an owner's alone
+ * (app.roster_manager_guard, #351).
+ */
 export function staffRowAccess(
+	membership: Membership | null | undefined,
+	storeIds: readonly string[] | null,
+	role: "staff" | "manager" = "staff",
+): SettingsAccess {
+	const scope = staffScopeAccess(membership, storeIds);
+	if (!scope.canWrite || role !== "manager") return scope;
+	return canGrantManager(membership) ? ALLOWED : denied("ownerOnly");
+}
+
+/** Only an owner adds, promotes, demotes, locks or unlocks a manager (app.roster_manager_guard, #351). */
+export function canGrantManager(
+	membership: Membership | null | undefined,
+): boolean {
+	return membership?.role === "owner";
+}
+
+function staffScopeAccess(
 	membership: Membership | null | undefined,
 	storeIds: readonly string[] | null,
 ): SettingsAccess {
