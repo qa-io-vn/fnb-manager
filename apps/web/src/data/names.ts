@@ -109,7 +109,7 @@ export class NamesUnavailableError extends Error {
 export const CASHIER_NUMBERS_FUNCTION = "report_cashier_numbers";
 
 /** PostgREST's "no such function" (the migration is not applied yet) and Postgres's undefined_function. */
-const MISSING_FUNCTION_CODES: ReadonlySet<string> = new Set([
+export const MISSING_FUNCTION_CODES: ReadonlySet<string> = new Set([
 	"PGRST202",
 	"42883",
 ]);

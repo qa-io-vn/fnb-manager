@@ -3994,6 +3994,17 @@ returns text
 - **Who may call:** `authenticated`; it reads only the row it is given, which the `stores` policies already let the caller read.
 - **Notes:** `app.store_name`: the owner's display name, else the iPOS name.
 
+#### `public.tenant_brand_names`
+
+```sql
+public.tenant_brand_names()
+returns TABLE(tenant_id uuid, brand_key text, display_name text)
+```
+
+- **Status:** built (migration `tenant_brand_names`, 20261201700000, pgTAP `353`). Called by `apps/web` (`src/data/supabase-row-source.ts`, the tenant's shown name), which reads the table `brands` as before on a database without the function (`PGRST202`).
+- **Who may call:** `authenticated` only (`anon` and `service_role` are refused 42501). `security definer`, `stable`, empty `search_path`. Any member of a tenant, whatever the role (owner, manager, staff, viewer, publisher) and the store scope, reads the tenant's brands; a user with no membership, a customer and a call with no user get no row.
+- **Notes:** the display names of the brands of every tenant the caller belongs to, ordered by tenant and brand key, and nothing else of a brand: the table keeps its one select policy (`brands_select_for_managers`), so its other columns (the stores a brand covers, who wrote it) stay with the owners and managers. Takes no argument, so no caller can name another tenant. Before it a viewer read no brand and the web named the tenant by `tenants.name`, the legal entity (follow-up E1 of the 2026-12-01 triage). Writes nothing.
+
 #### `public.report_cashier_numbers`
 
 ```sql
@@ -4103,7 +4114,7 @@ Built (migration `zalo_configuration`, pgTAP `42_zalo_config.sql`, #203); every 
 
 | Relation | Purpose | Who reads | Client writes | Read by a client today |
 |---|---|---|---|---|
-| `brands` | one row per brand: the neutral key (`brand-1`), the display name (the owner's, shown everywhere; ADR-081), the stores it covers | owners and managers of the tenant | [owners with an unlimited scope](#writes-through-tables); the name also through `owner_set_brand_name` | none |
+| `brands` | one row per brand: the neutral key (`brand-1`), the display name (the owner's, shown everywhere; ADR-081), the stores it covers | owners and managers of the tenant; every member reads the key and display name through `tenant_brand_names` | [owners with an unlimited scope](#writes-through-tables); the name also through `owner_set_brand_name` | none |
 | `zalo_apps` | the brand's Zalo App: its id, the name of its secret (`ZALO_APP_SECRET_<BRAND>`), `active` or `disabled` | the same | the same | none |
 | `oas` | the brand's Official Account: its id, package tier and expiry, verification, the name of its secret (`ZALO_OA_SECRET_<BRAND>`), the webhook mode (`observe` or `enforce`) | the same | the same | none |
 | `mini_apps` | the brand's staff and customer Mini Apps: id, `browsable`, title, header titles and colours, the inputs of `app-config.json` | the same | the same | none |

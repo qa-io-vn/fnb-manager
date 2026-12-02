@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { IsoDate } from "../lib/business-dates";
-import { reportNamesFor } from "./names";
+import { MISSING_FUNCTION_CODES, reportNamesFor } from "./names";
 import {
 	afterCompositeKey,
 	fetchAllByKey,
@@ -56,9 +56,46 @@ function byKeyNumber(
 }
 
 /**
- * The tenant as the app names it (ADR-081): its brands' display names, one after the other by brand key; tenants.name
- * (the legal entity) only when no brand is readable, which is so for a viewer (brands_select_for_managers). A failed
- * read of the brands fails the tenant list (the app offers to try again) rather than falling back to tenants.name.
+ * The function that answers every member of a tenant, a viewer too, the key and display name of the tenant's brands
+ * (migration tenant_brand_names). The table `brands` answers owners and managers only (brands_select_for_managers).
+ */
+export const TENANT_BRAND_NAMES_FUNCTION = "tenant_brand_names";
+
+type BrandNameRow = z.infer<typeof brandNameRow>;
+
+/**
+ * The brands of the tenants, read through TENANT_BRAND_NAMES_FUNCTION, so every member reads them whatever the role; on
+ * a database without the function (PGRST202) the table as before. Any other failure fails the read.
+ */
+async function readBrandNames(
+	client: SupabaseClient,
+	tenantIds: readonly string[],
+): Promise<BrandNameRow[]> {
+	const answer = await client.rpc(TENANT_BRAND_NAMES_FUNCTION);
+	if (answer.error === null) {
+		return z
+			.array(brandNameRow)
+			.parse(answer.data ?? [])
+			.filter((brand) => tenantIds.includes(brand.tenant_id));
+	}
+	if (!MISSING_FUNCTION_CODES.has(answer.error.code ?? "")) {
+		throw new Error(answer.error.message);
+	}
+	return fetchAllPages(brandNameRow, (from, to) =>
+		client
+			.from("brands")
+			.select("tenant_id,brand_key,display_name")
+			.in("tenant_id", [...tenantIds])
+			.order("id")
+			.range(from, to),
+	);
+}
+
+/**
+ * The tenant as the app names it (ADR-081): its brands' display names, one after the other by brand key. Every member
+ * reads them (tenant_brand_names), so tenants.name (the legal entity) is shown only for a tenant that has no brand with
+ * a name. A failed read of the brands fails the tenant list (the app offers to try again) rather than falling back to
+ * tenants.name.
  */
 export function tenantShownName(
 	legalName: string,
@@ -166,16 +203,9 @@ export function createSupabaseRowSource(client: SupabaseClient): RowSource {
 			const brands =
 				rows.length === 0
 					? []
-					: await fetchAllPages(brandNameRow, (from, to) =>
-							client
-								.from("brands")
-								.select("tenant_id,brand_key,display_name")
-								.in(
-									"tenant_id",
-									rows.map(({ tenants }) => tenants.id),
-								)
-								.order("id")
-								.range(from, to),
+					: await readBrandNames(
+							client,
+							rows.map(({ tenants }) => tenants.id),
 						);
 			return rows.map(({ tenants }) => ({
 				id: tenants.id,
