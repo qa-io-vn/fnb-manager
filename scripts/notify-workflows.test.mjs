@@ -32,7 +32,7 @@ function indentOf(line) {
 /** The steps of one job as `{ name, uses, if, env, run, keys }`, read from the indented text. */
 export function stepsOf(text, job) {
 	const lines = text.split("\n");
-	const jobLine = lines.findIndex((line) => line === `  ${job}:`);
+	const jobLine = lines.indexOf(`  ${job}:`);
 	assert.notEqual(jobLine, -1, `job ${job} not found`);
 	let index = lines.findIndex(
 		(line, at) => at > jobLine && line === "    steps:",
@@ -121,7 +121,7 @@ const LISTENER = "notify-on-failure.yml";
 
 function watchedNames(text) {
 	const lines = text.split("\n");
-	const start = lines.findIndex((line) => line === "    workflows:");
+	const start = lines.indexOf("    workflows:");
 	assert.notEqual(start, -1, "the listener names no workflows");
 	const names = [];
 	for (let index = start + 1; index < lines.length; index += 1) {
@@ -365,9 +365,13 @@ test("the database step records the job-failed exit code for the direct send, an
 			'apps/jobs/bin/fnb.mjs notify job-failed --workflow Sync"; touch injected; echo " --conclusion failure --run-id 1 --attempt 1 --started-at 2026-12-01T20:23:00Z',
 		);
 	}
-	const masking = runStep(database.run, { CODE: "0" }, {
-		node: '[ "$2" = "mask-credentials" ] && exit 1; exit 0',
-	});
+	const masking = runStep(
+		database.run,
+		{ CODE: "0" },
+		{
+			node: '[ "$2" = "mask-credentials" ] && exit 1; exit 0',
+		},
+	);
 	assert.notEqual(masking.status, 0);
 	assert.equal(
 		masking.output,
@@ -382,13 +386,17 @@ test("Scheduled workflows active exits 1 after re-enabling a workflow and keeps 
 	const text = read("workflows-active.yml");
 	assert.match(text, /^ {6}GH_REPO: \$\{\{ github\.repository \}\}$/m);
 	const [step] = stepsOf(text, "check");
-	const disabled = runStep(step.run, {}, {
-		gh: [
-			'printf "%s\\n" "$*" >> "$CALLS"',
-			'if [ "$1 $2" = "workflow list" ]; then printf "101 Sync\\n202 Backup database\\n"; fi',
-			"exit 0",
-		].join("\n"),
-	});
+	const disabled = runStep(
+		step.run,
+		{},
+		{
+			gh: [
+				'printf "%s\\n" "$*" >> "$CALLS"',
+				'if [ "$1 $2" = "workflow list" ]; then printf "101 Sync\\n202 Backup database\\n"; fi',
+				"exit 0",
+			].join("\n"),
+		},
+	);
 	assert.equal(disabled.status, 1);
 	assert.match(disabled.summary, /^Re-enabled: Sync$/m);
 	assert.match(disabled.summary, /^Re-enabled: Backup database$/m);
@@ -396,9 +404,13 @@ test("Scheduled workflows active exits 1 after re-enabling a workflow and keeps 
 	assert.match(disabled.calls, /^workflow enable 101$/m);
 	assert.match(disabled.calls, /^workflow enable 202$/m);
 	assert.match(disabled.stdout, /::warning::/);
-	const active = runStep(step.run, {}, {
-		gh: 'printf "%s\\n" "$*" >> "$CALLS"; exit 0',
-	});
+	const active = runStep(
+		step.run,
+		{},
+		{
+			gh: 'printf "%s\\n" "$*" >> "$CALLS"; exit 0',
+		},
+	);
 	assert.equal(active.status, 0);
 	assert.equal(active.summary, "All workflows active\n");
 	assert.doesNotMatch(active.calls, /enable/);
@@ -408,7 +420,10 @@ test("Notify ends with fnb notify check, run even after a failed tick, holding o
 	const steps = stepsOf(read("notify.yml"), "tick");
 	const last = steps.at(-1);
 	assert.equal(last.name, "Check the notification pipeline");
-	assert.equal(last.if, "always() && steps.config.outputs.configured == 'true'");
+	assert.equal(
+		last.if,
+		"always() && steps.config.outputs.configured == 'true'",
+	);
 	assert.deepEqual(secretsOf(last), ["SUPABASE_DB_URL"]);
 	assert.deepEqual(Object.keys(last.env), ["SUPABASE_DB_URL"]);
 	assert.equal(last.run, "node apps/jobs/bin/fnb.mjs notify check");
@@ -425,9 +440,7 @@ test("Sync builds the due digests and revises the last two after the nightly, wi
 	);
 	assert.deepEqual(secretsOf(digest), ["SUPABASE_DB_URL"]);
 	const sync = steps.findIndex((step) => step.name === "Sync the window");
-	const tick = steps.findIndex((step) =>
-		/notify tick$/.test(step.run ?? ""),
-	);
+	const tick = steps.findIndex((step) => /notify tick$/.test(step.run ?? ""));
 	assert.ok(sync < steps.indexOf(digest) && steps.indexOf(digest) < tick);
 	assert.match(text, /^ {4}needs: tonight$/m);
 	assert.match(
