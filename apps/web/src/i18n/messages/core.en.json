@@ -181,5 +181,10 @@
 	"design.fields": "Fields (fieldVariants, TextField)",
 	"design.textLink": "Links (TextLink)",
 	"design.popover": "Popover (Popover)",
-	"design.languageToggle": "Language switch (LanguageToggle)"
+	"design.languageToggle": "Language switch (LanguageToggle)",
+	"auth.login.expired": "Your session has ended. Sign in again to return to the page you were on.",
+	"stale.banner": "Data has not been updated since {time}.",
+	"stale.bannerOn": "Data has not been updated since {time} on {date}.",
+	"stale.never": "Data has never been synced.",
+	"stale.unreachable": "The server cannot be reached. Figures may be out of date."
 }

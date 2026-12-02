@@ -38,6 +38,8 @@ flowchart LR
 | **Mật khẩu mới** (New password) | Opens from the link in the e-mail. The new password needs at least 8 characters; press "Lưu mật khẩu", then "Vào ứng dụng". An old or used link shows "Liên kết đặt lại không còn hiệu lực. Hãy yêu cầu liên kết mới." |
 
 - The browser keeps you signed in. "Đăng xuất" (Sign out) in the top bar ends the session.
+- When a session ends without "Đăng xuất" (it expired, the password was changed, or you signed out in another tab), the app goes to Đăng nhập with "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để quay về trang đang xem." and, after you sign in, back to the page you were on.
+- A yellow line under the top bar warns when the numbers may be old: "Dữ liệu chưa được cập nhật từ …" when the newest successful sync is more than 90 minutes old between 07:00 and 22:00, "Dữ liệu chưa được đồng bộ lần nào." before the first sync, and "Không kết nối được máy chủ. Số liệu có thể chưa mới." when the server cannot be reached. It goes away by itself once fresh data arrives. The demo never shows it.
 - "Tài khoản này chưa thuộc chủ sở hữu nào…" means the login exists but has no access yet; ask the owner to add you.
 - On the local app, reset e-mails do not reach a real inbox: they land in the local mail catcher of the build machine (`http://127.0.0.1:54324`). On the cloud app they need the e-mail sender the owner sets up at go-live.
 

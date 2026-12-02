@@ -9,10 +9,10 @@ export function SignOutButton() {
 	const t = useT();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const { client, status } = useSession();
+	const { client, status, signOut: endSession } = useSession();
 	if (!client || status !== "signed-in") return null;
 	const signOut = async () => {
-		await client.auth.signOut();
+		await endSession();
 		queryClient.clear();
 		forgetPacks();
 		navigate("/dang-nhap", { replace: true });

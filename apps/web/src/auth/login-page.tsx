@@ -1,16 +1,17 @@
 import { type FormEvent, useId, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAppMode } from "../app-mode/app-mode";
 import { Button } from "../components/ui/button";
 import { TextField } from "../components/ui/field";
 import { TextLink } from "../components/ui/text-link";
 import { useT } from "../i18n";
 import { AuthLayout } from "./auth-layout";
-import { useSession } from "./session";
+import { returnStateOf, useSession } from "./session";
 
 export function LoginPage() {
 	const t = useT();
 	const navigate = useNavigate();
+	const returnTo = returnStateOf(useLocation().state);
 	const { mode, isConfigured, enterDemo } = useAppMode();
 	const { client, clientFailed, status } = useSession();
 	const emailId = useId();
@@ -21,7 +22,7 @@ export function LoginPage() {
 	const [failed, setFailed] = useState(false);
 
 	if (!isConfigured || mode === "demo" || status === "signed-in") {
-		return <Navigate to="/" replace />;
+		return <Navigate to={mode === "demo" ? "/" : returnTo.from} replace />;
 	}
 
 	const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -41,7 +42,7 @@ export function LoginPage() {
 			setFailed(true);
 			return;
 		}
-		navigate("/", { replace: true });
+		navigate(returnTo.from, { replace: true });
 	};
 
 	const openDemo = () => {
@@ -51,6 +52,15 @@ export function LoginPage() {
 
 	return (
 		<AuthLayout title={t("auth.login.title")}>
+			{returnTo.expired ? (
+				<p
+					role="status"
+					className="mb-4 rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm"
+					data-testid="session-expired"
+				>
+					{t("auth.login.expired")}
+				</p>
+			) : null}
 			<p className="mb-4 text-sm text-ink-muted">{t("auth.login.intro")}</p>
 			<form
 				onSubmit={(event) => void submit(event)}
