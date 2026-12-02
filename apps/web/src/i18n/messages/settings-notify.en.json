@@ -240,5 +240,6 @@
 	"settings.notify.test.uncertain": "It is not certain whether the test arrived.",
 	"settings.notify.test.waiting": "Sending the test…",
 	"settings.notify.yes": "Yes",
-	"settings.notify.rule.loyalty_staff_anomaly": "Counter confirmation anomaly"
+	"settings.notify.rule.loyalty_staff_anomaly": "Counter confirmation anomaly",
+	"settings.notify.rule.einvoice_failed": "E-invoice could not be issued"
 }

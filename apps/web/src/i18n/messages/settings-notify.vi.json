@@ -240,5 +240,6 @@
 	"settings.notify.test.uncertain": "Chưa rõ tin thử đã đến hay chưa.",
 	"settings.notify.test.waiting": "Đang gửi tin thử…",
 	"settings.notify.yes": "Có",
-	"settings.notify.rule.loyalty_staff_anomaly": "Bất thường xác nhận tại quầy"
+	"settings.notify.rule.loyalty_staff_anomaly": "Bất thường xác nhận tại quầy",
+	"settings.notify.rule.einvoice_failed": "Hóa đơn điện tử không phát hành được"
 }

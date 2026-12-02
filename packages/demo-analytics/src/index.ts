@@ -168,6 +168,13 @@ export {
 	SEASONAL_DRINK,
 } from "./menus.js";
 export {
+	DEMO_ALERT_RULE_CATALOG,
+	DEMO_GLOBAL_CHANNEL_POLICIES,
+	type DemoAlertRuleCatalogRow,
+	type DemoGlobalChannelPolicy,
+	type DemoSeverity,
+} from "./notify-catalogue.js";
+export {
 	count,
 	decimal,
 	float8ToNumeric,

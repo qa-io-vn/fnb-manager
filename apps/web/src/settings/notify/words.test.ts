@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { messages } from "../../i18n";
 import { SettingsWriteError } from "../source";
+import { DEMO_CATALOGUE } from "./demo-notify-source";
 import { RATE_LIMITED } from "./source";
 import {
 	ageParts,
@@ -27,6 +28,14 @@ describe("notify words", () => {
 			expect(messages.vi[key]).toBeTruthy();
 			expect(messages.en[key]).toBeTruthy();
 		}
+	});
+
+	it("labels every rule of the migrations catalogue the demo mirrors, so no screen falls back to a raw key", () => {
+		const missing = DEMO_CATALOGUE.map((rule) => rule.ruleKey).filter(
+			(key) => RULE_LABEL_KEYS[key] === undefined,
+		);
+		expect(missing).toEqual([]);
+		expect(DEMO_CATALOGUE.length).toBeGreaterThan(30);
 	});
 
 	it("names the counter confirmation anomaly rule of the staff mode", () => {
