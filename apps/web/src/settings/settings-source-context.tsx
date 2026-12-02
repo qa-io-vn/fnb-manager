@@ -48,17 +48,29 @@ const SettingsSourceContext = createContext<SettingsSourceHandle>({
 });
 
 export async function loadDemoSettingsSource(): Promise<SettingsSources> {
-	const [demo, manual, staff, store, loyalty, rewards, notify, engine] =
-		await Promise.all([
-			import("./demo-settings-source"),
-			import("./manual/demo-manual-source"),
-			import("./staff/demo-staff-source"),
-			import("../demo/demo-settings"),
-			import("../loyalty/demo-loyalty-source"),
-			import("./rewards/demo-rewards-source"),
-			import("./notify/demo-notify-source"),
-			import("@fnb/demo-analytics"),
-		]);
+	const [
+		demo,
+		manual,
+		staff,
+		store,
+		loyalty,
+		rewards,
+		notify,
+		engine,
+		digests,
+		analytics,
+	] = await Promise.all([
+		import("./demo-settings-source"),
+		import("./manual/demo-manual-source"),
+		import("./staff/demo-staff-source"),
+		import("../demo/demo-settings"),
+		import("../loyalty/demo-loyalty-source"),
+		import("./rewards/demo-rewards-source"),
+		import("./notify/demo-notify-source"),
+		import("@fnb/demo-analytics"),
+		import("./notify/demo-digests"),
+		import("../demo/demo-analytics-source"),
+	]);
 	const settings = store.sharedDemoSettings();
 	return {
 		source: demo.createDemoSettingsSource(settings),
@@ -70,6 +82,20 @@ export async function loadDemoSettingsSource(): Promise<SettingsSources> {
 		rewards: rewards.createDemoRewardsSource(),
 		notify: notify.createDemoNotifySource({
 			storeIds: engine.demoStoreIds(),
+			digests: () => {
+				const asOf = engine.sharedDemoDays().asOf();
+				return digests.buildDemoDigests({
+					source: analytics.createWebDemoAnalyticsSource(),
+					stores: engine.demoStores(asOf).map((row) => ({
+						id: row.id,
+						name: row.name,
+						timeZone: row.timeZone,
+						businessDayStartMinutes: row.businessDayStartMinutes,
+					})),
+					asOf,
+					now: new Date(),
+				});
+			},
 		}),
 	};
 }

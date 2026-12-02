@@ -9,6 +9,10 @@
 			"types": "./src/index.ts",
 			"import": "./src/index.ts"
 		},
+		"./browser": {
+			"types": "./src/browser.ts",
+			"import": "./src/browser.ts"
+		},
 		"./outbox": {
 			"types": "./src/outbox/index.ts",
 			"import": "./src/outbox/index.ts"

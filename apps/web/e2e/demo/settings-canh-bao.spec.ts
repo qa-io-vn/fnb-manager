@@ -91,8 +91,8 @@ test("a member links a Zalo Bot that turns active after the simulated acceptance
 }) => {
 	await openSettings(page, "canh-bao");
 	await page.getByTestId("notify-link-email").click();
-	await expect(page.getByTestId("notify-link-notice")).toContainText(
-		"không phải quảng cáo",
+	await expect(page.getByTestId("notify-link-notice-text")).toHaveText(
+		/^Khi liên kết, .+ chỉ dùng mã tài khoản e-mail .+ qua Brevo. Việc liên kết là tự nguyện/,
 	);
 	await page.getByTestId("notify-link-start").click();
 	await expect(page.getByTestId("notify-link-done")).toContainText("e-mail");
