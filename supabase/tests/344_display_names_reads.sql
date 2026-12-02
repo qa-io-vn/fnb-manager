@@ -366,8 +366,8 @@ select is(
    where n.nspname in ('app', 'public') and p.prosrc ~ 'app\.store_name\('),
   'app.checkout_attempt_json, app.checkout_job_work, app.claim_next_message, app.customer_app_stores, app.customer_counter_claims, app.customer_export_data, '
   'app.customer_message_parameters, app.customer_orders, app.customer_pending_bills, app.customer_stamp_card, app.customer_vouchers, app.customer_wallet, '
-  'app.einvoice_job_item, app.einvoice_job_work, app.manager_offer_json, app.manager_offers, app.manager_store_info, app.staff_member_lookup, '
-  'app.staff_my_loyalty_requests, app.staff_verify_redemption, app.store_names_json, app.zalo_member_profile, public.shown_name',
+  'app.einvoice_job_item, app.einvoice_job_work, app.manager_offer_json, app.manager_offers, app.manager_store_info, app.owner_store_connections, app.staff_member_lookup, '
+  'app.staff_my_loyalty_requests, app.staff_verify_redemption, app.store_connection_json, app.store_names_json, app.zalo_member_profile, public.shown_name',
   'every read that shows a store''s name goes through app.store_name (a later copy of an old definition would drop out of this list)');
 select is(
   (select coalesce(string_agg(n.nspname || '.' || p.proname, ', ' order by p.proname), '')

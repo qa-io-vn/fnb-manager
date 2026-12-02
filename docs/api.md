@@ -4007,6 +4007,47 @@ returns TABLE(cashier_number integer, cashier_name text)
 
 The internal functions are for the server only: `app.display_name_valid(text)` (also the CHECK of `stores.display_name` and `brands_display_name_plain`, executable by `authenticated` and `service_role` for that), `app.store_name(stores)` (the helper every read uses, executable by `authenticated` and `service_role` for `shown_name`), `app.store_names_json(stores)`, `app.owner_set_store_name(store, name)` and `app.owner_set_brand_name(brand, name)` behind the RPCs, the triggers `app.display_name_log()` and `app.display_name_changes_append_only()`, and, for the cashier numbers, `app.cashier_login_digest(text)` (executable by no API role) and the trigger `app.cashier_numbers_append_only()`.
 
+### 3.39 Store connections (Cài đặt → Cửa hàng & kết nối, #296)
+
+Built in migration `store_connections` (20261201751000, pgTAP `357`). The owner reads each store's connection and sync state, pauses or resumes its incremental schedule and asks for a finished business day to be synced again by the next nightly run. Every answer row is `app.store_connection_json(store)`: `{store_id, name (shown name), code, active, connector, account_position, account_status, incremental_sync, opening_hours_set, last_success: {kind: finished_at}, verified_days_14, resync_dates}`. The account is named only by its position among the tenant's accounts (by `created_at`, then `id`), never by its key or name; `last_success` holds the newest successful run per kind of the store itself or of its whole account; `verified_days_14` counts matched `sync_checks` days among the 14 finished business days before today in the store's time zone.
+
+#### `public.owner_store_connections`
+
+```sql
+public.owner_store_connections(p_tenant_id uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `store_connections`); for the web's Cài đặt → Cửa hàng & kết nối.
+- **Who may call:** an owner of the tenant (`42501` otherwise: managers, staff, viewers, another tenant's owners, a null tenant).
+- **Notes:** an array of connection rows for the stores in the caller's owner scope, ordered by the shown name; an owner limited to some stores reads only those.
+
+#### `public.owner_set_store_incremental_sync`
+
+```sql
+public.owner_set_store_incremental_sync(p_store_id uuid, p_enabled boolean)
+returns jsonb
+```
+
+- **Status:** built (migration `store_connections`).
+- **Who may call:** an owner whose scope holds the store (`42501` otherwise, an unknown store too).
+- **Bad input:** a null `p_enabled` is `22004`.
+- **Notes:** `false` writes `stores.settings` `incremental_sync: false`, `true` removes the key; `app.store_watched_for_sync` reads it, so the next scheduler tick follows. Answers the store's connection row.
+
+#### `public.owner_request_store_resync`
+
+```sql
+public.owner_request_store_resync(p_store_id uuid, p_business_date date)
+returns jsonb
+```
+
+- **Status:** built (migration `store_connections`); the nightly runner does not read the requests yet, so a request waits in `store_resync_requests` until it does.
+- **Who may call:** an owner whose scope holds the store (`42501` otherwise).
+- **Bad input:** a day that is not finished (today or later in the store's time zone) or older than 62 days is `22023`.
+- **Notes:** one open request per store and day; asking again is a no-op. Answers the store's connection row with the open `resync_dates`.
+
+The internal functions are for the server only (no API role): `app.store_connection_json(stores)`, `app.owner_store_connections(uuid)`, `app.owner_store_or_refuse(uuid)` (the owner-scope guard), `app.owner_set_store_incremental_sync(uuid, boolean)` and `app.owner_request_store_resync(uuid, date)`. The table `public.store_resync_requests` (RLS: the store's owners read; no API role writes) holds the requests.
+
 ## 4. Tables and views
 
 Every table in `public` has RLS enabled, and `anon` holds no privilege on any table or view. `authenticated` reads through the policies below, which [`schema.md`](schema.md#row-level-security) defines exactly. A future table created by a migration starts read-only for `authenticated` and invisible to `anon` (default privileges), but it still needs RLS and its policies: `supabase/tests/03_rls_enabled.sql` fails on a `public` table without RLS and pins the table count and the tables that carry write policies. "Data roles" are `owner`, `manager`, `staff` and `viewer`. "In scope" means a store within the member's store scope.
