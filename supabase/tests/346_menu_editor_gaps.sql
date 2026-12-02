@@ -11,7 +11,7 @@
 -- unavailable_items, a hidden item starred, the favourites' English names, the cart check's two lists always answered
 -- and a sold-out item not counted as removed).
 begin;
-select plan(62);
+select plan(64);
 
 -- The shared fixture of the menu editor suites (338 to 341): two tenants; brand A over stores A1 and A2 (A1 native,
 -- open all day, taking table and takeaway orders paid at the counter), brand B over B1; an owner and a manager of every
@@ -378,6 +378,11 @@ select is((select jsonb_array_length(r -> 'entries') || '/' || ((r ->> 'next_bef
 select is((select r -> 'entries' -> 0 ->> 'id' from page1), (select r -> 'entries' -> 0 ->> 'id' from log_all), 'the newest row is the first of the whole log');
 select is((select (r -> 'entries')::text || '/' || coalesce(r ->> 'next_before', 'null') from (select pg_temp.price_log((select owner_u from fx), (select store_a1 from fx),
   (select min((e ->> 'id')::bigint) from log_all, jsonb_array_elements(r -> 'entries') e), 50) as r) x), '[]/null', 'the page after the oldest row is empty and names no cursor');
+select is((select coalesce(x.r ->> 'next_before', 'null') from (select pg_temp.price_log((select owner_u from fx), (select store_a1 from fx), null,
+  (select jsonb_array_length(r -> 'entries') from log_all)) as r) x), 'null', 'a last page holding exactly the page size names no cursor (#350: it named one, and the next page was empty)');
+select is((select (x.r ->> 'next_before')::bigint from (select pg_temp.price_log((select owner_u from fx), (select store_a1 from fx), null,
+  (select jsonb_array_length(r -> 'entries') - 1 from log_all)) as r) x), (select (r -> 'entries' -> -2 ->> 'id')::bigint from log_all),
+  'a page one row short of the whole log names its last row as the cursor');
 select is((select jsonb_array_length(r -> 'entries') from (select pg_temp.price_log((select owner_u from fx), 'ffffffff-ffff-4fff-8fff-0000000338a3', null, 50) as r) x), 0,
   'a store of no brand reads an empty log');
 
