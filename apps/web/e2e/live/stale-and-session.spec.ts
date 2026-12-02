@@ -1,10 +1,7 @@
 import { checkPage } from "../support/checks";
 import { isLocalStackConfigured, seededLogin } from "../support/local-stack";
 import { expect, type Page, test } from "../support/policy-test";
-import {
-	expectNoConsoleErrors,
-	watchConsoleErrors,
-} from "../support/reports";
+import { expectNoConsoleErrors, watchConsoleErrors } from "../support/reports";
 
 test.skip(
 	!isLocalStackConfigured,

@@ -19,7 +19,10 @@ const ZONE = "Asia/Ho_Chi_Minh";
 const tenMorning = new Date("2026-12-02T03:00:00.000Z");
 const minutesBefore = (instant: Date, minutes: number) =>
 	new Date(instant.getTime() - minutes * 60_000);
-const synced = (finishedAt: Date): Freshness => ({ kind: "synced", finishedAt });
+const synced = (finishedAt: Date): Freshness => ({
+	kind: "synced",
+	finishedAt,
+});
 
 const tenant: TenantRow = {
 	id: "aaaaaaaa-0000-4000-8000-000000000001",
