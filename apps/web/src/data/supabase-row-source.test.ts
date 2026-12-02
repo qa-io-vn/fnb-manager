@@ -201,15 +201,18 @@ describe("the row source's names", () => {
 		it.each([
 			["a server error", { status: 500, code: "XX000" }],
 			["a refusal", { status: 403, code: "42501" }],
-		])("fails the tenant list on %s of the function, rather than show tenants.name", async (_case, error) => {
-			const rest = createFakeRest(tenantTables(), {
-				tenant_brand_names: () => ({ error }),
-			});
-			signedIn(rest);
-			await expect(
-				createSupabaseRowSource(rest.client).tenants(),
-			).rejects.toThrow();
-		});
+		])(
+			"fails the tenant list on %s of the function, rather than show tenants.name",
+			async (_case, error) => {
+				const rest = createFakeRest(tenantTables(), {
+					tenant_brand_names: () => ({ error }),
+				});
+				signedIn(rest);
+				await expect(
+					createSupabaseRowSource(rest.client).tenants(),
+				).rejects.toThrow();
+			},
+		);
 
 		it("fails the tenant list on an answer that is not a list of names", async () => {
 			const rest = createFakeRest(

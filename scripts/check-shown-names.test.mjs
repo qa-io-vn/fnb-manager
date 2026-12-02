@@ -184,7 +184,7 @@ test("the query also reads the stored texts the apps show, every listed column o
 		SHOWN_NAMES_QUERY,
 		/i\.seller_name\s+from public\.store_customer_info i/,
 	);
-	assert.doesNotMatch(SHOWN_NAMES_QUERY, /(insert|update|delete)/i);
+	assert.doesNotMatch(SHOWN_NAMES_QUERY, /\b(insert|update|delete)\b/i);
 });
 
 test("a menu item's English name holding a retired name is reported by kind, row and column, never by the text", () => {
