@@ -2,7 +2,7 @@
 -- Equivalence classes of the caller: owner (unlimited), owner limited to a store, manager, staff, other tenant's owner;
 -- of the change: a staff row (the manager keeps it), a manager row, and a role crossing staff <-> manager.
 begin;
-select plan(24);
+select plan(28);
 
 create temp table fx as
 select
@@ -131,6 +131,16 @@ select is(pg_temp.outcome_as((select manager_a from fx), format('select app.reac
   '42501 owner_only', 'a manager does not unlock a manager');
 select is(pg_temp.outcome_as((select owner_a from fx), format('select app.reactivate_staff(%L)', 'aaaaaaaa-0000-4000-8000-000000035604')),
   'ok', 'an owner unlocks a manager');
+
+-- pairing codes: a code for a manager row pairs whoever types it as that manager
+select is(pg_temp.outcome_as((select manager_a from fx), format('select app.issue_pairing_code(%L)', 'aaaaaaaa-0000-4000-8000-000000035603')),
+  '42501 owner_only', 'a manager gets no pairing code for a manager row');
+select is(pg_temp.outcome_as((select manager_a from fx), format('select public.issue_pairing_code(%L)', 'aaaaaaaa-0000-4000-8000-000000035603')),
+  '42501 owner_only', 'nor through the public wrapper');
+select is(pg_temp.outcome_as((select manager_a from fx), format('select app.issue_pairing_code(%L)', 'aaaaaaaa-0000-4000-8000-000000035601')),
+  'ok', 'a manager still gets a pairing code for a staff row');
+select is(pg_temp.outcome_as((select owner_a from fx), format('select app.issue_pairing_code(%L)', 'aaaaaaaa-0000-4000-8000-000000035603')),
+  'ok', 'an owner gets a pairing code for a manager row');
 
 reset role;
 

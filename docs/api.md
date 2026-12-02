@@ -1438,7 +1438,7 @@ returns text
 ```
 
 - **Status:** built (phase 14a, #213).
-- **Who may call:** an owner or a manager of the tenant whose scope holds every store of the roster row, as for `update_staff`; anyone else, or an unknown row, gets `42501`. An `inactive` row gives `22023` (reactivate it first), and so does a row bound to a login that is an owner, viewer or publisher of the tenant.
+- **Who may call:** an owner or a manager of the tenant whose scope holds every store of the roster row, as for `update_staff`; anyone else, or an unknown row, gets `42501`. An `inactive` row gives `22023` (reactivate it first), and so does a row bound to a login that is an owner, viewer or publisher of the tenant. A code for a `manager` row is an owner's alone: anyone else gets `42501`, hint `owner_only`, since whoever types it pairs as that manager (#351, pgTAP `356`); the counter's Nhân viên page and Cài đặt → Nhân viên show no action on a manager row to a non-owner.
 - **Notes:** returns a 6-digit pairing code once, valid 10 minutes in every brand app of the tenant. Only `sha256(tenant_id:code)` is stored, in `app.staff_pairing_codes`, which no API role reads; a new code replaces the row's previous one, and deactivating the row deletes it. A wrong code sent to `zalo-session` counts against every live code of the tenant (five tolerated, the sixth burns them) and against the Zalo identity, which waits 15 minutes after its fifth wrong code in a row.
 
 #### `public.accept_staff_notice`

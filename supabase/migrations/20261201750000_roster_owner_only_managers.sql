@@ -3,7 +3,8 @@
 -- app.update_staff when the old or the new role is manager, and app.deactivate_staff and app.reactivate_staff on a
 -- manager row refuse any caller who is not an owner of the tenant with 42501 and the hint owner_only, so a screen
 -- can say why. The lock guard's refusals (own_entry, last_owner) come first, and a manager may still rename their own
--- entry. The bodies are otherwise unchanged.
+-- entry. app.issue_pairing_code on a manager row is an owner's too: a code pairs whoever types it as that manager.
+-- The bodies are otherwise unchanged.
 
 create function app.roster_manager_guard(p_tenant_id uuid, p_old_role public.tenant_role, p_new_role public.tenant_role)
 returns void
@@ -20,7 +21,7 @@ begin
 end;
 $$;
 
-comment on function app.roster_manager_guard(uuid, public.tenant_role, public.tenant_role) is 'refuses (42501, hint owner_only) a roster change that touches the manager role, before or after, by a caller who is not an owner of the tenant; called by add_staff, update_staff, deactivate_staff and reactivate_staff';
+comment on function app.roster_manager_guard(uuid, public.tenant_role, public.tenant_role) is 'refuses (42501, hint owner_only) a roster change that touches the manager role, before or after, by a caller who is not an owner of the tenant; called by add_staff, update_staff, deactivate_staff, reactivate_staff and issue_pairing_code';
 
 create or replace function app.add_staff(p_tenant_id uuid, p_display_name text, p_role public.tenant_role, p_store_ids uuid[])
 returns uuid
@@ -180,3 +181,58 @@ $$;
 comment on function app.reactivate_staff(uuid) is 'puts an inactive roster row whose stores are all in the caller''s scope back to invited: the person regains access only by pairing again; a row that is not inactive is left as it is; a manager row only by an owner (42501 owner_only)';
 
 revoke all on function app.roster_manager_guard(uuid, public.tenant_role, public.tenant_role) from public, anon, authenticated, service_role;
+
+create or replace function app.issue_pairing_code(p_roster_id uuid)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.staff_roster;
+  v_at timestamptz := now();
+  v_code text;
+  v_tries integer := 0;
+begin
+  select r.* into v_row
+  from public.staff_roster r
+  where r.id = p_roster_id
+  for update;
+  if not found or not app.can_manage_staff(v_row.tenant_id, v_row.store_ids) then
+    raise exception 'the roster entry cannot be changed by this member' using errcode = '42501';
+  end if;
+  -- a code for a manager row hands out manager access: an owner's alone
+  perform app.roster_manager_guard(v_row.tenant_id, v_row.role, v_row.role);
+  if v_row.status = 'inactive' then
+    raise exception 'an inactive roster entry gets no pairing code; reactivate it first' using errcode = '22023';
+  end if;
+  if v_row.user_id is not null and exists (
+    select 1
+    from public.tenant_members m
+    where m.tenant_id = v_row.tenant_id
+      and m.user_id = v_row.user_id
+      and m.role not in ('staff', 'manager')
+  ) then
+    raise exception 'the roster entry belongs to a login that is an owner, viewer or publisher of the tenant' using errcode = '22023';
+  end if;
+  delete from app.staff_pairing_codes c
+  where c.roster_id = v_row.id
+     or (c.tenant_id = v_row.tenant_id and c.expires_at <= v_at);
+  loop
+    v_code := app.notify_random_code('0123456789', 6);
+    begin
+      insert into app.staff_pairing_codes (tenant_id, roster_id, code_sha256, issued_by, issued_at, expires_at)
+      values (v_row.tenant_id, v_row.id, app.staff_pairing_code_hash(v_row.tenant_id, v_code), (select auth.uid()), v_at, v_at + interval '10 minutes');
+      return v_code;
+    exception when unique_violation then
+      v_tries := v_tries + 1;
+      if v_tries >= 20 then
+        raise;
+      end if;
+    end;
+  end loop;
+end;
+$$;
+
+comment on function app.issue_pairing_code(uuid) is 'issues the one-time 6-digit pairing code of a roster row that is not inactive, for an owner or manager whose scope holds every store of the row, and returns it once; a new code replaces the row''s previous one; a manager row''s code only for an owner (42501 owner_only)';
