@@ -450,7 +450,7 @@ The documentation set written on 2026-11-12 found differences between documents 
 | R-FX04 | `docs/decisions.md` (ADR-025), `docs/roadmap.md` (Track Z, risks) | Say what kind of issue the private vendor observations were | Keep only the rules and that the observations are recorded privately | owner | open |
 | R-FX05 | `docs/web-app.md` | Gives the legal settings screen as "legal texts and consent" in 10b; the consent view comes in 17a | Say "legal texts" | web | open |
 | R-FX06 | `docs/roadmap.md` (phase 10b) | Lists the day start among the settings; the master-data sync overwrites it from the POS | Drop it from the list, or change the sync first (FR-SET-01) | owner | open |
-| R-FX07 | `docs/decisions.md` (ADR-014), `docs/roadmap.md` (phase 12) | Describe the digest as the last step of the final incremental window; it runs on a settle rule with a 06:30 deadline | Amend them with a dated note, or record the change in ADR-030 to ADR-033 (FR-NOT-20) | owner, backend (step 12c) | open |
+| R-FX07 | `docs/decisions.md` (ADR-014), `docs/roadmap.md` (phase 12) | Describe the digest as the last step of the final incremental window; it runs on a settle rule with a 06:30 deadline | Amend them with a dated note, or record the change in ADR-030 to ADR-033 (FR-NOT-20) | owner, backend (step 12c) | closed 2026-12-02: dated notes in ADR-014 and the roadmap's phase 12 point to ADR-031 (#69) |
 | R-FX08 | `docs/roadmap.md` (phase 1) | Promises a probe of the cron `timezone` field; none exists | Build the probe or drop the clause (FR-OPS-10) | owner | open |
 | R-FX09 | `packages/notify` | The only workspace package without a README | Write it in step 12c (WP-12c) | backend (step 12c) | open |
 

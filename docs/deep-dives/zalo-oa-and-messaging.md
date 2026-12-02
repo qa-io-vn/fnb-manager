@@ -49,6 +49,14 @@ Phases 15 to 19 depend on a Zalo Official Account (OA). This note records what Z
 
 - Basic plan free: 3 bots, 50 users per bot, 3,000 messages per month, 3 group chats (Beta); Pro at 129,000 VND/month is "Sắp ra mắt". Webhooks carry X-Bot-Api-Secret-Token; HTTPS recommended. [high] Polling and webhook are reportedly exclusive. [low]
 
+**Note 2026-12-02 (phase 12, #69): the Zalo Bot facts the notifications build relies on.** Each is what the adapter (`packages/notify/src/channels/zalo-bot.ts`) and its mock (`@fnb/notify/testing`) implement; sources: the Zalo Bot API reference (https://docs.zaloplatforms.com/docs/BOT/apis/setWebhook and the other methods of the same reference). Not re-checked against the live API on this date (no network check was made); #210 records the real error codes on the owner's phone.
+
+- **Polling or webhook, not both.** A bot receives its updates either by `getUpdates` or through a webhook set with `setWebhook`; the two are mutually exclusive, so the link poller (phase 12) and the `bot-webhook` function (phase 13) never run on one bot at the same time.
+- **Text length.** A message holds at most 2,000 characters; the digest is fitted to 1,900 UTF-16 units (`ZALO_BOT_LIMITS.maxTextUnits`) to keep a margin.
+- **Errors.** A rejected token (401) disables the destination's bot (`token_invalid`); 404 marks the destination gone; 429 retries after at least 60 seconds; 403, 408 and 5xx retry; 400 and any other code fail the message. A 2xx answer with `ok: false` and no code is a provider error; an answer that cannot be read is `uncertain`.
+- **`getMe`** checks a token and reads the bot's name, which the link step shows to the member.
+- **Pace.** At most one send per 1.1 seconds per bot; the free plan's 3,000 messages a month are counted in Cài đặt → Cảnh báo.
+
 ## Limits and rules
 
 - No API, webhook or ZBS sending without a verified OA on Tăng trưởng or Toàn diện.
