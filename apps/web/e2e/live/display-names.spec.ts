@@ -15,7 +15,11 @@ import {
 	type SettingsFixture,
 	type SettingsRole,
 } from "../support/settings-fixture";
-import { themeCard, themeUrl, waitForSettledThemeCards } from "../support/themes";
+import {
+	themeCard,
+	themeUrl,
+	waitForSettledThemeCards,
+} from "../support/themes";
 
 // e2e:live/display-names (#349, #350, ADR-081): the names the web shows, against the real RLS and functions of the
 // local stack, on two settings fixtures (A and B, two stores each), every person signed in with a real session.
@@ -274,7 +278,9 @@ test("#350: a JSON export names the store by its display name", async ({
 		page.waitForEvent("download"),
 		result.getByTestId("export-download").click(),
 	]);
-	const files = unzipSync(new Uint8Array(await readFile(await download.path())));
+	const files = unzipSync(
+		new Uint8Array(await readFile(await download.path())),
+	);
 	const manifest = JSON.parse(strictUtf8.decode(files["manifest.json"])) as {
 		stores: { id: string; name: string }[];
 	};
