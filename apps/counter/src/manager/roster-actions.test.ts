@@ -16,7 +16,12 @@ describe("rosterRowActionable", () => {
 		["owner", "staff", me, false],
 		["viewer", "manager", null, false],
 	];
-	it.each(cases)("a %s on a %s row (user %s) -> %s", (caller, role, userId, expected) => {
-		expect(rosterRowActionable({ role, user_id: userId }, { role: caller }, me)).toBe(expected);
-	});
+	it.each(cases)(
+		"a %s on a %s row (user %s) -> %s",
+		(caller, role, userId, expected) => {
+			expect(
+				rosterRowActionable({ role, user_id: userId }, { role: caller }, me),
+			).toBe(expected);
+		},
+	);
 });
