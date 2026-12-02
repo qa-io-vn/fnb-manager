@@ -126,18 +126,21 @@ describe("StaffForm", () => {
 	it.each([
 		[true, ["staff", "manager"]],
 		[false, ["staff"]],
-	] as const)("offers the manager role only when the login may grant it (%s, #351)", (canGrantManager, values) => {
-		const { form } = renderForm(
-			{ role: canGrantManager ? "owner" : "manager", storeIds: null },
-			null,
-			vi.fn(),
-			canGrantManager,
-		);
-		const role = within(form).getByTestId("staff-form-role");
-		expect(
-			Array.from(role.querySelectorAll("option"), (option) => option.value),
-		).toEqual(values);
-	});
+	] as const)(
+		"offers the manager role only when the login may grant it (%s, #351)",
+		(canGrantManager, values) => {
+			const { form } = renderForm(
+				{ role: canGrantManager ? "owner" : "manager", storeIds: null },
+				null,
+				vi.fn(),
+				canGrantManager,
+			);
+			const role = within(form).getByTestId("staff-form-role");
+			expect(
+				Array.from(role.querySelectorAll("option"), (option) => option.value),
+			).toEqual(values);
+		},
+	);
 
 	it("opens an edit on the person's values, sends nothing while they are unchanged and closes on Escape", async () => {
 		const user = userEvent.setup();

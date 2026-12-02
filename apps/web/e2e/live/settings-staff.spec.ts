@@ -518,7 +518,10 @@ test("the manager with every store deactivates staff of any store and has no rev
 	await expect(managerRow.getByTestId("staff-deactivate")).toHaveCount(0);
 	await page.getByTestId("staff-add").click();
 	await expect(
-		page.getByTestId("staff-form").getByTestId("staff-form-role").locator("option"),
+		page
+			.getByTestId("staff-form")
+			.getByTestId("staff-form-role")
+			.locator("option"),
 	).toHaveText(["Nhân viên"]);
 	await page.keyboard.press("Escape");
 	expect((await rosterRow("Nhân viên E2E 2"))?.status).toBe("inactive");
