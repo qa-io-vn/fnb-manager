@@ -1,3 +1,7 @@
+import {
+	DEMO_ALERT_RULE_CATALOG,
+	DEMO_GLOBAL_CHANNEL_POLICIES,
+} from "@fnb/demo-analytics";
 import { SettingsWriteError } from "../source";
 import {
 	type AlertEpisode,
@@ -58,174 +62,48 @@ interface DemoState {
 	next: number;
 }
 
-export const DEMO_CATALOGUE: readonly CatalogueRule[] = [
-	{
-		ruleKey: "daily_digest",
-		category: "digest",
-		delivery: "digest",
-		defaultParams: {
-			deadline_local: "06:30",
-			settle_grace_minutes: 30,
-			skip_closed_days: true,
-			corrections: true,
-		},
-		paramsSchema: {
-			deadline_local: { type: "time" },
-			settle_grace_minutes: { type: "integer", min: 0, max: 240 },
-			skip_closed_days: { type: "boolean" },
-			corrections: { type: "boolean" },
-		},
-		storeScoped: false,
-		sortOrder: 10,
-	},
-	{
-		ruleKey: "revenue_below_baseline",
-		category: "business",
-		delivery: "digest",
-		defaultParams: { ratio: 0.75, min_sample_days: 4 },
-		paramsSchema: {
-			ratio: { type: "number", min: 0.1, max: 0.99 },
-			min_sample_days: { type: "integer", min: 1, max: 8 },
-		},
-		storeScoped: true,
-		sortOrder: 20,
-	},
-	{
-		ruleKey: "zero_sales_open",
-		category: "business",
-		delivery: "immediate",
-		defaultParams: {
-			min_open_minutes: 120,
-			fresh_sync_minutes: 45,
-			min_history_days: 28,
-			skip_holidays: true,
-		},
-		paramsSchema: {
-			min_open_minutes: { type: "integer", min: 30, max: 720 },
-			fresh_sync_minutes: { type: "integer", min: 15, max: 120 },
-			min_history_days: { type: "integer", min: 0, max: 365 },
-			skip_holidays: { type: "boolean" },
-		},
-		storeScoped: true,
-		sortOrder: 70,
-	},
-	{
-		ruleKey: "sync_stale",
-		category: "sync",
-		delivery: "immediate",
-		defaultParams: { threshold_minutes: 90 },
-		paramsSchema: {
-			threshold_minutes: { type: "integer", min: 90, max: 1440 },
-		},
-		storeScoped: true,
-		sortOrder: 100,
-	},
-	{
-		ruleKey: "nightly_missing",
-		category: "operations",
-		delivery: "immediate",
-		defaultParams: { hours: 30 },
-		paramsSchema: { hours: { type: "integer", min: 26, max: 96 } },
-		storeScoped: false,
-		sortOrder: 120,
-	},
-	{
-		ruleKey: "channel_failed",
-		category: "channel",
-		delivery: "immediate",
-		defaultParams: {},
-		paramsSchema: {},
-		storeScoped: false,
-		sortOrder: 140,
-	},
-];
+export const DEMO_CATALOGUE: readonly CatalogueRule[] =
+	DEMO_ALERT_RULE_CATALOG.map((row) => ({
+		ruleKey: row.ruleKey,
+		category: row.category,
+		delivery: row.delivery,
+		defaultParams: row.defaultParams,
+		paramsSchema: row.paramsSchema,
+		storeScoped: row.storeScoped,
+		sortOrder: row.sortOrder,
+	}));
 
 const DEFAULT_RULES: Readonly<
-	Record<string, { severity: Severity; roles: string[]; cooldown: number }>
-> = {
-	daily_digest: { severity: "info", roles: ["owner", "manager"], cooldown: 0 },
-	revenue_below_baseline: {
-		severity: "warning",
-		roles: ["owner", "manager"],
-		cooldown: 0,
-	},
-	zero_sales_open: {
-		severity: "warning",
-		roles: ["owner", "manager"],
-		cooldown: 24,
-	},
-	sync_stale: { severity: "critical", roles: ["owner"], cooldown: 2 },
-	nightly_missing: { severity: "warning", roles: ["owner"], cooldown: 24 },
-	channel_failed: { severity: "warning", roles: ["owner"], cooldown: 24 },
-};
+	Record<
+		string,
+		{ enabled: boolean; severity: Severity; roles: string[]; cooldown: number }
+	>
+> = Object.fromEntries(
+	DEMO_ALERT_RULE_CATALOG.map((row) => [
+		row.ruleKey,
+		{
+			enabled: row.defaultEnabled,
+			severity: row.defaultSeverity,
+			roles: [...row.defaultRoles],
+			cooldown: row.defaultCooldownHours,
+		},
+	]),
+);
 
-const GLOBAL_POLICIES: readonly EffectivePolicy[] = [
-	{
-		channelKind: "zalo_bot",
-		messageClass: "operational",
-		allowed: true,
-		windowStart: "06:00",
-		windowEnd: "22:00",
-		maxPerDay: 30,
-		maxPerMonth: null,
-		criticalBypass: true,
+const GLOBAL_POLICIES: readonly EffectivePolicy[] =
+	DEMO_GLOBAL_CHANNEL_POLICIES.map((row) => ({
+		channelKind: row.channelKind as ChannelKind,
+		messageClass: row.messageClass,
+		allowed: row.allowed,
+		windowStart: row.windowStart,
+		windowEnd: row.windowEnd,
+		maxPerDay: row.maxPerDay,
+		maxPerMonth: row.maxPerMonth,
+		criticalBypass: row.criticalBypass,
 		source: "global",
-		policyId: "demo-policy-zalo-bot",
-		note: "tin vận hành nội bộ, không phải quảng cáo",
-	},
-	{
-		channelKind: "email",
-		messageClass: "operational",
-		allowed: true,
-		windowStart: null,
-		windowEnd: null,
-		maxPerDay: 50,
-		maxPerMonth: null,
-		criticalBypass: true,
-		source: "global",
-		policyId: "demo-policy-email",
-		note: "tin vận hành nội bộ, không phải quảng cáo",
-	},
-	{
-		channelKind: "telegram",
-		messageClass: "operational",
-		allowed: true,
-		windowStart: "06:00",
-		windowEnd: "22:00",
-		maxPerDay: 30,
-		maxPerMonth: null,
-		criticalBypass: true,
-		source: "global",
-		policyId: "demo-policy-telegram",
-		note: "kênh tùy chọn",
-	},
-	{
-		channelKind: "email",
-		messageClass: "advertising",
-		allowed: true,
-		windowStart: "07:00",
-		windowEnd: "22:00",
-		maxPerDay: 3,
-		maxPerMonth: null,
-		criticalBypass: false,
-		source: "global",
-		policyId: "demo-policy-email-ad",
-		note: "Nghị định 91/2020",
-	},
-	{
-		channelKind: "zalo_zbs",
-		messageClass: "transactional",
-		allowed: true,
-		windowStart: "06:00",
-		windowEnd: "22:00",
-		maxPerDay: null,
-		maxPerMonth: null,
-		criticalBypass: false,
-		source: "global",
-		policyId: "demo-policy-zbs",
-		note: "tin giao dịch theo mẫu ZBS",
-	},
-];
+		policyId: `demo-policy-${row.channelKind}-${row.messageClass}`,
+		note: row.sourceNote,
+	}));
 
 function hoursAgo(now: number, hours: number): string {
 	return new Date(now - hours * 3_600_000).toISOString();
@@ -546,10 +424,12 @@ export function createDemoNotifySource(
 	options: {
 		readonly now?: () => number;
 		readonly storeIds?: readonly string[];
+		readonly digests?: () => Promise<DigestRecord[]>;
 	} = {},
 ): NotifySource {
 	const now = options.now ?? (() => Date.now());
 	const state = initialDemoState(now(), options.storeIds ?? []);
+	let built: Promise<DigestRecord[]> | null = null;
 	const nextId = (prefix: string) => `${prefix}-${state.next++}`;
 	const destination = (channelId: string) => {
 		const found = state.destinations.find((row) => row.id === channelId);
@@ -604,6 +484,7 @@ export function createDemoNotifySource(
 	const effective = (storeId: string | null): EffectiveRule[] =>
 		DEMO_CATALOGUE.map((rule) => {
 			const base = DEFAULT_RULES[rule.ruleKey] ?? {
+				enabled: true,
 				severity: "warning" as Severity,
 				roles: ["owner"],
 				cooldown: 24,
@@ -622,7 +503,7 @@ export function createDemoNotifySource(
 				ruleKey: rule.ruleKey,
 				category: rule.category,
 				delivery: rule.delivery,
-				enabled: chosen?.enabled ?? true,
+				enabled: chosen?.enabled ?? base.enabled,
 				severity: chosen?.severity ?? base.severity,
 				roles: base.roles,
 				params: {
@@ -758,7 +639,14 @@ export function createDemoNotifySource(
 				.map(({ sendAt: _sendAt, ...row }) => row);
 		},
 		async digests() {
-			return state.digests;
+			if (options.digests === undefined) return state.digests;
+			built ??= options.digests();
+			try {
+				return await built;
+			} catch (error) {
+				built = null;
+				throw error;
+			}
 		},
 		async startLink(_tenantId, kind: LinkableKind, label): Promise<LinkStart> {
 			if (
