@@ -15,8 +15,14 @@ Nothing sensitive is committed. Credentials live in three places only: the owner
 | `IPOS_APP_KEY` | sync, onboarding; the same value is an Edge Function secret | the constant application key the iPOS CMS sends in its `access_token` header; obtained from the owner's CMS session, not committed. An account entry may carry its own `appAccessToken` instead |
 | `BACKUP_AGE_RECIPIENT` | backup | the `age` public key; the private key stays offline with the owner |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | backup | an S3-compatible private bucket (Cloudflare R2 or similar) for encrypted dumps |
-| `NOTIFY_EMAIL_API_KEY` | digests, failure alerts | HTTPS email provider key (Edge Functions cannot send SMTP) |
-| `ZALO_BOT_TOKEN` | digests, alerts | Zalo Bot API token |
+| `NOTIFY_ZALO_BOT_TOKEN` | digests and alerts (`sync.yml`, `notify.yml`, `notify-on-failure.yml`); the same value is an Edge Function secret and in `.env` | the Zalo Bot API token ([go-live.md](go-live.md#7a-turn-on-digests-and-alerts-owner-about-30-minutes) step 1) |
+| `NOTIFY_EMAIL_API_KEY` | digests, alerts and failure alerts by e-mail; also an Edge Function secret and in `.env` | the Brevo or Resend API key (HTTPS; Edge Functions cannot send SMTP) |
+| `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_FROM_NAME` | as `NOTIFY_EMAIL_API_KEY` | the sender address the provider accepted and its display name; not secret, kept with the key so the three move together |
+| `NOTIFY_TELEGRAM_BOT_TOKEN` | optional, as `NOTIFY_ZALO_BOT_TOKEN` | a Telegram bot token, only when a member links Telegram |
+| `NOTIFY_WEBHOOK_SECRET` | optional, as `NOTIFY_ZALO_BOT_TOKEN` | the HMAC key of an owner's own webhook receiver (linked with the CLI only) |
+| `NOTIFY_FALLBACK_TARGETS` | `notify-on-failure.yml` only | a JSON array of the destinations told about a failed workflow when the database cannot be reached, each entry printed by `fnb notify fallback-entry`: `[{"kind":"zalo_bot","chat_id":"…"},{"kind":"email","provider":"brevo","from":"…","to":"…"}]` (`telegram` like `zalo_bot`; `from_name` optional). Every field is masked at job start; the tokens themselves are the secrets above |
+
+A database row only ever holds a secret's name (`notification_channels.secret_name`, such as `NOTIFY_ZALO_BOT_TOKEN`), never its value; the dispatcher looks the value up in its own environment. The suffix `_IT` names the synthetic secrets of the integration tests, which only fixture tenants may use.
 
 ## GitHub Actions variables (public by design)
 
@@ -45,6 +51,8 @@ The CLI (`docs/sync.md`) talks to Postgres directly with the database URL and us
 | `doctor` | yes | no | every entry (each one logs in once) |
 | `datapack` | yes, to build a pack or list stores (`SUPABASE_DB_URL` first in CI); `--check` and `--against` read files only and need nothing | no | no; it reads the database as a member and never reaches the POS |
 | `publish-plan` | no; `--check` reads files only and needs nothing | no secret key: publishing takes `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `FNB_PUBLISHER_EMAIL` and `FNB_PUBLISHER_PASSWORD` and ignores any database URL or secret key | no |
+| `digest` | yes | no | no; the `NOTIFY_*` secrets of the channels it sends to, unless `--dry-run` or `--check-ngay` |
+| `notify` (`link`, `test`, `tick`, `check`, `status`, `resend`, `unlink`, `setup`, `job-failed`, `fallback-entry`) | yes | no | no; `link`, `test`, `tick` and `resend` need the `NOTIFY_*` secret of each channel they reach |
 | `mask-credentials`, `--help` | no | no | no |
 
 In `sync.yml` the secrets are set on the `fnb` steps only (mask, sync, status), not on the job, so checkout, the setup actions and `pnpm install` with its lifecycle scripts run without them. The job gets `SUPABASE_DB_URL`, `POS_ACCOUNTS_JSON` and `IPOS_APP_KEY`; nothing in it needs `SUPABASE_SECRET_KEY`.
@@ -82,6 +90,7 @@ ZBS template messages and OA consultation messages (#278, #279) need **no secret
 | `ZALO_RELAY_KEY` | `zalo-session` and `zalo-phone` (ADR-057): 32 random bytes in base64, shared with the Zalo Graph relay in Vietnam (`pnpm zalo:relay`, which reads the same value from `%LOCALAPPDATA%\fnb-zalo-relay\relay.key` or its own `ZALO_RELAY_KEY`). It seals every relayed Graph call, answer and address announcement. Unset: no relay, the Graph is called directly (and refuses the cloud with `-501`). Rotate by writing a new key to both places at once; a mismatch shows as `relay_refused` announcements and `502 zalo_unavailable` sign-ins |
 | `ZALO_OA_SECRET_<BRAND>` | `oa-webhook` (#207): the OA secret key with which it checks the signature of the brand's OA events; `oas.secret_name` names it. While it is missing, the function answers 500 `not_configured` and stores nothing |
 | `ZALO_OA_MESSAGES` | `oa-webhook` (#276, #277), not a secret: `1` lets the function send its consultation replies (the welcome after a follow, the `request_user_info` form, the member and joined texts) through the OA Open API with the brand's OA token from `zalo_tokens`; unset or `0` sends nothing and logs each due reply `cancelled` (`messages_off`), while the enrolment through the form still runs. Set it once the owner's OA is verified, on `tang_truong` or `toan_dien`, authorised (`fnb zalo oa authorize`) and its signatures match (#8, #210) |
+| `NOTIFY_ZALO_BOT_TOKEN`, `NOTIFY_EMAIL_API_KEY`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_FROM_NAME`, `NOTIFY_TELEGRAM_BOT_TOKEN`, `NOTIFY_WEBHOOK_SECRET` | `notify`: the same values as the GitHub secrets, set from a file outside the repository ([go-live.md](go-live.md#7a-turn-on-digests-and-alerts-owner-about-30-minutes)); a destination whose secret is missing here is skipped and reported by `fnb notify check` |
 | `NOTIFY_ZALO_BOT_TOKEN…` | `bot-webhook` (#207): the Zalo Bot token the poller already uses, named by the destination's `secret_name`, to send the one confirmation after a "DỪNG"; without it the stop is recorded and the confirmation logged as failed |
 | `FNB_DB_URL`, `FNB_DB_CA_CERT` for `voucher-callback` | optional, as for `oa-webhook` (#243). The callback holds no function secret of its own: see below |
 | `ZALO_CHECKOUT_KEY_<BRAND>` | `checkout-order`, `checkout-webhook` and `payments-job` (ADR-067): the private key of the customer Mini App's Checkout SDK settings, for the createOrder MAC, the callback and notify MACs and Zalo's payment API; `payment_providers.secret_name` names it. Never in the app, a log or an answer |
@@ -131,4 +140,4 @@ Copy `.env.example` and fill in the local Supabase keys printed by `pnpm db:star
 
 ## Rotation
 
-Rotate the POS passwords, the Supabase secret key and the Zalo secrets at launch and whenever a person with access leaves. Renew the nightly dispatcher's `github_dispatch_token` before it expires (at most a year; a calendar reminder two weeks ahead) with `vault.update_secret`, then delete the old token on GitHub; an expired one shows as `token_refused` in `app.github_dispatches` while GitHub's fallback schedules run the nights. The runbook lists the order (rotate at the provider, update the secret, re-run the affected workflow, confirm the next scheduled run is green).
+Rotate the POS passwords, the Supabase secret key, the Zalo secrets and the `NOTIFY_*` tokens at launch and whenever a person with access leaves; a `NOTIFY_*` value lives in three places (GitHub, the Edge Function secrets and `.env`) and changes in all three ([operations.md](operations.md) 4.8). Renew the nightly dispatcher's `github_dispatch_token` before it expires (at most a year; a calendar reminder two weeks ahead) with `vault.update_secret`, then delete the old token on GitHub; an expired one shows as `token_refused` in `app.github_dispatches` while GitHub's fallback schedules run the nights. The runbook lists the order (rotate at the provider, update the secret, re-run the affected workflow, confirm the next scheduled run is green).
