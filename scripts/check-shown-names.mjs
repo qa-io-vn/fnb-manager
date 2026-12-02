@@ -9,7 +9,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // name out of the tracked files, the brand's current name too, which the apps must show. This check keeps the retired
 // names out of the data the apps show, which no file scan sees: a brand row inserted once with
 // the brand's first name and never renamed is shown in the web's tenant picker, Cảnh báo's link notice, the counter's
-// top bar and the Zalo apps (the third review of 2026-12-01, #3). It reads, in a read-only transaction, every tenant's
+// top bar and the Zalo apps (the third review of 2026-12-01, #3), and the stored texts the apps show (SHOWN_TEXT_SOURCES,
+// #350): menus, offers, announcements, the Mini Apps' and the OA's texts. It reads, in a read-only transaction, every tenant's
 // name (the web's fallback when no brand can be read), every brand's display name and every store's shown name
 // (app.store_name: the owner's display name, else the iPOS name), and reports each that holds a line of
 // docs/private/retired-names.txt (lines starting with # are notes) as a whole word, ignoring case after NFC, the rule of
@@ -52,7 +53,67 @@ as an argument.
 Exit codes: 0 no name shows a retired name, 1 a name shows one, 2 usage or
 connection error.`;
 
-/** One row per name shown: its kind, its tenant's slug, its key (the tenant's slug, a brand key, a store code). */
+/**
+ * The stored texts the apps show beyond the names (#350): menus, offers, announcements, the Mini Apps' and the OA's
+ * texts, legal pages and the receipt's seller. Each is [kind, table, columns]; the row's key is its id.
+ */
+export const SHOWN_TEXT_SOURCES = [
+	[
+		"menu_category",
+		"menu_categories",
+		[
+			"name",
+			"name_en",
+			"subtitle_vi",
+			"subtitle_en",
+			"tagline_vi",
+			"tagline_en",
+		],
+	],
+	[
+		"menu_item",
+		"menu_items",
+		["name", "name_en", "description", "description_en"],
+	],
+	["menu_size", "menu_item_sizes", ["label", "label_en"]],
+	["topping_group", "menu_option_groups", ["name", "name_en"]],
+	["topping", "menu_options", ["name", "name_en"]],
+	["announcement", "announcements", ["title", "body"]],
+	["mini_app", "mini_apps", ["title", "header_title_vi", "header_title_en"]],
+	[
+		"oa_menu",
+		"oa_menus",
+		[
+			"welcome_text",
+			"member_text",
+			"joined_text",
+			"form_title",
+			"form_subtitle",
+		],
+	],
+	["legal_document", "legal_documents", ["title", "body_markdown"]],
+	["coupon", "coupons", ["name", "description"]],
+	["promotion", "promotions", ["name"]],
+	["loyalty_programme", "loyalty_programmes", ["name"]],
+	["delivery_zone", "delivery_zones", ["name"]],
+	["table", "store_tables", ["label"]],
+];
+
+function shownTextSelect([kind, table, columns]) {
+	const values = columns
+		.map((column) => `('${column}', x.${column})`)
+		.join(", ");
+	return `  select '${kind}', t.slug, x.id::text || '.' || v.col, v.text
+  from public.${table} x
+  join public.tenants t on t.id = x.tenant_id
+  cross join lateral (values ${values}) as v (col, text)
+  where v.text is not null`;
+}
+
+/**
+ * One row per name or text shown: its kind, its tenant's slug, its key (the tenant's slug, a brand key, a store code,
+ * or a text's row id and column).
+ */
 export const SHOWN_NAMES_QUERY = `
 select coalesce(json_agg(r order by r.kind, r.tenant, r.key), '[]'::json)::text as payload
 from (
@@ -66,6 +127,15 @@ from (
   select 'store', t.slug, coalesce(s.code, s.id::text), app.store_name(s)
   from public.stores s
   join public.tenants t on t.id = s.tenant_id
+  union all
+  select 'seller', t.slug, coalesce(s.code, s.id::text), i.seller_name
+  from public.store_customer_info i
+  join public.stores s on s.id = i.store_id
+  join public.tenants t on t.id = s.tenant_id
+${SHOWN_TEXT_SOURCES.map(
+	(source) => `  union all
+${shownTextSelect(source)}`,
+).join("\n")}
 ) r`;
 
 class SetupError extends Error {}
