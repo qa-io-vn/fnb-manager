@@ -46,6 +46,16 @@ function clock(at: string | number): string {
 	return `${String(local.getUTCHours()).padStart(2, "0")}:${String(local.getUTCMinutes()).padStart(2, "0")}`;
 }
 
+/** The pickup as the card writes it: the time alone today in Vietnam, "02/12 00:15" on another day (a run near midnight). */
+function pickupLabel(at: string | number): string {
+	const vnDay = (ms: number) =>
+		new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
+	const when = new Date(at).getTime();
+	if (vnDay(when) === vnDay(Date.now())) return `hẹn ${clock(at)}`;
+	const local = new Date(when + 7 * 3_600_000);
+	return `hẹn ${String(local.getUTCDate()).padStart(2, "0")}/${String(local.getUTCMonth() + 1).padStart(2, "0")} ${clock(at)}`;
+}
+
 function card(page: Page, id: string) {
 	return page.locator(`[data-testid="order-card"][data-order-id="${id}"]`);
 }
@@ -86,7 +96,7 @@ test("a paid takeaway booked for later waits as 'hẹn' out of Mới, its order 
 		1,
 	);
 	await expect(booking.getByTestId("pickup-time")).toHaveText(
-		`hẹn ${clock(pickup)}`,
+		pickupLabel(pickup),
 	);
 	await expect(booking.getByTestId("start-time")).toContainText(
 		`bắt đầu pha ${clock(start)}`,
