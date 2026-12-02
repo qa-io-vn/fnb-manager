@@ -1,8 +1,8 @@
 # Câu văn chủ đề và cài đặt — bảng duyệt câu chữ
 
-Owner review of the wording of the four thematic reports of phase 10a (Doanh thu & xu hướng, Giờ & ngày trong tuần, Thực đơn, Thanh toán & tiền mặt), of Khuyến mãi & giảm giá, Ca & két tiền, So sánh cửa hàng and Chất lượng dữ liệu of phase 10b and of the 10a Settings pages (the shared layout and form controls, Ngưỡng báo cáo with its 10b promotion field, Phân loại and the catch-up banner), with the two 10b tabs of Phân loại (Nhóm của món and Loại thanh toán) and the placeholders of the phase 12 pages Cảnh báo and Bản tin. It lists every Vietnamese template these pages use (964 entries, 311 of them with placeholders), with its English meaning and the placeholders it fills in. It holds templates only: no store, item or person names and no figures. The periodic reports Ngày, Tuần, Tháng and Năm have their own sheet, [cau-van-bao-cao.md](cau-van-bao-cao.md), which also holds the shared `report.*` keys the thematic cards reuse (comparison chips, markers, value formats, payment kinds, roles and the Settings links of `report.action.*`).
+Owner review of the wording of the four thematic reports of phase 10a (Doanh thu & xu hướng, Giờ & ngày trong tuần, Thực đơn, Thanh toán & tiền mặt), of Khuyến mãi & giảm giá, Ca & két tiền, So sánh cửa hàng and Chất lượng dữ liệu of phase 10b and of the 10a Settings pages (the shared layout and form controls, Ngưỡng báo cáo with its 10b promotion field, Phân loại and the catch-up banner), with the two 10b tabs of Phân loại (Nhóm của món and Loại thanh toán), and of the phase 12 pages Cài đặt → Cảnh báo and Cài đặt → Bản tin (their menu entries and, in sections of their own at the end, every template of both pages). It lists every Vietnamese template these pages use (1232 entries, 360 of them with placeholders), with its English meaning and the placeholders it fills in. It holds templates only: no store, item or person names and no figures. The periodic reports Ngày, Tuần, Tháng and Năm have their own sheet, [cau-van-bao-cao.md](cau-van-bao-cao.md), which also holds the shared `report.*` keys the thematic cards reuse (comparison chips, markers, value formats, payment kinds, roles and the Settings links of `report.action.*`).
 
-The source of truth is the message files in `apps/web/src/i18n/messages/`: `themes`, `theme-revenue`, `theme-hours`, `theme-menu`, `theme-payments`, `theme-promotions`, `theme-shifts`, `theme-stores`, `theme-quality`, `settings`, `settings-thresholds` and `settings-mapping` (`.vi.json` and `.en.json`). This sheet is a copy of them for reading; when a file changes, the file wins, and a unit test (`apps/web/src/i18n/wording-sheets.test.ts`) fails until the sheet lists every key of those files with its exact Vietnamese and English text. Metric names and explanations live in `metrics.vi.json` and are reviewed with the metric registry.
+The source of truth is the message files in `apps/web/src/i18n/messages/`: `themes`, `theme-revenue`, `theme-hours`, `theme-menu`, `theme-payments`, `theme-promotions`, `theme-shifts`, `theme-stores`, `theme-quality`, `settings`, `settings-thresholds`, `settings-mapping`, `settings-notify` and `settings-digest` (`.vi.json` and `.en.json`). This sheet is a copy of them for reading; when a file changes, the file wins, and a unit test (`apps/web/src/i18n/wording-sheets.test.ts`) fails until the sheet lists every key of those files with its exact Vietnamese and English text. Metric names and explanations live in `metrics.vi.json` and are reviewed with the metric registry.
 
 ## How to review
 
@@ -28,6 +28,7 @@ Every placeholder of this sheet, how many templates use it and the first key in 
 | --- | --- | --- |
 | `{a}` | 2 | `theme.menu.pairs.caption` |
 | `{abs}` | 1 | `theme.payments.drawer.thresholds` |
+| `{age}` | 2 | `settings.notify.status.lastTick` |
 | `{amount}` | 5 | `theme.promotions.discountCost.largest` |
 | `{article}` | 1 | `theme.promotions.rules.basisOne` |
 | `{articles}` | 1 | `theme.promotions.rules.basisMany` |
@@ -38,18 +39,21 @@ Every placeholder of this sheet, how many templates use it and the first key in 
 | `{bestDay}` | 1 | `theme.hours.heatmap.main` |
 | `{bestHour}` | 1 | `theme.hours.heatmap.main` |
 | `{bestValue}` | 2 | `theme.hours.weekday.main` |
+| `{bot}` | 1 | `settings.notify.link.instructions` |
 | `{bucket}` | 7 | `theme.payments.trend.down` |
 | `{cap}` | 7 | `theme.promotions.ruleCap.caption` |
 | `{cashier}` | 2 | `theme.shifts.adjustments.main` |
 | `{category}` | 2 | `theme.menu.categoryMix.caption` |
+| `{channel}` | 2 | `settings.notify.link.instructions` |
 | `{checked}` | 5 | `theme.promotions.catalogue.luckyDraw` |
+| `{code}` | 2 | `settings.notify.link.code` |
 | `{confirmed}` | 2 | `theme.promotions.redemptions.main` |
 | `{cost}` | 4 | `theme.promotions.lift.caption` |
-| `{count}` | 43 | `theme.menu.preferences.otherOnly` |
+| `{count}` | 52 | `theme.menu.preferences.otherOnly` |
 | `{coverage}` | 2 | `theme.quality.costs.coverage` |
 | `{covered}` | 2 | `theme.menu.movers.captionLikeForLike` |
 | `{customers}` | 1 | `theme.quality.customers.coverage` |
-| `{date}` | 13 | `theme.page.todayClamped` |
+| `{date}` | 15 | `theme.page.todayClamped` |
 | `{dates}` | 7 | `theme.promotions.ruleCap.freeInvoices` |
 | `{day}` | 5 | `settings.hours.addSpanTo` |
 | `{days}` | 29 | `theme.range.summary` |
@@ -57,9 +61,14 @@ Every placeholder of this sheet, how many templates use it and the first key in 
 | `{deadShare}` | 1 | `theme.hours.peakDead.main` |
 | `{definition}` | 1 | `theme.promotions.lift.subtitle` |
 | `{delta}` | 18 | `theme.revenue.net.down` |
+| `{destination}` | 2 | `settings.digest.delivery` |
 | `{digits}` | 1 | `settings.validation.decimals` |
 | `{drinks}` | 2 | `theme.menu.matrix.stars` |
+| `{email}` | 1 | `settings.notify.destinations.member` |
+| `{end}` | 1 | `settings.notify.policies.window` |
 | `{factor}` | 1 | `theme.menu.matrix.subtitle` |
+| `{facts}` | 1 | `settings.notify.history.facts` |
+| `{failed}` | 1 | `settings.notify.status.counts` |
 | `{faller}` | 2 | `theme.menu.movers.fallersOnly` |
 | `{fallerChange}` | 2 | `theme.menu.movers.fallersOnly` |
 | `{fee}` | 1 | `theme.payments.fees.costliest` |
@@ -71,18 +80,20 @@ Every placeholder of this sheet, how many templates use it and the first key in 
 | `{giftDates}` | 1 | `theme.promotions.ruleCap.giftsAndFree` |
 | `{gross}` | 3 | `theme.promotions.lift.caption` |
 | `{group}` | 1 | `theme.hours.shiftWindows.mainOne` |
+| `{held}` | 1 | `settings.notify.status.counts` |
 | `{high}` | 3 | `theme.stores.kpis.items` |
 | `{highIndex}` | 1 | `theme.stores.sameDay.main` |
 | `{hour}` | 1 | `theme.hours.heatmap.caption` |
-| `{hours}` | 1 | `theme.hours.peakDead.window` |
+| `{hours}` | 2 | `theme.hours.peakDead.window` |
 | `{ice}` | 2 | `theme.menu.preferences.iceOnly` |
 | `{iceShare}` | 2 | `theme.menu.preferences.iceOnly` |
 | `{instrument}` | 2 | `theme.promotions.rules.basisMany` |
-| `{invoices}` | 9 | `theme.menu.pairs.main` |
+| `{invoices}` | 10 | `theme.menu.pairs.main` |
 | `{item}` | 7 | `theme.menu.movers.caption` |
 | `{items}` | 3 | `theme.menu.margins.rate` |
 | `{keyword}` | 2 | `theme.promotions.catalogue.luckyDrawMatch` |
 | `{kind}` | 5 | `theme.promotions.discountCost.largestUnnamed` |
+| `{label}` | 4 | `settings.notify.remove.confirm` |
 | `{last}` | 1 | `theme.promotions.rules.basisMany` |
 | `{level}` | 1 | `theme.menu.preferences.caption` |
 | `{lift}` | 1 | `theme.menu.pairs.main` |
@@ -90,22 +101,24 @@ Every placeholder of this sheet, how many templates use it and the first key in 
 | `{low}` | 3 | `theme.stores.kpis.items` |
 | `{lowIndex}` | 1 | `theme.stores.sameDay.main` |
 | `{matches}` | 1 | `theme.promotions.catalogue.luckyDraw` |
-| `{max}` | 4 | `settings.validation.atMost` |
+| `{max}` | 5 | `settings.validation.atMost` |
 | `{measured}` | 1 | `theme.shifts.adjustments.none` |
 | `{members}` | 3 | `theme.shifts.memberShare.caption` |
 | `{method}` | 1 | `theme.payments.fees.costliest` |
-| `{min}` | 3 | `settings.validation.atLeast` |
+| `{min}` | 4 | `settings.validation.atLeast` |
 | `{minimum}` | 5 | `theme.menu.matrix.lowSample` |
 | `{month}` | 4 | `theme.revenue.byMonth.caption` |
 | `{n}` | 3 | `settings.hours.close` |
 | `{name}` | 2 | `theme.promotions.lift.option` |
-| `{net}` | 2 | `theme.promotions.lift.gain` |
+| `{names}` | 1 | `settings.notify.status.secrets` |
+| `{net}` | 3 | `theme.promotions.lift.gain` |
 | `{notChecked}` | 1 | `theme.quality.verification.main` |
 | `{notMatched}` | 1 | `theme.quality.verification.main` |
 | `{number}` | 2 | `theme.promotions.rules.instrument.circular` |
 | `{other}` | 1 | `theme.stores.sinceOpening.main` |
 | `{others}` | 1 | `theme.promotions.catalogue.luckyDrawMore` |
 | `{page}` | 1 | `settings.placeholder.body` |
+| `{param}` | 2 | `settings.notify.rules.paramInvalid` |
 | `{payment}` | 1 | `theme.payments.mix.otherMover` |
 | `{peak}` | 2 | `theme.hours.peakDead.main` |
 | `{peakShare}` | 2 | `theme.hours.peakDead.main` |
@@ -117,8 +130,10 @@ Every placeholder of this sheet, how many templates use it and the first key in 
 | `{quiet}` | 1 | `theme.hours.heatmap.main` |
 | `{quietDay}` | 1 | `theme.hours.heatmap.main` |
 | `{quietHour}` | 1 | `theme.hours.heatmap.main` |
+| `{quota}` | 1 | `settings.notify.status.quota` |
 | `{range}` | 109 | `theme.print.summary` |
 | `{rate}` | 8 | `theme.menu.margins.rate` |
+| `{reason}` | 4 | `settings.notify.destinations.disabled` |
 | `{reasons}` | 1 | `theme.shifts.adjustments.main` |
 | `{redemptions}` | 2 | `theme.promotions.redemptions.main` |
 | `{reference}` | 26 | `theme.range.summary` |
@@ -129,22 +144,30 @@ Every placeholder of this sheet, how many templates use it and the first key in 
 | `{riser}` | 2 | `theme.menu.movers.main` |
 | `{riserChange}` | 2 | `theme.menu.movers.main` |
 | `{role}` | 2 | `settings.audit.byRole` |
+| `{roles}` | 1 | `settings.notify.rules.roles` |
 | `{rows}` | 2 | `theme.promotions.ruleCap.gifts` |
+| `{rules}` | 1 | `settings.notify.destinations.muted` |
 | `{seats}` | 1 | `theme.hours.productivity.revpash` |
 | `{share}` | 18 | `theme.revenue.storeShare.main` |
 | `{shift}` | 4 | `theme.payments.drawer.shiftOn` |
 | `{shifts}` | 1 | `theme.shifts.cashiers.main` |
 | `{shown}` | 1 | `settings.mapping.categories.search.more` |
 | `{size}` | 1 | `settings.mapping.categories.withSize` |
+| `{source}` | 1 | `settings.notify.policies.source` |
 | `{stars}` | 2 | `theme.menu.matrix.stars` |
+| `{start}` | 1 | `settings.notify.policies.window` |
+| `{state}` | 1 | `settings.digest.dataState` |
+| `{status}` | 2 | `settings.digest.delivery` |
 | `{store}` | 10 | `theme.revenue.storeShare.caption` |
-| `{stores}` | 2 | `theme.print.summary` |
+| `{stores}` | 3 | `theme.print.summary` |
 | `{sugar}` | 2 | `theme.menu.preferences.main` |
 | `{sugarShare}` | 2 | `theme.menu.preferences.main` |
-| `{time}` | 2 | `settings.audit.when` |
+| `{tenant}` | 1 | `settings.notify.link.notice` |
+| `{time}` | 12 | `settings.audit.when` |
 | `{to}` | 5 | `theme.range.span` |
 | `{total}` | 3 | `theme.menu.movers.captionLikeForLike` |
 | `{type}` | 3 | `settings.mapping.categories.onPos` |
+| `{uncertain}` | 1 | `settings.notify.status.counts` |
 | `{value}` | 53 | `theme.revenue.net.down` |
 | `{voucher}` | 1 | `theme.promotions.vouchers.top` |
 | `{week}` | 4 | `theme.stores.sinceOpening.caption` |
@@ -1463,7 +1486,7 @@ The card of the phone-capture week (#237): the share of invoices with a member a
 
 ### Trang dành chỗ cho giai đoạn 12 · slots for phase 12 (`settings.alerts.*`, `settings.digests.*`)
 
-The two pages phase 12 fills: their name in the settings menu and the line their placeholder shows. Phase 12 moves these keys into message files of its own.
+The two pages of phase 12: their name in the settings menu and the line the menu shows under it. The pages themselves are built; their wording is in the sections Cài đặt → Cảnh báo and Cài đặt → Bản tin at the end of this sheet.
 
 | Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
 | --- | --- | --- | --- |
@@ -1706,3 +1729,425 @@ The two pages phase 12 fills: their name in the settings menu and the line their
 | `settings.mapping.kinds.empty` | Chưa có phương thức thanh toán nào; chúng đến từ POS sau lần đồng bộ đầu tiên. | No payment methods yet; they come from the POS after the first sync. | — |
 | `settings.mapping.kinds.intro` | Mỗi phương thức thanh toán được tính theo loại mà POS gán cho nó. Nếu POS xếp sai, hãy chọn loại đúng ở đây; "Theo POS" dùng lại loại trên POS. | Each payment method counts under the kind the POS gives it. If the POS has it wrong, choose the right kind here; "As in the POS" goes back to the POS's kind. | — |
 | `settings.mapping.kinds.state` | Trên POS: {pos} · Đang tính là: {kind} | In the POS: {pos} · Counted as: {kind} | `{pos}` `{kind}` |
+
+## Cài đặt → Cảnh báo · Settings, alerts (`settings-notify.vi.json`, 243 mục)
+
+### Đầu trang · page intro (`settings.notify.intro.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.intro` | Nơi nhận, gửi thử, quy tắc và giờ gửi cảnh báo. | Destinations, tests, rules and sending hours. | — |
+
+### Tình trạng gửi tin · sending status (`settings.notify.status.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.status.active` | Đang hoạt động | Active | — |
+| `settings.notify.status.counts` | 24 giờ qua: {held} tin đang chờ giờ gửi, {uncertain} tin chưa rõ đã gửi chưa, {failed} tin lỗi. | Last 24 hours: {held} held, {uncertain} uncertain, {failed} failed. | `{held}` `{uncertain}` `{failed}` |
+| `settings.notify.status.disabled` | Đã tắt | Disabled | — |
+| `settings.notify.status.failing` | Đang lỗi | Failing | — |
+| `settings.notify.status.lastTick` | Lần kiểm tra gần nhất: {age}. | Last check: {age}. | `{age}` |
+| `settings.notify.status.noDestination` | Chưa có nơi nhận tin nào đang hoạt động, nên cảnh báo, kể cả nhắc hạn trả lời yêu cầu về dữ liệu cá nhân, chưa được gửi đi. Thêm hoặc bật lại một nơi nhận bên dưới. | No destination is working, so alerts, including the reminders about deadlines for personal-data requests, are not being sent. Add or switch on a destination below. | — |
+| `settings.notify.status.noTick` | Chưa có lần kiểm tra nào. | No check has run yet. | — |
+| `settings.notify.status.pending` | Chờ xác nhận | Waiting for confirmation | — |
+| `settings.notify.status.quota` | Zalo Bot tháng này: {count} / {quota} tin của gói Cơ bản. | Zalo Bot this month: {count} of the Basic plan's {quota} messages. | `{count}` `{quota}` |
+| `settings.notify.status.quotaHigh` | Đã dùng từ 80% số tin Zalo Bot của tháng. | 80% or more of this month's Zalo Bot messages are used. | — |
+| `settings.notify.status.scheduleOff` | Lịch gửi tự động đang tắt: tin chờ lần chạy tiếp theo. | The automatic schedule is off: messages wait for the next run. | — |
+| `settings.notify.status.scheduleOn` | Lịch gửi tự động đang bật. | The automatic schedule is on. | — |
+| `settings.notify.status.secretMissing` | Lần gửi gần nhất không có khóa bí mật của nơi nhận này, nên tin của nó sẽ bị hủy. | The last dispatcher did not have this destination's secret, so its messages will be cancelled. | — |
+| `settings.notify.status.secrets` | Khóa bí mật mà lần gửi gần nhất có: {names}. | Secrets the last dispatcher reported: {names}. | `{names}` |
+| `settings.notify.status.title` | Tình trạng gửi tin | Dispatcher status | — |
+
+### Nơi nhận · destinations (`settings.notify.destinations.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.destinations.disabled` | Đã tắt vì: {reason}. | Disabled because: {reason}. | `{reason}` |
+| `settings.notify.destinations.empty` | Chưa có nơi nhận. Kết nối Zalo Bot hoặc e-mail. | No destination yet. Link a Zalo Bot or an e-mail. | — |
+| `settings.notify.destinations.lastError` | Lỗi gần nhất: {reason}. | Last error: {reason}. | `{reason}` |
+| `settings.notify.destinations.lastOk` | Gửi được gần nhất: {age}. | Last delivered: {age}. | `{age}` |
+| `settings.notify.destinations.member` | Thành viên: {email} | Member: {email} | `{email}` |
+| `settings.notify.destinations.mine` | của bạn | yours | — |
+| `settings.notify.destinations.muted` | Không nhận: {rules}. | Muted: {rules}. | `{rules}` |
+| `settings.notify.destinations.off` | Đang tạm tắt | Paused | — |
+| `settings.notify.destinations.title` | Nơi nhận | Destinations | — |
+
+### Loại kênh · channel kinds (`settings.notify.kind.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.kind.email` | E-mail | E-mail | — |
+| `settings.notify.kind.other` | Kênh khác | Other channel | — |
+| `settings.notify.kind.telegram` | Telegram | Telegram | — |
+| `settings.notify.kind.webhook` | Webhook | Webhook | — |
+| `settings.notify.kind.zalo_bot` | Zalo Bot | Zalo Bot | — |
+
+### Lý do tạm dừng · why a destination is off (`settings.notify.disabled.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.disabled.blocked_by_user` | người nhận đã chặn bot | the recipient blocked the bot | — |
+| `settings.notify.disabled.consent_withdrawn` | đã ngừng nhận thông báo | notifications were stopped | — |
+| `settings.notify.disabled.member_request` | thành viên tự tắt | the member turned it off | — |
+| `settings.notify.disabled.other` | lý do khác | another reason | — |
+| `settings.notify.disabled.owner_request` | chủ doanh nghiệp đã gỡ | the owner removed it | — |
+
+### Thời gian đã qua · ages (`settings.notify.age.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.age.days` | {count} ngày trước | {count} days ago | `{count}` |
+| `settings.notify.age.hours` | {count} giờ trước | {count} hours ago | `{count}` |
+| `settings.notify.age.minutes` | {count} phút trước | {count} minutes ago | `{count}` |
+| `settings.notify.age.now` | vừa xong | just now | — |
+
+### Kết nối kênh · linking (`settings.notify.link.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.link.botUnknown` | bot của doanh nghiệp | the business's bot | — |
+| `settings.notify.link.code` | Mã kết nối: {code} | Link code: {code} | `{code}` |
+| `settings.notify.link.done` | Đã kết nối. Nơi nhận đang hoạt động. | Linked. The destination is active. | — |
+| `settings.notify.link.emailDone` | Đã bật nhận qua e-mail đăng nhập của bạn. | Your login e-mail now receives notifications. | — |
+| `settings.notify.link.expired` | Mã đã hết hạn hoặc chưa thấy trả lời. Hãy thử lại. | The code ran out or no answer arrived. Try again. | — |
+| `settings.notify.link.instructions` | Gửi mã này cho {bot} trên {channel}, rồi trả lời ĐỒNG Ý. Hết hạn lúc {time}. | Send this code to {bot} on {channel}, then reply ĐỒNG Ý. Expires at {time}. | `{bot}` `{channel}` `{time}` |
+| `settings.notify.link.notice` | Bạn sẽ nhận bản tin và cảnh báo vận hành của {tenant} qua {channel}. Đây là tin tự động, không phải quảng cáo; tắt bất kỳ lúc nào ở đây hoặc nhắn DỪNG. | You will receive the digest and operational alerts of {tenant} through {channel}. Automated, not advertising; turn them off here at any time or send DỪNG. | `{tenant}` `{channel}` |
+| `settings.notify.link.noticeTitle` | Trước khi kết nối | Before you link | — |
+| `settings.notify.link.start` | Tôi đồng ý, lấy mã | I agree, get a code | — |
+| `settings.notify.link.startEmail` | Tôi đồng ý, nhận qua e-mail | I agree, use my e-mail | — |
+| `settings.notify.link.waiting` | Đang chờ bạn xác nhận trong cuộc trò chuyện… | Waiting for your confirmation in the chat… | — |
+
+### Sửa nơi nhận · editing a destination (`settings.notify.edit.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.edit.enabled` | Đang nhận tin | Receiving messages | — |
+| `settings.notify.edit.label` | Tên hiển thị | Label | — |
+| `settings.notify.edit.labelInvalid` | Tên dài 1 đến 60 ký tự. | A label has 1 to 60 characters. | — |
+| `settings.notify.edit.muted` | Không nhận các quy tắc | Mute these rules | — |
+| `settings.notify.edit.timezone` | Múi giờ của người nhận (IANA, ví dụ Asia/Ho_Chi_Minh) | Reader's time zone (IANA, e.g. Asia/Ho_Chi_Minh) | — |
+| `settings.notify.edit.timezoneInvalid` | Múi giờ phải là tên IANA, ví dụ Asia/Ho_Chi_Minh. | The zone must be an IANA name, e.g. Asia/Ho_Chi_Minh. | — |
+| `settings.notify.edit.title` | Sửa nơi nhận | Edit destination | — |
+
+### Gỡ nơi nhận · removing a destination (`settings.notify.remove.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.remove.confirm` | Gỡ {label}? Tin đang chờ sẽ bị hủy; sự đồng ý vẫn giữ nguyên. | Remove {label}? Waiting messages are cancelled; your consent stays. | `{label}` |
+| `settings.notify.remove.done` | Đã gỡ. {count} tin đang chờ đã hủy. | Removed. {count} waiting messages were cancelled. | `{count}` |
+
+### Ngừng nhận tất cả · stopping everything (`settings.notify.stop.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.stop.confirm` | Ngừng nhận tất cả? Sự đồng ý bị rút lại, mọi nơi nhận của bạn bị tắt và tin đang chờ bị hủy. | Stop everything? Your consent is withdrawn, your destinations are disabled and waiting messages cancelled. | — |
+| `settings.notify.stop.done` | Đã ngừng nhận. {count} tin đang chờ đã hủy. | Stopped. {count} waiting messages were cancelled. | `{count}` |
+
+### Gửi thử · the test message (`settings.notify.test.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.test.cancelled` | Tin thử bị hủy: {reason}. | The test was cancelled: {reason}. | `{reason}` |
+| `settings.notify.test.failed` | Gửi thử thất bại: {reason}. | The test failed: {reason}. | `{reason}` |
+| `settings.notify.test.held` | Tin thử đang chờ đến {time}. | The test is held until {time}. | `{time}` |
+| `settings.notify.test.scheduleOff` | Tin thử đang chờ lần chạy tiếp theo vì lịch gửi tự động đang tắt. | The test waits for the next run because the automatic schedule is off. | — |
+| `settings.notify.test.sent` | Tin thử đã gửi lúc {time}. | The test was sent at {time}. | `{time}` |
+| `settings.notify.test.stillQueued` | Tin thử vẫn đang chờ sau 1 phút. | The test is still waiting after a minute. | — |
+| `settings.notify.test.uncertain` | Chưa rõ tin thử đã đến hay chưa. | It is not certain whether the test arrived. | — |
+| `settings.notify.test.waiting` | Đang gửi tin thử… | Sending the test… | — |
+
+### Quy tắc cảnh báo · alert rules (`settings.notify.rules.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.rules.cooldown` | Giãn cách giữa hai lần báo (giờ, 0 đến 168) | Gap between two notices (hours, 0 to 168) | — |
+| `settings.notify.rules.cooldownShown` | giãn cách {hours} giờ | {hours} h apart | `{hours}` |
+| `settings.notify.rules.drawerNote` | Ngưỡng lệch két theo Ngưỡng báo cáo. | Drawer variance follows Report thresholds. | — |
+| `settings.notify.rules.enabled` | Bật | On | — |
+| `settings.notify.rules.mute` | Tắt trên nơi nhận của tôi | Mute on my destination | — |
+| `settings.notify.rules.noParams` | Không có ngưỡng để chỉnh. | No threshold to set. | — |
+| `settings.notify.rules.off` | Đang tắt | Off | — |
+| `settings.notify.rules.on` | Đang bật | On | — |
+| `settings.notify.rules.openingHoursLink` | Mở Cài đặt → Cửa hàng | Open Settings → Store | — |
+| `settings.notify.rules.openingHoursNote` | Quy tắc này cần giờ mở cửa của cửa hàng; nhập ở Cài đặt → Cửa hàng. | This rule needs the store's opening hours; enter them in Settings → Store. | — |
+| `settings.notify.rules.paramInvalid` | Giá trị của {param} chưa hợp lệ (từ {min} đến {max}). | {param} is not valid ({min} to {max}). | `{param}` `{min}` `{max}` |
+| `settings.notify.rules.paramInvalidPlain` | Giá trị của {param} chưa hợp lệ. | {param} is not valid. | `{param}` |
+| `settings.notify.rules.params` | Ngưỡng | Thresholds | — |
+| `settings.notify.rules.roles` | Gửi cho: {roles} | Sent to: {roles} | `{roles}` |
+| `settings.notify.rules.severity` | Mức độ | Severity | — |
+| `settings.notify.rules.store` | Áp dụng cho | Applies to | — |
+| `settings.notify.rules.thresholdsLink` | Mở Ngưỡng báo cáo | Open Report thresholds | — |
+| `settings.notify.rules.title` | Quy tắc cảnh báo | Alert rules | — |
+| `settings.notify.rules.wholeTenant` | Toàn doanh nghiệp | The whole business | — |
+
+### Tên quy tắc · rule names (`settings.notify.rule.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.rule.abnormal_voids` | Hủy món bất thường | Abnormal voids | — |
+| `settings.notify.rule.auth_failed` | POS từ chối đăng nhập | POS refused the login | — |
+| `settings.notify.rule.cash_count_variance` | Lệch tiền khi đếm cuối ca | Cash count variance | — |
+| `settings.notify.rule.channel_failed` | Kênh gửi bị lỗi | Channel failing | — |
+| `settings.notify.rule.checklist_unfinished` | Checklist chưa xong | Checklist unfinished | — |
+| `settings.notify.rule.code_guessing_lockout` | Khóa vì đoán mã | Code-guessing lockout | — |
+| `settings.notify.rule.daily_digest` | Bản tin hằng ngày | Daily digest | — |
+| `settings.notify.rule.digest_failed` | Không tạo được bản tin | Digest could not be built | — |
+| `settings.notify.rule.drawer_variance` | Lệch tiền két | Drawer variance | — |
+| `settings.notify.rule.dsr_due_soon` | Yêu cầu dữ liệu sắp đến hạn | Data requests due soon | — |
+| `settings.notify.rule.einvoice_failed` | Hóa đơn điện tử không phát hành được | E-invoice could not be issued | — |
+| `settings.notify.rule.job_failed` | Tác vụ tự động thất bại | Automated job failed | — |
+| `settings.notify.rule.loyalty_staff_anomaly` | Bất thường xác nhận tại quầy | Counter confirmation anomaly | — |
+| `settings.notify.rule.mini_app_visits_low` | Mini App ít lượt truy cập | Few Mini App visits | — |
+| `settings.notify.rule.nightly_missing` | Thiếu đồng bộ đêm | Nightly sync missing | — |
+| `settings.notify.rule.oa_inactive` | OA lâu không hoạt động | OA inactive | — |
+| `settings.notify.rule.oa_package_expiring` | Gói OA sắp hết hạn | OA package expiring | — |
+| `settings.notify.rule.redemption_mismatch` | Đổi quà không khớp | Redemption mismatch | — |
+| `settings.notify.rule.revenue_below_baseline` | Doanh thu thấp hơn mức thường | Revenue below the usual level | — |
+| `settings.notify.rule.staff_daily_digest` | Bản tin cho nhân viên | Staff daily digest | — |
+| `settings.notify.rule.staff_sync_stale` | Ứng dụng nhân viên lâu chưa đồng bộ | Staff app sync stale | — |
+| `settings.notify.rule.sync_dispatch_failed` | Lịch đồng bộ không gọi được | Sync schedule could not call | — |
+| `settings.notify.rule.sync_failed` | Đồng bộ lỗi | Sync failed | — |
+| `settings.notify.rule.sync_stale` | Lâu chưa đồng bộ | Sync is stale | — |
+| `settings.notify.rule.ticket_drop` | Số hóa đơn giảm | Fewer invoices | — |
+| `settings.notify.rule.unverified_day` | Ngày chưa đối soát | Unverified day | — |
+| `settings.notify.rule.voucher_spike` | Voucher tăng đột biến | Voucher spike | — |
+| `settings.notify.rule.zalo_token_failed` | Token Zalo lỗi | Zalo token failed | — |
+| `settings.notify.rule.zalo_webhook_unverified` | Webhook Zalo sai chữ ký | Zalo webhook not verified | — |
+| `settings.notify.rule.zbs_report_rate` | Tỉ lệ báo cáo ZBS cao | High ZBS report rate | — |
+| `settings.notify.rule.zero_sales_day` | Cả ngày không có hóa đơn | A day without invoices | — |
+| `settings.notify.rule.zero_sales_open` | Mở cửa mà chưa có hóa đơn | Open without a sale | — |
+
+### Nhóm quy tắc · rule groups (`settings.notify.category.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.category.business` | Kinh doanh | Business | — |
+| `settings.notify.category.channel` | Kênh gửi | Channels | — |
+| `settings.notify.category.data_quality` | Chất lượng dữ liệu | Data quality | — |
+| `settings.notify.category.digest` | Dòng trong bản tin | Digest lines | — |
+| `settings.notify.category.operations` | Vận hành | Operations | — |
+| `settings.notify.category.other` | Khác | Other | — |
+| `settings.notify.category.sync` | Đồng bộ | Sync | — |
+
+### Mức độ · severities (`settings.notify.severity.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.severity.critical` | Nghiêm trọng | Critical | — |
+| `settings.notify.severity.info` | Thông tin | Information | — |
+| `settings.notify.severity.warning` | Cảnh báo | Warning | — |
+
+### Người nhận theo vai trò · recipient roles (`settings.notify.role.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.role.manager` | quản lý | managers | — |
+| `settings.notify.role.owner` | chủ | owners | — |
+| `settings.notify.role.staff` | nhân viên | staff | — |
+| `settings.notify.role.viewer` | người xem | viewers | — |
+
+### Nguồn của giá trị · where a value comes from (`settings.notify.source.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.source.catalogue` | mặc định | default | — |
+| `settings.notify.source.global` | mặc định | default | — |
+| `settings.notify.source.store` | cửa hàng | store | — |
+| `settings.notify.source.tenant` | doanh nghiệp | business | — |
+
+### Giờ gửi và giới hạn · sending hours and caps (`settings.notify.policies.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.policies.advertisingFloor` | cần đồng ý trước, 07:00–22:00, tối đa 3 tin/24 giờ, nhãn [QC] và cách từ chối. | prior consent, 07:00–22:00, at most 3 per 24 hours, the [QC] label and a way to refuse. | — |
+| `settings.notify.policies.anyTime` | Gửi bất kỳ giờ nào | Any time | — |
+| `settings.notify.policies.bypass` | Cho cảnh báo nghiêm trọng gửi ngoài giờ | Let critical alerts break the window | — |
+| `settings.notify.policies.cap` | Tối đa mỗi ngày (1 đến 1.000, để trống là không giới hạn) | Daily cap (1 to 1,000, empty for none) | — |
+| `settings.notify.policies.capInvalid` | Giới hạn là số nguyên từ 1 đến 1.000. | The cap is a whole number from 1 to 1,000. | — |
+| `settings.notify.policies.critical` | Cảnh báo nghiêm trọng được gửi ngoài giờ | Critical alerts may break the window | — |
+| `settings.notify.policies.end` | Kết thúc (HH:MM, 24:00 là hết ngày) | End (HH:MM, 24:00 ends the day) | — |
+| `settings.notify.policies.maxPerDay` | Tối đa {count} tin một ngày | At most {count} a day | `{count}` |
+| `settings.notify.policies.noCap` | Không giới hạn số tin một ngày | No daily cap | — |
+| `settings.notify.policies.noCritical` | Cảnh báo nghiêm trọng cũng chờ giờ gửi | Critical alerts wait for the window too | — |
+| `settings.notify.policies.otherClasses` | Tin giao dịch và quảng cáo cho khách chưa bật. | Customer transactional and advertising messages are not enabled yet. | — |
+| `settings.notify.policies.source` | Nguồn: {source} | Source: {source} | `{source}` |
+| `settings.notify.policies.start` | Bắt đầu (HH:MM) | Start (HH:MM) | — |
+| `settings.notify.policies.title` | Giờ gửi và giới hạn | Sending hours and caps | — |
+| `settings.notify.policies.transactionalFloor` | chỉ cho khách đã đồng ý nhận ưu đãi thành viên. | only to customers who agreed to member benefits. | — |
+| `settings.notify.policies.window` | Giờ gửi: {start} đến {end} | Hours: {start} to {end} | `{start}` `{end}` |
+| `settings.notify.policies.windowInvalid` | Nhập cả giờ bắt đầu và kết thúc dạng HH:MM, hoặc để trống cả hai. | Give both start and end as HH:MM, or leave both empty. | — |
+
+### Loại tin · message classes (`settings.notify.class.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.class.advertising` | Quảng cáo | Advertising | — |
+| `settings.notify.class.operational` | Vận hành | Operational | — |
+| `settings.notify.class.transactional` | Giao dịch | Transactional | — |
+
+### Lịch sử cảnh báo · alert history (`settings.notify.history.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.history.empty` | Chưa có cảnh báo nào. | No alert yet. | — |
+| `settings.notify.history.facts` | Số liệu: {facts} | Counts: {facts} | `{facts}` |
+| `settings.notify.history.folded` | {count} lần gộp vào sự cố gốc | {count} folded under the root cause | `{count}` |
+| `settings.notify.history.lastSeen` | Thấy lần cuối {time} | Last seen {time} | `{time}` |
+| `settings.notify.history.occurrences` | {count} lần | {count} times | `{count}` |
+| `settings.notify.history.open` | Đang mở | Open | — |
+| `settings.notify.history.opened` | Mở lúc {time} | Opened {time} | `{time}` |
+| `settings.notify.history.resolved` | Đã xong lúc {time} | Resolved {time} | `{time}` |
+| `settings.notify.history.tenantWide` | Toàn doanh nghiệp | Whole business | — |
+| `settings.notify.history.title` | Lịch sử cảnh báo | Alert history | — |
+
+### Lý do cảnh báo · alert reasons (`settings.notify.reason.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.reason.blocked_by_user` | người nhận đã chặn bot | the recipient blocked the bot | — |
+| `settings.notify.reason.no_credit` | hết hạn mức gửi | no sending credit left | — |
+| `settings.notify.reason.not_found` | không tìm thấy cuộc trò chuyện | the chat was not found | — |
+| `settings.notify.reason.other` | lỗi khác ({code}) | another error ({code}) | `{code}` |
+| `settings.notify.reason.secret_missing` | máy gửi chưa có khóa bí mật | the dispatcher lacks the secret | — |
+| `settings.notify.reason.sender_missing` | chưa cấu hình địa chỉ gửi | no sender address is configured | — |
+| `settings.notify.reason.token_invalid` | token không hợp lệ | the token is invalid | — |
+| `settings.notify.reason.unauthorized` | khóa API bị từ chối | the API key was refused | — |
+
+### Nhật ký tin nhắn · message log (`settings.notify.log.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.log.bodyHidden` | Chỉ người nhận mới xem được nội dung. | Only the recipient can read the text. | — |
+| `settings.notify.log.bodyPurged` | Nội dung đã xóa sau thời hạn lưu. | The text was removed after its retention. | — |
+| `settings.notify.log.created` | Tạo lúc {time} | Created {time} | `{time}` |
+| `settings.notify.log.empty` | Chưa có tin nào. | No message yet. | — |
+| `settings.notify.log.resendConfirm` | Gửi lại tin này? Tin gốc vẫn được giữ làm bằng chứng. | Resend this message? The original stays as evidence. | — |
+| `settings.notify.log.resendOf` | Gửi lại của một tin trước | A resend of an earlier message | — |
+| `settings.notify.log.resent` | Đã xếp hàng gửi lại. | The resend is queued. | — |
+| `settings.notify.log.sent` | Gửi lúc {time} | Sent {time} | `{time}` |
+| `settings.notify.log.title` | Nhật ký tin nhắn | Message log | — |
+| `settings.notify.log.until` | Chờ đến {time} | Held until {time} | `{time}` |
+
+### Loại và trạng thái tin · message kinds and states (`settings.notify.message.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.message.kind.alert` | Cảnh báo | Alert | — |
+| `settings.notify.message.kind.alert_reminder` | Nhắc lại cảnh báo | Alert reminder | — |
+| `settings.notify.message.kind.alert_resolved` | Đã khôi phục | Recovered | — |
+| `settings.notify.message.kind.digest` | Bản tin | Digest | — |
+| `settings.notify.message.kind.digest_correction` | Đính chính bản tin | Digest correction | — |
+| `settings.notify.message.kind.link_code` | Mã kết nối | Link code | — |
+| `settings.notify.message.kind.link_confirmation` | Xác nhận kết nối | Link confirmation | — |
+| `settings.notify.message.kind.link_notice` | Thông báo kết nối | Link notice | — |
+| `settings.notify.message.kind.test` | Tin thử | Test | — |
+| `settings.notify.message.status.cancelled` | đã hủy | cancelled | — |
+| `settings.notify.message.status.delivered` | đã đến | delivered | — |
+| `settings.notify.message.status.failed` | lỗi | failed | — |
+| `settings.notify.message.status.held` | chờ giờ gửi | held | — |
+| `settings.notify.message.status.queued` | đang chờ gửi | queued | — |
+| `settings.notify.message.status.sending` | đang gửi | sending | — |
+| `settings.notify.message.status.sent` | đã gửi | sent | — |
+| `settings.notify.message.status.uncertain` | chưa rõ | uncertain | — |
+
+### Quyết định gửi · send decisions (`settings.notify.decision.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.decision.daily_cap` | đã đủ số tin trong ngày | the daily cap is reached | — |
+| `settings.notify.decision.destination_inactive` | nơi nhận không hoạt động | the destination is inactive | — |
+| `settings.notify.decision.destination_removed` | nơi nhận đã bị gỡ | the destination was removed | — |
+| `settings.notify.decision.expired` | quá hạn gửi | expired | — |
+| `settings.notify.decision.monthly_cap` | đã đủ số tin trong tháng | the monthly cap is reached | — |
+| `settings.notify.decision.no_consent` | chưa có sự đồng ý | no consent | — |
+| `settings.notify.decision.no_dispatcher_secret` | máy gửi thiếu khóa bí mật | the dispatcher lacks the secret | — |
+| `settings.notify.decision.other` | lý do khác | another reason | — |
+| `settings.notify.decision.outside_window` | ngoài giờ gửi | outside the sending hours | — |
+| `settings.notify.decision.resolved_before_send` | sự cố đã hết trước khi gửi | resolved before sending | — |
+| `settings.notify.decision.unsubscribed` | người nhận đã tắt quy tắc này | the recipient muted this rule | — |
+
+### Nút · buttons (`settings.notify.action.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.action.cancel` | Hủy | Cancel | — |
+| `settings.notify.action.confirm` | Đồng ý | Confirm | — |
+| `settings.notify.action.default` | Mặc định | Default | — |
+| `settings.notify.action.edit` | Sửa | Edit | — |
+| `settings.notify.action.editLabel` | Sửa {label} | Edit {label} | `{label}` |
+| `settings.notify.action.linkBot` | Kết nối Zalo Bot | Link Zalo Bot | — |
+| `settings.notify.action.linkEmail` | Nhận qua e-mail | Receive by e-mail | — |
+| `settings.notify.action.linkTelegram` | Kết nối Telegram | Link Telegram | — |
+| `settings.notify.action.loadMore` | Xem thêm | Load more | — |
+| `settings.notify.action.remove` | Gỡ | Remove | — |
+| `settings.notify.action.removeLabel` | Gỡ {label} | Remove {label} | `{label}` |
+| `settings.notify.action.resend` | Gửi lại | Resend | — |
+| `settings.notify.action.save` | Lưu | Save | — |
+| `settings.notify.action.stopAll` | Ngừng nhận tất cả | Stop all notifications | — |
+| `settings.notify.action.test` | Gửi thử | Send a test | — |
+| `settings.notify.action.testLabel` | Gửi thử tới {label} | Send a test to {label} | `{label}` |
+
+### Lỗi · errors (`settings.notify.error.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.error.duplicate` | Đã có bản ghi này. | This already exists. | — |
+| `settings.notify.error.floor` | Giá trị vượt giới hạn pháp lý hoặc mức sàn của kênh. | The value breaks the legal floor of the channel. | — |
+| `settings.notify.error.forbidden` | Bạn không có quyền làm việc này. | You may not do this. | — |
+| `settings.notify.error.invalid` | Giá trị chưa hợp lệ. | The value is not valid. | — |
+| `settings.notify.error.network` | Không kết nối được. Kiểm tra mạng rồi thử lại. | Could not connect. Check the network and try again. | — |
+| `settings.notify.error.rateLimited` | Bạn thao tác quá nhanh. Đợi một chút rồi thử lại. | Too many attempts. Wait a moment and try again. | — |
+
+### Chỉ xem · read-only notes (`settings.notify.readOnly.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.readOnly.policies` | Chỉ chủ doanh nghiệp quản lý mọi cửa hàng mới sửa được giờ gửi và giới hạn. | Only an owner of every store edits the sending hours and caps. | — |
+| `settings.notify.readOnly.rules` | Chỉ chủ quản lý mọi cửa hàng sửa được quy tắc; bạn có thể tắt quy tắc trên nơi nhận của mình. | Only an owner of every store edits rules; you can mute rules on your own destination. | — |
+
+### Bản demo · demo note (`settings.notify.demo.*`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.demo` | Bản demo: thay đổi chỉ giữ trong phiên trình duyệt này. | Demo: changes stay in this browser session only. | — |
+
+### Chung · general (`settings.notify.loadFailed`, `settings.notify.no`, `settings.notify.retry`, `settings.notify.yes`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.notify.loadFailed` | Không tải được phần này. | This section could not be loaded. | — |
+| `settings.notify.no` | Không | No | — |
+| `settings.notify.retry` | Thử lại | Try again | — |
+| `settings.notify.yes` | Có | Yes | — |
+
+## Cài đặt → Bản tin · Settings, digests (`settings-digest.vi.json`, 25 mục)
+
+### Chung · general (`settings.digest.allStores`, `settings.digest.corrected`, `settings.digest.correctionText`, `settings.digest.dataState`, `settings.digest.date`, `settings.digest.deliveries`, `settings.digest.delivery`, `settings.digest.deliveryAt`, `settings.digest.destinationGone`, `settings.digest.empty`, `settings.digest.emptyLink`, `settings.digest.headline`, `settings.digest.intro`, `settings.digest.noDelivery`, `settings.digest.openDay`, `settings.digest.openDayLabel`, `settings.digest.state.no_data`, `settings.digest.state.other`, `settings.digest.state.partial`, `settings.digest.state.unmatched`, `settings.digest.state.unverified`, `settings.digest.state.verified`, `settings.digest.stores`, `settings.digest.text`, `settings.digest.textHidden`)
+
+| Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
+| --- | --- | --- | --- |
+| `settings.digest.allStores` | Mọi cửa hàng | All stores | — |
+| `settings.digest.corrected` | Đã gửi một tin đính chính | A correction was sent | — |
+| `settings.digest.correctionText` | Tin đính chính | Correction | — |
+| `settings.digest.dataState` | Dữ liệu: {state} | Data: {state} | `{state}` |
+| `settings.digest.date` | Ngày {date} | {date} | `{date}` |
+| `settings.digest.deliveries` | Nơi nhận | Delivery | — |
+| `settings.digest.delivery` | {destination}: {status} | {destination}: {status} | `{destination}` `{status}` |
+| `settings.digest.deliveryAt` | {destination}: {status} lúc {time} | {destination}: {status} at {time} | `{destination}` `{status}` `{time}` |
+| `settings.digest.destinationGone` | nơi nhận đã gỡ | a removed destination | — |
+| `settings.digest.empty` | Chưa có bản tin nào. Kết nối một nơi nhận ở Cài đặt → Cảnh báo để nhận bản tin mỗi sáng. | No digest yet. Link a destination in Settings → Alerts to receive the digest every morning. | — |
+| `settings.digest.emptyLink` | Mở Cài đặt → Cảnh báo | Open Settings → Alerts | — |
+| `settings.digest.headline` | Doanh thu thuần {net}, {invoices} hóa đơn | Net revenue {net}, {invoices} invoices | `{net}` `{invoices}` |
+| `settings.digest.intro` | Các bản tin hằng ngày đã gửi, mới nhất trước, tối đa 31 bản. | The daily digests sent, newest first, at most 31. | — |
+| `settings.digest.noDelivery` | Chưa gửi tới nơi nhận nào. | Not sent to any destination. | — |
+| `settings.digest.openDay` | Xem báo cáo Ngày | Open the Day report | — |
+| `settings.digest.openDayLabel` | Xem báo cáo Ngày {date} | Open the Day report of {date} | `{date}` |
+| `settings.digest.state.no_data` | không có dữ liệu | no data | — |
+| `settings.digest.state.other` | trạng thái khác | another state | — |
+| `settings.digest.state.partial` | thiếu một phần | partial | — |
+| `settings.digest.state.unmatched` | lệch với POS | does not match the POS | — |
+| `settings.digest.state.unverified` | chưa đối soát | not verified | — |
+| `settings.digest.state.verified` | đã đối soát | verified | — |
+| `settings.digest.stores` | Cửa hàng: {stores} | Stores: {stores} | `{stores}` |
+| `settings.digest.text` | Nội dung đã gửi | Text as sent | — |
+| `settings.digest.textHidden` | Nội dung chỉ người nhận xem được, hoặc đã xóa sau thời hạn lưu. | The text is visible to its recipient only, or was removed after its retention. | — |
