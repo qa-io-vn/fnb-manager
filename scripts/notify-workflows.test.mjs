@@ -30,7 +30,7 @@ function indentOf(line) {
 }
 
 /** The steps of one job as `{ name, uses, if, env, run, keys }`, read from the indented text. */
-export function stepsOf(text, job) {
+function stepsOf(text, job) {
 	const lines = text.split("\n");
 	const jobLine = lines.indexOf(`  ${job}:`);
 	assert.notEqual(jobLine, -1, `job ${job} not found`);
