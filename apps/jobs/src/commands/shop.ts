@@ -7,9 +7,7 @@ import {
 	UsageError,
 } from "../context.js";
 import {
-	assertPrivateOutput,
 	insideRepository,
-	PathRefusedError,
 	realPathOf,
 	resolveUserPath,
 } from "../datapack/files.js";
@@ -22,6 +20,7 @@ import {
 	type ShopManifest,
 	type ShopProblem,
 } from "../shop/manifest.js";
+import { privateInputFile } from "../shop/paths.js";
 import { loadSystems } from "../shop/systems.js";
 import { type CommandSpec, HELP_OPTION } from "./spec.js";
 
@@ -41,16 +40,13 @@ export function shopFolder(context: CommandContext, path: string): string {
 	if (inside !== null && inside !== "" && !inside.split(sep).includes("..")) {
 		return realPathOf(target);
 	}
-	try {
-		return assertPrivateOutput(target, context.rootDir);
-	} catch (error) {
-		if (error instanceof PathRefusedError) {
-			throw new UsageError(
-				"--shop must be a folder outside the repository or below docs/private/",
-			);
-		}
-		throw error;
-	}
+	return privateInputFile(
+		"--shop",
+		path,
+		context.env,
+		context.rootDir,
+		(message) => new UsageError(message),
+	);
 }
 
 function readText(path: string): string | null {
@@ -114,11 +110,11 @@ async function shopCheck(
 ): Promise<number> {
 	const paths = stringList(values, "shop");
 	if (paths.length === 0) throw new UsageError("--shop is required");
+	const folders = paths.map((path) => shopFolder(context, path));
 	const systems = loadSystems(context.rootDir).systems.map(
 		(system) => system.id,
 	);
-	const checked = paths.map((path, index) => {
-		const folder = shopFolder(context, path);
+	const checked = folders.map((folder, index) => {
 		return checkShopFolder(folder, shopLabel(context, folder, index), systems);
 	});
 	const cross = crossShopProblems(

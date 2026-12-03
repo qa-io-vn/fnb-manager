@@ -24,3 +24,17 @@ A folder is read only from outside the repository, from below `docs/private/` wh
 ## config/systems.json
 
 The deployed systems, and nothing else: `{"systems": [{"id": "p1", "environment": "system-p1"}]}`. It names no brand, POS or mode; the brands of a system come from that system's database rows.
+
+## Linked shop folders and what the CLI may read
+
+On the owner's PC each shop repository is linked into the checkout at `docs/private/shops/<brand-key>` (a junction on Windows), by the private workspace's link script. git ignores the links (`.gitignore` has `/docs/private/shops` without a trailing slash, since git sees a link as a file) and CI asserts it with `git check-ignore`.
+
+Commands that read a private file (`fnb zalo config set --file`, `fnb zalo oa-menu set --file`, `fnb shop check --shop`) accept a path outside the repository or below an ignored `docs/private/`, for example `fnb zalo config set --tenant <slug> --file docs/private/shops/brand-3/zalo/brand-3.json`. They refuse:
+
+- a path into a `.git` or `.local` folder, also when a link leads there under another name;
+- an environment file (`.env`, `.env.*`, `*.env`, any case);
+- a path that climbs with `..`;
+- a link inside a linked folder that leads out of it;
+- a file the public repository tracks, also below `docs/private/` (a force-added file).
+
+The refusal names the reason, never the path.

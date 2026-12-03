@@ -27,11 +27,7 @@ import {
 	stringOption,
 	UsageError,
 } from "../context.js";
-import {
-	assertPrivateOutput,
-	PathRefusedError,
-	resolveUserPath,
-} from "../datapack/files.js";
+import { privateInputFile } from "../shop/paths.js";
 import { type CommandSpec, HELP_OPTION } from "./spec.js";
 import { BRAND_KEY_PATTERN } from "./zalo-config.js";
 import { brandLabel } from "./zalo-tokens.js";
@@ -164,20 +160,13 @@ function brandOption(values: OptionValues, required: boolean): string | null {
 }
 
 function readMenuFile(context: CommandContext, file: string): unknown {
-	let path: string;
-	try {
-		path = assertPrivateOutput(
-			resolveUserPath(file, context.env),
-			context.rootDir,
-		);
-	} catch (error) {
-		if (error instanceof PathRefusedError) {
-			throw new UsageError(
-				"--file must be kept outside the repository or below docs/private/",
-			);
-		}
-		throw error;
-	}
+	const path = privateInputFile(
+		"--file",
+		file,
+		context.env,
+		context.rootDir,
+		(message) => new UsageError(message),
+	);
 	let text: string;
 	try {
 		text = readFileSync(path, "utf8");

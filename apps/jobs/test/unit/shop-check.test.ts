@@ -483,7 +483,7 @@ describe("fnb shop check", () => {
 		]);
 		expect(result.code).toBe(2);
 		expect(result.stderr).toContain(
-			"--shop must be a folder outside the repository",
+			"--shop must be kept outside the repository or below docs/private/",
 		);
 	});
 
