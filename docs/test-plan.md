@@ -1305,6 +1305,7 @@ Listed with `playwright test --list` on 2026-11-19 at `0ca91d3`: 327 tests in 52
 | `live` | `e2e/live/settings-fixture.spec.ts` | 9 |
 | `live` | `e2e/live/settings-manual.spec.ts` | 15 |
 | `live` | `e2e/live/settings.spec.ts` | 5 |
+| `live` | `e2e/live/settings-alerts.spec.ts` | 6 (#115, 2026-12-03: the Zalo Bot link through the mock bot and the test message through a dispatch cycle scoped to the fixture tenant, `e2e/support/notify-fixture.ts`; it fails when the cycle is scoped to another tenant) |
 | `live` | `e2e/live/settings-phan-loai.spec.ts` | 4 |
 | `live` | `e2e/live/settings-roles.spec.ts` | 28 |
 | `live` | `e2e/live/settings-staff.spec.ts` | 10 |
@@ -1759,7 +1760,7 @@ Of the 334 requirements that are verified locally, built, in build or waiting fo
 | FR-NOT-30 | Dispatch from Supabase | Must | planned | planned | planned |
 | FR-NOT-31 | Intraday rules | Should | planned | planned | planned |
 | FR-NOT-32 | Digest corrections | Should | planned | `notify:unit/digest/model` (fingerprint); correction planned | partial |
-| FR-NOT-33 | Cảnh báo settings and Bản tin panel | Must | designed | planned | planned |
+| FR-NOT-33 | Cảnh báo settings and Bản tin panel | Must | verified locally | `e2e:live/settings-alerts` (the role matrix through PostgREST with refused calls writing nothing; an owner's rule override through RLS and Mặc định; a manager reading the rules and muting one on their own destination; a Zalo Bot link from the page completed with the member's ĐỒNG Ý through the mock bot's `getUpdates`, a stranger's wrong code and ĐỒNG Ý leaving it pending; the test button sending exactly one message to the mock provider in a dispatch cycle scoped to the fixture tenant, shown sent in the log; Bản tin listing a built digest; Ngừng nhận tất cả disabling every own destination), `e2e:demo/settings-canh-bao`, `e2e:demo/settings-ban-tin`, `notify:unit/tenant-cycle`, `notify:unit/browser-export`, `demo-analytics:notify-catalogue.parity`; Lighthouse accessibility 100 on the demo build's Cảnh báo and Bản tin (2026-12-03) | covered |
 | FR-NOT-34 | Message content | Must | in build | `notify:unit/render/digest`, `notify:unit/render/templates`, `notify:unit/render/format`, `notify:unit/render/alert` | covered |
 | FR-NOT-35 | Zalo OA and group channels | Should | in build | `functions:bot-webhook/handler` and `functions:bot-webhook/integration` (the Bot's updates through a webhook: link codes, "ĐỒNG Ý" and "DỪNG"), `pgtap:45_zalo_events` (a Zalo Bot in webhook mode with polling refused; the rule `zalo_webhook_unverified`; #207); the `zalo_oa` and `zalo_gmf` channels and an OA test message are planned | partial |
 | FR-NOT-36 | Staff alert rules | Should | built | Built at `9430bfd` (#230): `pgtap:56_staff_rules` (`staff_sync_stale`, `abnormal_voids`, `voucher_spike` and `checklist_unfinished` each raised once on its synthetic case and only for the people of its store, a store that switched the rule off not evaluated, the staff variant without facts), `pgtap:53_cash_counts` (a 60,000 ₫ shortfall alerting the owner and the managers of the store), `pgtap:102_member_muted_rules` (a member mutes a rule on their own destination); delivery through the dispatcher to a staff destination and the staff daily digest are not tested | partial |
@@ -2037,7 +2038,7 @@ Of the 334 requirements that are verified locally, built, in build or waiting fo
 
 Each requirement below has no test yet. They are grouped by the phase that builds them; the planned test is the test design this plan commits to. Phases 10 and 11 follow their roadmap acceptance lines, because their detailed design is pending; Tracks B, C and D are at roadmap level.
 
-41 requirements in 6 groups.
+40 requirements in 6 groups.
 
 #### Open items of phases 1 to 9 (5)
 
@@ -2060,14 +2061,13 @@ Each requirement below has no test yet. They are grouped by the phase that build
 | FR-STR-09 | Monthly routine guide | P11b | Review that the guide exists; the owner's gate G5 decision is recorded. |
 | FR-STR-10 | Prompt-tuning log | P11b | Review of the three logged runs; the public-safety scan stays clean. |
 
-#### Phase 12: step 12c and the web screens (6)
+#### Phase 12: step 12c and the web screens (5)
 
 | ID | Requirement | Phase | Planned test |
 |---|---|---|---|
 | FR-NOT-15 | Resend, Telegram and webhook | P12 (12c) | Unit tests of the Telegram, Resend and webhook adapters (exact requests, every outcome, no secret in any outcome, the webhook signature against a fixed vector) and integration runs against the mock providers extended with those three. |
 | FR-NOT-30 | Dispatch from Supabase | P12 (12c), P13 | Step 12c: pgTAP for the notify schedule (inert until enabled, enable and disable, single-use tickets); a Deno type-check and tests of the `notify` function; the function served locally answers 401 to an unknown ticket and a counts-only report to a valid one; with the schedule enabled a due message leaves within one tick without Actions. |
 | FR-NOT-31 | Intraday rules | P12 (12c) | Step 12c: pgTAP cases that open and resolve `zero_sales_open` on each condition and `nightly_missing` after 30 hours, and none for a tenant without destinations. |
-| FR-NOT-33 | Cảnh báo settings and Bản tin panel | P12 | pgTAP for each step 12c function the screens call (role check 42501, input check 22023); live Playwright tests: an owner edits a rule, a manager sees it read-only and mutes rules only on their own destinations, the test button sends one message to the mock provider, the Bản tin panel lists past digests. |
 | FR-NOT-42 | Notification operations commands | P12 (12c) | Step 12c: CLI tests that `notify resend` creates one new row pointing at the original, that `notify check` turns red when no dispatcher ran within its schedule, and that `notify setup` records the web address. |
 | FR-OPS-12 | Notification go-live step | P12 (12c) | Owner check: the owner follows go-live section 7a (written 2026-12-02, #70) and receives a test message (`fnb notify test` exits 0) (OC-08). |
 
