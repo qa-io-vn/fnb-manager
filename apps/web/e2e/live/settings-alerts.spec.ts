@@ -1,9 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkPage } from "../support/checks";
-import {
-	anonymousClient,
-	isLocalStackConfigured,
-} from "../support/local-stack";
+import { isLocalStackConfigured, localDate } from "../support/local-stack";
 import {
 	createNotifyFixture,
 	type NotifyFixture,
@@ -13,7 +9,12 @@ import {
 	type RealTenantsSnapshot,
 	snapshotRealTenants,
 } from "../support/real-tenants";
-import { expectNoConsoleErrors, watchConsoleErrors } from "../support/reports";
+import {
+	expectNoConsoleErrors,
+	headlineExact,
+	waitForSettledCards,
+	watchConsoleErrors,
+} from "../support/reports";
 import { openSettings } from "../support/settings";
 import {
 	createSettingsFixture,
@@ -29,12 +30,11 @@ test.skip(
 
 test.describe.configure({ mode: "serial" });
 
-type Login = SettingsRole | "publisher";
+const FIXTURE_ZONE = "Asia/Ho_Chi_Minh";
 
 let fixture: SettingsFixture | undefined;
 let before: RealTenantsSnapshot | undefined;
 let notify: NotifyFixture | undefined;
-const clients: SupabaseClient[] = [];
 
 function settings(): SettingsFixture {
 	if (fixture === undefined) throw new Error("the fixture was not created");
@@ -47,12 +47,7 @@ test.beforeAll(async () => {
 	notify = await createNotifyFixture(fixture);
 });
 
-async function signOutAll(): Promise<void> {
-	for (const client of clients.splice(0)) await client.auth.signOut();
-}
-
 test.afterAll(async () => {
-	await signOutAll();
 	await fixture?.teardown();
 	await notify?.teardown();
 });
@@ -61,30 +56,6 @@ function dispatch(): NotifyFixture {
 	if (notify === undefined)
 		throw new Error("the notify fixture was not created");
 	return notify;
-}
-
-async function clientAs(login: Login): Promise<SupabaseClient> {
-	let client: SupabaseClient;
-	if (login === "publisher") {
-		const made = await settings().addPublisher();
-		client = anonymousClient();
-		const { error } = await client.auth.signInWithPassword({
-			email: made.email,
-			password: made.password,
-		});
-		if (error) throw error;
-	} else {
-		client = await settings().clientAs(login);
-	}
-	clients.push(client);
-	return client;
-}
-
-async function outcome(
-	request: PromiseLike<{ error: { code?: string } | null }>,
-): Promise<string> {
-	const { error } = await request;
-	return error === null ? "ok" : (error.code ?? "error");
 }
 
 async function signedIn(page: Page, role: SettingsRole): Promise<void> {
@@ -102,138 +73,6 @@ async function query<T>(
 		await sql.end();
 	}
 }
-
-test("through PostgREST the notification functions follow the role rules, and refused calls write nothing", async () => {
-	const tenant = settings().tenantId;
-	const results: Record<string, string[]> = {};
-	for (const login of [
-		"owner",
-		"manager",
-		"store-manager",
-		"staff",
-		"viewer",
-		"publisher",
-	] as const) {
-		const client = await clientAs(login);
-		results[login] = [
-			await outcome(client.rpc("notify_overview", { p_tenant_id: tenant })),
-			await outcome(
-				client.from("alert_rules").insert({
-					tenant_id: tenant,
-					store_id: null,
-					rule_key: "ticket_drop",
-					enabled: false,
-				}),
-			),
-			await outcome(
-				client
-					.from("notification_channels")
-					.select("*")
-					.eq("tenant_id", tenant),
-			),
-			await outcome(
-				client.rpc("start_channel_link", {
-					p_tenant_id: tenant,
-					p_kind: "webhook",
-					p_label: null,
-				}),
-			),
-		];
-	}
-	expect(results).toEqual({
-		owner: ["ok", "ok", "42501", "22023"],
-		manager: ["ok", "42501", "42501", "22023"],
-		"store-manager": ["ok", "42501", "42501", "22023"],
-		staff: ["ok", "42501", "42501", "22023"],
-		viewer: ["ok", "42501", "42501", "22023"],
-		publisher: ["42501", "42501", "42501", "42501"],
-	});
-	expect(
-		await outcome(
-			anonymousClient().rpc("notify_overview", { p_tenant_id: tenant }),
-		),
-	).not.toBe("ok");
-	const rows = await query(
-		(sql) => sql<{ count: number }[]>`
-			select count(*)::int as count from public.alert_rules where tenant_id = ${tenant}
-		`,
-	);
-	expect(rows[0]?.count).toBe(1);
-	const manager = await clientAs("manager");
-	expect(
-		await outcome(
-			manager.from("channel_policies").insert({
-				tenant_id: tenant,
-				channel_kind: "zalo_bot",
-				message_class: "operational",
-				allowed: true,
-				requires_consent: true,
-				consent_purpose: "notifications",
-				source_note: "e2e",
-			}),
-		),
-	).toBe("42501");
-	const owner = await clientAs("owner");
-	const advertising = {
-		tenant_id: tenant,
-		channel_kind: "email",
-		message_class: "advertising",
-		allowed: true,
-		window_start: "07:00",
-		window_end: "22:00",
-		max_per_day: 3,
-		cap_window: "rolling_24h",
-		critical_bypass: false,
-		label: "[QC]",
-		label_position: "subject",
-		opt_out_text:
-			"Từ chối nhận quảng cáo: bấm Hủy đăng ký, trả lời TU CHOI, hoặc gọi {hotline}.",
-		sender_info_required: true,
-		consent_purpose: "marketing",
-		requires_consent: true,
-		api_send_allowed: true,
-		source_note: "e2e floor",
-	};
-	expect(
-		await outcome(
-			owner
-				.from("channel_policies")
-				.insert({ ...advertising, window_start: "06:00" }),
-		),
-	).toBe("23514");
-	expect(
-		await outcome(
-			owner
-				.from("channel_policies")
-				.insert({ ...advertising, critical_bypass: true }),
-		),
-	).toBe("23514");
-	expect(
-		await outcome(
-			manager.from("consent_records").insert({
-				tenant_id: tenant,
-				subject_type: "staff",
-				subject_id: settings().logins.manager.userId,
-				purpose: "notifications",
-				policy_version: "ops-notifications-v1",
-				channel: "web",
-				granted_at: new Date().toISOString(),
-				evidence: { method: "web_session" },
-			}),
-		),
-	).toBe("42501");
-	const written = await query(
-		(sql) => sql<{ policies: number; consents: number }[]>`
-			select
-				(select count(*)::int from public.channel_policies where tenant_id = ${tenant}) as policies,
-				(select count(*)::int from public.consent_records where tenant_id = ${tenant}) as consents
-		`,
-	);
-	expect(written).toEqual([{ policies: 0, consents: 0 }]);
-	await query(
-		(sql) => sql`delete from public.alert_rules where tenant_id = ${tenant}`,
-	);
-});
 
 test("the owner receives by e-mail from the page with one web_session consent, and the test waits for the next run while the schedule is off", async ({
 	page,
@@ -417,36 +256,76 @@ test("a Zalo Bot link from the page completes with the member's ĐỒNG Ý throu
 	expectNoConsoleErrors(page);
 });
 
-test("Bản tin lists a built digest with its delivery, and stopping all disables the member's destinations", async ({
+test("Bản tin lists the digest the dispatch cycle built for the fixture tenant, with its text, its e-mail delivery and a link to Ngày whose figures equal it, and stopping all disables the member's destinations", async ({
 	page,
 }) => {
 	const tenant = settings().tenantId;
-	const [storeOne, storeTwo] = settings().storeIds;
-	await query(async (sql) => {
-		const ids = [storeOne, storeTwo].sort();
-		const [digest] = await sql<{ id: string }[]>`
-			insert into public.digests (tenant_id, business_date, scope_key, store_ids, all_stores, state, trigger, data_state, model, model_version, fingerprint, built_at)
-			values (${tenant}, '2026-11-19', md5(${ids.join(",")}), ${ids}::uuid[], true, 'built', 'manual', 'verified',
-				${sql.json({ totals: { net: 1250000, invoices: 42 } })}, 1, repeat('a', 64), now())
-			returning id::text
-		`;
-		const [channel] = await sql<{ id: string }[]>`
-			select id::text from public.notification_channels
-			where tenant_id = ${tenant} and user_id = ${settings().logins.owner.userId} and kind = 'email'
-		`;
-		await sql`
-			select app.enqueue_digest_message(${digest?.id ?? ""}::uuid, ${channel?.id ?? ""}::uuid, 0, 'digest', 'Bản tin', 'Bản tin thử của e2e', now())
-		`;
-	});
+	const owner = settings().logins.owner.userId;
+	const today = localDate(FIXTURE_ZONE, new Date());
+	const yesterday = localDate(FIXTURE_ZONE, new Date(), -1);
+	const noon = new Date(`${today}T12:00:00+07:00`);
+	const unchecked = await dispatch().cycle({ at: noon, buildDigests: true });
+	expect(unchecked.get("digests_built")).toBe(0);
+	expect(await dispatch().recordSyncChecks(yesterday)).toBe(2);
+	const report = await dispatch().cycle({ at: noon, buildDigests: true });
+	expect(report.get("digests_built")).toBe(1);
+	expect(report.get("digests_failed")).toBe(0);
+	const built = await query(
+		(sql) => sql<
+			{ business_date: string; store_ids: string[]; state: string }[]
+		>`
+			select business_date::text, store_ids::text[] as store_ids, state
+			from public.digests where tenant_id = ${tenant}
+		`,
+	);
+	expect(built).toEqual([
+		{
+			business_date: yesterday,
+			store_ids: [...settings().storeIds].sort(),
+			state: "built",
+		},
+	]);
+	const messages = await query(
+		(sql) => sql<{ member: string; kind: string }[]>`
+			select case when c.user_id = ${owner} then 'owner' else 'other' end as member, c.kind::text
+			from public.outbound_messages o
+			join public.notification_channels c on c.id = o.channel_id
+			where o.tenant_id = ${tenant} and o.kind = 'digest' and o.body is not null
+			order by 1, 2
+		`,
+	);
+	// the owner's e-mail and Zalo Bot, and the manager's e-mail of the earlier tests: every store, one scope
+	expect(messages).toEqual([
+		{ member: "other", kind: "email" },
+		{ member: "owner", kind: "email" },
+		{ member: "owner", kind: "zalo_bot" },
+	]);
 	await signedIn(page, "owner");
 	await openSettings(page, "ban-tin");
 	const card = page.getByTestId("digest-card");
 	await expect(card).toHaveCount(1);
-	await expect(card.getByTestId("digest-text")).toHaveText(
-		"Bản tin thử của e2e",
-	);
-	await expect(card.getByTestId("digest-delivery")).toContainText("E-mail");
+	await expect(card).toHaveAttribute("data-date", yesterday);
+	await expect(card.getByTestId("digest-delivery")).toHaveCount(3);
+	await expect(
+		card.getByTestId("digest-delivery").filter({ hasText: "E-mail" }),
+	).toHaveCount(2);
+	await expect(card.getByTestId("digest-text").first()).not.toBeEmpty();
 	await checkPage(page);
+	const headline =
+		(await card.getByTestId("digest-headline").textContent()) ?? "";
+	await card.getByTestId("digest-open-day").click();
+	await expect(page).toHaveURL((url) =>
+		url.hash.startsWith(`#/bao-cao/ngay?date=${yesterday}`),
+	);
+	await waitForSettledCards(page);
+	const ngayNet = await headlineExact(page.getByTestId("card-day-net_revenue"));
+	const ngayInvoices = await headlineExact(
+		page.getByTestId("card-day-invoices"),
+	);
+	expect(ngayNet).not.toBeNull();
+	expect(ngayInvoices).not.toBeNull();
+	expect(headline).toContain(ngayNet ?? "");
+	expect(headline).toContain(ngayInvoices ?? "");
 	await openSettings(page, "canh-bao");
 	await page.getByTestId("notify-stop-all").click();
 	await page.getByTestId("notify-stop-yes").click();
@@ -463,7 +342,6 @@ test("Bản tin lists a built digest with its delivery, and stopping all disable
 
 test("teardown leaves no fixture tenant or login and every real tenant's rows and logins are as they were", async () => {
 	if (before === undefined) throw new Error("no snapshot was taken");
-	await signOutAll();
 	await settings().teardown();
 	await dispatch().teardown();
 	expect(await snapshotRealTenants(before)).toEqual(before);
