@@ -2,7 +2,7 @@
 
 This plan explains how the FNB Manager programme is delivered: how work is cut into small steps that are built, reviewed and verified, in which order the remaining work runs, who decides and who does what, which risks are watched, and how changes and progress are recorded. The programme itself (tracks, 20 phases, deliverables, acceptance criteria, gates) is defined in the [roadmap](roadmap.md), and what the system must do is in the [requirements](requirements.md); this plan does not repeat them. It is written for the owner (a café and tea-shop owner), for a developer who takes the work over on another machine, for reviewers and testers, and for whoever runs the platform after go-live.
 
-Last updated 2026-11-16
+Last updated 2026-12-03
 
 ## 1. Purpose and scope baseline
 
@@ -35,22 +35,23 @@ In scope: Tracks A to D and the owner's Track Z paperwork, as the roadmap define
 - Hosting the platform for other businesses. Each owner runs their own deployment (roadmap section 8).
 - Any POS call other than the documented read endpoints (ADR-025).
 
-### 1.3 State on 2026-11-12
+### 1.3 State on 2026-12-03
+
+Since 2026-11-27 the owner's implementation plan governs the order of work (#344): our system is the till of the shops that run on it, the counter is a web app on a tablet, the customer app is a Zalo Mini App with ordering, e-invoices are in the first release, and the work runs in four phases. The roadmap's phases stay the reference for scope and acceptance.
 
 | Phase | State |
 |---|---|
-| 1 to 4 | complete; committed in `937ab46` (2026-11-07) and `0f8fa1d` (2026-11-08) |
-| 5 Cloud project, onboarding, backups, first data | verified locally; the cloud steps wait for the owner |
-| 6 Web app foundation and Hôm nay | verified locally; the demo build is live on GitHub Pages; the cloud checks wait for the owner |
-| 7 Sync engine | verified locally, both the Node runner and the `sync-incremental` Edge Function; the deploy and the three-day freshness check wait for the owner |
-| 8 Analytics aggregates and metric registry | verified locally |
-| 9 Periodic reports Ngày, Tuần, Tháng, Năm | verified locally; the owner's comparison with the POS reports A01 and B01 and the wording review are open |
-| 10 Thematic reports, settings, manual data | designed at roadmap level; detailed design pending |
-| 11 Exports, data pack, strategy plans | designed at roadmap level; detailed design pending |
-| 12 Alerts, digests, channel policies | 12a verified locally; 12b in build (integration and verification); 12c planned |
-| 13 to 20 | planned; Tracks B and C wait for the owner's Track Z paperwork |
+| 1 to 4 | complete |
+| 5 to 9 | verified locally; the cloud project exists and the Migrate workflow applies the migrations to it; the owner's checks against the POS reports and the wording review are open |
+| 10 Thematic reports, settings, manual data | 10a verified locally (#102); 10b built, its integration and verification are #167 and #168 |
+| 11 Exports, data pack, strategy plans | 11a and 11b built; the 11a-2 acceptance passed on 2026-11-20 (#145); the owner's runs and the publisher login are open |
+| 12 Alerts, digests, channel policies | 12a and 12b verified locally; 12c built; the live channels wait for the owner's accounts |
+| 13 to 19 (Tracks B and C) | built against stand-ins and mocks on the local stack; everything real waits for the owner's Zalo accounts and paperwork |
+| The owner's plan, phase 1 (table ordering) | built and on `main`: QR ordering, the counter web app, the till, e-invoices against a mock; the 7 acceptance criteria automated |
+| The owner's plan, phase 2 | in build: reorder, takeaway, the customer inbox and offers are built; the rest is tracked in #344 |
+| 20 | not started |
 
-Nothing after commit `0f8fa1d` is committed. Everything verified since then (the Edge Function runner of phase 7, phase 9, step 12a and step 12b so far) exists only in the working tree of the build machine until the owner commits it.
+Every change reaches `main` through a pull request on which GitHub runs CI and the whole Regression pack, then a fast-forward of `main` to the tested commit (test-plan 13.5). [status.md](status.md) carries the detail.
 
 ## 2. Delivery approach
 
@@ -165,21 +166,21 @@ Dates come from the git history, the GitHub Actions history and [status.md](stat
 
 | # | Milestone | Date | Status | Evidence |
 |---|---|---|---|---|
-| M1 | Roadmap v1.1 and ADR-001 to ADR-026 | 2026-11-07 | written; the roadmap is issued for approval | roadmap header; ADR dates |
+| M1 | Roadmap v1.1 and ADR-001 to ADR-026 | 2026-11-07 | written; roadmap v1.3 (2026-12-03) applies the wording requests under the owner's delegation | roadmap change log |
 | M2 | Public repository with CI; Pages serves a placeholder (phases 1 to 4) | 2026-11-07, 21:01 (+07) | complete | commit `937ab46`; the first "Deploy web app" run succeeded that evening |
 | M3 | Proof-of-concept demo on GitHub Pages: the web app with Hôm nay on generated numbers; phases 5 to 8 verified locally | 2026-11-08, 14:20 (+07) | live on Pages | commit `0f8fa1d`, pushed; "Deploy web app" succeeded. On GitHub, CI's code, database and end-to-end jobs passed; the secret-scan job failed in its setup step (fix in the working tree, risk R-08) |
-| M4 | Edge Function runner of phase 7 verified locally | 2026-11-08 | verified locally, not committed | status.md: all twelve checks of the phase 7 verification passed |
-| M5 | Phases 1 to 9 verified locally | 2026-11-09 at the latest | verified locally, not committed; the phase 9 owner checks are open | status.md; roadmap phase 9 status |
-| M6 | Step 12a verified locally | 2026-11-09 | verified locally, not committed | status.md |
-| M7 | Step 12b verified | – | in build (integration and verification on 2026-11-12) | – |
-| M8 | Step 12c verified: phase 12 complete locally | – | planned | – |
-| M9 | Phase 10a, then 10b, verified | 10a: 2026-11-16 | 10a verified locally, its owner checks open (#189); 10b next | status.md; test-plan §10.11; #102 |
-| M10 | Phase 11a, then 11b, verified | – | designed | – |
-| M11 | Settings → Cảnh báo and the Bản tin panel | – | designed | – |
-| M12 | Final integration pass: Track A complete locally, roadmap and status current | – | planned | – |
-| M13 | Go-live: Pages serves the live app behind login, on the owner's cloud project | – | waits for owner (G1) | [go-live.md](go-live.md) |
-| M14 | Track B (phases 13 to 15) | – | planned; starts after Track Z (owner) | – |
-| M15 | Track C (phases 16 to 19) and the pilot | – | planned; starts after Track Z (owner); gates G2, G3, G4 | – |
+| M4 | Edge Function runner of phase 7 verified locally | 2026-11-08 | verified locally, committed and pushed | status.md: all twelve checks of the phase 7 verification passed |
+| M5 | Phases 1 to 9 verified locally | 2026-11-09 at the latest | verified locally, committed and pushed; the phase 9 owner checks are open | status.md; roadmap phase 9 status |
+| M6 | Step 12a verified locally | 2026-11-09 | verified locally, committed and pushed | status.md |
+| M7 | Step 12b verified | by 2026-11-20 | verified locally | status.md; roadmap phase 12 |
+| M8 | Step 12c verified: phase 12 complete locally | 2026-11-20 | built, documented (`a4b2841`); the live channels wait for the owner | notifications.md |
+| M9 | Phase 10a, then 10b, verified | 10a: 2026-11-16; 10b built by 2026-11-20 | 10a verified locally (#102); 10b built, its integration and verification open (#167, #168) | status.md; test-plan §10.11 |
+| M10 | Phase 11a, then 11b, verified | 2026-11-20 | built; the 11a-2 acceptance passed (#145); the owner's runs open (#178, #199, #201) | status.md, 20 November |
+| M11 | Settings → Cảnh báo and the Bản tin panel | 2026-11-20 | built | web-app.md; user-guide.md |
+| M12 | Final integration pass: Track A complete locally, roadmap and status current | 2026-12-03 (documents) | the documents are current (#181, #184 to #186); the full suites run on GitHub in the release pull request rather than on a PC (the owner's rule of 2026-12-01) | status.md; this plan |
+| M13 | Go-live: Pages serves the live app behind login, on the owner's cloud project | 2026-12-01 (in part) | the cloud project, the migrations and the web app behind login are live; the nightly dispatcher's token, the backups (#120) and the remaining go-live steps wait for the owner | [go-live.md](go-live.md) |
+| M14 | Track B (phases 13 to 15) | – | built against stand-ins; the device checks wait for the owner's Zalo accounts | – |
+| M15 | Track C (phases 16 to 19) and the pilot | – | built against mocks; the owner's plan reorders it around table ordering (#344); gates G2, G3, G4 | – |
 | M16 | Track D (phase 20): portability proof, launch, tag v1.0.0 | – | planned | – |
 
 ## 4. Work breakdown
@@ -188,15 +189,15 @@ Dates come from the git history, the GitHub Actions history and [status.md](stat
 
 | ID | Work package | Stream | Roadmap size | Detailed estimate | Depends on | Status | Ends with |
 |---|---|---|---|---|---|---|---|
-| WP-12b | Step 12b: alert episodes and rules, the digest lines, the daily digest equal to Ngày, the Brevo e-mail adapter, `fnb digest`, `fnb notify unlink`, `fnb notify job-failed`, the outbox notifier in the CLI, the digest and send steps of `sync.yml`, `notify.yml` | backend | part of phase 12 (2.5 d) | in the private phase 12 spec | 12a | in build | acceptance items A1 to A3 shown on the local stack; digests and alerts sent through Actions |
-| WP-12c | Step 12c: the `notify` Edge Function and its `pg_cron` schedule (`app.enable_notify`), `sync-incremental` writing to the outbox, the failure listener `notify-on-failure.yml` with a database-free fallback, the Telegram, Resend and webhook adapters, `fnb notify check`, `notify resend`, `notify setup`, `digest --revise` and corrections, the intraday rules (`zero_sales_open`, `nightly_missing`), the database functions for the web screens, `docs/notifications.md`, `packages/notify/README.md`, ADR-030 to ADR-033, go-live step 8 | backend | part of phase 12 | in the private phase 12 spec | 12b | planned | the whole phase 12 verification checklist green |
-| WP-10a | Phase 10a: Doanh thu & xu hướng; Giờ & ngày trong tuần; Thực đơn; Thanh toán & tiền mặt; item-type role mapping; range presets; CSV with a UTF-8 BOM | web, with SQL | 3 d | the private build spec of phase 10, final; issues under #21 | phase 9 | verified locally on 2026-11-16 (#102); the owner checks are open (#189) | four thematic reports on the real data |
-| WP-10b | Phase 10b: Khuyến mãi & giảm giá; Ca & két tiền; So sánh cửa hàng; Chất lượng dữ liệu; the settings pages (store profile, hours, seats, legal form, item costs with CSV import, targets, fees, mappings, roles, holidays, language, legal texts; the day start stays with the POS, FR-SET-01); audit columns; browser write tests | web, with SQL | 3 d | detailed design pending (a spec dated 2026-11-12 awaits review) | 10a | designed | four more reports and every settings page; a viewer cannot save settings |
-| WP-11a | Phase 11a: exports (CSV or JSON, split by month), `packages/datapack`, `fnb datapack`, the data-pack buttons and the "Dán kế hoạch" paste box | both | 2.5 d | detailed design pending (a spec dated 2026-11-12, under review) | phase 10 | designed | a month's export equals the invoices table; browser and CLI packs are byte-identical apart from the timestamp |
-| WP-11b | Phase 11b: the versioned strategy prompt inside the pack, `/strategy` in the owner's own assistant, `fnb publish-plan` signing in as the `publisher` member, the Kế hoạch tab with KPI follow-up | both | 2.5 d | detailed design pending (a spec dated 2026-11-12, under review) | 11a | designed | a plan published and shown in Kế hoạch with live KPI values |
-| WP-12w | Settings → Cảnh báo (`#/cai-dat/canh-bao`) with a test button, and the Bản tin panel | web | inside phase 12's 2.5 d | not estimated yet | 12c (database functions), 10b (settings pages) | designed | a member links a chat and sends a test message from the app; past digests are listed |
-| WP-FP | Final integration pass: everything CI runs, on a freshly reset stack as CI uses (never the build machine's stack), the real-data checks on the local stack, the documents checked against the code with the correction requests of section 8.1 closed, roadmap and status updated | verifier | – | not estimated yet | all of the above | planned | a green verdict for Track A, ready for the owner's commit and push |
-| WP-GL | Go-live with the owner (section 4.3) | owner, with the delivery team | G1: about 1 hour (roadmap section 5) | the steps of go-live.md; step 8 arrives with 12c | G1; the final pass first is recommended, not required | waits for owner | the live app on Pages; nightly, backups and schedules running; the cloud acceptance checks of phases 5 to 9 and 12 |
+| WP-12b | Step 12b: alert episodes and rules, the digest lines, the daily digest equal to Ngày, the Brevo e-mail adapter, `fnb digest`, `fnb notify unlink`, `fnb notify job-failed`, the outbox notifier in the CLI, the digest and send steps of `sync.yml`, `notify.yml` | backend | part of phase 12 (2.5 d) | in the private phase 12 spec | 12a | verified locally | acceptance items A1 to A3 shown on the local stack; digests and alerts sent through Actions |
+| WP-12c | Step 12c: the `notify` Edge Function and its `pg_cron` schedule (`app.enable_notify`), `sync-incremental` writing to the outbox, the failure listener `notify-on-failure.yml` with a database-free fallback, the Telegram, Resend and webhook adapters, `fnb notify check`, `notify resend`, `notify setup`, `digest --revise` and corrections, the intraday rules (`zero_sales_open`, `nightly_missing`), the database functions for the web screens, `docs/notifications.md`, `packages/notify/README.md`, ADR-030 to ADR-033, go-live step 8 | backend | part of phase 12 | in the private phase 12 spec | 12b | built; the live channels wait for the owner | the whole phase 12 verification checklist green |
+| WP-10a | Phase 10a: Doanh thu & xu hướng; Giờ & ngày trong tuần; Thực đơn; Thanh toán & tiền mặt; item-type role mapping; range presets; CSV with a UTF-8 BOM | web, with SQL | 3 d | the private build spec of phase 10, final; issues under #21 | phase 9 | verified locally on 2026-11-16 (#102) | four thematic reports on the real data |
+| WP-10b | Phase 10b: Khuyến mãi & giảm giá; Ca & két tiền; So sánh cửa hàng; Chất lượng dữ liệu; the settings pages (store profile, hours, seats, legal form, item costs with CSV import, targets, fees, mappings, roles, holidays, language, legal texts; the day start stays with the POS, FR-SET-01); audit columns; browser write tests | web, with SQL | 3 d | detailed design pending (a spec dated 2026-11-12 awaits review) | 10a | built; integration and verification open (#167, #168) | four more reports and every settings page; a viewer cannot save settings |
+| WP-11a | Phase 11a: exports (CSV or JSON, split by month), `packages/datapack`, `fnb datapack`, the data-pack buttons and the "Dán kế hoạch" paste box | both | 2.5 d | detailed design pending (a spec dated 2026-11-12, under review) | phase 10 | built; acceptance passed on 2026-11-20 (#145) | a month's export equals the invoices table; browser and CLI packs are byte-identical apart from the timestamp |
+| WP-11b | Phase 11b: the versioned strategy prompt inside the pack, `/strategy` in the owner's own assistant, `fnb publish-plan` signing in as the `publisher` member, the Kế hoạch tab with KPI follow-up | both | 2.5 d | detailed design pending (a spec dated 2026-11-12, under review) | 11a | built; the owner's runs open (#178, #199, #201) | a plan published and shown in Kế hoạch with live KPI values |
+| WP-12w | Settings → Cảnh báo (`#/cai-dat/canh-bao`) with a test button, and the Bản tin panel | web | inside phase 12's 2.5 d | not estimated yet | 12c (database functions), 10b (settings pages) | built | a member links a chat and sends a test message from the app; past digests are listed |
+| WP-FP | Final integration pass: everything CI runs, on a freshly reset stack as CI uses (never the build machine's stack), the real-data checks on the local stack, the documents checked against the code with the correction requests of section 8.1 closed, roadmap and status updated | verifier | – | not estimated yet | all of the above | documents current on 2026-12-03 (#181, #184 to #186); the full suites run on GitHub in the release pull request | a green verdict for Track A, ready for the owner's commit and push |
+| WP-GL | Go-live with the owner (section 4.3) | owner, with the delivery team | G1: about 1 hour (roadmap section 5) | the steps of go-live.md; step 8 arrives with 12c | G1; the final pass first is recommended, not required | in part: the cloud project, the migrations and the web app behind login are live (2026-12-01); the rest waits for the owner | the live app on Pages; nightly, backups and schedules running; the cloud acceptance checks of phases 5 to 9 and 12 |
 
 ### 4.2 Order and dependencies
 
@@ -351,7 +352,7 @@ Likelihood and impact: H high, M medium, L low.
 | R-05 | **Supabase project pauses.** A Free project pauses after about a week of low activity; a week of failed POS logins means no activity. | L | H | The nightly and incremental syncs are the activity; `fnb doctor` pause risk (yellow from 5 idle days, red from 7); runbook 4.12 in [operations.md](operations.md). | operator |
 | R-06 | **GitHub schedules start late or not at all.** Measured on this repository: the nightly "Sync" started 3 h 24 min to 6 h 23 min after 03:23 on each day from 2026-11-09 to 2026-11-12; each half-hourly cron probe ran 18 times between 2026-11-07 and 2026-11-12, out of more than 200 slots. | H | M | The incremental sync runs inside Supabase (ADR-020); the Supabase notification dispatcher (12c); idempotent windows that heal a missed run; the dead-man's switch; the digest's 06:30 deadline; a small server as the documented fallback. | backend stream |
 | R-07 | **Keep-alive check broken.** "Scheduled workflows active" failed on its first run (2026-11-09) because its `gh` call had no repository, so GitHub's 60-day inactivity rule is not guarded. | H | M | Fix requested to the backend stream; the owner's commits reset the timer; a missing nightly shows in `fnb doctor` and, from 12c, as the `nightly_missing` alert. | backend stream |
-| R-08 | **Uncommitted work and GitHub drift.** GitHub runs the `0f8fa1d` workflows: `sync.yml` without the digest steps, no `deploy-functions.yml` or `notify.yml`; Pages shows the `0f8fa1d` demo; CI has never run on phases 7 to 12, and its secret-scan job is red. | H | M | Commit per verified step (O1); the final pass reruns CI locally and checks the workflow files; push before go-live and confirm CI green. | owner |
+| R-08 | **Uncommitted work and GitHub drift.** Closed on 2026-12-03: every verified step is committed and pushed, every workflow runs on GitHub, and since 2026-12-01 a change reaches `main` only through a pull request on which CI and the Regression pack pass. What remains is drift between the cloud project and `main`: the Migrate workflow applies the migrations, and the morning report reads the nights. | L | M | Releases through a pull request (test-plan 13.5); the nightly Regression pack on `main`. | owner |
 | R-09 | **Effort above the roadmap.** Phase 12's three steps are considerably larger than the roadmap's 2.5 days; the phase 10 and phase 11 specs are still under review, so their effort is not settled. | H | M | Steps with cut lists that keep every acceptance item; re-baseline the roadmap (D2, D3); report builder-days and elapsed days together. | owner, designer |
 | R-10 | **No production yet (G1 open).** Every cloud acceptance check (phone login, deployed password reset, live Lighthouse, freshness, refresh timing, the cloud RLS run, the digest) is unproven. | H | H | go-live.md in about an hour; the demo on Pages in the meantime; the final pass before the first cloud deployment. | owner |
 | R-11 | **Data loss before backups exist.** Supabase Free makes no backups; `backup.yml` skips until its secrets exist; no restore has been rehearsed. | M | H | Configure backups before real data reaches the cloud (go-live step 7); restore drill each quarter and in phase 20b; the POS keeps the sales history, but manual inputs, settings, members and consent records exist only in our database. | owner |
@@ -359,7 +360,7 @@ Likelihood and impact: H high, M medium, L low.
 | R-13 | **Legal change.** New personal-data decrees, a draft replacing the anti-spam Decree 91 under consultation since September 2026, the 2026 e-invoice decree; the dossier duty depends on the legal form. | M | M | Compliance built into the schema (ADR-021); channel policies as rows with legal floors; the legal read (Track Z); legal-watch items in the maintenance calendar of operations.md. | owner |
 | R-14 | **Zalo platform unknowns.** Zalo pages that disagree (roadmap section 11), review and permission lead times (about 3 working days per review, up to about 2 weeks for permissions), Official Account package expiry, message-price changes, undocumented Zalo Bot limits. | H | M | Track Z started early; probes in phase 13; e-mail as a second channel; budgets at the highest quoted price; Zalo policy as acceptance criteria (ADR-022). | owner, designer |
 | R-15 | **Owner checks and decisions stay open.** Phase 9 comparisons and wording review, phase 12 defaults, G5, roadmap approval. | M | M | Defaults built as rows or constants; the owner-action list; checks scheduled at go-live. | owner |
-| R-16 | **Long-lived test stack drifts.** The seed's dates age on the build machine, so date-sensitive pgTAP tests fail there while CI passes. | M | L | Tests anchored to the seed's date (fix in progress); CI's fresh stack is the reference. | backend stream |
+| R-16 | **Long-lived test stack drifts.** The seed's dates age on the build machine, so date-sensitive pgTAP tests fail there while CI passes. | M | L | CI's fresh stack and the release pull request are the reference; agents and checks build a throwaway stack from the migrations (scratch stacks with their own ports) and never reset the shared one. | backend stream |
 | R-17 | **Documents drift from the code.** The review of 2026-11-12 found more than a dozen disagreements: stale dates, missing commands, a wrong secret name, CI checks the roadmap promises. | H | L | The final pass checks the documents against the code; corrections go to each file's owner as requests. | verifier |
 | R-18 | **Alert fatigue or wrong thresholds** once digests run. | M | L | Business rules are lines in the daily digest, not immediate alerts; cool-downs; only owners change rules; the defaults are an owner review item (O8). | owner |
 
@@ -387,11 +388,11 @@ The documentation set written on 2026-11-12 found differences between documents 
 
 | Request | File | Problem | Proposed change | Owner | State |
 |---|---|---|---|---|---|
-| R-F01 | `docs/roadmap.md`, line 9 | Cites the decisions as ADR-001 to 026 | Cite ADR-001 to ADR-029, with ADR-030 to ADR-033 reserved for phase 12 | owner | open |
-| R-F02 | `docs/roadmap.md`, phase table and phase 12 | Phase 12 shown as not started and sized at 2.5 days | Show 12a verified, 12b in build and 12c next; record the larger three-step plan once the owner agrees (D2) | owner | open |
+| R-F01 | `docs/roadmap.md`, line 9 | Cites the decisions as ADR-001 to 026 | Cite ADR-001 to ADR-029, with ADR-030 to ADR-033 reserved for phase 12 | owner | closed 2026-12-03: roadmap v1.3 cites ADR-001 to ADR-082 |
+| R-F02 | `docs/roadmap.md`, phase table and phase 12 | Phase 12 shown as not started and sized at 2.5 days | Show 12a verified, 12b in build and 12c next; record the larger three-step plan once the owner agrees (D2) | owner | closed 2026-12-03: roadmap v1.3 shows phase 12's three steps and their state (D2, under the owner's delegation) |
 | R-F03 | `docs/roadmap.md`, `docs/decisions.md` (ADR-023) | Promise CI checks that do not exist: a schema diff, a generated-types drift check, a preflight log lint, a column-name lint and a single probe workflow | Build the checks or amend the texts (D4) | owner | open |
 | R-F04 | `docs/decisions.md` (ADR-013) | Says the publisher reads aggregates; the database grants it none | Reword to match the database (D5) | owner | open |
-| R-F05 | `docs/status.md` | Stale date, stale phase 12 wording and the check figures of `0f8fa1d` only | Date the page 2026-11-12, give the current phase 12 state and add the checks of 2026-11-12 | verifier | open |
+| R-F05 | `docs/status.md` | Stale date, stale phase 12 wording and the check figures of `0f8fa1d` only | Date the page 2026-11-12, give the current phase 12 state and add the checks of 2026-11-12 | verifier | closed 2026-12-03: status.md rewritten |
 | R-F06 | `docs/secrets.md` | Names `ZALO_BOT_TOKEN` instead of `NOTIFY_ZALO_BOT_TOKEN` and misses four `NOTIFY_*` secrets and the `digest` and `notify` commands | Rename the secret and add the missing rows | backend (step 12c) | open |
 | R-F07 | `docs/sync.md` | The notifier, the exit codes and the CLI reference predate step 12b | Describe the outbox notifier, exit codes 3 and 4 of `notify job-failed`, and the `digest` and `notify` commands | backend (step 12c) | open |
 | R-F08 | `README.md` | The layout and the CLI list miss `packages/notify`, the `digest` and `notify` commands and two workflows | Add them | backend | open |
@@ -407,7 +408,7 @@ The documentation set written on 2026-11-12 found differences between documents 
 | R-AS04 | `.github/workflows/` | Actions are pinned to major tags and no tool proposes dependency updates | Add automated updates or pin actions to commit SHAs (owner decides) | owner, backend | open |
 | R-AS05 | `docs/decisions.md` (ADR-023), `docs/roadmap.md` (phase 5) | Promise a guard against `db reset --linked`; none exists | Build the guard or amend the texts (FR-OPS-06) | owner, backend | open |
 | R-AS06 | `apps/jobs/src/services.ts` | The CLI accepts an explicit plaintext `sslmode` for a remote host | Apply `enforcedSsl` as the Edge Function does (NFR-SEC-05) | backend | closed 2026-12-03: `databaseSetting` refuses a remote URL whose `sslmode` could fall back to plaintext and `Services` connects with the enforced mode (`jobs:unit/config`, `jobs:unit/cli`; #184) |
-| R-AS07 | `docs/status.md` | Says printed charts keep their on-screen size; they redraw at the printed width | Drop the clause | verifier | open |
+| R-AS07 | `docs/status.md` | Says printed charts keep their on-screen size; they redraw at the printed width | Drop the clause | verifier | closed 2026-12-03: the rewritten status.md has no such clause |
 | R-AS08 | `docs/schema.md` | The publisher's read list leaves out the global notification catalogues | Add them (FR-TEN-06) | backend | open |
 | R-AS09 | `.github/workflows/ci.yml` | CI never runs the web build with its bundle and size checks | Add the build step | web, backend | closed 2026-11-20: the `code` job builds the demo with the bundle and size checks |
 | R-AS10 | `docs/go-live.md` | No step sets the Auth password policy or decides on MFA | Add an authentication-settings step | owner, backend | open |
@@ -419,14 +420,14 @@ The documentation set written on 2026-11-12 found differences between documents 
 | R-P01 | `.github/workflows/workflows-active.yml` | Its only run on GitHub so far (2026-11-09) failed: `gh` had no repository | Set `GH_REPO` or pass `--repo`, then dispatch it once (FR-OPS-09) | backend | open |
 | R-P02 | `.github/workflows/ci.yml`, `docs/status.md` | On GitHub the secret-scan job of `0f8fa1d` failed in its setup step; the fix in the working tree is untried | Confirm it with the next push and note it in status.md | backend, verifier | open |
 | R-P03 | `scripts/cron-delay-report.mjs` | Counts late runs against the wrong slot and ignores missed slots | Report runs per slot and delays from the scheduled time (FR-OPS-10) | backend | closed 2026-11-20: each run is attributed to its own slot, skipped slots are counted, `--self-test` in CI |
-| R-P04 | `docs/roadmap.md` (phase 1 status), `docs/decisions.md` (ADR-020) | Still collecting cron data; ADR-020 expects delays of 20 to 40 minutes | Record the measured delays of hours ([operations.md, section 2.3](operations.md#23-how-late-github-starts-scheduled-runs)) | owner | open |
-| R-P05 | `docs/status.md` | Does not say that nothing after `0f8fa1d` is committed | Add it to the owner actions | verifier | open |
+| R-P04 | `docs/roadmap.md` (phase 1 status), `docs/decisions.md` (ADR-020) | Still collecting cron data; ADR-020 expects delays of 20 to 40 minutes | Record the measured delays of hours ([operations.md, section 2.3](operations.md#23-how-late-github-starts-scheduled-runs)) | owner | closed 2026-12-03: roadmap phase 1 records the measured delays and their consequence |
+| R-P05 | `docs/status.md` | Does not say that nothing after `0f8fa1d` is committed | Add it to the owner actions | verifier | closed 2026-12-03: everything is committed and pushed; status.md says how changes reach `main` |
 | R-P06 | `docs/go-live.md`, `docs/sync.md` | Say the nightly Sync runs at 03:23 | Add that GitHub has started it hours later | backend | open |
 | R-P07 | `docs/sync.md` | No command removes a member or changes a member's store scope | Add a command or document the SQL | backend | open |
-| R-P08 | `docs/secrets.md`, `docs/roadmap.md` (phase 20b) | Point at a runbook that now exists as operations.md | Point at [operations.md, section 4.8](operations.md#48-rotating-supabase-keys-and-provider-tokens) | backend, owner | open |
+| R-P08 | `docs/secrets.md`, `docs/roadmap.md` (phase 20b) | Point at a runbook that now exists as operations.md | Point at [operations.md, section 4.8](operations.md#48-rotating-supabase-keys-and-provider-tokens) | backend, owner | closed 2026-12-03: roadmap phase 20b points at operations.md 4.8 |
 | R-P09 | `README.md` | The documents paragraph does not name the documentation set | Replaced by R-FX02 | – | superseded; closed with R-FX02 on 2026-11-20 |
-| R-P10 | `docs/status.md` | Says the backend stream owns every package | Name the packages the web stream owns | verifier | open |
-| R-P11 | `docs/roadmap.md` (principle 13) | The step cap names no unit | Name the unit once the owner decides (D3) | owner | open |
+| R-P10 | `docs/status.md` | Says the backend stream owns every package | Name the packages the web stream owns | verifier | closed 2026-12-03: status.md names the web stream's folders |
+| R-P11 | `docs/roadmap.md` (principle 13) | The step cap names no unit | Name the unit once the owner decides (D3) | owner | closed 2026-12-03: principle 13 counts builder-days (D3, under the owner's delegation) |
 | R-AP01 | `.github/workflows/ci.yml` | Nothing in CI compares [api.md](api.md) with the database | Run `pnpm docs:check-api` in the `database` job | backend | closed 2026-11-20: the `database` job runs `pnpm docs:check-api` |
 | R-AP02 | `docs/schema.md` | Says the heatmap averages divide by every date of the weekday; they divide by the dates with sales | Reword the `hour_weekday_heatmap` row | backend | open |
 | R-AP03 | `README.md` | The reading list misses api.md and glossary.md | Replaced by R-FX02 | – | superseded; closed with R-FX02 on 2026-11-20 |
@@ -436,20 +437,20 @@ The documentation set written on 2026-11-12 found differences between documents 
 | R-Q01 | `docs/roadmap.md` (phase 5), `docs/decisions.md` (ADR-023) | The reset guard does not exist (as R-AS05) | Build it or mark it open (FR-OPS-06) | owner, backend | open |
 | R-Q02 | `docs/roadmap.md` (phase 3) | The anonymising recorder is not in the repository | Say that every fixture is synthetic | owner | open |
 | R-Q03 | `docs/roadmap.md` (phase 7) | The check levels ok, warn and fail differ from the built matched flag and data-quality flag | Describe what is built | owner | open |
-| R-Q04 | `docs/roadmap.md` (phase 5 acceptance) | Expects opening dates from onboarding; they come from the store profile | Say so (FR-SET-01) | owner | open |
+| R-Q04 | `docs/roadmap.md` (phase 5 acceptance) | Expects opening dates from onboarding; they come from the store profile | Say so (FR-SET-01) | owner | closed 2026-12-03: roadmap phase 5 takes the opening dates from the store profile |
 | R-Q05 | `docs/roadmap.md` (phase 8) | The aggregate list names work that report functions serve or that is not built | Say which report functions serve them | owner | open |
-| R-Q06 | `docs/status.md` | As R-AS07 | As R-AS07 | verifier | open |
+| R-Q06 | `docs/status.md` | As R-AS07 | As R-AS07 | verifier | closed 2026-12-03: as R-AS07 |
 | R-Q07 | `docs/deep-dives/vietnam-legal-requirements.md`, `docs/decisions.md`, `docs/roadmap.md` | A reported 2026 change to the discount-day limit and to loyalty-programme notification is not reflected | A dated note once the legal read confirms it | owner | open |
 | R-T01 | `supabase/tests/03_rls_enabled.sql`, a migration for `app.data_roles` | No pgTAP audit of every function's `search_path` and no assertion that no materialised view exists; `app.data_roles` pins no `search_path` | Add the assertions and run the database advisors in the verification or CI; the requirements part was applied on 2026-11-12 | backend | closed 2026-12-03: `pgtap:03_rls_enabled` audits every function of `public` and `app` for a pinned `search_path` (and proves the audit reports a probe without one) and asserts no materialised view in `public`; `app.data_roles` was pinned by migration `data_roles_search_path`; the advisors report no issue on a fresh local stack (#184) |
 | R-T02 | `docs/requirements.md` | NFR-SEC-05 overstated the CLI | Status built until the CLI refuses plaintext | documentation set | closed 2026-11-12 |
-| R-T03 | `docs/status.md` | Calls step 12b verified while it is still in its integration and verification | Say so until its green verdict | verifier | open |
+| R-T03 | `docs/status.md` | Calls step 12b verified while it is still in its integration and verification | Say so until its green verdict | verifier | closed 2026-12-03: status.md states 12b as verified locally, from its verification |
 | R-T04 | `.github/workflows/ci.yml` | The sync and CLI integration suites never run in CI | Run them on CI's fresh stack | backend | closed 2026-11-20: the `database` job runs the `@fnb/sync` and `@fnb/jobs` integration suites with `DATABASE_URL` |
 | R-FX01 | a future migration | `period_compare`, `item_velocity`, `month_pace` and `forecast_accuracy` have no store-count or range check in SQL; only the client contract caps store ids at 50 | Call `app.require_store_ids`, and a range limit where one fits, in the four functions (FR-ANA-12) | backend | closed 2026-12-03: migration `analytics_argument_checks`; `forecast_accuracy` also refuses `days` outside 1 to 366, and the demo ports refuse 51 store ids (`pgtap:374_analytics_argument_checks`, `demo-analytics:unit/phase8-store-ids`; #184) |
 | R-FX02 | `README.md` | Nothing leads a reader to the documentation set | One documentation table naming the ten documents of the set and the package READMEs | final pass | closed 2026-11-20: [docs/README.md](README.md) indexes every document; the root README points at it and names the set |
-| R-FX03 | `docs/roadmap.md` (phase 3 owner actions, Track Z table) | Gives a detail of a live POS password | Say "change the tea shop's POS password" | owner | open |
+| R-FX03 | `docs/roadmap.md` (phase 3 owner actions, Track Z table) | Gives a detail of a live POS password | Say "change the tea shop's POS password" | owner | closed 2026-12-03: roadmap v1.3 no longer describes the password |
 | R-FX04 | `docs/decisions.md` (ADR-025), `docs/roadmap.md` (Track Z, risks) | Say what kind of issue the private vendor observations were | Keep only the rules and that the observations are recorded privately | owner | open |
 | R-FX05 | `docs/web-app.md` | Gives the legal settings screen as "legal texts and consent" in 10b; the consent view comes in 17a | Say "legal texts" | web | open |
-| R-FX06 | `docs/roadmap.md` (phase 10b) | Lists the day start among the settings; the master-data sync overwrites it from the POS | Drop it from the list, or change the sync first (FR-SET-01) | owner | open |
+| R-FX06 | `docs/roadmap.md` (phase 10b) | Lists the day start among the settings; the master-data sync overwrites it from the POS | Drop it from the list, or change the sync first (FR-SET-01) | owner | closed 2026-12-03: roadmap phase 10b no longer lists the day start |
 | R-FX07 | `docs/decisions.md` (ADR-014), `docs/roadmap.md` (phase 12) | Describe the digest as the last step of the final incremental window; it runs on a settle rule with a 06:30 deadline | Amend them with a dated note, or record the change in ADR-030 to ADR-033 (FR-NOT-20) | owner, backend (step 12c) | open |
 | R-FX08 | `docs/roadmap.md` (phase 1) | Promises a probe of the cron `timezone` field; none exists | Build the probe or drop the clause (FR-OPS-10) | owner | open |
 | R-FX09 | `packages/notify` | The only workspace package without a README | Write it in step 12c (WP-12c) | backend (step 12c) | open |
