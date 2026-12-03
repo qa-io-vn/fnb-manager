@@ -631,10 +631,12 @@ test("the workflows wire the gate exactly: only its decision lets a scheduled Sy
 				"!cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run == 'true')",
 			),
 		},
+		// the pack's last clause is the release check's switch (RELEASE_CHECK, scripts/release-check.test.mjs): it only
+		// holds back pull requests, so the gate's decision alone still decides a scheduled run
 		regression: {
 			job: "pack",
 			if: expression(
-				"!cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run != 'false')",
+				"!cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run != 'false') && (github.event_name != 'pull_request' || vars.RELEASE_CHECK == 'github')",
 			),
 		},
 	};
