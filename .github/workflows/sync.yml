@@ -85,6 +85,7 @@ jobs:
     needs: tonight
     if: ${{ !cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run == 'true') }}
     runs-on: ubuntu-latest
+    environment: system-p1
     timeout-minutes: 60
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
@@ -111,6 +112,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - name: Mask the system's variables
+        if: steps.config.outputs.configured == 'true'
+        run: node scripts/mask-values.mjs SUPABASE_URL
       - if: steps.config.outputs.configured == 'true'
         run: pnpm install --frozen-lockfile
       - name: Mask credential fields

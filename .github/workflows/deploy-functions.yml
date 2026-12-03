@@ -23,6 +23,7 @@ jobs:
   deploy:
     name: Deploy the affected Edge Functions to the Supabase project
     runs-on: ubuntu-latest
+    environment: system-p1
     timeout-minutes: 20
     steps:
       - name: Check cloud configuration

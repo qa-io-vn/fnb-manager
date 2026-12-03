@@ -17,6 +17,7 @@ jobs:
   tokens:
     name: Refresh the OA tokens and rotate the developer tokens
     runs-on: ubuntu-latest
+    environment: system-p1
     timeout-minutes: 10
     steps:
       - name: Check configuration

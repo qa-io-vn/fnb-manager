@@ -17,6 +17,7 @@ jobs:
   tick:
     name: Build due digests and send due messages
     runs-on: ubuntu-latest
+    environment: system-p1
     timeout-minutes: 15
     steps:
       - name: Check configuration

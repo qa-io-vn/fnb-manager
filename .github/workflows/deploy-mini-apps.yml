@@ -24,6 +24,7 @@ jobs:
   deploy:
     name: Build, check and deploy each brand's Mini Apps
     runs-on: ubuntu-latest
+    environment: system-p1
     timeout-minutes: 30
     steps:
       - name: Check the configuration and choose the version
@@ -57,6 +58,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - name: Mask the system's variables
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: node scripts/mask-values.mjs SUPABASE_URL SUPABASE_PUBLISHABLE_KEY
       - if: steps.config.outputs.configured == 'true'
         run: pnpm install --frozen-lockfile
       - name: Mask credential fields
@@ -122,6 +129,8 @@ jobs:
             set -a
             . "$dir/.env"
             set +a
+            # Values read from the rows and the token table: masked before zmp-cli can print them
+            node scripts/mask-values.mjs APP_ID ZMP_TOKEN
             (cd "$dir" && npx -y zmp-cli@4.0.5 login --app-id "$APP_ID" --token "$ZMP_TOKEN")
             (cd "$dir" && npx -y zmp-cli@4.0.5 deploy --existing --passive --outputDir dist --desc "$VERSION_NOTE" $testing_flag)
             rm -f "$dir/.env" "$dir/app-config.json"

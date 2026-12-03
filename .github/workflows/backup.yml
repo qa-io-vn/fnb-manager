@@ -16,6 +16,7 @@ jobs:
   dump:
     name: Encrypted weekly dump to a private repository
     runs-on: ubuntu-latest
+    environment: system-p1
     steps:
       - name: Check cloud configuration
         id: config

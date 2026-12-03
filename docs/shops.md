@@ -38,3 +38,11 @@ Commands that read a private file (`fnb zalo config set --file`, `fnb zalo oa-me
 - a file the public repository tracks, also below `docs/private/` (a force-added file).
 
 The refusal names the reason, never the path.
+
+## GitHub Environments per system
+
+Every job that holds a system's secrets runs in that system's GitHub Environment: `environment: system-p1` today on backup (`dump`), notify (`tick`), migrate (`migrate`), deploy-functions (`deploy`), sync (`sync`), zalo-tokens (`tokens`), deploy-mini-apps (`deploy`) and notify-on-failure (`alert`). The Environment deploys from `main` only, so a branch cannot run a workflow that reads a system's secrets. The pull request's migration dry run is a job of its own outside the Environment: it reads the repository-level `SUPABASE_DB_URL` while that copy exists and skips once it is deleted. CI, regression, security, deploy-web and the cron probes hold no system secret and run in no Environment. [scripts/system-workflows.test.mjs](../scripts/system-workflows.test.mjs) asserts this list.
+
+While the move is soaking, the repository-level secrets stay: a job in an Environment sees the Environment's secrets and, where the Environment has no secret of that name, the repository's, so nothing changes until the owner copies the values into `system-p1`. The repository-level copies are deleted after one week of green nightly runs.
+
+**Log hygiene.** GitHub masks secrets, but not variables (`vars.*`), values read from rows, or parts of a value. A job that reads a variable masks it first with [scripts/mask-values.mjs](../scripts/mask-values.mjs) (`::add-mask::` for the value, its host and its project ref); deploy-mini-apps also masks the Mini App id and token it reads from the rows. The no-echo lint in [scripts/check-workflow-secrets.mjs](../scripts/check-workflow-secrets.mjs) fails a workflow whose echo or printf prints a value that comes from a secret or a variable (by env name, job- or step-level), unless the line masks it or writes it into a pipe or a file of the job; a `${{ secrets.… }}` or `${{ vars.… }}` inside a run block fails too.
