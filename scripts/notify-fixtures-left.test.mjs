@@ -42,10 +42,7 @@ describe("the database URL: a loopback stack only", () => {
 		[{}, /set DATABASE_URL/],
 		[{ DATABASE_URL: "  " }, /set DATABASE_URL/],
 		[{ DATABASE_URL: "not a url" }, /not a URL/],
-		[
-			{ DATABASE_URL: "postgresql://db.example.com:5432/postgres" },
-			/loopback/,
-		],
+		[{ DATABASE_URL: "postgresql://db.example.com:5432/postgres" }, /loopback/],
 	]) {
 		it(`refuses ${JSON.stringify(environment)}`, () => {
 			assert.throws(() => databaseUrlFrom(environment), message);
