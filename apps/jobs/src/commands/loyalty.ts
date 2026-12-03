@@ -29,6 +29,7 @@ import {
 	UsageError,
 } from "../context.js";
 import { iposSnapshots } from "./ipos.js";
+import { launchCheckCommand } from "./launch-check.js";
 import { type CommandSpec, HELP_OPTION } from "./spec.js";
 
 export const NIGHTLY_RECONCILE_DAYS = 14;
@@ -388,6 +389,7 @@ export const loyaltyCommands: readonly CommandSpec[] = [
 		],
 		run: loyaltyFastLane,
 	},
+	launchCheckCommand,
 ];
 
 export async function reconcileAfterWindow(

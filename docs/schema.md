@@ -39,6 +39,9 @@ Two schemas exist:
 | `pos_feature_status` | `unknown`, `enabled`, `disabled` | `stores.member_capture_status` |
 | `legal_document_kind` | `privacy_notice`, `data_protection_rules`, `mini_app_terms`, `staff_notice`, `loyalty_consent_text`, `marketing_consent_text` | `legal_documents.kind` |
 | `legal_document_status` | `draft`, `published`, `retired` | `legal_documents.status` |
+| `cross_border_decision` | `pending`, `dossier_filed`, `household_exemption`, `micro_enterprise_exemption`, `small_enterprise_deferral` | `legal_decisions.cross_border` |
+| `dpo_decision` | `pending`, `not_required`, `appointed` | `legal_decisions.dpo` |
+| `hosting_plan_decision` | `pending`, `pro`, `g4_recorded` | `legal_decisions.hosting_plan` |
 | `consent_subject` | `customer`, `staff` | `consent_records.subject_type`, `data_subject_requests.subject_type`, `outbound_messages.subject_type` |
 | `consent_purpose` | `loyalty`, `marketing`, `staff_ops`, `notifications` | `consent_records.purpose`, `outbound_messages.purpose`, `channel_policies.consent_purpose` |
 | `channel_kind` | `zalo_bot`, `email`, `telegram`, `webhook`, `zalo_oa`, `zalo_gmf`, `zalo_zbs`, `mini_app`, `sms` | `notification_channels.kind`, `channel_policies.channel_kind`, `app.bot_poll_state.kind` |
@@ -765,6 +768,23 @@ Versioned legal texts of a tenant (10b): a privacy notice, data-protection rules
 | `created_at`, `updated_at` | timestamptz | no | Audit timestamps |
 
 `public.analytics_catch_up_status(p_tenant_id)` reads the pending range for a data member of the tenant: `pending_from` starts at the tenant's first aggregate date, `pending_days` is 0 when nothing is pending, and `can_refresh` follows `refresh_my_analytics`. Each refresh shrinks the range through `app.shrink_analytics_pending` (see "Refresh"): refreshing the newest 92 days and then the remaining days from the history start empties it, a refresh strictly inside it leaves it, and a refresh that raced a later mapping write changes nothing. It reads no refresh history, so the scheduler's pruning of `analytics_refreshes` cannot make old dates pending again. A tenant without any aggregate has nothing stale: since migration `refresh_overrides_and_catch_up` the status reports no pending day for it and its first refresh empties the range.
+
+### `legal_decisions`
+
+The tenant's legal decisions that the publication gate of the customer Mini App reads (#282, migration `legal_decisions`; ADR-019, ADR-021), one row per tenant, stored without identifiers: a filing is its date, an officer is a role. The loyalty programme's notification decision stays on `loyalty_programmes` (#239). Only an owner with an unlimited scope reads and writes the row, through RLS and column grants; nobody deletes it but the tenant's deletion.
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `tenant_id` | uuid | no | Primary key; never moved to another tenant |
+| `cross_border` | cross_border_decision | no | Gate G3: `pending` (default), `dossier_filed`, `household_exemption`, `micro_enterprise_exemption` or `small_enterprise_deferral` |
+| `cross_border_filed_on` | date | yes | The filing date, set exactly when `dossier_filed`; from 2024-01-01, never after today in Vietnam (`22023`) |
+| `dpo` | dpo_decision | no | The data-protection officer: `pending` (default), `not_required` or `appointed` |
+| `dpo_role` | text | yes | The role appointed, such as `owner`, set exactly when `appointed`: lower-case letters and underscores, 1 to 40, so no name or address fits |
+| `hosting_plan` | hosting_plan_decision | no | Gate G4: `pending` (default), `pro` (the Supabase Pro plan) or `g4_recorded` (the owner recorded the gate for the plan in use) |
+| `created_by`, `updated_by` | uuid | yes | Author (frozen) and last writer (set by trigger) |
+| `created_at`, `updated_at` | timestamptz | no | Audit timestamps |
+
+`app.loyalty_launch_check(tenant)` (service_role only; `fnb loyalty launch-check` and the Mini App deploy job run it) answers nine rows `(item, ready, missing)` in this order: `programme_notification` (programmes in draft, active or paused whose notification decision is pending, or 1 when there is none), `cross_border`, `data_protection_officer`, `privacy_notice` and `programme_terms` (a published `privacy_notice` and `mini_app_terms`), `active_stores` (1 when there is none), `store_rails` (active stores without a `coupon_rails` row active now), `store_einvoices` (active stores whose `e_invoice_status` is not `configured`) and `hosting_plan`. Kinds and counts only; an unknown tenant is red on every item it can count.
 
 ## Consent and legal records
 
