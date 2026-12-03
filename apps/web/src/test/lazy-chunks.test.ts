@@ -33,6 +33,8 @@ const manifestKeys = [
 	"src/loyalty/demo-loyalty-source.ts",
 	"src/settings/rewards/supabase-rewards-source.ts",
 	"src/settings/rewards/demo-rewards-source.ts",
+	"src/settings/staff/demo-staff-source.ts",
+	"src/settings/notify/demo-digests.ts",
 	"../../node_modules/.pnpm/fflate@0.8.3/node_modules/fflate/esm/browser.js",
 ];
 
@@ -137,5 +139,25 @@ describe("the loyalty pages' chunks", () => {
 		expect(
 			isLazySource("src/pages/settings/khach-hang-than-thiet-page.tsx"),
 		).toBe(true);
+	});
+});
+
+describe("the settings sources' chunks", () => {
+	it("keeps the manual, staff and notification sources and the demo digests, loaded only with the settings, out of the initial JS", () => {
+		for (const area of ["manual", "staff", "notify"]) {
+			for (const kind of ["demo", "supabase"]) {
+				expect(
+					isLazySource(`src/settings/${area}/${kind}-${area}-source.ts`),
+				).toBe(true);
+			}
+		}
+		expect(isLazySource("src/settings/notify/demo-digests.ts")).toBe(true);
+		expect(isLazySource("src/settings/notify/words.ts")).toBe(false);
+		expect(isLazySource("src/settings/notify/source.ts")).toBe(false);
+		expect(isLazySource("src/settings/staff/staff-form.tsx")).toBe(false);
+		expect(isLazySource("src/settings/settings-source-context.tsx")).toBe(
+			false,
+		);
+		expect(isEagerSource("src/settings/notify/demo-digests.ts")).toBe(false);
 	});
 });

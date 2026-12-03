@@ -21,6 +21,8 @@ export const lazySources = [
 	/src\/loyalty\/demo-loyalty-source\.ts$/,
 	/src\/settings\/rewards\/supabase-rewards-source\.ts$/,
 	/src\/settings\/rewards\/demo-rewards-source\.ts$/,
+	/src\/settings\/(manual|staff|notify)\/(demo|supabase)-[a-z]+-source\.ts$/,
+	/src\/settings\/notify\/demo-digests\.ts$/,
 ];
 
 export const eagerSources = [];
