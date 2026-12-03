@@ -39,7 +39,6 @@ export interface FixtureMember {
 	readonly storeIds: readonly string[] | null;
 }
 
-
 export interface FixtureAccountEntry {
 	readonly key: string;
 	readonly connector: "mock";

@@ -38,7 +38,10 @@ describe("a dispatch cycle scoped to one tenant", () => {
 	it.each([
 		["a cloud host", "postgresql://db.example.supabase.co:5432/postgres"],
 		["a private address", "postgresql://10.0.0.5:5432/postgres"],
-		["a host that only starts like loopback", "postgresql://127.0.0.1.example.com:5432/postgres"],
+		[
+			"a host that only starts like loopback",
+			"postgresql://127.0.0.1.example.com:5432/postgres",
+		],
 		["text that is not a URL", "not a url"],
 	])("refuses %s as the database", (_name, databaseUrl) => {
 		expect(() =>

@@ -43,13 +43,6 @@ export {
 	WEBHOOK_FAULT_METHOD,
 } from "./mock-providers.js";
 export {
-	createTenantCycle,
-	registerSyntheticCredentials,
-	type TenantCycle,
-	TenantCycleError,
-	type TenantCycleOptions,
-} from "./tenant-cycle.js";
-export {
 	createMockZbs,
 	type MockConsultationMessage,
 	type MockZbs,
@@ -58,3 +51,10 @@ export {
 	type MockZbsServer,
 	startMockZbs,
 } from "./mock-zbs.js";
+export {
+	createTenantCycle,
+	registerSyntheticCredentials,
+	type TenantCycle,
+	TenantCycleError,
+	type TenantCycleOptions,
+} from "./tenant-cycle.js";

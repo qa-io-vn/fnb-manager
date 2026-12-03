@@ -4,7 +4,10 @@ import {
 	anonymousClient,
 	isLocalStackConfigured,
 } from "../support/local-stack";
-import { createNotifyFixture, type NotifyFixture } from "../support/notify-fixture";
+import {
+	createNotifyFixture,
+	type NotifyFixture,
+} from "../support/notify-fixture";
 import { expect, type Page, test } from "../support/policy-test";
 import {
 	type RealTenantsSnapshot,
@@ -55,7 +58,8 @@ test.afterAll(async () => {
 });
 
 function dispatch(): NotifyFixture {
-	if (notify === undefined) throw new Error("the notify fixture was not created");
+	if (notify === undefined)
+		throw new Error("the notify fixture was not created");
 	return notify;
 }
 
@@ -335,7 +339,8 @@ test("a Zalo Bot link from the page completes with the member's ĐỒNG Ý throu
 	await page.getByTestId("notify-link-bot").click();
 	await expect(page.getByTestId("notify-link-notice")).toBeVisible();
 	await page.getByTestId("notify-link-start").click();
-	const codeText = await page.getByTestId("notify-link-code").innerText();
+	const codeText =
+		(await page.getByTestId("notify-link-code").textContent()) ?? "";
 	const code = /FNB-[A-Z0-9]{8}/.exec(codeText)?.[0];
 	if (code === undefined) throw new Error("the page showed no link code");
 	const channels = await query(
