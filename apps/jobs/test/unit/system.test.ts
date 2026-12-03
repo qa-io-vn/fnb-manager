@@ -1,0 +1,211 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+	parseCapabilities,
+	presentAppSecrets,
+	skewVerdict,
+	systemSecretProblems,
+	type ZaloAppRow,
+} from "../../src/commands/system.js";
+import { fakeSql } from "../support/fake-services.js";
+import { runFakeCli } from "../support/run-fake-cli.js";
+
+vi.mock("../../src/services.js", async () => {
+	const { FakeServices } = await import("../support/fake-services.js");
+	return { Services: FakeServices };
+});
+
+// ISTQB design for the per-leg system checks (repo split step 6): presence and
+// absence of each brand's Zalo App secret (S12: brand-3's secret planted in p1
+// fails), the HAS_ flags as the workflow passes them, and the skew verdict's
+// classes (same, lagging, other system, no id, no function, strict).
+
+const P1_ROWS: ZaloAppRow[] = [
+	{
+		brand_key: "brand-1",
+		secret_name: "ZALO_APP_SECRET_BRAND_1",
+		status: "active",
+	},
+	{
+		brand_key: "brand-2",
+		secret_name: "ZALO_APP_SECRET_BRAND_2",
+		status: "active",
+	},
+];
+
+function present(...numbers: number[]): Set<string> {
+	return new Set(numbers.map((n) => `ZALO_APP_SECRET_BRAND_${n}`));
+}
+
+describe("which Zalo App secrets a leg can see", () => {
+	it("reads the HAS_ flags (true in any case) and a set secret, and ignores false, empty and other names", () => {
+		expect(
+			presentAppSecrets({
+				HAS_ZALO_APP_SECRET_BRAND_1: "true",
+				HAS_ZALO_APP_SECRET_BRAND_2: "TRUE ",
+				HAS_ZALO_APP_SECRET_BRAND_3: "false",
+				HAS_ZALO_APP_SECRET_BRAND_4: "",
+				ZALO_APP_SECRET_BRAND_5: "x",
+				ZALO_APP_SECRET_BRAND_6: "  ",
+				ZALO_OA_SECRET_BRAND_7: "x",
+				HAS_ZALO_APP_SECRET_BRAND_0: "true",
+				HAS_ZALO_APP_SECRET_BRAND_100: "true",
+			}),
+		).toEqual(present(1, 2, 5));
+	});
+});
+
+describe("presence and absence (check-system-secrets)", () => {
+	it("passes when every active row has its secret and no other secret is set", () => {
+		expect(systemSecretProblems(P1_ROWS, present(1, 2))).toEqual([]);
+	});
+
+	it("S12: fails when brand-3's secret is planted in p1, whose rows do not name it", () => {
+		const problems = systemSecretProblems(P1_ROWS, present(1, 2, 3));
+		expect(problems).toEqual([
+			{
+				secret: "ZALO_APP_SECRET_BRAND_3",
+				message: expect.stringContaining("belongs to another system"),
+			},
+		]);
+	});
+
+	it("fails when an active row's secret is missing", () => {
+		expect(
+			systemSecretProblems(P1_ROWS, present(1)).map((p) => p.secret),
+		).toEqual(["ZALO_APP_SECRET_BRAND_2"]);
+	});
+
+	it("does not need the secret of a disabled row, and accepts it when present", () => {
+		const rows: ZaloAppRow[] = [
+			P1_ROWS[0] as ZaloAppRow,
+			{
+				brand_key: "brand-2",
+				secret_name: "ZALO_APP_SECRET_BRAND_2",
+				status: "disabled",
+			},
+		];
+		expect(systemSecretProblems(rows, present(1))).toEqual([]);
+		expect(systemSecretProblems(rows, present(1, 2))).toEqual([]);
+	});
+
+	it("with no rows (a new system), any secret is out of place and none is needed", () => {
+		expect(systemSecretProblems([], present())).toEqual([]);
+		expect(systemSecretProblems([], present(1)).map((p) => p.secret)).toEqual([
+			"ZALO_APP_SECRET_BRAND_1",
+		]);
+	});
+
+	it("flags a row whose secret name is not ZALO_APP_SECRET_BRAND_<n>", () => {
+		const rows: ZaloAppRow[] = [
+			{ brand_key: "brand-1", secret_name: "SOMETHING_ELSE", status: "active" },
+		];
+		expect(systemSecretProblems(rows, present())).toHaveLength(1);
+	});
+});
+
+describe("fnb system check-secrets", () => {
+	const database = (rows: ZaloAppRow[]) => ({
+		sql: fakeSql([
+			(query) =>
+				query.includes("public.zalo_apps")
+					? rows.map((row) => ({ ...row }))
+					: undefined,
+		]),
+	});
+
+	it("exits 0 on p1 with brand-1 and brand-2 and prints no value", async () => {
+		const run = await runFakeCli(
+			["system", "check-secrets", "--system", "p1"],
+			database(P1_ROWS),
+			{
+				env: {
+					HAS_ZALO_APP_SECRET_BRAND_1: "true",
+					HAS_ZALO_APP_SECRET_BRAND_2: "true",
+				},
+			},
+		);
+		expect(run.code).toBe(0);
+		expect(run.stdout).toContain(
+			"system p1: 2 Zalo App row(s) (brand-1 active, brand-2 active); 2 Zalo App secret(s)",
+		);
+	});
+
+	it("S12 through the CLI: exits 1 naming the planted secret, never its value", async () => {
+		const value = "planted-value-that-must-not-print";
+		const run = await runFakeCli(
+			["system", "check-secrets", "--system", "p1"],
+			database(P1_ROWS),
+			{
+				env: {
+					HAS_ZALO_APP_SECRET_BRAND_1: "true",
+					HAS_ZALO_APP_SECRET_BRAND_2: "true",
+					ZALO_APP_SECRET_BRAND_3: value,
+				},
+			},
+		);
+		expect(run.code).toBe(1);
+		expect(run.stderr).toContain(
+			"ZALO_APP_SECRET_BRAND_3 is set, but no Zalo App row of this system names it",
+		);
+		expect(run.stdout + run.stderr).not.toContain(value);
+	});
+
+	it("refuses a malformed --system", async () => {
+		const run = await runFakeCli(
+			["system", "check-secrets", "--system", "prod"],
+			database([]),
+		);
+		expect(run.code).toBe(2);
+	});
+});
+
+describe("the skew verdict", () => {
+	const caps = (systemId: string | null, schemaVersion: string | null) =>
+		parseCapabilities({
+			schema_version: schemaVersion,
+			features: ["system_info"],
+			system: { id: systemId },
+		});
+	const V = "20261203120000";
+
+	it("passes on the same system at the code's version", () => {
+		const verdict = skewVerdict(caps("p1", V), {
+			system: "p1",
+			version: V,
+			strict: true,
+		});
+		expect(verdict.failed).toBe(false);
+		expect(verdict.lines).toEqual([`system p1: schema ${V}, 1 feature(s)`]);
+	});
+
+	it("always fails when the database answers another system than the leg", () => {
+		for (const strict of [false, true]) {
+			const verdict = skewVerdict(caps("p2", V), {
+				system: "p1",
+				version: V,
+				strict,
+			});
+			expect(verdict.failed).toBe(true);
+			expect(verdict.lines.join("\n")).toContain("points at another system");
+		}
+	});
+
+	it("warns on a lag, a missing id and a missing function, and fails on them only when strict", () => {
+		for (const input of [caps("p1", "20261101000000"), caps(null, V), null]) {
+			expect(
+				skewVerdict(input, { system: "p1", version: V, strict: false }).failed,
+			).toBe(false);
+			expect(
+				skewVerdict(input, { system: "p1", version: V, strict: true }).failed,
+			).toBe(true);
+		}
+	});
+
+	it("reads a malformed answer as unknown rather than failing to parse", () => {
+		expect(parseCapabilities("x")).toEqual({
+			schemaVersion: null,
+			systemId: null,
+			features: [],
+		});
+	});
+});

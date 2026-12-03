@@ -5,6 +5,16 @@ on:
     - cron: "7 6,7,8 * * *"
       timezone: "Asia/Ho_Chi_Minh"
   workflow_dispatch:
+    inputs:
+      system:
+        description: Which system to run on (config/systems.json)
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - p1
+          - p2
 
 concurrency:
   group: notify
@@ -14,10 +24,34 @@ permissions:
   contents: read
 
 jobs:
-  tick:
-    name: Build due digests and send due messages
+  plan:
+    name: Choose the systems (config/systems.json)
     runs-on: ubuntu-latest
-    environment: system-p1
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            config/systems.json
+            scripts/system-plan.mjs
+          sparse-checkout-cone-mode: false
+      - name: Plan one leg per system
+        id: plan
+        env:
+          SYSTEM: ${{ inputs.system }}
+        run: node scripts/system-plan.mjs --workflow notify --system "${SYSTEM:-all}"
+
+  tick:
+    name: Build due digests and send due messages (${{ matrix.id }})
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    environment: ${{ matrix.environment }}
     timeout-minutes: 15
     steps:
       - name: Check configuration
@@ -42,6 +76,12 @@ jobs:
           cache: pnpm
       - if: steps.config.outputs.configured == 'true'
         run: pnpm install --frozen-lockfile
+      - name: The system answers as this leg's system, at the code's schema (skew check)
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SYSTEM: ${{ matrix.id }}
+        run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM"
       - name: Mask credential fields
         if: steps.config.outputs.configured == 'true'
         env:

@@ -25,13 +25,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  alert:
-    name: Alert the owner about a failed workflow
+  plan:
+    name: Choose the systems (config/systems.json)
     if: >-
       github.event.workflow_run.event != 'pull_request' &&
       contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
-    environment: system-p1
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            config/systems.json
+            scripts/system-plan.mjs
+          sparse-checkout-cone-mode: false
+      - name: Plan one leg per system
+        id: plan
+        env:
+          SYSTEM: all
+        run: node scripts/system-plan.mjs --workflow notify-on-failure --system "${SYSTEM:-all}"
+
+  alert:
+    name: Alert the owner about a failed workflow (${{ matrix.id }})
+    needs: plan
+    if: >-
+      github.event.workflow_run.event != 'pull_request' &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    environment: ${{ matrix.environment }}
     timeout-minutes: 10
     env:
       WORKFLOW_NAME: ${{ github.event.workflow_run.name }}

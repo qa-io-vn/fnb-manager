@@ -442,10 +442,12 @@ test("Sync builds the due digests and revises the last two after the nightly, wi
 	const sync = steps.findIndex((step) => step.name === "Sync the window");
 	const tick = steps.findIndex((step) => /notify tick$/.test(step.run ?? ""));
 	assert.ok(sync < steps.indexOf(digest) && steps.indexOf(digest) < tick);
-	assert.match(text, /^ {4}needs: tonight$/m);
+	// The gate stays as it was; the plan job of the per-system matrix (repo split step 6) joins it, and a failed plan
+	// runs no leg.
+	assert.match(text, /^ {4}needs: \[tonight, plan\]$/m);
 	assert.match(
 		text,
-		/^ {4}if: \$\{\{ !cancelled\(\) && \(needs\.tonight\.result == 'skipped' \|\| needs\.tonight\.outputs\.run == 'true'\) \}\}$/m,
+		/^ {4}if: \$\{\{ !cancelled\(\) && needs\.plan\.result == 'success' && \(needs\.tonight\.result == 'skipped' \|\| needs\.tonight\.outputs\.run == 'true'\) \}\}$/m,
 	);
 	assert.match(text, /run: node scripts\/nightly-already-ran\.mjs sync$/m);
 });

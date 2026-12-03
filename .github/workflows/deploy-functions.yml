@@ -11,6 +11,16 @@ on:
       - "pnpm-lock.yaml"
       - "scripts/function-imports.mjs"
   workflow_dispatch:
+    inputs:
+      system:
+        description: Which system to run on (config/systems.json)
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - p1
+          - p2
 
 concurrency:
   group: deploy-functions
@@ -20,10 +30,34 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Deploy the affected Edge Functions to the Supabase project
+  plan:
+    name: Choose the systems (config/systems.json)
     runs-on: ubuntu-latest
-    environment: system-p1
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            config/systems.json
+            scripts/system-plan.mjs
+          sparse-checkout-cone-mode: false
+      - name: Plan one leg per system
+        id: plan
+        env:
+          SYSTEM: ${{ inputs.system }}
+        run: node scripts/system-plan.mjs --workflow deploy-functions --system "${SYSTEM:-all}"
+
+  deploy:
+    name: Deploy the affected Edge Functions to the Supabase project (${{ matrix.id }})
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    environment: ${{ matrix.environment }}
     timeout-minutes: 20
     steps:
       - name: Check cloud configuration

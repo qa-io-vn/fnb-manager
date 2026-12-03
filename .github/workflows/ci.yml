@@ -53,8 +53,8 @@ jobs:
         run: node --test scripts/release-check.test.mjs
       - name: The RLS audit's own rules, without a database (#118)
         run: node --test scripts/rls-audit.test.mjs
-      - name: Which jobs run in a system Environment, the mask step of the system variables and the no-echo lint over every workflow
-        run: node --test scripts/system-workflows.test.mjs scripts/mask-values.test.mjs
+      - name: Which jobs run in a system Environment, one matrix leg per system with the p1-only sync guard, the mask step of the system variables and the no-echo lint over every workflow
+        run: node --test scripts/system-workflows.test.mjs scripts/system-plan.test.mjs scripts/mask-values.test.mjs
       - name: The faked-clock pgTAP run's own rules (times, instants, TAP verdicts), without a database (#323)
         run: node --test scripts/pgtap-clock.test.mjs
 

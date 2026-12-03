@@ -12,6 +12,16 @@ on:
       - "pnpm-lock.yaml"
       - ".github/workflows/deploy-mini-apps.yml"
   workflow_dispatch:
+    inputs:
+      system:
+        description: Which system to run on (config/systems.json)
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - p1
+          - p2
 
 concurrency:
   group: deploy-mini-apps
@@ -21,10 +31,34 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Build, check and deploy each brand's Mini Apps
+  plan:
+    name: Choose the systems (config/systems.json)
     runs-on: ubuntu-latest
-    environment: system-p1
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            config/systems.json
+            scripts/system-plan.mjs
+          sparse-checkout-cone-mode: false
+      - name: Plan one leg per system
+        id: plan
+        env:
+          SYSTEM: ${{ inputs.system }}
+        run: node scripts/system-plan.mjs --workflow deploy-mini-apps --system "${SYSTEM:-all}"
+
+  deploy:
+    name: Build, check and deploy each brand's Mini Apps (${{ matrix.id }})
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    environment: ${{ matrix.environment }}
     timeout-minutes: 30
     steps:
       - name: Check the configuration and choose the version
@@ -71,6 +105,22 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: node apps/jobs/bin/fnb.mjs mask-credentials
+      - name: The system answers as this leg's system, at the code's schema (skew check)
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SYSTEM: ${{ matrix.id }}
+        run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM"
+      - name: This system's environment holds the Zalo App secrets of its own brands and no other
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SYSTEM: ${{ matrix.id }}
+          HAS_ZALO_APP_SECRET_BRAND_1: ${{ secrets.ZALO_APP_SECRET_BRAND_1 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_2: ${{ secrets.ZALO_APP_SECRET_BRAND_2 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_3: ${{ secrets.ZALO_APP_SECRET_BRAND_3 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_4: ${{ secrets.ZALO_APP_SECRET_BRAND_4 != '' }}
+        run: node apps/jobs/bin/fnb.mjs system check-secrets --system "$SYSTEM"
       - name: List the configured Mini Apps
         id: rows
         if: steps.config.outputs.configured == 'true'

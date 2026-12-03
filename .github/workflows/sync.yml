@@ -14,6 +14,14 @@ on:
       timezone: "Asia/Ho_Chi_Minh"
   workflow_dispatch:
     inputs:
+      system:
+        description: Which system to run on (config/systems.json)
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - p1
       account_number:
         description: Position of the account in POS_ACCOUNTS_JSON, 1 for the first (empty runs every account)
         required: false
@@ -50,6 +58,26 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Choose the systems (config/systems.json)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            config/systems.json
+            scripts/system-plan.mjs
+          sparse-checkout-cone-mode: false
+      - name: Plan one leg per system
+        id: plan
+        env:
+          SYSTEM: ${{ inputs.system }}
+        run: node scripts/system-plan.mjs --workflow sync --system "${SYSTEM:-all}"
+
   tonight:
     name: Skip the fallback when tonight's run exists
     if: github.event_name == 'schedule'
@@ -79,18 +107,31 @@ jobs:
         run: node scripts/nightly-already-ran.mjs sync
 
   sync:
-    name: Sync POS sales into the database
+    name: Sync POS sales into the database (${{ matrix.id }})
     # A scheduled run goes on only when the gate found no run of the night; when the gate cannot decide it fails and
     # the Sync does not run (never twice; the next night's 14-day window covers the night). Other events skip the gate.
-    needs: tonight
-    if: ${{ !cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run == 'true') }}
+    needs: [tonight, plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run == 'true') }}
     runs-on: ubuntu-latest
-    environment: system-p1
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    environment: ${{ matrix.environment }}
     timeout-minutes: 60
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       TZ: Asia/Ho_Chi_Minh
     steps:
+      # The iPOS sync runs on system p1 only (scripts/system-plan.mjs leaves every other system out); this step stops a
+      # leg that got here anyway before any POS call.
+      - name: Refuse a system without iPOS
+        env:
+          SYSTEM: ${{ matrix.id }}
+        run: |
+          if [ "$SYSTEM" != "p1" ]; then
+            echo "::error::the POS sync runs only on system p1, not on $SYSTEM"
+            exit 1
+          fi
       - name: Check configuration
         id: config
         env:
@@ -117,6 +158,12 @@ jobs:
         run: node scripts/mask-values.mjs SUPABASE_URL
       - if: steps.config.outputs.configured == 'true'
         run: pnpm install --frozen-lockfile
+      - name: The system answers as this leg's system, at the code's schema (skew check)
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SYSTEM: ${{ matrix.id }}
+        run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM"
       - name: Mask credential fields
         if: steps.config.outputs.configured == 'true'
         env:
