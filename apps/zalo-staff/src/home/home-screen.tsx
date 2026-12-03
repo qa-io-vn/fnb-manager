@@ -47,6 +47,10 @@ export function homeSourceFor(
 	session: StoredSession,
 ): HomeSource {
 	if (endpoint.kind === "stand-in") {
+		// a Zalo build always talks to Supabase (dataEndpointFrom), and leaves the sample stores out (G-107)
+		if (import.meta.env.VITE_ZALO_RUNTIME === "zalo") {
+			throw new Error("a Zalo build holds no sample stores");
+		}
 		return createSampleHomeSource(sampleSettingsFrom(window.location.search));
 	}
 	return createRestHomeSource(

@@ -21,6 +21,7 @@ import {
 	useState,
 } from "react";
 import { useNavigate } from "react-router-dom";
+import { lazyScreen } from "../lazy";
 import type { StaffNoticeLoader } from "../legal/legal";
 import {
 	type StaffAccount,
@@ -37,15 +38,30 @@ import {
 	type NoticeCheck,
 	RESULT_KEYS,
 } from "./model";
-import {
-	ConnectingScreen,
-	FailedScreen,
-	NoNoticeScreen,
-	NoticeScreen,
-	OnboardingScreen,
-	PairingScreen,
-	RefusalScreen,
-} from "./screens";
+import { ConnectingScreen, FailedScreen } from "./status-screens";
+
+// the screens a person sees once (onboarding, the notice, pairing) or rarely (no notice, a refusal) load on demand, so
+// the first screen of every other launch does not pay for them (G-107); a failed fetch shows the retry of lazy.tsx
+const OnboardingScreen = lazyScreen(
+	() => import("./screens"),
+	(m) => m.OnboardingScreen,
+);
+const NoNoticeScreen = lazyScreen(
+	() => import("./screens"),
+	(m) => m.NoNoticeScreen,
+);
+const NoticeScreen = lazyScreen(
+	() => import("./screens"),
+	(m) => m.NoticeScreen,
+);
+const PairingScreen = lazyScreen(
+	() => import("./screens"),
+	(m) => m.PairingScreen,
+);
+const RefusalScreen = lazyScreen(
+	() => import("./screens"),
+	(m) => m.RefusalScreen,
+);
 
 export interface EntryValue {
 	readonly account: StaffAccount | null;

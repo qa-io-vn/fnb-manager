@@ -9,8 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { HomeFormatters } from "../home/format";
-import { isoDayIn } from "../loyalty/model";
+import { type HomeFormatters, isoDayIn } from "../home/format";
 import type { ActionResult } from "../shift/env";
 import type { Failure } from "../shift/model";
 import type { ShiftContext } from "../shift/source";

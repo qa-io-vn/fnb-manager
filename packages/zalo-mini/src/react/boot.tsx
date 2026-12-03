@@ -3,7 +3,12 @@ import { createRoot } from "react-dom/client";
 import { getAccessToken, getSystemInfo, nativeStorage } from "zmp-sdk";
 import type { MiniAppBuildConfig } from "../app-config/index";
 import { type DataEndpoint, dataEndpointFrom } from "../data/endpoint";
-import { type Catalog, type Language, languageFrom } from "../i18n/translate";
+import {
+	type CatalogSource,
+	catalogsToShow,
+	type ShownCatalogs,
+} from "../i18n/catalog-source";
+import { type Language, languageFrom } from "../i18n/translate";
 import { ZALO_SESSION_PATH } from "../session/endpoint";
 import { refreshEndpointOf } from "../session/refresh";
 import {
@@ -118,7 +123,11 @@ export function miniAppEnvironment(
 
 export interface BootOptions {
 	readonly config: MiniAppBuildConfig;
-	readonly catalogs: Readonly<Record<Language, Catalog>>;
+	/**
+	 * Every language's catalogue, or a loader for one that is fetched only when Zalo's language is that one: the shell
+	 * keeps no language choice, so the language read at boot is the one shown until the app is closed (G-107).
+	 */
+	readonly catalogs: CatalogSource;
 	readonly routes: readonly MiniAppRoute[];
 	readonly tabs: readonly MiniAppTab[];
 	readonly standInMember: MemberProfile;
@@ -139,24 +148,31 @@ export function bootMiniApp(options: BootOptions): void {
 	);
 	document.title = options.config.app.title;
 	applyBrandTheme(options.config.theme);
-	createRoot(container).render(
-		<StrictMode>
-			<MiniApp
-				language={environment.language}
-				catalogs={options.catalogs}
-				copy={options.config.copy ?? null}
-				sessionClient={environment.sessionClient}
-				routes={options.routes}
-				tabs={options.tabs}
-				standInHeader={
-					environment.runtime === "browser" ? options.config.app : null
-				}
-				dataEndpoint={environment.dataEndpoint}
-				{...(options.gate === undefined ? {} : { gate: options.gate })}
-				{...(options.aboveTabs === undefined
-					? {}
-					: { aboveTabs: options.aboveTabs })}
-			/>
-		</StrictMode>,
-	);
+	const root = createRoot(container);
+	const render = ({ language, catalogs }: ShownCatalogs) => {
+		root.render(
+			<StrictMode>
+				<MiniApp
+					language={language}
+					catalogs={catalogs}
+					copy={options.config.copy ?? null}
+					sessionClient={environment.sessionClient}
+					routes={options.routes}
+					tabs={options.tabs}
+					standInHeader={
+						environment.runtime === "browser" ? options.config.app : null
+					}
+					dataEndpoint={environment.dataEndpoint}
+					{...(options.gate === undefined ? {} : { gate: options.gate })}
+					{...(options.aboveTabs === undefined
+						? {}
+						: { aboveTabs: options.aboveTabs })}
+				/>
+			</StrictMode>,
+		);
+	};
+	// a catalogue held at once renders now, as before; one fetched on demand renders when it arrives
+	const shown = catalogsToShow(options.catalogs, environment.language);
+	if (shown instanceof Promise) void shown.then(render);
+	else render(shown);
 }

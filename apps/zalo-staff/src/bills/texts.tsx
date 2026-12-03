@@ -7,7 +7,7 @@ import billsVi from "./i18n/vi.json";
 
 /**
  * The texts of the staff-mode bill screens travel with the lazily loaded till screens instead of the first-load
- * catalogue: the app's catalogue with these added on top.
+ * catalogue: the app's catalogue (with the loyalty screens' texts, loyalty/screens/i18n) with these added on top.
  */
 export const billCatalogs = {
 	vi: mergeCatalogs(catalogs.vi, billsVi),

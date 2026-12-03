@@ -11,6 +11,10 @@ import {
 	type QueueItem,
 } from "./contract";
 
+// kept here for the screens that read it from loyalty; it lives with the home formatters so the first screen does not
+// load the loyalty contract for it (G-107)
+export { isoDayIn } from "../home/format";
+
 export const PHONE_LENGTH = 10;
 export const ENTRY_MAX_DIGITS = 11;
 export const DISPUTE_OVERDUE_MS = 48 * 3600_000;
@@ -160,15 +164,6 @@ export function needsManager(
 	if (canManage(role)) return false;
 	if (limits === null) return true;
 	return Math.abs(stamps) > limits.stamps || Math.abs(points) > limits.points;
-}
-
-export function isoDayIn(instant: Date, timeZone: string): string {
-	return new Intl.DateTimeFormat("en-CA", {
-		timeZone,
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-	}).format(instant);
 }
 
 export function signed(value: number): string {

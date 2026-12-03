@@ -55,6 +55,7 @@ describe("the staff catalogues a copy pack is checked against", () => {
 			"src/bills/i18n",
 			"src/i18n",
 			"src/loyalty/i18n",
+			"src/loyalty/screens/i18n",
 			"src/shift/i18n",
 			"src/team/i18n",
 		]);

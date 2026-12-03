@@ -101,6 +101,13 @@ export {
 	xhrTransport,
 } from "./data/storage-client";
 export {
+	type CatalogEntry,
+	type CatalogSource,
+	catalogsToShow,
+	fallbackLanguage,
+	type ShownCatalogs,
+} from "./i18n/catalog-source";
+export {
 	type Catalog,
 	type CatalogParity,
 	catalogParity,

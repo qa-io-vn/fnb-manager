@@ -11,7 +11,7 @@
 // Supabase stack from that worktree's supabase folder (project fnb_release_check, ports 569xx; never the shared stack
 // FNB_Managment on 543xx, and it refuses a database on 54322), runs the Regression pack (scripts/regression.mjs) with
 // every switch the nightly run sets plus the checks only CI's pull-request jobs run (the Mini App builds for two
-// synthetic brands and the customer app for the Zalo runtime; pgtap-clock takes the glibc libfaketime from
+// synthetic brands and both apps for the Zalo runtime; pgtap-clock takes the glibc libfaketime from
 // PGTAP_CLOCK_LIB), writes report.json and report.md under <os temp>/fnb-release-check/, then stops and removes the
 // stack and the worktree, also after a failure or Ctrl+C. Exit 0 only when every step passed.
 // github: prints the steps (the variable, the push, the pull request, the report); with --run it pushes the branch and
@@ -123,7 +123,7 @@ const USAGE = [
 	"usage: node scripts/release-check.mjs [--where local|github] [--ref <branch or sha>] [--only <id,...>] [--skip <id,...>] [--run]",
 	"  --where  local (this PC, a throwaway stack) or github (a pull request); default RELEASE_CHECK from the shell, else local",
 	"  --ref    what to test: a branch, tag or commit (default HEAD; github mode needs a branch)",
-	"  --only, --skip  step ids (node scripts/regression.mjs --list, plus mini-app-builds, mini-app-zalo-runtime and mini-app-development-probe)",
+	"  --only, --skip  step ids (node scripts/regression.mjs --list, plus mini-app-builds, mini-app-zalo-runtime, mini-app-zalo-runtime-staff and mini-app-development-probe)",
 	"  --run    github mode only: push the branch and open the pull request instead of printing the steps",
 ].join("\n");
 
@@ -398,9 +398,71 @@ function zaloRuntimeCommands(root, config) {
 	return commands;
 }
 
+/** ci.yml's "Build the staff Mini App for the Zalo runtime" step, command for command. */
+function staffZaloRuntimeCommands(root, config) {
+	const generated = join(
+		root,
+		"apps",
+		"zalo-staff",
+		"node_modules",
+		".cache",
+		"app-config",
+		"zalo-brand-1.json",
+	);
+	return [
+		{
+			command: "pnpm",
+			args: [
+				"--filter",
+				"@fnb/zalo-mini",
+				"app-config",
+				"--config",
+				config,
+				"--brand",
+				"brand-1",
+				"--app",
+				"staff",
+				"--out",
+				generated,
+			],
+		},
+		{
+			command: "pnpm",
+			args: [
+				"--filter",
+				"@fnb/zalo-staff",
+				"exec",
+				"vite",
+				"build",
+				"--outDir",
+				"dist/zalo",
+				"--emptyOutDir",
+			],
+			environment: {
+				MINI_APP_CONFIG: generated,
+				VITE_ZALO_RUNTIME: "zalo",
+				VITE_BRAND_KEY: "brand-1",
+				VITE_SUPABASE_URL: "https://example.invalid",
+				VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_synthetic",
+				VITE_MINI_APP_STAGE: "testing",
+			},
+		},
+		{
+			command: "node",
+			args: [
+				"packages/zalo-mini/scripts/check-budget.mjs",
+				"--app",
+				"apps/zalo-staff",
+				"--dist",
+				"dist/zalo",
+			],
+		},
+	];
+}
+
 /**
- * ci.yml's mini-apps job before its browser checks: both Mini Apps for two synthetic brands, the customer app for the
- * Zalo runtime (G-107), and a Development build. release-check.test.mjs keeps every check-budget call of that job here.
+ * ci.yml's mini-apps job before its browser checks: both Mini Apps for two synthetic brands, both apps for the Zalo
+ * runtime (G-107), and a Development build. release-check.test.mjs keeps every check-budget call of that job here.
  */
 export function ciOnlySteps(root) {
 	const config = join(
@@ -495,6 +557,15 @@ export function ciOnlySteps(root) {
 			level: "build",
 			timeout: 20 * MINUTE,
 			commands: zaloRuntimeCommands(root, config),
+		},
+		{
+			// G-107 for the staff app: English, the rarely seen entry screens and the till screens' texts load on demand
+			id: "mini-app-zalo-runtime-staff",
+			title:
+				"The staff Mini App built for the Zalo runtime within the first-load budget (ci.yml mini-apps, G-107)",
+			level: "build",
+			timeout: 15 * MINUTE,
+			commands: staffZaloRuntimeCommands(root, config),
 		},
 		{
 			id: "mini-app-development-probe",

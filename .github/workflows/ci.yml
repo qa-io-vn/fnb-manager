@@ -295,6 +295,14 @@ jobs:
             MINI_APP_CONFIG="$generated" VITE_ZALO_RUNTIME=zalo VITE_BRAND_KEY=brand-1               VITE_SUPABASE_URL=https://example.invalid VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic               VITE_MINI_APP_STAGE=testing VITE_ORDERING="$ordering"               pnpm --filter @fnb/zalo-customer exec vite build --outDir "dist/zalo-$ordering" --emptyOutDir
           done
           node packages/zalo-mini/scripts/check-budget.mjs --app apps/zalo-customer --dist dist/zalo-off --dist dist/zalo-on
+      # G-107 for the staff app: its English texts, the rarely seen entry screens and the till screens' texts load on demand
+      - name: Build the staff Mini App for the Zalo runtime within the first-load budget
+        run: |
+          config="$PWD/packages/zalo-mini/config/synthetic-brands.json"
+          generated="$PWD/apps/zalo-staff/node_modules/.cache/app-config/zalo-brand-1.json"
+          pnpm --filter @fnb/zalo-mini app-config --config "$config" --brand brand-1 --app staff --out "$generated"
+          MINI_APP_CONFIG="$generated" VITE_ZALO_RUNTIME=zalo VITE_BRAND_KEY=brand-1 VITE_SUPABASE_URL=https://example.invalid VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic VITE_MINI_APP_STAGE=testing pnpm --filter @fnb/zalo-staff exec vite build --outDir dist/zalo --emptyOutDir
+          node packages/zalo-mini/scripts/check-budget.mjs --app apps/zalo-staff --dist dist/zalo
       - name: A Development build carries the probe screen that the Testing builds above refuse
         run: |
           VITE_MINI_APP_STAGE=development pnpm --filter @fnb/zalo-customer exec vite build --outDir dist/development --emptyOutDir

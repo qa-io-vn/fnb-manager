@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import billsEn from "../bills/i18n/en.json";
 import billsVi from "../bills/i18n/vi.json";
 import { billCatalogs } from "../bills/texts";
+import { bootCatalogs } from "../i18n/boot";
 import { catalogs } from "../i18n/catalog";
 import {
 	AUDIT_REFUSALS,
@@ -31,6 +32,8 @@ import {
 } from "./contract";
 import loyaltyEn from "./i18n/en.json";
 import loyaltyVi from "./i18n/vi.json";
+import screensEn from "./screens/i18n/en.json";
+import screensVi from "./screens/i18n/vi.json";
 
 const sources = import.meta.glob(
 	[
@@ -134,7 +137,7 @@ describe("the loyalty texts", () => {
 		);
 	});
 
-	it("keep the texts of the home card in the first-load catalogue", () => {
+	it("keep the texts of the home card in the first-load catalogue (the one the app boots with, G-107)", async () => {
 		const card = Object.entries(sources).find(([path]) =>
 			path.endsWith("/home-card.tsx"),
 		)?.[1];
@@ -143,8 +146,13 @@ describe("the loyalty texts", () => {
 			(match) => match[1] ?? "",
 		);
 		expect(keys.length).toBeGreaterThan(5);
-		expect(keys.filter((key) => catalogs.vi[key] === undefined)).toEqual([]);
-		expect(keys.filter((key) => catalogs.en[key] === undefined)).toEqual([]);
+		const vi = bootCatalogs.vi as Readonly<Record<string, string>>;
+		const en =
+			typeof bootCatalogs.en === "function"
+				? await bootCatalogs.en()
+				: bootCatalogs.en;
+		expect(keys.filter((key) => vi[key] === undefined)).toEqual([]);
+		expect(keys.filter((key) => en[key] === undefined)).toEqual([]);
 	});
 
 	it("keep the loyalty catalogue to keys the screens use", () => {
@@ -154,6 +162,12 @@ describe("the loyalty texts", () => {
 		);
 		expect(Object.keys(loyaltyEn).sort()).toEqual(
 			Object.keys(loyaltyVi).sort(),
+		);
+		expect(Object.keys(screensVi).filter((key) => !wanted.has(key))).toEqual(
+			[],
+		);
+		expect(Object.keys(screensEn).sort()).toEqual(
+			Object.keys(screensVi).sort(),
 		);
 		expect(Object.keys(billsVi).filter((key) => !wanted.has(key))).toEqual([]);
 		expect(Object.keys(billsEn).sort()).toEqual(Object.keys(billsVi).sort());
@@ -170,6 +184,8 @@ describe("the loyalty texts", () => {
 		for (const message of [
 			...Object.values(loyaltyVi),
 			...Object.values(loyaltyEn),
+			...Object.values(screensVi),
+			...Object.values(screensEn),
 			...Object.values(billsVi),
 			...Object.values(billsEn),
 		]) {

@@ -955,6 +955,29 @@ describe("what only CI's pull-request jobs ran still runs here", () => {
 		}
 	});
 
+	test("the staff app's Zalo-runtime build sets what ci.yml sets and checks its first-load budget (G-107)", () => {
+		const step = ciOnlySteps("/root").find(
+			(entry) => entry.id === "mini-app-zalo-runtime-staff",
+		);
+		assert.ok(step);
+		const builds = step.commands.filter((entry) =>
+			entry.args.includes("build"),
+		);
+		assert.equal(builds.length, 1);
+		const [build] = builds;
+		assert.ok(build.args.includes("@fnb/zalo-staff"));
+		assert.equal(build.environment.VITE_ZALO_RUNTIME, "zalo");
+		assert.equal(build.environment.VITE_MINI_APP_STAGE, "testing");
+		assert.match(build.environment.VITE_SUPABASE_URL, /\.invalid$/);
+		for (const name of Object.keys(build.environment))
+			assert.ok(ci.includes(`${name}=`), `${name} is one of ci.yml's`);
+		// ci.yml builds the staff app for the Zalo runtime and checks that very folder
+		assert.match(
+			ci,
+			/--app staff --out "\$generated"\r?\n.*VITE_ZALO_RUNTIME=zalo .*--filter @fnb\/zalo-staff exec vite build --outDir dist\/zalo --emptyOutDir\r?\n\s+node packages\/zalo-mini\/scripts\/check-budget\.mjs --app apps\/zalo-staff --dist dist\/zalo\r?\n/,
+		);
+	});
+
 	test("the Regression pack runs the RLS audit on the stack and the notification leftover check (ci.yml's database job)", () => {
 		assert.match(
 			ci,
