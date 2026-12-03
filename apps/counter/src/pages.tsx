@@ -2,6 +2,8 @@ import { useI18n } from "@fnb/zalo-mini/i18n";
 import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { CreateOrderPage } from "./create/create-order-page";
+import { unreadIn } from "./inbox/inbox";
+import { INBOX_PATH, InboxPage, useInboxItems } from "./inbox/inbox-page";
 import { useMember, useSession } from "./lib/session";
 import { clockOf } from "./lib/time";
 import { DELIVERY_SETTINGS_PATH } from "./manager/delivery-path";
@@ -195,6 +197,8 @@ function Frame({ manager }: { readonly manager: boolean }) {
 	// money a provider reported that waits for a manager (manager_payment_exceptions; staff never ask either)
 	const heldPayments = useOpenPaymentExceptions(manager);
 	// the iPOS bills the nightly match could not match (ADR-079), at a store whose till is iPOS
+	// Hộp thư (#339): the new orders, table calls, open requests (owners and managers) and unread announcements
+	const inboxUnread = unreadIn(useInboxItems(manager).items);
 	const tillBills = useOpenTillBills(
 		manager && state.ordering?.till_mode === "ipos",
 	);
@@ -212,6 +216,13 @@ function Frame({ manager }: { readonly manager: boolean }) {
 			icon: <TableIcon />,
 			testId: "tables",
 			badge: state.calls.length,
+		},
+		{
+			to: INBOX_PATH,
+			label: t("nav.inbox"),
+			icon: <BellIcon />,
+			testId: "inbox",
+			badge: inboxUnread,
 		},
 		{ to: "/mon", label: t("nav.menu"), icon: <CupIcon />, testId: "menu" },
 		{ to: "/ca", label: t("nav.shift"), icon: <ClockIcon />, testId: "shift" },
@@ -254,6 +265,7 @@ function Frame({ manager }: { readonly manager: boolean }) {
 					<Route path="/don/:id" element={<OrderDetailPage />} />
 					<Route path="/tao-don" element={<CreateOrderPage />} />
 					<Route path="/ban" element={<TablesPage />} />
+					<Route path={INBOX_PATH} element={<InboxPage manager={manager} />} />
 					<Route path="/mon" element={<SoldOutPage />} />
 					<Route path="/ca" element={<ShiftPage />} />
 					<Route path="/quan-ly" element={manage(<ManagerHome />)} />
