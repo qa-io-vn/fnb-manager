@@ -1005,11 +1005,11 @@ A possible legal change after the deep dive: Decree 239/2026/NĐ-CP of 26 June 2
 ```mermaid
 pie showData
     title Requirements by status on 2026-12-03
-    "verified locally" : 180
-    "built" : 90
+    "verified locally" : 181
+    "built" : 92
     "in build" : 48
-    "designed" : 6
-    "planned" : 33
+    "designed" : 5
+    "planned" : 31
     "waits for owner" : 19
 ```
 
@@ -1027,13 +1027,13 @@ Functional requirements:
 | FR-SET | 1 | 10 | – | – | – | – | 11 |
 | FR-EXP | – | 9 | 1 | – | – | – | 10 |
 | FR-STR | 1 | – | 4 | 5 | – | – | 10 |
-| FR-NOT | 15 | 3 | 17 | 1 | 6 | – | 42 |
-| FR-OPS | 2 | 3 | – | – | 8 | 4 | 17 |
+| FR-NOT | 16 | 3 | 17 | – | 6 | – | 42 |
+| FR-OPS | 2 | 4 | – | – | 7 | 4 | 17 |
 | FR-CMP | 6 | 8 | 2 | – | – | 4 | 20 |
 | FR-STF | – | 11 | 9 | – | 3 | – | 23 |
 | FR-LOY | – | 17 | 7 | – | 4 | 1 | 29 |
-| FR-POR | 3 | 2 | 1 | – | 6 | – | 12 |
-| **FR total** | **131** | **72** | **42** | **6** | **29** | **16** | **296** |
+| FR-POR | 3 | 3 | 1 | – | 5 | – | 12 |
+| **FR total** | **132** | **74** | **42** | **5** | **27** | **16** | **296** |
 
 Non-functional requirements:
 
@@ -1056,8 +1056,8 @@ Non-functional requirements:
 
 | Priority | verified locally | built | in build | designed | planned | waits for owner | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Must | 160 | 57 | 37 | 4 | 17 | 17 | 292 |
-| Should | 19 | 32 | 10 | 1 | 14 | 2 | 78 |
+| Must | 161 | 58 | 37 | 3 | 16 | 17 | 292 |
+| Should | 19 | 33 | 10 | 1 | 13 | 2 | 78 |
 | Could | 1 | 1 | 1 | 1 | 2 | – | 6 |
 
 ### 8.3 Roadmap phases to requirements
