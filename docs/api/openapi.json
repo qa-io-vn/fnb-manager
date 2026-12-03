@@ -67329,6 +67329,50 @@
 				"tags": ["(rpc) table_qr_links"]
 			}
 		},
+		"/rpc/tenant_brand_names": {
+			"get": {
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the web app (the tenant's shown name, ADR-081): tenant_id, brand_key and display_name of every brand of the tenants the caller is a member of, whatever the role (owner, manager, staff, viewer, publisher) and the store scope; nothing else of a brand; no row for a user with no membership, a customer or no user; writes nothing",
+				"tags": ["(rpc) tenant_brand_names"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the web app (the tenant's shown name, ADR-081): tenant_id, brand_key and display_name of every brand of the tenants the caller is a member of, whatever the role (owner, manager, staff, viewer, publisher) and the store scope; nothing else of a brand; no row for a user with no membership, a customer or no user; writes nothing",
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the web app (the tenant's shown name, ADR-081): tenant_id, brand_key and display_name of every brand of the tenants the caller is a member of, whatever the role (owner, manager, staff, viewer, publisher) and the store scope; nothing else of a brand; no row for a user with no membership, a customer or no user; writes nothing",
+				"tags": ["(rpc) tenant_brand_names"]
+			}
+		},
 		"/rpc/today_store_totals": {
 			"get": {
 				"produces": [
