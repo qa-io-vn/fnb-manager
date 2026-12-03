@@ -625,10 +625,14 @@ function jobSteps(block) {
 
 test("the workflows wire the gate exactly: only its decision lets a scheduled Sync or pack run (the Sync fails closed, the pack open)", () => {
 	const gated = {
+		// the Sync also waits for the plan job of the per-system matrix (repo split step 6), which reads only
+		// config/systems.json, holds no secret and calls nothing; a failed plan stops the Sync
 		sync: {
 			job: "sync",
+			jobs: ["plan", "tonight", "sync"],
+			needs: "[tonight, plan]",
 			if: expression(
-				"!cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run == 'true')",
+				"!cancelled() && needs.plan.result == 'success' && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run == 'true')",
 			),
 		},
 		// the pack's last clause is the release check's switch (RELEASE_CHECK, scripts/release-check.test.mjs): it only
@@ -649,7 +653,7 @@ test("the workflows wire the gate exactly: only its decision lets a scheduled Sy
 		const { job, if: condition } = gated[name];
 		assert.deepEqual(
 			Object.keys(jobs),
-			["tonight", job],
+			gated[name].jobs ?? ["tonight", job],
 			`${profile.workflow} holds the gate and the one job it gates, nothing that runs ungated`,
 		);
 		const tonight = jobs.tonight;
@@ -674,7 +678,7 @@ test("the workflows wire the gate exactly: only its decision lets a scheduled Sy
 		assert.equal(decide[0]["env.GITHUB_TOKEN"], expression("github.token"));
 		assert.equal(
 			jobKey(jobs[job], "needs"),
-			"tonight",
+			gated[name].needs ?? "tonight",
 			`${profile.workflow}'s ${job} job waits for the gate`,
 		);
 		assert.equal(
