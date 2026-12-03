@@ -430,7 +430,10 @@ test("a file not named as a backup is refused before any git call", () => {
 });
 
 test("backup.yml dumps by the database URL, checks the target, encrypts and pushes with step-level secrets", () => {
-	const text = readFileSync(join(ROOT, ".github/workflows/backup.yml"), "utf8");
+	const text = readFileSync(
+		join(ROOT, ".github/workflows/backup.yml"),
+		"utf8",
+	).replace(/\r\n/g, "\n");
 	assert.match(text, /supabase db dump --remote="\$SUPABASE_DB_URL"/);
 	assert.doesNotMatch(text, /supabase link/);
 	assert.doesNotMatch(text, /BACKUP_S3_|aws s3/);
