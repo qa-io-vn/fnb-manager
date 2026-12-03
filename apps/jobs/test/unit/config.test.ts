@@ -110,6 +110,52 @@ describe("databaseSetting", () => {
 			databaseSetting({ DATABASE_URL: "https://example.com" }),
 		).toThrow(/postgresql/);
 	});
+	it.each(["disable", "false", "allow", "prefer"])(
+		"refuses a remote URL whose sslmode=%s could fall back to plaintext",
+		(mode) => {
+			for (const variable of ["DATABASE_URL", "SUPABASE_DB_URL"] as const) {
+				expect(() =>
+					databaseSetting({ [variable]: `${pooler}?sslmode=${mode}` }),
+				).toThrow(
+					new RegExp(
+						`${variable} lets the connection to a remote host fall back to plaintext`,
+					),
+				);
+			}
+		},
+	);
+
+	it("gives a remote URL TLS when it names no sslmode or a verifying one", () => {
+		expect(databaseSetting({ DATABASE_URL: pooler }).ssl).toBe("require");
+		expect(
+			databaseSetting({ DATABASE_URL: `${pooler}?sslmode=require` }).ssl,
+		).toBe("require");
+		expect(
+			databaseSetting({ DATABASE_URL: `${pooler}?sslmode=verify-full` }).ssl,
+		).toBe("verify-full");
+	});
+
+	it("keeps the local stack on plaintext, with or without sslmode=disable", () => {
+		expect(databaseSetting({ DATABASE_URL: local }).ssl).toBe(false);
+		expect(
+			databaseSetting({ DATABASE_URL: `${local}?sslmode=disable` }).ssl,
+		).toBe(false);
+		expect(
+			databaseSetting({
+				DATABASE_URL:
+					"postgresql://postgres:postgres@supabase_db_fnb:5432/postgres?sslmode=prefer",
+			}).ssl,
+		).toBe("prefer");
+	});
+
+	it("does not take a remote host that only looks local in its user or path", () => {
+		expect(() =>
+			databaseSetting({
+				DATABASE_URL:
+					"postgresql://localhost:pw@example.com:5432/localhost?sslmode=disable",
+			}),
+		).toThrow(/plaintext/);
+	});
 });
 
 describe("secret masking", () => {

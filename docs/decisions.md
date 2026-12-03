@@ -80,7 +80,7 @@ Date 2026-11-07 · Status accepted
 
 Date 2026-11-07 · Status accepted
 
-`fnb publish-plan` and the optional cloud routine sign in as a dedicated tenant member with the `publisher` role (read aggregates, insert plans, nothing else) using credentials from a local gitignored `.env` or the routine's environment. The manager's login and the service-role key never leave their places (the browser session and GitHub Actions respectively).
+`fnb publish-plan` and the optional cloud routine sign in as a dedicated tenant member with the `publisher` role (no aggregate or sale: see the amendment below; publish plans, nothing else) using credentials from a local gitignored `.env` or the routine's environment. The manager's login and the service-role key never leave their places (the browser session and GitHub Actions respectively).
 
 Amended 2026-11-20 with phase 11b (#169, #170, #177). The publisher reads only tenants, stores, holidays and the calendar (and the global notification catalogues); it reads no aggregate, sale, pack or plan, holds no `INSERT` on `strategy_reports` and publishes only through `publish_strategy_plan`. Packs are built by a data member: in the browser by the signed-in owner or manager, or by `fnb datapack` acting as one through its own database connection. `fnb publish-plan` signs in with the publishable key and the publisher's e-mail and password only, and refuses a login that can read `tenant_members`.
 
@@ -156,7 +156,7 @@ The hands-on review of the Fabi CMS found iPOS CRM initialised for both brands a
 
 Date 2026-11-07 · Status accepted
 
-During the read-only CMS review, some CMS forwarding endpoints returned credentials of vendor service accounts and another brand's configuration in plain text. The connector calls only the documented posapi read endpoints used by the sync, never the CMS forwarding or CRM endpoints; nothing returned by such endpoints is stored, logged or reused; the observations are recorded only in the private notes, and the owner decides whether to report them to iPOS (responsible disclosure recommended).
+During the read-only CMS review, the owner noted security issues in CMS endpoints that the connector does not use. The connector calls only the documented posapi read endpoints used by the sync, never the CMS forwarding or CRM endpoints; nothing returned by such endpoints is stored, logged or reused; what the observations were is recorded only in the private notes, and the owner decides whether to report them to iPOS (responsible disclosure recommended).
 
 ## ADR-026 — Standard KPI methods in the metric registry
 

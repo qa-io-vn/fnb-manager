@@ -1,5 +1,5 @@
 begin;
-select plan(10);
+select plan(13);
 
 select is(
   (
@@ -114,6 +114,37 @@ select is(
   ),
   array['approval_request_kinds:3', 'checklist_answers:3', 'checklist_runs:1', 'delivery_zones:8', 'incident_categories:3', 'incidents:5', 'legal_decisions:5', 'legal_documents:3', 'menu_store_items:2', 'oa_menus:8', 'shift_handovers:3', 'stamp_card_settings:3', 'store_ordering_settings:16', 'store_tables:4', 'stores:7', 'tenants:2'],
   'authenticated may update seven columns of stores, two of tenants, three of legal_documents, the five decisions of legal_decisions, the eight configured columns of oa_menus and, in phase 14b, the answer fields of checklist_answers, the status of checklist_runs, the label, order and active flag of incident_categories and the content of incidents and shift_handovers, and no other column by column grant (no menu column since ADR-080: the editor functions write the menu)'
+);
+
+create temp view unpinned_functions as
+select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as signature
+from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace
+where n.nspname in ('public', 'app')
+  and p.prokind in ('f', 'p')
+  and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+  and not exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) c where c like 'search\_path=%');
+
+select is(
+  (select coalesce(array_agg(signature order by signature), array[]::text[]) from unpinned_functions),
+  array[]::text[],
+  'every function and procedure of public and app pins its search_path'
+);
+
+create function app.search_path_audit_probe(probe integer) returns integer language sql as 'select probe';
+
+select is(
+  (select array_agg(signature order by signature) from unpinned_functions),
+  array['app.search_path_audit_probe(probe integer)'],
+  'the search_path audit reports a function created without a pinned search_path'
+);
+
+drop function app.search_path_audit_probe(integer);
+
+select is(
+  (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'm'),
+  0,
+  'public holds no materialised view, so no view bypasses row level security through the Data API'
 );
 
 select * from finish();

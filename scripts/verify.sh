@@ -55,6 +55,8 @@ step "Edge Function type-check" deno_check_edge_function
 step "API documentation matches the database functions" pnpm docs:check-api
 step "Documentation links and the index (self-test)" node scripts/check-doc-links.mjs --self-test
 step "Documentation links and the index" node scripts/check-doc-links.mjs
+step "Requirement counts (self-test)" node scripts/check-requirements.mjs --self-test
+step "Requirement counts match the requirement rows" node scripts/check-requirements.mjs
 step "No workflow- or job-level cloud secret" node scripts/check-workflow-secrets.mjs
 step "Cron delay report slot attribution (self-test)" node scripts/cron-delay-report.mjs --self-test
 step "Local stack is running" require_local_stack

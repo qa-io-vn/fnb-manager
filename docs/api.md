@@ -112,8 +112,8 @@ supabase-js returns `{ data: null, error }`, where `error` has `code`, `message`
 
 | Code | Meaning | Raised by | What the client does |
 |---|---|---|---|
-| `22023` | invalid parameter value: an argument breaks a limit; the message names the limit, and the 900-row case adds a hint | the checks of every report function (store count, date range, grain, `weeks`, metric ids, compare range, rows); `metric_value` (unknown metric id, reversed range); `metric_compare` (1 to 25 ids); the validation trigger of `alert_rules` | do not retry; ask for fewer stores or a shorter period, as the web app does with `report.card.overLimit` |
-| `P0001` | raise exception: a check written without its own code | `period_compare` (unknown grain); `refresh_my_analytics` (missing or reversed range, more than 92 days); the update trigger of `consent_records` (only `revoked_at` may change, once) | correct the call |
+| `22023` | invalid parameter value: an argument breaks a limit; the message names the limit, and the 900-row case adds a hint | the checks of every report function (store count, date range, grain, `weeks`, metric ids, compare range, rows); the phase 8 functions `period_compare` (0 to 50 stores, a null anchor, an unknown grain), `month_pace` (0 to 50 stores, a null `month_start`), `item_velocity` (0 to 50 stores, a null `as_of_date`) and `forecast_accuracy` (0 to 50 stores, a null `as_of_date`, `days` outside 1 to 366); `refresh_my_analytics` (a missing or reversed range, more than 92 days); `metric_value` (unknown metric id, reversed range); `metric_compare` (1 to 25 ids); the validation trigger of `alert_rules` | do not retry; ask for fewer stores or a shorter period, as the web app does with `report.card.overLimit` |
+| `P0001` | raise exception: a check written without its own code | the update trigger of `consent_records` (only `revoked_at` may change, once) | correct the call |
 | `42501` | insufficient privilege | any call without a session; `refresh_my_analytics` by someone who is not an owner or manager; an insert or update whose new row fails a policy ("new row violates row-level security policy") | sign in, or check the member's role and store scope |
 | `23505`, `23503`, `23514`, `23502` | unique, foreign-key, check or not-null violation | writes to the tables under [Writes through tables](#writes-through-tables) | correct the row |
 | `PGRST202` | no function has that name and those argument names | PostgREST | compare the call with the signatures below |
@@ -391,7 +391,7 @@ returns TABLE(
 ```
 
 - **Called by:** web reports, for like-for-like comparisons over the covered stores only (`likeForLikeCalls` in `packages/reports/src/definition.ts`); digest.
-- **Notes:** the rows `current`, `previous` and `last_year`, plus `baseline` for `day`. The grain is `day`, `week`, `month` or `year`; another raises `P0001`. Period boundaries: [`metrics.md`, Period comparison](metrics.md#period-comparison). Values are null for a period without data.
+- **Notes:** the rows `current`, `previous` and `last_year`, plus `baseline` for `day`. The grain is `day`, `week`, `month` or `year`; another, a null anchor or more than 50 store ids raises `22023`. Period boundaries: [`metrics.md`, Period comparison](metrics.md#period-comparison). Values are null for a period without data.
 
 #### `public.period_compare_by_store`
 
@@ -583,7 +583,7 @@ returns TABLE(
 ```
 
 - **Called by:** web reports (Tuần movers, Năm item lifecycle).
-- **Notes:** per item, the 28 days ending `as_of_date` against the 28 days before, from `agg_item_daily`.
+- **Notes:** per item, the 28 days ending `as_of_date` against the 28 days before, from `agg_item_daily`. More than 50 store ids or a null `as_of_date` gives `22023`.
 
 #### `public.month_pace`
 
@@ -598,7 +598,7 @@ returns TABLE(
 ```
 
 - **Called by:** web reports (Tháng).
-- **Notes:** one row: month to date from `period_start` to `as_of_date`, the two month forecasts (weekday profile and seasonal naïve) and the monthly target. `as_of` defaults to `app.analytics_as_of(store_ids)`, capped at the month end.
+- **Notes:** one row: month to date from `period_start` to `as_of_date`, the two month forecasts (weekday profile and seasonal naïve) and the monthly target. `as_of` defaults to `app.analytics_as_of(store_ids)`, capped at the month end. More than 50 store ids or a null `month_start` gives `22023`.
 
 #### `public.forecast_accuracy`
 
@@ -610,7 +610,7 @@ returns TABLE(
 ```
 
 - **Called by:** web reports (Tháng, to rank the two forecasts).
-- **Notes:** two rows, `forecast_seasonal_naive` and `forecast_weekday_profile`, with `sample_days`, `mae` (in the tenant's currency) and `mape`, over the `days` days ending `as_of_date`.
+- **Notes:** two rows, `forecast_seasonal_naive` and `forecast_weekday_profile`, with `sample_days`, `mae` (in the tenant's currency) and `mape`, over the `days` days ending `as_of_date`. More than 50 store ids, a null `as_of_date` or `days` outside 1 to 366 gives `22023`.
 
 #### `public.item_lifecycle`
 
@@ -667,7 +667,7 @@ returns bigint
 - **Who may call:** an owner or manager of the tenant, whatever its store scope. Anyone else gets `42501`.
 - **Called by:** the web settings source's `refreshChunk` (`apps/web/src/settings/supabase-settings-source.ts`), one call per chunk of the pending catch-up, newest days first (`[max(pending_from, pending_to − 91), pending_to]`), driven by the catch-up runner (`apps/web/src/settings/catch-up/`); the sync jobs refresh through `app.refresh_analytics` as `postgres`.
 - **Status:** verified locally (phase 8; pgTAP `17_analytics_access.sql`).
-- **Notes:** rebuilds the aggregate tables of the tenant for at most 92 days and returns the number of rows written. With `p_tenant` null it refreshes every tenant where the caller is an owner or manager, in tenant id order. Refreshes of one tenant queue behind each other.
+- **Notes:** rebuilds the aggregate tables of the tenant for at most 92 days and returns the number of rows written. With `p_tenant` null it refreshes every tenant where the caller is an owner or manager, in tenant id order. Refreshes of one tenant queue behind each other. A missing or reversed range, or one longer than 92 days, gives `22023` before any role is checked.
 
 #### `public.analytics_catch_up_status`
 

@@ -108,7 +108,7 @@ Loyalty (phase 16b): `customers` covers what a loyalty rail can read from a sale
 
 ## Running connectors through the CLI
 
-The sync engine (`@fnb/sync`) and the `fnb` CLI (`apps/jobs`) build connectors from `POS_ACCOUNTS_JSON` through a `ConnectorRegistry` holding `ipos-fabi` and `mock`; adding a connector to the registry in `apps/jobs/src/services.ts` and a schema for its entry in `apps/jobs/src/config/accounts.ts` is all a new POS needs on the runner side. The engine only calls the `PosConnector` methods, skips the ones whose capability is false, and wires `context.onFlag` into the run summary. Commands (full reference in `docs/sync.md`):
+The sync engine (`@fnb/sync`) and the `fnb` CLI (`apps/jobs`) build connectors from `POS_ACCOUNTS_JSON` through a `ConnectorRegistry` holding `ipos-fabi` and `mock`, built by `createConnectorRegistry` in `@fnb/runner` (`packages/runner/src/connectors.ts`), which both runners share; adding a connector to that registry and a schema for its entry in `packages/runner/src/accounts.ts` is all a new POS needs on the runner side. The engine only calls the `PosConnector` methods, skips the ones whose capability is false, and wires `context.onFlag` into the run summary. Commands (full reference in `docs/sync.md`):
 
 | Command | What it does with the connector |
 |---|---|

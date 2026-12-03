@@ -9,9 +9,10 @@ The first connector is iPOS Fabi (Vietnam). The first users are two single-store
 | Path | Purpose |
 |---|---|
 | `apps/web/` | Static web app (Vite + React + TypeScript), deployed to GitHub Pages; a build without Supabase variables is a demo with sample numbers and no login |
-| `apps/jobs/` | Node CLI (`fnb`): `tenant create`, `tenant add-member`, `onboard`, `sync window` (nightly, backfill, dry run), `sync incremental`, `sync master`, `bootstrap`, `ipos-snapshot from-db`, `status`, `doctor`, `digest`, the `notify` commands, `datapack` (the AI data pack) and the Zalo commands `zalo config set`, `zalo config show` and `zalo bind` (phase 13); `publish-plan` follows in phase 11 |
+| `apps/jobs/` | Node CLI (`fnb`): `tenant create`, `tenant add-member`, `onboard`, `sync window` (nightly, backfill, dry run), `sync incremental`, `sync master`, `bootstrap`, `ipos-snapshot from-db`, `status`, `doctor`, `digest`, the `notify` commands, `datapack` (the AI data pack), `publish-plan`, the Zalo commands (`zalo config`, `zalo bind`, `zalo oa`, `zalo zmp`, `zalo status`, `zalo oa-menu`), the loyalty commands and `photos prune`; every command with its options is in [docs/sync.md](docs/sync.md#cli-reference) |
 | `apps/zalo-staff/` | The staff Zalo Mini App (zmp-ui, React, Vite), built per brand from configuration; a scaffold with its four tabs and sign-in states, signing in through `zalo-session`, tested in a browser with a mocked Zalo SDK until the owner's Zalo accounts exist |
-| `apps/zalo-customer/` | The customer Zalo Mini App, built the same way; for now only the session check and a phone-consent probe in Development builds |
+| `apps/zalo-customer/` | The customer Zalo Mini App, built the same way: the loyalty programme and, for the shops whose till is ours, table and takeaway ordering with payment, order tracking and the customer inbox |
+| `apps/counter/` | The counter web app of the shops whose till is ours: a tablet at the counter and the managers' phones, signing in with Zalo (ADR-064, ADR-066); shifts, the queue, counter orders, the table map, the menu editor, printing, refunds |
 | `packages/core/` | Canonical POS-agnostic data model, normalisation rules (business day, sizes, payment kinds), shared utilities |
 | `packages/connector-core/` | `PosConnector` interface with capabilities, registry and the conformance test suite every connector must pass |
 | `packages/connector-mock/` | Seeded synthetic connector shaped like real café data, used by tests, the demo tenant and end-to-end runs |
@@ -22,6 +23,8 @@ The first connector is iPOS Fabi (Vietnam). The first users are two single-store
 | `packages/reports/` | Periodic report models: the typed contract of the report SQL functions, periods and deep-link keys, coverage, comparisons, the exact decomposition, sentence parts, and the Ngày, Tuần, Tháng and Năm card definitions; shared by the web app and, later, the data pack and digests |
 | `packages/datapack/` | The AI data pack and the plan format: the pack's canonical text and `pack_id`, its builder from the report functions, the strategy prompt and chat bundle, the budget and the aggregates-only check, the plan lint and the sample plan; shared by the web app and the CLI |
 | `packages/notify/` | Digests, alerts and their channels: the outbox dispatcher, templates and the channel adapters |
+| `packages/payments/` | Online payment for the native till (ADR-062, ADR-067): the provider seam, Zalo's Checkout SDK, the dynamic VietQR and the bank-notification adapters, with a mock |
+| `packages/einvoice/` | E-invoices for the native till (ADR-063, ADR-069): the provider seam, the job's decision per document, the company invoice e-mail, and the mock provider and mailer used until a provider is chosen |
 | `packages/design-tokens/` | The colours and font stacks of every interface in the W3C design-token format, built into CSS variables and a typed palette for the web app and the Mini Apps |
 | `packages/zalo/` | The server side of Zalo for the Edge Functions: the app-secret proof, the Graph clients, the Supabase calls of the sign-in, and a local mock of Zalo with the `ZALO_INTEGRATION` test gate |
 | `packages/zalo-mini/` | What the Mini Apps share: Native Storage, the session client, the React shell, `app-config.json` per brand, the Vite plugin, the size budgets, the mocked Zalo SDK and the browser design checks |
@@ -49,7 +52,7 @@ node scripts/check-public-safe.mjs
 
 `pnpm db:start` prints the local API URL and keys to put into `.env`; `pnpm db:reset` reapplies every migration and the synthetic seed, which also creates a development login for the web app. A reset wipes everything else in the local database, including tenants you loaded with `fnb`.
 
-With `DATABASE_URL` in `.env` pointing at the local stack, the `fnb` commands below run against it (`pnpm --filter @fnb/jobs fnb -- status`). Integration tests in `packages/sync` and `apps/jobs` run only when `DATABASE_URL` is set; without it they are skipped.
+With `DATABASE_URL` in `.env` pointing at the local stack, the `fnb` commands below run against it (`pnpm --filter @fnb/jobs fnb -- status`). Integration tests in `packages/sync` and `apps/jobs` run only when `DATABASE_URL` is set in the shell's environment (`DATABASE_URL=… pnpm --filter @fnb/sync test`); they do not read `.env`, and without it they are skipped.
 
 Web app:
 

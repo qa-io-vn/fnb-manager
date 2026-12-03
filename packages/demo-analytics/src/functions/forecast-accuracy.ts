@@ -10,7 +10,11 @@ import {
 	seasonalNaiveOf,
 	weekdayProfileOf,
 } from "./forecast-series-helpers.js";
-import type { HandlerArgs, HandlerContext } from "./support.js";
+import {
+	type HandlerArgs,
+	type HandlerContext,
+	requireStoreIds,
+} from "./support.js";
 
 type Row = AnalyticsRow<"forecast_accuracy">;
 type ForecastId = Row["forecast_id"];
@@ -50,6 +54,7 @@ export function forecastAccuracy(
 	args: HandlerArgs<"forecast_accuracy">,
 	context: HandlerContext,
 ): Row[] {
+	requireStoreIds("forecast_accuracy", args.store_ids);
 	const days = Math.max(args.days ?? DEFAULT_ACCURACY_DAYS, 1);
 	const asOf = args.as_of_date;
 	const series = dailyNetSeries(

@@ -82,6 +82,14 @@ The counter signs in with Zalo's web login, which comes back to the counter's ow
 
 Install it from the browser's menu ("Add to Home Screen"); the installed app opens the same folder. A custom domain later changes only the address: build again (the base path follows the Pages configuration), then repeat steps 1 and 2 with the new address.
 
+## 5b. Sign-in settings and notifications (owner, about 20 minutes)
+
+These are the owner's decisions; the delivery team only describes them.
+
+1. **Password policy.** Supabase → Authentication → the password settings: choose the minimum length and the kinds of characters a password must hold for every login of the web app (owners, managers, viewers and the publisher). The local stack keeps Supabase's defaults; whatever you choose applies to new passwords only, so ask the existing logins to change theirs.
+2. **Two-factor sign-in (MFA).** Decide whether owners must use an authenticator app. The web app does not ask for a second factor yet; turning it on needs a change to the app first, so record the decision in #44 rather than switching it on in the dashboard.
+3. **Notifications.** Set the channel secrets of [secrets.md](secrets.md) (`NOTIFY_ZALO_BOT_TOKEN`, `NOTIFY_EMAIL_API_KEY` with `NOTIFY_EMAIL_FROM`, and `NOTIFY_TELEGRAM_BOT_TOKEN` or `NOTIFY_WEBHOOK_SECRET` if you use them) on GitHub and as Edge Function secrets; store the app's address with `fnb notify setup --app-url <address>`; link each member's chat or e-mail with `fnb notify link` (the member confirms from their own chat); send one test message per destination with `fnb notify test --tenant <tenant-slug>`; then turn the dispatcher on as [notifications.md](notifications.md) describes. `fnb notify check` must answer green.
+
 ## 6. Turn on the incremental sync (owner, about 10 minutes)
 
 Between nightly runs the `sync-incremental` Edge Function keeps today current: `pg_cron` calls it every 30 minutes for each store that is open, and it pulls only the days whose POS totals changed (`docs/sync.md`, "Incremental runner").
