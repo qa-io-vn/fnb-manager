@@ -4,19 +4,24 @@
 // opened over a fake GitHub, and the workflows' wiring (the heavy jobs follow RELEASE_CHECK on a pull request only).
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	assertThrowawayStack,
 	buildReport,
+	ciOnlySteps,
+	clockLibrary,
 	configPorts,
 	configProjectId,
 	EXPECTED_SKIPS,
 	exitCode,
 	githubSteps,
+	includesStep,
 	openPullRequest,
 	PROJECT_ID,
+	packEnvironment,
 	parseArguments,
 	parseStatus,
 	parseTestCounts,
@@ -778,5 +783,214 @@ describe("the workflows follow RELEASE_CHECK on a pull request only", () => {
 			read(".github/workflows/ci.yml"),
 			/run: node --test scripts\/release-check\.test\.mjs/,
 		);
+	});
+});
+
+/** The env block of a job in a workflow, as name → literal value (quotes removed). */
+function jobEnvironment(workflow, job) {
+	const lines = workflow.split("\n");
+	const start = lines.indexOf(`  ${job}:`);
+	assert.ok(start >= 0, `no job ${job}`);
+	const values = {};
+	let inside = false;
+	for (const line of lines.slice(start + 1)) {
+		if (/^ {2}\S/.test(line)) break;
+		if (line === "    env:") {
+			inside = true;
+			continue;
+		}
+		if (!inside) continue;
+		const entry = /^ {6}([A-Z_][A-Z0-9_]*):\s*(.*)$/.exec(line);
+		if (!entry) break;
+		values[entry[1]] = entry[2].replace(/^"(.*)"$/, "$1");
+	}
+	return values;
+}
+
+describe("the pack's environment follows regression.yml's", () => {
+	const nightly = jobEnvironment(
+		read(".github/workflows/regression.yml"),
+		"pack",
+	);
+	const local = packEnvironment({
+		databaseUrl: "postgresql://postgres:postgres@127.0.0.1:56922/postgres",
+		apiUrl: "http://127.0.0.1:56921",
+		publishable: "publishable",
+		secret: "secret",
+		mailPort: 56924,
+		clockLib: "C:/lib/libfaketime.so.1",
+	});
+
+	test("regression.yml's pack sets the switches this check mirrors (the reader of its env block works)", () => {
+		for (const name of ["DATABASE_URL", "PGTAP_CLOCK", "NOTIFY_INTEGRATION"])
+			assert.ok(name in nightly, name);
+	});
+
+	test("every variable of regression.yml's pack is set here, each switch to the same value", () => {
+		for (const [name, value] of Object.entries(nightly)) {
+			assert.ok(
+				name in local,
+				`${name} is set by regression.yml but not by the release check`,
+			);
+			if (name === "DATABASE_URL") continue; // the throwaway stack's, never 54322
+			assert.equal(local[name], value, name);
+		}
+		assert.doesNotMatch(local.DATABASE_URL, /:54322\//);
+	});
+
+	test("pgtap-clock is handed the library, and no library means no PGTAP_CLOCK_LIB", () => {
+		assert.equal(local.PGTAP_CLOCK, "1");
+		assert.equal(local.PGTAP_CLOCK_LIB, "C:/lib/libfaketime.so.1");
+		const without = packEnvironment({
+			databaseUrl: "postgresql://postgres:postgres@127.0.0.1:56922/postgres",
+			apiUrl: "http://127.0.0.1:56921",
+			publishable: "p",
+			secret: "s",
+		});
+		assert.equal("PGTAP_CLOCK_LIB" in without, false);
+		assert.equal("E2E_MAIL_URL" in without, false);
+	});
+
+	test("pgtap-clock is no expected skip: a release check runs it", () => {
+		assert.equal(EXPECTED_SKIPS.has("pgtap-clock"), false);
+	});
+});
+
+describe("the faked clock's library: PGTAP_CLOCK_LIB, else the package's file, else a stop", () => {
+	const HOST = "/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1";
+	// partitions of the variable (a file that exists, one that does not, blank, unset) × the package's file (there, not)
+	const rows = [
+		[
+			{ PGTAP_CLOCK_LIB: "C:/lib/libfaketime.so.1" },
+			["C:/lib/libfaketime.so.1"],
+			{ path: "C:/lib/libfaketime.so.1" },
+		],
+		[
+			{ PGTAP_CLOCK_LIB: " C:/lib/libfaketime.so.1 " },
+			["C:/lib/libfaketime.so.1", HOST],
+			{ path: "C:/lib/libfaketime.so.1" },
+		],
+		[
+			{ PGTAP_CLOCK_LIB: "C:/gone.so.1" },
+			[HOST],
+			/PGTAP_CLOCK_LIB names C:\/gone\.so\.1/,
+		],
+		[{ PGTAP_CLOCK_LIB: "  " }, [HOST], { path: HOST }],
+		[{}, [HOST], { path: HOST }],
+		[{}, [], /no glibc libfaketime.*PGTAP_CLOCK_LIB.*--skip pgtap-clock/],
+	];
+	for (const [environment, files, expected] of rows) {
+		test(`${JSON.stringify(environment)} with ${files.length} file(s) there`, () => {
+			const found = clockLibrary(environment, (path) => files.includes(path));
+			if (expected instanceof RegExp) {
+				assert.equal(found.path, undefined);
+				assert.match(found.problem, expected);
+			} else assert.deepEqual(found, expected);
+		});
+	}
+
+	test("a run includes pgtap-clock unless --only leaves it out or --skip names it", () => {
+		const base = { only: null, skip: new Set() };
+		assert.equal(includesStep(base, "pgtap-clock"), true);
+		assert.equal(
+			includesStep({ ...base, skip: new Set(["pgtap-clock"]) }, "pgtap-clock"),
+			false,
+		);
+		assert.equal(
+			includesStep({ ...base, only: new Set(["lint"]) }, "pgtap-clock"),
+			false,
+		);
+		assert.equal(
+			includesStep({ ...base, only: new Set(["pgtap-clock"]) }, "pgtap-clock"),
+			true,
+		);
+	});
+});
+
+describe("what only CI's pull-request jobs ran still runs here", () => {
+	const ci = read(".github/workflows/ci.yml");
+
+	test("every check-budget call of ci.yml's mini-apps job has its twin among the release check's steps", () => {
+		const calls = [
+			...ci.matchAll(
+				/node packages\/zalo-mini\/scripts\/check-budget\.mjs([^\n]*)/g,
+			),
+		].map((match) =>
+			[...match[1].matchAll(/--dist (\S+)/g)].map((dist) => dist[1]).join(" "),
+		);
+		assert.ok(calls.length >= 2, "ci.yml's check-budget calls were read");
+		const mine = ciOnlySteps("/root")
+			.flatMap((step) => step.commands)
+			.filter(
+				(entry) =>
+					entry.args?.[0] === "packages/zalo-mini/scripts/check-budget.mjs",
+			)
+			.map((entry) =>
+				entry.args
+					.filter((_, index, all) => all[index - 1] === "--dist")
+					.join(" "),
+			);
+		for (const call of calls)
+			assert.ok(mine.includes(call), `check-budget --dist ${call}`);
+	});
+
+	test("the Zalo-runtime builds set what ci.yml sets, for loyalty and ordering", () => {
+		const step = ciOnlySteps("/root").find(
+			(entry) => entry.id === "mini-app-zalo-runtime",
+		);
+		assert.ok(step);
+		const builds = step.commands.filter((entry) =>
+			entry.args.includes("build"),
+		);
+		assert.deepEqual(
+			builds.map((entry) => entry.environment.VITE_ORDERING),
+			["off", "on"],
+		);
+		for (const build of builds) {
+			assert.equal(build.environment.VITE_ZALO_RUNTIME, "zalo");
+			assert.equal(build.environment.VITE_MINI_APP_STAGE, "testing");
+			assert.match(build.environment.VITE_SUPABASE_URL, /\.invalid$/);
+			for (const name of Object.keys(build.environment))
+				assert.ok(ci.includes(`${name}=`), `${name} is one of ci.yml's`);
+		}
+	});
+
+	test("the Regression pack runs the RLS audit on the stack and the notification leftover check (ci.yml's database job)", () => {
+		assert.match(
+			ci,
+			/RLS_AUDIT_TEST_DATABASE_URL:[^\n]*\n\s+run: node --test scripts\/rls-audit\.test\.mjs/,
+		);
+		const listed = spawnSync(
+			process.execPath,
+			[
+				"scripts/regression.mjs",
+				"--list",
+				"--only",
+				"rls-audit,notify-fixtures-left",
+			],
+			{
+				cwd: ROOT,
+				encoding: "utf8",
+				env: {
+					PATH: process.env.PATH ?? "",
+					SystemRoot: process.env.SystemRoot ?? "",
+					DATABASE_URL:
+						"postgresql://postgres:postgres@127.0.0.1:56922/postgres",
+					NOTIFY_INTEGRATION: "1",
+				},
+				timeout: 60_000,
+			},
+		);
+		assert.equal(listed.status, 0, listed.stderr);
+		const out = listed.stdout;
+		assert.match(out, /^rls-audit /m);
+		assert.match(
+			out,
+			/node --test scripts\/rls-audit\.test\.mjs\n {4}with RLS_AUDIT_TEST_DATABASE_URL\n/,
+		);
+		assert.match(out, /^notify-fixtures-left /m);
+		assert.match(out, /node scripts\/notify-fixtures-left\.mjs/);
+		assert.doesNotMatch(out, /would skip/);
+		assert.doesNotMatch(out, /postgres:postgres/);
 	});
 });

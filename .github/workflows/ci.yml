@@ -51,6 +51,8 @@ jobs:
         run: node --test scripts/backup-repo.test.mjs scripts/restore-drill.test.mjs
       - name: The release check's own rules (where it runs, the throwaway stack, the report, this wiring)
         run: node --test scripts/release-check.test.mjs
+      - name: The notification fixture check's own rules, without a database (#53, #67)
+        run: node --test scripts/notify-fixtures-left.test.mjs
       - name: The RLS audit's own rules, without a database (#118)
         run: node --test scripts/rls-audit.test.mjs
       - name: Which jobs run in a system Environment, one matrix leg per system with the p1-only sync guard, the mask step of the system variables and the no-echo lint over every workflow

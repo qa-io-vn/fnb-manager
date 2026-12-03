@@ -592,6 +592,21 @@ function regressionSteps() {
 			args: ["scripts/pgtap-clock.mjs"],
 		},
 		{
+			// #118: the audit's own rules and its run on the stack, in one transaction it rolls back, with its self-test
+			// (ci.yml's database job runs the same; this step makes the nightly pack and the release check run it too)
+			id: "rls-audit",
+			title:
+				"RLS audit on the stack: no member reads another tenant's or store's rows, anon reads and executes nothing (#118, rolled back)",
+			level: "database",
+			gate: gates.database,
+			timeout: 10 * MINUTE,
+			environment: {
+				RLS_AUDIT_TEST_DATABASE_URL: process.env.DATABASE_URL ?? "",
+			},
+			command: "node",
+			args: ["--test", "scripts/rls-audit.test.mjs"],
+		},
+		{
 			id: "concurrency-bill-caps",
 			title:
 				"Concurrency: eight parallel staff bills against a cap of three (scratch tenant, removed afterwards)",
@@ -873,6 +888,18 @@ function regressionSteps() {
 					args: ["test", "-A", "integration.test.ts"],
 					cwd: join("supabase", "functions", folder),
 				})),
+		},
+		{
+			// #53, #67: after every suite that makes notification fixtures (it-jobs' notify-cli, it-notify, it-zalo), as
+			// ci.yml's database job checks; read-only
+			id: "notify-fixtures-left",
+			title:
+				"No notification fixture left on the stack: no notify-it- tenant, no _IT poll-state row (NOTIFY_INTEGRATION)",
+			level: "integration",
+			gate: gates.switch("NOTIFY_INTEGRATION"),
+			timeout: 2 * MINUTE,
+			command: "node",
+			args: ["scripts/notify-fixtures-left.mjs"],
 		},
 	];
 }
@@ -1226,6 +1253,12 @@ async function main() {
 					`    ${cwd ? `(${cwd}) ` : ""}${command ?? "deno"} ${args.join(" ")}\n`,
 				);
 			}
+			// the names the step adds to its environment, never their values (a database URL holds a password)
+			const added = Object.entries(step.environment ?? {})
+				.filter(([, value]) => value !== "")
+				.map(([name]) => name);
+			if (added.length > 0)
+				process.stdout.write(`    with ${added.sort().join(", ")}\n`);
 		}
 		return 0;
 	}

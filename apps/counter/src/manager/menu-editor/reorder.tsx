@@ -80,7 +80,14 @@ export function useReorder({
 	say,
 }: ReorderOptions): Reorder {
 	const { t } = useI18n();
-	const [lift, setLift] = useState<Lift | null>(null);
+	const [lift, drawLift] = useState<Lift | null>(null);
+	// The handlers read the lift as last set, not as last drawn: a browser can send a drag's moves and its drop before
+	// React draws the lift, and a handler reading the drawn one then took the drop for a tap and lost the move
+	const liftNow = useRef<Lift | null>(null);
+	const setLift = (next: Lift | null) => {
+		liftNow.current = next;
+		drawLift(next);
+	};
 	const [pending, setPending] = useState<readonly string[] | null>(null);
 	const rows = useRef(new Map<string, HTMLElement>());
 	const press = useRef<Press | null>(null);
@@ -129,6 +136,7 @@ export function useReorder({
 	};
 
 	const step = (delta: number, control = "handle") => {
+		const lift = liftNow.current;
 		if (lift === null) return;
 		const index = lift.order.indexOf(lift.id);
 		const next = moved(lift.order, index, delta);
@@ -139,6 +147,7 @@ export function useReorder({
 	};
 
 	const drop = () => {
+		const lift = liftNow.current;
 		if (lift === null) return;
 		const next = lift.order;
 		const id = lift.id;
@@ -153,6 +162,7 @@ export function useReorder({
 	};
 
 	const cancel = () => {
+		const lift = liftNow.current;
 		if (lift === null) return;
 		const id = lift.id;
 		setLift(null);
@@ -161,6 +171,7 @@ export function useReorder({
 
 	/** The pointer's place among the other rows: the new order with the lifted row there. */
 	const dragTo = (y: number) => {
+		const lift = liftNow.current;
 		if (lift === null) return;
 		const others = lift.order.filter((id) => id !== lift.id);
 		let index = 0;
@@ -194,6 +205,7 @@ export function useReorder({
 		saving: pending !== null,
 		handle: (id) => ({
 			onPointerDown: (event) => {
+				const lift = liftNow.current;
 				if (disabled || event.button !== 0) return;
 				if (lift !== null && lift.id !== id) return;
 				press.current = {
@@ -208,6 +220,7 @@ export function useReorder({
 			onPointerMove: (event) => {
 				const pressed = press.current;
 				if (pressed === null || pressed.pointer !== event.pointerId) return;
+				const lift = liftNow.current;
 				if (lift === null) {
 					const far =
 						Math.abs(event.clientX - pressed.x) +
@@ -225,6 +238,7 @@ export function useReorder({
 				const pressed = press.current;
 				press.current = null;
 				if (pressed === null || pressed.pointer !== event.pointerId) return;
+				const lift = liftNow.current;
 				if (lift !== null && lift.mode === "pointer") {
 					drop();
 					return;
@@ -235,10 +249,11 @@ export function useReorder({
 			},
 			onPointerCancel: () => {
 				press.current = null;
-				if (lift?.mode === "pointer") cancel();
+				if (liftNow.current?.mode === "pointer") cancel();
 			},
 			onKeyDown: (event) => {
 				if (disabled) return;
+				const lift = liftNow.current;
 				const key = event.key;
 				if (key === " " || key === "Enter") {
 					event.preventDefault();
