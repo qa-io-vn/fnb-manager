@@ -280,7 +280,7 @@ select is(
 set local role authenticated;
 select is(pg_temp.outcome_as((select manager_p1 from fx), $q$ select public.issue_pairing_code(pg_temp.rid('r_mgr')) $q$), '42501', 'a store manager cannot issue a code for a person who also works in another store');
 select is(pg_temp.outcome_as((select owner_p1 from fx), $q$ insert into codes (label, code) select 'r_two', public.issue_pairing_code(pg_temp.rid('r_two')) $q$), 'ok', 'a store-limited owner issues a code for a person of their store');
-select is(pg_temp.outcome_as((select manager_all from fx), $q$ insert into codes (label, code) select 'r_mgr', public.issue_pairing_code(pg_temp.rid('r_mgr')) $q$), 'ok', 'an unlimited manager issues a code for a manager of two stores');
+select is(pg_temp.outcome_as((select owner_p from fx), $q$ insert into codes (label, code) select 'r_mgr', public.issue_pairing_code(pg_temp.rid('r_mgr')) $q$), 'ok', 'an owner issues a code for a manager of two stores (a manager may not, #351: pgTAP 356)');
 select is(pg_temp.outcome_as((select member_s from fx), $q$ select public.issue_pairing_code(pg_temp.rid('r_exp')) $q$), '42501', 'staff cannot issue a code');
 select is(pg_temp.outcome_as((select viewer_p from fx), $q$ select public.issue_pairing_code(pg_temp.rid('r_exp')) $q$), '42501', 'a viewer cannot issue a code');
 select is(pg_temp.outcome_as((select publisher_p from fx), $q$ select public.issue_pairing_code(pg_temp.rid('r_exp')) $q$), '42501', 'the publisher cannot issue a code');

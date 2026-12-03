@@ -40,7 +40,8 @@ export type SettingsRead =
 	| "rewardRails"
 	| "rewardDiscountDays"
 	| "brands"
-	| "menuImportPreview";
+	| "menuImportPreview"
+	| "storeConnections";
 
 export function settingsQueryKey(
 	sourceKind: SettingsSource["kind"],
@@ -357,5 +358,15 @@ export function useCatchUpStatus() {
 		"catchUp",
 		(source, tenantId) => source.catchUpStatus(tenantId),
 		(status, failed) => catchUpPollMs(status, failed, new Date()),
+	);
+}
+
+/** Cài đặt → Cửa hàng & kết nối: read only for an owner (the server refuses anyone else). */
+export function useStoreConnections(enabled: boolean) {
+	return useSettingsRead(
+		"storeConnections",
+		(source, tenantId) => source.storeConnections(tenantId),
+		undefined,
+		enabled,
 	);
 }

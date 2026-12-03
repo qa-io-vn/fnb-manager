@@ -23,10 +23,13 @@ import { PageHeading } from "../../shell/page-heading";
 
 function useListedPages(): readonly SettingsPageEntry[] {
 	const membership = useMembership();
-	const managesStaff = staffPageAccess(
-		membership.status === "success" ? membership.data : undefined,
-	).canWrite;
-	return SETTINGS_PAGES.filter((page) => !page.managersOnly || managesStaff);
+	const member = membership.status === "success" ? membership.data : undefined;
+	const managesStaff = staffPageAccess(member).canWrite;
+	const isOwner = member?.role === "owner";
+	return SETTINGS_PAGES.filter(
+		(page) =>
+			(!page.managersOnly || managesStaff) && (!page.ownersOnly || isOwner),
+	);
 }
 
 function SettingsNav({ current }: { current: SettingsPageEntry }) {

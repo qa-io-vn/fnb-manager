@@ -10,6 +10,7 @@ import { Dialog } from "../ui/dialog";
 import { LockIcon, PlusIcon } from "../ui/icons";
 import { button, card, field, Loading, PageTitle, PlainNote } from "../ui/kit";
 import { useToast } from "../ui/toast";
+import { rosterRowActionable } from "./roster-actions";
 
 interface RosterRow {
 	readonly id: string;
@@ -342,6 +343,7 @@ export function StaffPage() {
 				>
 					{rosterOrder(roster.data).map((row) => {
 						const own = row.user_id === userId;
+						const actionable = rosterRowActionable(row, member, userId);
 						return (
 							<li
 								key={row.id}
@@ -369,7 +371,7 @@ export function StaffPage() {
 								>
 									{t(`staff.status.${row.status}`)}
 								</StatusPill>
-								{own ? null : row.status === "active" ? (
+								{!actionable ? null : row.status === "active" ? (
 									<button
 										type="button"
 										className={button.danger}

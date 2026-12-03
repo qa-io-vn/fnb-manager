@@ -12,7 +12,8 @@ export type SettingsPageId =
 	| "checklists"
 	| "loyalty"
 	| "alerts"
-	| "digests";
+	| "digests"
+	| "connections";
 
 export interface SettingsPageEntry {
 	readonly id: SettingsPageId;
@@ -23,6 +24,7 @@ export interface SettingsPageEntry {
 	readonly load: (() => Promise<{ default: ComponentType }>) | null;
 	readonly slotKey?: string;
 	readonly managersOnly?: boolean;
+	readonly ownersOnly?: boolean;
 }
 
 export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
@@ -43,6 +45,15 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
 		status: "built",
 		load: () => import("../pages/settings/thuong-hieu-page"),
 		managersOnly: true,
+	},
+	{
+		id: "connections",
+		slug: "ket-noi",
+		titleKey: "settings.page.connections",
+		phase: "20a",
+		status: "built",
+		load: () => import("../pages/settings/ket-noi-page"),
+		ownersOnly: true,
 	},
 	{
 		id: "manualData",

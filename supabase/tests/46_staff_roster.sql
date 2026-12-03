@@ -297,7 +297,7 @@ select is(pg_temp.visible_as((select no_member from fx)), '-', 'a login without 
 select throws_ok('select phone from public.staff_roster', '42501', null, 'even a manager cannot select the phone number');
 
 select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ insert into ids select 'm_a1', public.add_staff(tenant_a, 'Nhân viên 4', 'staff', array[store_a1]) from fx $q$), 'ok', 'a manager of one store adds staff to that store');
-select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ insert into ids select 'm_a1_mgr', public.add_staff(tenant_a, 'Quản lý 2', 'manager', array[store_a1]) from fx $q$), 'ok', 'a manager may grant the manager role within their stores');
+select is(pg_temp.outcome_as((select owner_a1 from fx), $q$ insert into ids select 'm_a1_mgr', public.add_staff(tenant_a, 'Quản lý 2', 'manager', array[store_a1]) from fx $q$), 'ok', 'an owner limited to a store grants the manager role within it (only owners add managers, #351; pgTAP 356 refuses a manager)');
 select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ select public.add_staff(tenant_a, 'Nhân viên 5', 'staff', array[store_a2]) from fx $q$), '42501', 'a manager of one store cannot add staff to another store');
 select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ select public.add_staff(tenant_a, 'Nhân viên 5', 'staff', array[store_a1, store_a2]) from fx $q$), '42501', 'nor to their store and another');
 select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ select public.add_staff(tenant_a, 'Nhân viên 5', 'staff', null) from fx $q$), '42501', 'nor to every store');
@@ -309,7 +309,7 @@ select is(pg_temp.outcome_as((select manager_a12 from fx), $q$ insert into ids s
 select is(pg_temp.outcome_as((select manager_a12 from fx), $q$ select public.add_staff(tenant_a, 'Nhân viên 7', 'staff', array[store_a1, store_a3]) from fx $q$), '42501', 'but not to a store outside their scope');
 select is(pg_temp.outcome_as((select owner_a1 from fx), $q$ select public.add_staff(tenant_a, 'Nhân viên 7', 'staff', null) from fx $q$), '42501', 'a store-limited owner cannot grant every store');
 select is(pg_temp.outcome_as((select owner_a1 from fx), $q$ insert into ids select 'o_a1', public.add_staff(tenant_a, 'Nhân viên 7', 'staff', array[store_a1]) from fx $q$), 'ok', 'a store-limited owner adds staff to their store');
-select is(pg_temp.outcome_as((select manager_a from fx), $q$ insert into ids select 'm_all', public.add_staff(tenant_a, 'Quản lý 3', 'manager', null) from fx $q$), 'ok', 'an unlimited manager may grant every store');
+select is(pg_temp.outcome_as((select owner_a from fx), $q$ insert into ids select 'm_all', public.add_staff(tenant_a, 'Quản lý 3', 'manager', null) from fx $q$), 'ok', 'an unlimited owner grants every store to a manager');
 select is(pg_temp.outcome_as((select owner_a from fx), $q$ select public.add_staff(tenant_a, 'Nhân viên 8', 'staff', array[store_b1]) from fx $q$), '23503', 'a store of another tenant is refused even for an unlimited owner');
 select is(pg_temp.outcome_as((select owner_a from fx), $q$ select public.add_staff(tenant_a, 'Nhân viên 8', 'staff', array[store_a1, store_a1]) from fx $q$), '22023', 'a store listed twice is refused');
 select is(pg_temp.outcome_as((select owner_a from fx), $q$ select public.add_staff(tenant_a, 'Nhân viên 8', 'staff', '{}'::uuid[]) from fx $q$), '23514', 'an empty store list is refused');
@@ -323,7 +323,7 @@ select is(pg_temp.outcome_as((select no_member from fx), $q$ select public.add_s
 select is(pg_temp.outcome_as(null, $q$ select public.add_staff(tenant_a, 'Nhân viên 8', 'staff', array[store_a1]) from fx $q$), '42501', 'a request without a login cannot add staff');
 
 select is(
-  (select array_agg(i.label || ':' || (r.created_by = case i.label when 'm_a12' then fx.manager_a12 when 'o_a1' then fx.owner_a1 when 'm_all' then fx.manager_a else fx.manager_a1 end) order by i.label collate "C")
+  (select array_agg(i.label || ':' || (r.created_by = case i.label when 'm_a12' then fx.manager_a12 when 'o_a1' then fx.owner_a1 when 'm_a1_mgr' then fx.owner_a1 when 'm_all' then fx.owner_a else fx.manager_a1 end) order by i.label collate "C")
    from public.staff_roster r join ids i on i.id = r.id cross join fx where i.label in ('m_a1', 'm_a1_mgr', 'm_a12', 'o_a1', 'm_all')),
   array['m_a1:true', 'm_a12:true', 'm_a1_mgr:true', 'm_all:true', 'o_a1:true'],
   'every added row names its own writer in created_by'
@@ -355,16 +355,16 @@ select is((select r.created_by = fx.owner_a from fx, pg_temp.roster('r_a12') r),
 
 set local role authenticated;
 
-select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ select public.update_staff(pg_temp.rid('r_a1'), 'Nhân viên 1', 'manager', array[store_a1]) from fx $q$), 'ok', 'a manager promotes a staff member of their store to manager');
+select is(pg_temp.outcome_as((select owner_a1 from fx), $q$ select public.update_staff(pg_temp.rid('r_a1'), 'Nhân viên 1', 'manager', array[store_a1]) from fx $q$), 'ok', 'an owner of the store promotes a staff member to manager (#351)');
 reset role;
 select is(
   (select m.role || ':' || array_to_string(m.store_ids, ',') from public.tenant_members m, fx where m.tenant_id = fx.tenant_a and m.user_id = fx.staff_x),
   'manager:' || (select store_a1 from fx),
   'the active row''s membership takes the new role at once'
 );
-select is((select r.role::text || ':' || (r.updated_by = fx.manager_a1) || ':' || (r.created_by = fx.owner_a) from fx, pg_temp.roster('r_a1') r), 'manager:true:true', 'the row records the editor in updated_by and keeps its creator');
+select is((select r.role::text || ':' || (r.updated_by = fx.owner_a1) || ':' || (r.created_by = fx.owner_a) from fx, pg_temp.roster('r_a1') r), 'manager:true:true', 'the row records the editor in updated_by and keeps its creator');
 set local role authenticated;
-select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ select public.update_staff(pg_temp.rid('r_a1'), 'Nhân viên 1A', 'staff', array[store_a1]) from fx $q$), 'ok', 'and renames and demotes them again');
+select is(pg_temp.outcome_as((select owner_a1 from fx), $q$ select public.update_staff(pg_temp.rid('r_a1'), 'Nhân viên 1A', 'staff', array[store_a1]) from fx $q$), 'ok', 'and the owner renames and demotes them again');
 select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ select public.update_staff(pg_temp.rid('r_a1'), 'Nhân viên 1A', 'staff', array[store_a2]) from fx $q$), '42501', 'a manager cannot move a person to a store outside their scope');
 select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ select public.update_staff(pg_temp.rid('r_a1'), 'Nhân viên 1A', 'staff', null) from fx $q$), '42501', 'nor grant every store');
 select is(pg_temp.outcome_as((select manager_a1 from fx), $q$ select public.update_staff(pg_temp.rid('r_a1'), 'Nhân viên 1A', 'owner', array[store_a1]) from fx $q$), '22023', 'nor grant owner');
@@ -546,7 +546,7 @@ set local request.jwt.claims to '{}';
 delete from auth.users where id = (select manager_a1 from fx);
 select is(
   (select count(*)::integer from public.staff_roster r join ids i on i.id = r.id where i.label in ('m_a1', 'm_a1_mgr') and r.created_by is null),
-  2,
+  1,
   'removing a writer''s login keeps the rows they wrote and drops their name'
 );
 

@@ -39,6 +39,10 @@ pnpm --filter @fnb/web build
 
 The phase 6 targets are performance ≥ 85 and accessibility ≥ 90. SEO stays low on purpose: the app sends `noindex`.
 
+### The deployed app
+
+The Playwright project `deployed` exists only when `PAGES_URL` is set, and no workflow sets it: `PAGES_URL=<the Pages URL> DEPLOYED_API_URL=<the project's API URL> pnpm --filter @fnb/web exec playwright test --project=deployed`. It never signs in and starts no server. `e2e/deployed/live-site.spec.ts` opens the signed-out pages (login, password reset request, a deep link to Cài đặt that lands on login) and checks each at 1280 and 360 px and in dark mode with `checkPage`, the robots `noindex` tag, no console or page error, and no request to a host other than the Pages host and the API host. It was proven against a local live-mode build served by `vite preview` (3 of 3); the run against the real site, the Lighthouse figures of the live app (the same recipe on the Pages URL, median of three, Hôm nay through the developer tools panel signed in as a throwaway viewer) and its largest contentful paint beside the demo's are recorded after go-live (OC-10).
+
 ## Build checks
 
 Both run after every `build` and can be run alone on an existing `dist`.

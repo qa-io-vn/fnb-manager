@@ -93,5 +93,6 @@
 	"settings.weekday.sun": "Sunday",
 	"settings.weekday.thu": "Thursday",
 	"settings.weekday.tue": "Tuesday",
-	"settings.weekday.wed": "Wednesday"
+	"settings.weekday.wed": "Wednesday",
+	"settings.page.connections": "Stores & connections"
 }

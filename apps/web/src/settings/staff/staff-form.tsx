@@ -38,6 +38,8 @@ export interface StaffFormProps {
 	readonly onSubmit: (change: StaffChange) => void;
 	readonly onEdit: () => void;
 	readonly onClose: () => void;
+	/** Whether the role list offers manager: an owner's choice alone (#351). */
+	readonly canGrantManager?: boolean;
 }
 
 const UNTOUCHED = { name: false, stores: false } as const;
@@ -51,6 +53,7 @@ export function StaffForm({
 	onSubmit,
 	onEdit,
 	onClose,
+	canGrantManager = true,
 }: StaffFormProps) {
 	const t = useT();
 	const ids = useId();
@@ -145,7 +148,9 @@ export function StaffForm({
 				label={t("settings.staff.form.role")}
 				hint={t("settings.staff.form.roleHint")}
 				value={draft.role}
-				options={STAFF_ROLES.map((role) => ({
+				options={STAFF_ROLES.filter(
+					(role) => canGrantManager || role !== "manager",
+				).map((role) => ({
 					value: role,
 					label: t(STAFF_ROLE_KEYS[role]),
 				}))}

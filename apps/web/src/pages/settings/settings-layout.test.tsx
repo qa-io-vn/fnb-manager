@@ -151,6 +151,26 @@ describe("SettingsLayout", () => {
 		},
 	);
 
+	// Decision table: Cửa hàng & kết nối is listed for owners only (owner_store_connections refuses anyone else).
+	it.each([
+		["owner", null, true],
+		["owner", ["store-1"], true],
+		["manager", null, false],
+		["staff", null, false],
+		["viewer", null, false],
+		["publisher", null, false],
+	])(
+		"lists Cửa hàng & kết nối for the %s (stores %j): %s",
+		(role, storeIds, listed) => {
+			current.membership = { status: "success", data: { role, storeIds } };
+			renderSettings("/cai-dat/cua-hang");
+			const nav = screen.getByTestId("settings-nav");
+			expect(nav.querySelector('a[href$="/cai-dat/ket-noi"]') !== null).toBe(
+				listed,
+			);
+		},
+	);
+
 	it("opens Thương hiệu inside the settings layout, right after Cửa hàng in the sub-navigation", () => {
 		renderSettings("/cai-dat/thuong-hieu");
 		expect(

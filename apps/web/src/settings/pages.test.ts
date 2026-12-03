@@ -133,7 +133,8 @@ describe("SETTINGS_PAGES", () => {
 			"canh-bao",
 			"ban-tin",
 		]);
-		for (const slug of ["ket-noi", "khach-hang"]) {
+		expect(settingsPageOf("ket-noi")?.status).toBe("built");
+		for (const slug of ["khach-hang"]) {
 			expect(settingsPageOf(slug)).toBeNull();
 		}
 		for (const page of SETTINGS_PAGES) {

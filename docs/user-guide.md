@@ -38,6 +38,8 @@ flowchart LR
 | **Mật khẩu mới** (New password) | Opens from the link in the e-mail. The new password needs at least 8 characters; press "Lưu mật khẩu", then "Vào ứng dụng". An old or used link shows "Liên kết đặt lại không còn hiệu lực. Hãy yêu cầu liên kết mới." |
 
 - The browser keeps you signed in. "Đăng xuất" (Sign out) in the top bar ends the session.
+- When a session ends without "Đăng xuất" (it expired, the password was changed, or you signed out in another tab), the app goes to Đăng nhập with "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để quay về trang đang xem." and, after you sign in, back to the page you were on.
+- A yellow line under the top bar warns when the numbers may be old: "Dữ liệu chưa được cập nhật từ …" when the newest successful sync is more than 90 minutes old between 07:00 and 22:00, "Dữ liệu chưa được đồng bộ lần nào." before the first sync, and "Không kết nối được máy chủ. Số liệu có thể chưa mới." when the server cannot be reached. It goes away by itself once fresh data arrives. The demo never shows it.
 - "Tài khoản này chưa thuộc chủ sở hữu nào…" means the login exists but has no access yet; ask the owner to add you.
 - On the local app, reset e-mails do not reach a real inbox: they land in the local mail catcher of the build machine (`http://127.0.0.1:54324`). On the cloud app they need the e-mail sender the owner sets up at go-live.
 
@@ -488,6 +490,15 @@ This page lists each brand of your business with its stores. It was built on 202
 - **Tên hiển thị** (Display name): the brand's name in every app: the counter app's top bar, customer screen and ticket, the customer app and Zalo messages, and this app, which names your business by its brands (the business picker when you belong to several, Cảnh báo). Up to 80 characters on one line, without control characters, `<` or `>`; spaces around it are dropped, and an empty name is refused ("Nhập tên thương hiệu."), since a brand always has a name. Only an owner with every store can change it; a manager reads it with a note saying why. The counter shows the new name within a few minutes. A viewer cannot read the brands, so for a viewer this app still names the business by its registered name.
 - **Nhập thực đơn từ POS** (Import the menu from the POS): while a brand's menu is still empty and was never imported, an owner whose stores include every store of the brand can bring in the items, sizes and prices from the POS catalogue of one of the brand's stores. Choose the store under "Lấy từ danh mục POS của cửa hàng": the page then says how many items, sizes and prices and categories that catalogue would bring. A catalogue with nothing to sell cannot be imported, because the import can be done only once and would then bring nothing. "Nhập thực đơn từ POS" asks first, naming the store and saying the import is done once and only into an empty menu; "Hủy" (or Esc) closes it without importing. "Nhập thực đơn" imports, and the page lists what it made: categories, items, sizes and prices, option groups, options, and the alcohol and beer kept hidden. Afterwards the menu is edited by hand in the counter app (Quản lý, Thực đơn và giá), and the page says when and from which store it was imported. If the menu was already imported, already has items, or the store is not one of the brand's, the page says so in plain words; if the connection drops, "Thử lại" tries again.
 - In the demo the sample brand "Thương hiệu mẫu" covers both sample stores; its name and its import last until the page is reloaded.
+
+### Cửa hàng & kết nối (Stores and connections)
+
+This page shows how each store's point of sale is connected and whether its data is arriving. It was built on 2026-12-02 and has no screenshot yet. Only owners find it in the list; anyone else who opens its address reads why and sees no store.
+
+- Each store has a card: its state (Đang đồng bộ, Tạm dừng đồng bộ trong ngày, Ngừng hoạt động, or Tài khoản cần kiểm tra when the POS account needs attention), the point of sale and the account by its number ("Tài khoản 1"; its key is never shown), when the intraday and nightly syncs last succeeded, how many of the last 14 days were checked against the POS totals, and whether opening hours are set, with a link to the Cửa hàng page to edit them.
+- **Tạm dừng đồng bộ trong ngày** stops the store's syncs during the day from the next round, for example while the POS is being changed; **Tiếp tục đồng bộ trong ngày** starts them again. The nightly sync is not affected.
+- **Đồng bộ lại ngày**: choose a finished day from yesterday back to 62 days and press **Yêu cầu đồng bộ lại**; the card then lists the day as waiting.
+- In the demo the two sample stores are shown read-only.
 
 ### Dữ liệu nhập tay (Manual data)
 

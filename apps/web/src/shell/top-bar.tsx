@@ -13,6 +13,7 @@ import { LanguageToggle } from "./language-toggle";
 import { activeSection } from "./navigation";
 import { PeriodPicker, periodSummary } from "./period-picker";
 import { SignOutButton } from "./sign-out-button";
+import { StaleDataBanner } from "./stale-data-banner";
 import { StoreSelect, storeSelectionLabel } from "./store-select";
 import { TenantSelect } from "./tenant-select";
 
@@ -38,6 +39,12 @@ function ScopeControls() {
 			onPeriodChange={(period) => update({ period })}
 		/>
 	);
+}
+
+function ScopeStaleBanner() {
+	const scope = useTenantScope();
+	if (scope.status !== "ready") return null;
+	return <StaleDataBanner source={scope.source} tenant={scope.tenant} />;
 }
 
 function ScopeSummaryButton({
@@ -162,6 +169,7 @@ export function TopBar() {
 			className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur print:static"
 		>
 			<DemoBanner />
+			<ScopeStaleBanner />
 			<div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-2">
 				<div className="flex items-center justify-between gap-2">
 					<p className="truncate text-lg font-semibold lg:invisible">

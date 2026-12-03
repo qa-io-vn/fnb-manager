@@ -1,6 +1,6 @@
 # Câu văn chủ đề và cài đặt — bảng duyệt câu chữ
 
-Owner review of the wording of the four thematic reports of phase 10a (Doanh thu & xu hướng, Giờ & ngày trong tuần, Thực đơn, Thanh toán & tiền mặt), of Khuyến mãi & giảm giá, Ca & két tiền, So sánh cửa hàng and Chất lượng dữ liệu of phase 10b and of the 10a Settings pages (the shared layout and form controls, Ngưỡng báo cáo with its 10b promotion field, Phân loại and the catch-up banner), with the two 10b tabs of Phân loại (Nhóm của món and Loại thanh toán), and of the phase 12 pages Cài đặt → Cảnh báo and Cài đặt → Bản tin (their menu entries and, in sections of their own at the end, every template of both pages). It lists every Vietnamese template these pages use (1232 entries, 360 of them with placeholders), with its English meaning and the placeholders it fills in. It holds templates only: no store, item or person names and no figures. The periodic reports Ngày, Tuần, Tháng and Năm have their own sheet, [cau-van-bao-cao.md](cau-van-bao-cao.md), which also holds the shared `report.*` keys the thematic cards reuse (comparison chips, markers, value formats, payment kinds, roles and the Settings links of `report.action.*`).
+Owner review of the wording of the four thematic reports of phase 10a (Doanh thu & xu hướng, Giờ & ngày trong tuần, Thực đơn, Thanh toán & tiền mặt), of Khuyến mãi & giảm giá, Ca & két tiền, So sánh cửa hàng and Chất lượng dữ liệu of phase 10b and of the 10a Settings pages (the shared layout and form controls, Ngưỡng báo cáo with its 10b promotion field, Phân loại and the catch-up banner), with the two 10b tabs of Phân loại (Nhóm của món and Loại thanh toán), and of the phase 12 pages Cài đặt → Cảnh báo and Cài đặt → Bản tin (their menu entries and, in sections of their own at the end, every template of both pages). It lists every Vietnamese template these pages use (1233 entries, 360 of them with placeholders), with its English meaning and the placeholders it fills in. It holds templates only: no store, item or person names and no figures. The periodic reports Ngày, Tuần, Tháng and Năm have their own sheet, [cau-van-bao-cao.md](cau-van-bao-cao.md), which also holds the shared `report.*` keys the thematic cards reuse (comparison chips, markers, value formats, payment kinds, roles and the Settings links of `report.action.*`).
 
 The source of truth is the message files in `apps/web/src/i18n/messages/`: `themes`, `theme-revenue`, `theme-hours`, `theme-menu`, `theme-payments`, `theme-promotions`, `theme-shifts`, `theme-stores`, `theme-quality`, `settings`, `settings-thresholds`, `settings-mapping`, `settings-notify` and `settings-digest` (`.vi.json` and `.en.json`). This sheet is a copy of them for reading; when a file changes, the file wins, and a unit test (`apps/web/src/i18n/wording-sheets.test.ts`) fails until the sheet lists every key of those files with its exact Vietnamese and English text. Metric names and explanations live in `metrics.vi.json` and are reviewed with the metric registry.
 
@@ -1450,7 +1450,7 @@ The card of the phone-capture week (#237): the share of invoices with a member a
 | `theme.quality.table.receiptsData` | Đánh số theo dữ liệu | Numbering in the data | — |
 | `theme.quality.table.seats` | Số ghế | Seats | — |
 
-## Cài đặt: phần dùng chung · Settings, shared parts (`settings.vi.json`, 95 mục)
+## Cài đặt: phần dùng chung · Settings, shared parts (`settings.vi.json`, 96 mục)
 
 ### Chung · general (`settings.*`)
 
@@ -1470,6 +1470,7 @@ The card of the phone-capture week (#237): the share of invoices with a member a
 | Khóa · key | Tiếng Việt | English | Chỗ điền · placeholders |
 | --- | --- | --- | --- |
 | `settings.page.brands` | Thương hiệu | Brands | — |
+| `settings.page.connections` | Cửa hàng & kết nối | Stores & connections | — |
 | `settings.page.classification` | Phân loại | Classification | — |
 | `settings.page.holidays` | Ngày lễ | Holidays | — |
 | `settings.page.legal` | Pháp lý | Legal | — |

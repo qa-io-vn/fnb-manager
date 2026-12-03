@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import { parseSync } from "vite";
 import { describe, expect, it } from "vitest";
 import { brandMessageFiles } from "../settings/brands/messages";
+import { connectionMessageFiles } from "../settings/connections/messages";
 import { notifyMessageFiles } from "../settings/notify/messages";
 import { messageFiles as eagerMessageFiles } from "./catalog";
 import { interpolate, isMessageKey, messages, translate } from "./index";
@@ -156,6 +157,7 @@ const messageFiles = [
 	...eagerMessageFiles,
 	...notifyMessageFiles,
 	...brandMessageFiles,
+	...connectionMessageFiles,
 ];
 
 describe("translations", () => {

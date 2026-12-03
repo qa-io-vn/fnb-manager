@@ -22,20 +22,81 @@ export interface SessionState {
 	status: SessionStatus;
 	session: Session | null;
 	recovering: boolean;
+	expired: boolean;
+}
+
+export interface ReturnState {
+	from: string;
+	expired: boolean;
+}
+
+const AUTH_PATHS = ["/dang-nhap", "/quen-mat-khau", "/mat-khau-moi"];
+
+function isControl(character: string): boolean {
+	const code = character.codePointAt(0) ?? 0;
+	return code < 0x20 || code === 0x7f;
+}
+
+export function safeReturnPath(path: unknown): string {
+	if (typeof path !== "string" || !path.startsWith("/")) return "/";
+	if (path.startsWith("//") || path.includes("\\")) return "/";
+	if ([...path].some(isControl)) return "/";
+	const bare = path.split(/[?#]/)[0] ?? "/";
+	return AUTH_PATHS.includes(bare) ? "/" : path;
+}
+
+export function returnStateOf(state: unknown): ReturnState {
+	if (typeof state !== "object" || state === null) {
+		return { from: "/", expired: false };
+	}
+	const record = state as Record<string, unknown>;
+	return {
+		from: safeReturnPath(record.from),
+		expired: record.expired === true,
+	};
+}
+
+export function nextSessionState(
+	previous: SessionState,
+	event: AuthChangeEvent,
+	session: Session | null,
+	signingOut: boolean,
+): SessionState {
+	if (session) {
+		return {
+			status: "signed-in",
+			session,
+			recovering: isRecovering(event, session, previous),
+			expired: false,
+		};
+	}
+	return {
+		status: "signed-out",
+		session: null,
+		recovering: false,
+		expired:
+			!signingOut && (previous.status === "signed-in" || previous.expired),
+	};
 }
 
 interface SessionContextValue extends SessionState {
 	client: SupabaseClient | null;
 	clientFailed: boolean;
 	finishRecovery: () => void;
+	signOut: () => Promise<void>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 function stateOf(session: Session | null, recovering: boolean): SessionState {
 	return session
-		? { status: "signed-in", session, recovering }
-		: { status: "signed-out", session: null, recovering: false };
+		? { status: "signed-in", session, recovering, expired: false }
+		: {
+				status: "signed-out",
+				session: null,
+				recovering: false,
+				expired: false,
+			};
 }
 
 function isRecovering(
@@ -89,10 +150,11 @@ export function SessionProvider({
 	const { client, failed } = useLoadedClient(loadClient);
 	const [state, setState] = useState<SessionState>(() =>
 		loadClient
-			? { status: "loading", session: null, recovering: false }
+			? { status: "loading", session: null, recovering: false, expired: false }
 			: stateOf(null, false),
 	);
 	const noteUser = useCacheClearedOnUserChange();
+	const signingOut = useRef(false);
 
 	useEffect(() => {
 		if (failed) setState(stateOf(null, false));
@@ -111,8 +173,10 @@ export function SessionProvider({
 		const { data } = client.auth.onAuthStateChange((event, session) => {
 			if (!active) return;
 			noteUser(session);
+			const byUser = signingOut.current;
+			if (session) signingOut.current = false;
 			setState((previous) =>
-				stateOf(session, isRecovering(event, session, previous)),
+				nextSessionState(previous, event, session, byUser),
 			);
 		});
 		return () => {
@@ -125,9 +189,15 @@ export function SessionProvider({
 		setState((previous) => ({ ...previous, recovering: false }));
 	}, []);
 
+	const signOut = useCallback(async () => {
+		if (!client) return;
+		signingOut.current = true;
+		await client.auth.signOut();
+	}, [client]);
+
 	const value = useMemo(
-		() => ({ ...state, client, clientFailed: failed, finishRecovery }),
-		[state, client, failed, finishRecovery],
+		() => ({ ...state, client, clientFailed: failed, finishRecovery, signOut }),
+		[state, client, failed, finishRecovery, signOut],
 	);
 	return (
 		<SessionContext.Provider value={value}>{children}</SessionContext.Provider>

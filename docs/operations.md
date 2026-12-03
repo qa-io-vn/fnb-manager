@@ -41,7 +41,8 @@ The owner holds every production credential. The operator needs none for the dai
 | `SUPABASE_SECRET_KEY` | the owner's `.env` only; no workflow reads it | owner | `fnb tenant add-member` when it creates a login |
 | `POS_ACCOUNTS_JSON`, `IPOS_APP_KEY` | GitHub secrets; Edge Function secrets; `.env` | owner; the build machine keeps a copy for the local tenant | sync, onboarding, `fnb doctor`, live tests, `sync-incremental` |
 | `FNB_DB_URL`, `FNB_DB_CA_CERT`, `FNB_INCREMENTAL_WALL_MS`, `FNB_INCREMENTAL_CPU_MS` (optional) | Edge Function secrets | owner | `sync-incremental` |
-| `BACKUP_AGE_RECIPIENT`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | GitHub secrets | owner | `backup.yml` |
+| `BACKUP_AGE_RECIPIENT`, `BACKUP_REPO`, `BACKUP_REPO_TOKEN` | GitHub secrets | owner | `backup.yml` |
+| `BACKUP_KEEP` | GitHub variable, optional | owner | `backup.yml`: backups kept, 1 to 52, default 8 |
 | The `age` private key | offline with the owner, never in GitHub or Supabase | owner | restoring a backup |
 | `NOTIFY_ZALO_BOT_TOKEN`, `NOTIFY_EMAIL_API_KEY`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_FROM_NAME`, `NOTIFY_TELEGRAM_BOT_TOKEN`, `NOTIFY_WEBHOOK_SECRET` | GitHub secrets; `.env`; Edge Function secrets from 12c | owner | the notification steps of `sync.yml` and `notify.yml` (in build); `fnb notify …` |
 | `ZALO_APP_SECRET_<BRAND>`, `ZALO_OA_SECRET_<BRAND>` (phase 13) | Edge Function secrets, named by `zalo_apps.secret_name` and `oas.secret_name` | owner | `zalo-session` and `zalo-phone` (the App secret, #205) and `oa-webhook` (the OA secret key, #207); built, not deployed |
@@ -74,7 +75,7 @@ Times are Asia/Ho_Chi_Minh (UTC+7). GitHub starts scheduled runs late, often by 
 | "Notify" | daily 06:07, 07:07, 08:07 (`7 6,7,8 * * *`, same time zone) | `.github/workflows/notify.yml` | `fnb notify tick --skip-if-scheduler-healthy --budget-seconds 300`: builds the digests that are due, polls bot links, sends what is due; exits at once while the Supabase dispatcher is healthy | scheduled (`.github/workflows/notify.yml`); skips until its secrets exist |
 | Notification dispatcher in Supabase | a `pg_cron` tick that wakes the `notify` Edge Function when work is due | `app.enable_notify` (migration `notification_schedule`) | the same cycle, inside Supabase | built; off until the owner enables it |
 | Failure alerts from Actions | when a watched workflow fails | `notify-on-failure.yml`, calling `fnb notify job-failed` | records a `job_failed` alert; a database-free fallback message when recording fails | the listener and the fallback are in build (12c); `scripts/notify-workflows.test.mjs` pins their wiring |
-| "Backup database" | Monday 02:23 (`23 19 * * 0`, UTC: Sunday 19:23) | `.github/workflows/backup.yml` | dumps schema, data, roles and auth data; packs and encrypts them with `age`; uploads `backup-<UTC stamp>.tar.gz.age` to `s3://<bucket>/database/`; the summary logs the encrypted size | scheduled; skips until `SUPABASE_PROJECT_ID`, `BACKUP_AGE_RECIPIENT` and `BACKUP_S3_BUCKET` exist |
+| "Backup database" | Monday 02:23 (`23 19 * * 0`, UTC: Sunday 19:23) | `.github/workflows/backup.yml` | checks that `BACKUP_REPO` is private and not the code repository; dumps schema, data (the `auth` data included) and roles through `SUPABASE_DB_URL`; packs and encrypts them with `age`; stores `backup-<UTC stamp>.tar.gz.age` (in 50 MB parts when larger) under `database/` on the branch `backups` of the private repository, as one commit with no parent that keeps the newest `BACKUP_KEEP` backups (`scripts/backup-repo.mjs`; that forced push replaces the branch, so it runs only after `git ls-remote` found the branch absent, a first run, or after the branch was fetched and holds a backup: any failure to list or fetch it stops the job before a push); the summary logs the encrypted size and what was kept | scheduled; skips until `SUPABASE_DB_URL`, `BACKUP_AGE_RECIPIENT`, `BACKUP_REPO` and `BACKUP_REPO_TOKEN` exist |
 | "Scheduled workflows active" | Monday 09:17 (`17 2 * * 1`, UTC) | `.github/workflows/workflows-active.yml` | re-enables any workflow GitHub disabled after 60 days without repository activity, then exits 1 so the failure listener reports it | scheduled; **failing** (section 3.8) |
 | Cron probes | every :00 and :30, and every :07 and :37 | `cron-probe-peak.yml`, `cron-probe-offpeak.yml` | write the actual start time into the job summary; `node scripts/cron-delay-report.mjs` reads them | running |
 | Sync retention | at every incremental tick | `app.prune_incremental_sync_history()` | keeps incremental `sync_runs` 35 days (90 when not succeeded), `cron.job_run_details` 7 days, resolved `app.sync_alerts` 90 days, `analytics_refreshes` 35 days (each tenant's newest kept) | runs only while the incremental schedule is enabled |
@@ -122,7 +123,7 @@ flowchart LR
     POS --> SYNC --> DB
     DB --> NOTIFY --> MSG[Zalo Bot and e-mail]
     SYNC --> MSG
-    DB --> BACKUP --> BUCKET[(Private bucket)]
+    DB --> BACKUP --> BUCKET[(Private backup repository)]
     DB --> WEB[Web app on GitHub Pages]
 ```
 
@@ -428,7 +429,7 @@ Rotate at launch and whenever a person with access leaves ([secrets.md](secrets.
 | Access token (`SUPABASE_ACCESS_TOKEN`) | create a new personal access token with the scopes in secrets.md, update the GitHub secret and `.env`, revoke the old one | dispatch "Deploy Edge Functions" or "Migrate database" |
 | POS password, `IPOS_APP_KEY` | 4.7 | 4.7 |
 | `NOTIFY_*` provider tokens and the e-mail sender | rotate at the provider; update all three places: the GitHub secrets, the Edge Function secrets (`pnpm exec supabase secrets set --env-file <file outside the repository> --remote=<ref>`, then delete the file) and `.env`. A changed sender in `NOTIFY_FALLBACK_TARGETS` goes into that secret too. If the Zalo Bot itself must be replaced, every member links again with `fnb notify link` or from Cài đặt → Cảnh báo | `CI=1 pnpm --filter @fnb/jobs fnb -- notify test --tenant <tenant-slug>` prints "sent" per destination |
-| Backup bucket keys | rotate at the storage provider; update `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY` | dispatch "Backup database"; its summary logs the encrypted size |
+| Backup repository token | create a new fine-grained token limited to the backup repository with Contents read and write (and Metadata read), set `BACKUP_REPO_TOKEN`, then revoke the old one | dispatch "Backup database"; its summary logs the encrypted size |
 | Backup `age` key | create a new pair with `age-keygen -o <file kept offline>`, set `BACKUP_AGE_RECIPIENT` to the new public key; keep the old private key as long as backups made with it are kept | the next backup; a restore drill (4.10) |
 
 Phase 20b plans the move to the new key scheme with the legacy keys disabled.
@@ -460,43 +461,31 @@ Retention runs only while the incremental schedule is enabled (2.1).
 
 ### 4.10 Restoring a backup (drill)
 
-No restore has been rehearsed yet; phase 20b plans the drill. Run it each quarter once backups exist, and record the result privately.
+Run the drill each quarter once backups exist, and record the result privately. `scripts/restore-drill.mjs` restores a backup into a throwaway local Supabase stack that it starts and stops itself; it was rehearsed on 2026-12-03 with a backup made by the workflow's commands from a scratch stack (205 tables and 5,404 rows, every count matching), not yet with a cloud backup.
 
-**Never restore into the build machine's local stack:** it holds the real tenant. Use a second Supabase project on the Free plan created for the drill (the Free plan allows two active projects), and delete it afterwards. The steps need the AWS command-line tool (or another S3 client), `age` and `psql`; none of them is installed on the build machine on 2026-11-12.
+**Never restore into the build machine's own stack:** it holds the real tenant. The script refuses its port base 543 and any folder inside the repository. It needs Docker, `age` (or another age-compatible command given with `--age`) and the repository's `pnpm install`.
 
-1. Find and fetch the newest backup:
-
-```sh
-aws s3 ls "s3://<bucket>/database/" --endpoint-url "<endpoint>"
-aws s3 cp "s3://<bucket>/database/<file>.tar.gz.age" . --endpoint-url "<endpoint>"
-```
-
-2. Decrypt and unpack it, outside the repository:
+1. Fetch the newest backup from the private repository, outside this repository (the owner's own login, read access is enough):
 
 ```sh
-age --decrypt -i <private key file> -o backup.tar.gz <file>.tar.gz.age
-mkdir restore && tar -xzf backup.tar.gz -C restore
+git clone --depth 1 --branch backups https://github.com/<organisation>/<backup repository>.git backups
+ls backups/database
 ```
 
-The archive holds `roles.sql`, `schema.sql`, `data.sql` and `auth-data.sql`.
-
-3. Restore in the order Supabase documents (roles, schema, then data with triggers off), in one transaction:
+2. Take the production counts to compare with: `node scripts/restore-drill.mjs --count-query` prints a query; run it in the cloud project's SQL editor close to the backup's time and save its one JSON value as `expected.json`.
+3. Run the drill (a new or empty folder for the stack, ports `<port base>20` to `<port base>29` free):
 
 ```sh
-psql --single-transaction --variable ON_ERROR_STOP=1 \
-  --file restore/roles.sql \
-  --file restore/schema.sql \
-  --command 'SET session_replication_role = replica' \
-  --file restore/data.sql \
-  --dbname "<connection string of the drill project>"
+node scripts/restore-drill.mjs --backup backups/database/<file>.tar.gz.age \
+  --identity <private key file> --stack-dir <new folder outside the repository> \
+  --port-base 569 --expect expected.json --counts-out restored.json
 ```
 
-Use the drill project's session-pooler string with `?sslmode=require`, as in go-live step 1. The default dump leaves out the `auth` schema, so the backup carries its data in `auth-data.sql`: restore it the same way, with `SET session_replication_role = replica` before it. This step has not been rehearsed; record exactly what worked.
+For a backup stored in parts, give its first part (`.part-000`) or a folder holding only that backup's parts. The script joins the parts, decrypts, unpacks, starts the stack `fnb_restore_drill` with no migrations and no seed, restores roles, schema and data in one transaction with triggers off (as `supabase_admin`, since the data dump also holds the `storage` and `auth` tables; an older backup's separate `auth-data.sql` is added when the data dump lacks the `auth` data), counts every table of `public` and `app` and `auth.users`, compares them with `expected.json`, stops the stack without keeping its volume and deletes the decrypted files. It exits 1 on any refusal, failure or difference and names the tables that differ. `--keep-stack` leaves the stack running for a look; stop it with `supabase stop --no-backup --workdir <stack folder>`.
 
-4. Compare counts between production and the drill project, for example `select count(*) from public.invoices;` and the same for `invoice_lines`, `sync_checks`, `tenant_members` and `consent_records`.
-5. Delete the drill project and the decrypted files.
+4. Delete the clone and the private key's copy if one was made for the drill.
 
-**Verify.** The counts match the moment of the backup. For a real recovery, the new project then needs the GitHub secrets and variables of section 1.2 updated, the functions deployed, their secrets set and the schedules enabled again (go-live steps 2, 3 and 6).
+**Verify.** "every count matches" (the counts of tables written between the count and the backup differ by those writes). For a real recovery into a new cloud project, restore the same files with the project's session-pooler string and `psql --single-transaction` in the order the script uses, then update the GitHub secrets and variables of section 1.2, deploy the functions, set their secrets and enable the schedules again (go-live steps 2, 3 and 6). The file objects of Storage are not in the dump; only their rows are.
 
 ### 4.11 A failed Pages, function or Mini App deploy
 

@@ -24,6 +24,12 @@ import {
 	saveBrandName,
 } from "./brands/supabase-brands";
 import {
+	parseConnection,
+	parseConnections,
+	type StoreConnection,
+} from "./connections/connections";
+import { rpcAnswer } from "./connections/rpc-answer";
+import {
 	type AuditAuthor,
 	type AuditEntry,
 	auditAuthorOf,
@@ -1066,6 +1072,44 @@ export function createSupabaseSettingsSource(
 			storeId,
 		): Promise<MenuImportAnswer> {
 			return callMenuImport(client, brandId, storeId);
+		},
+
+		async storeConnections(tenantId): Promise<StoreConnection[]> {
+			return parseConnections(
+				await rpcAnswer(
+					client.rpc("owner_store_connections", { p_tenant_id: tenantId }),
+				),
+			);
+		},
+
+		async setStoreIncrementalSync(
+			_tenantId,
+			storeId,
+			enabled,
+		): Promise<StoreConnection> {
+			return parseConnection(
+				await rpcAnswer(
+					client.rpc("owner_set_store_incremental_sync", {
+						p_store_id: storeId,
+						p_enabled: enabled,
+					}),
+				),
+			);
+		},
+
+		async requestStoreResync(
+			_tenantId,
+			storeId,
+			businessDate,
+		): Promise<StoreConnection> {
+			return parseConnection(
+				await rpcAnswer(
+					client.rpc("owner_request_store_resync", {
+						p_store_id: storeId,
+						p_business_date: businessDate,
+					}),
+				),
+			);
 		},
 	};
 }

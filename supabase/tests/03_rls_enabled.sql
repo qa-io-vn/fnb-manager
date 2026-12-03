@@ -16,8 +16,8 @@ select is(
 
 select is(
   (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p')),
-  150,
-  'public holds the 150 expected tables'
+  151,
+  'public holds the 151 expected tables'
 );
 
 select is(

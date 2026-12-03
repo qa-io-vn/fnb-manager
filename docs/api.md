@@ -1368,7 +1368,7 @@ returns uuid
 ```
 
 - **Status:** built (phase 14a, #211).
-- **Who may call:** an owner or a manager of the tenant, for stores within their scope; a store-limited caller who asks for another store or for every store (`null`) gets `42501`, as does any store outside the caller's scope; nobody grants `owner` through it (`22023`); a store of another tenant gives `23503`.
+- **Who may call:** an owner or a manager of the tenant, for stores within their scope; a store-limited caller who asks for another store or for every store (`null`) gets `42501`, as does any store outside the caller's scope; nobody grants `owner` through it (`22023`); a store of another tenant gives `23503`. Only an owner adds a `manager`: anyone else asking for the role gets `42501` with the hint `owner_only` (#351, migration `roster_owner_only_managers`, pgTAP `356_roster_owner_only_managers`).
 - **Notes:** adds a person as `invited` with role `staff` or `manager` and their stores (`null` means every store) and returns the roster id; pairing with the staff app (#213) makes the row `active` and creates the membership.
 
 #### `public.update_staff`
@@ -1380,7 +1380,7 @@ returns void
 
 - **Status:** built (phase 14a, #211).
 - **Who may call:** as `add_staff`, for a row whose every store is in the caller's scope.
-- **Notes:** changes the name, role and stores; on an active row the membership follows at once. Nobody changes the role or the stores of their own entry (`42501` with the hint `own_entry`; the name may change) or of the tenant's only owner (`42501`, hint `last_owner`); the same stores in another order are no change (migration `staff_lock_guards`, pgTAP `275_staff_lock_guards`).
+- **Notes:** changes the name, role and stores; on an active row the membership follows at once. Nobody changes the role or the stores of their own entry (`42501` with the hint `own_entry`; the name may change) or of the tenant's only owner (`42501`, hint `last_owner`); the same stores in another order are no change (migration `staff_lock_guards`, pgTAP `275_staff_lock_guards`). A row whose role is or becomes `manager` is an owner's alone: anyone else gets `42501`, hint `owner_only`, after the lock guard (a manager may still rename their own entry; #351).
 
 #### `public.deactivate_staff`
 
@@ -1391,7 +1391,7 @@ returns void
 
 - **Status:** built (phase 14a, #211).
 - **Who may call:** as `update_staff`.
-- **Notes:** marks the row `inactive` and removes the membership, the person's notification destinations and binding codes, their Zalo identities in the tenant and their Auth sessions and refresh tokens; the phone is cleared. Calling it twice does nothing more. Removing a membership by any other path also deactivates the roster row. Nobody locks their own entry (`42501` with the hint `own_entry`), and the entry of the tenant's only owner is never locked (`42501`, hint `last_owner`); the scope checks come first (migration `staff_lock_guards`, M02).
+- **Notes:** marks the row `inactive` and removes the membership, the person's notification destinations and binding codes, their Zalo identities in the tenant and their Auth sessions and refresh tokens; the phone is cleared. Calling it twice does nothing more. Removing a membership by any other path also deactivates the roster row. Nobody locks their own entry (`42501` with the hint `own_entry`), and the entry of the tenant's only owner is never locked (`42501`, hint `last_owner`); the scope checks come first (migration `staff_lock_guards`, M02). Only an owner locks or unlocks (`reactivate_staff`) a `manager` row, a replay included (`42501`, hint `owner_only`, #351).
 
 #### `public.reactivate_staff`
 
@@ -1438,7 +1438,7 @@ returns text
 ```
 
 - **Status:** built (phase 14a, #213).
-- **Who may call:** an owner or a manager of the tenant whose scope holds every store of the roster row, as for `update_staff`; anyone else, or an unknown row, gets `42501`. An `inactive` row gives `22023` (reactivate it first), and so does a row bound to a login that is an owner, viewer or publisher of the tenant.
+- **Who may call:** an owner or a manager of the tenant whose scope holds every store of the roster row, as for `update_staff`; anyone else, or an unknown row, gets `42501`. An `inactive` row gives `22023` (reactivate it first), and so does a row bound to a login that is an owner, viewer or publisher of the tenant. A code for a `manager` row is an owner's alone: anyone else gets `42501`, hint `owner_only`, since whoever types it pairs as that manager (#351, pgTAP `356`); the counter's Nhân viên page and Cài đặt → Nhân viên show no action on a manager row to a non-owner.
 - **Notes:** returns a 6-digit pairing code once, valid 10 minutes in every brand app of the tenant. Only `sha256(tenant_id:code)` is stored, in `app.staff_pairing_codes`, which no API role reads; a new code replaces the row's previous one, and deactivating the row deletes it. A wrong code sent to `zalo-session` counts against every live code of the tenant (five tolerated, the sixth burns them) and against the Zalo identity, which waits 15 minutes after its fifth wrong code in a row.
 
 #### `public.accept_staff_notice`
@@ -4017,6 +4017,47 @@ returns TABLE(cashier_number integer, cashier_name text)
 - **Notes:** the web app's cashier labels "Thu ngân n" (the amendment of ADR-081 and its second review): each login of the tenant gets one number, once, in the order of its first shift (`opened_at`, then `id`) over every store of the tenant, after the highest number already given, and keeps it in `app.cashier_numbers` (append-only, the digest of the login folded to NFC, trimmed and lower case, never the login), so the owner and a member limited to some stores see one login under one number, and a backfilled store's older logins are numbered after the others instead of renumbering them. Answers each spelling of a login used at the caller's stores with its number, by number, at most 1,000 rows. Volatile, so PostgREST takes it by POST only: the tenant id travels in the body and the logins (e-mails today) only in the answer, never in a URL. A null tenant answers no row.
 
 The internal functions are for the server only: `app.display_name_valid(text)` (also the CHECK of `stores.display_name` and `brands_display_name_plain`, executable by `authenticated` and `service_role` for that), `app.store_name(stores)` (the helper every read uses, executable by `authenticated` and `service_role` for `shown_name`), `app.store_names_json(stores)`, `app.owner_set_store_name(store, name)` and `app.owner_set_brand_name(brand, name)` behind the RPCs, the triggers `app.display_name_log()` and `app.display_name_changes_append_only()`, and, for the cashier numbers, `app.cashier_login_digest(text)` (executable by no API role) and the trigger `app.cashier_numbers_append_only()`.
+
+### 3.39 Store connections (Cài đặt → Cửa hàng & kết nối, #296)
+
+Built in migration `store_connections` (20261201751000, pgTAP `357`). The owner reads each store's connection and sync state, pauses or resumes its incremental schedule and asks for a finished business day to be synced again by the next nightly run. Every answer row is `app.store_connection_json(store)`: `{store_id, name (shown name), code, active, connector, account_position, account_status, incremental_sync, opening_hours_set, last_success: {kind: finished_at}, business_today, verified_days_14, resync_dates}`. The account is named only by its position among the tenant's accounts (by `created_at`, then `id`), never by its key or name; `last_success` holds the newest successful run per kind of the store itself or of its whole account; `business_today` is the store's open business day now, from its time zone and day start (`app.store_business_date`, ADR-007, as the sync assigns `business_date`), so a store whose day starts at 04:00 is still on yesterday at 02:00; `verified_days_14` counts matched `sync_checks` days among the 14 finished business days before it.
+
+#### `public.owner_store_connections`
+
+```sql
+public.owner_store_connections(p_tenant_id uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `store_connections`); for the web's Cài đặt → Cửa hàng & kết nối.
+- **Who may call:** an owner of the tenant (`42501` otherwise: managers, staff, viewers, another tenant's owners, a null tenant).
+- **Notes:** an array of connection rows for the stores in the caller's owner scope, ordered by the shown name; an owner limited to some stores reads only those.
+
+#### `public.owner_set_store_incremental_sync`
+
+```sql
+public.owner_set_store_incremental_sync(p_store_id uuid, p_enabled boolean)
+returns jsonb
+```
+
+- **Status:** built (migration `store_connections`).
+- **Who may call:** an owner whose scope holds the store (`42501` otherwise, an unknown store too).
+- **Bad input:** a null `p_enabled` is `22004`.
+- **Notes:** `false` writes `stores.settings` `incremental_sync: false`, `true` removes the key; `app.store_watched_for_sync` reads it, so the next scheduler tick follows. Answers the store's connection row.
+
+#### `public.owner_request_store_resync`
+
+```sql
+public.owner_request_store_resync(p_store_id uuid, p_business_date date)
+returns jsonb
+```
+
+- **Status:** built (migration `store_connections`); the nightly runner does not read the requests yet, so a request waits in `store_resync_requests` until it does.
+- **Who may call:** an owner whose scope holds the store (`42501` otherwise).
+- **Bad input:** a day that is not finished (the store's `business_today` or later, so before its day start the calendar's yesterday too) or older than 62 days is `22023`.
+- **Notes:** one open request per store and day; asking again is a no-op. Answers the store's connection row with the open `resync_dates`.
+
+The internal functions are for the server only (no API role): `app.store_connection_json(stores)`, `app.owner_store_connections(uuid)`, `app.owner_store_or_refuse(uuid)` (the owner-scope guard), `app.owner_set_store_incremental_sync(uuid, boolean)` and `app.owner_request_store_resync(uuid, date)`. The table `public.store_resync_requests` (RLS: the store's owners read; no API role writes) holds the requests.
 
 ## 4. Tables and views
 

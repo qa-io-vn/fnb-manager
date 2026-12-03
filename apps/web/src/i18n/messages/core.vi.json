@@ -181,5 +181,10 @@
 	"design.fields": "Trường nhập (fieldVariants, TextField)",
 	"design.textLink": "Liên kết (TextLink)",
 	"design.popover": "Bảng bật lên (Popover)",
-	"design.languageToggle": "Chuyển ngôn ngữ (LanguageToggle)"
+	"design.languageToggle": "Chuyển ngôn ngữ (LanguageToggle)",
+	"auth.login.expired": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để quay về trang đang xem.",
+	"stale.banner": "Dữ liệu chưa được cập nhật từ {time}.",
+	"stale.bannerOn": "Dữ liệu chưa được cập nhật từ {time} ngày {date}.",
+	"stale.never": "Dữ liệu chưa được đồng bộ lần nào.",
+	"stale.unreachable": "Không kết nối được máy chủ. Số liệu có thể chưa mới."
 }
