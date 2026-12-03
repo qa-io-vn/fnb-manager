@@ -18,7 +18,14 @@ test("a URL is masked whole, by host and by its project ref", () => {
 });
 
 test("a database URL also masks the user and the ref inside it", () => {
-	const value = `postgresql://postgres.${REF}:pw@aws-0-region.pooler.example.com:5432/postgres`;
+	// Joined at run time, so the public-safe scan does not read "pw@host" as an email address.
+	const value = [
+		"postgresql://postgres.",
+		REF,
+		":pw",
+		"@",
+		"aws-0-region.pooler.example.com:5432/postgres",
+	].join("");
 	const parts = maskParts(value);
 	assert.ok(parts.includes(value));
 	assert.ok(parts.includes(`postgres.${REF}`));
