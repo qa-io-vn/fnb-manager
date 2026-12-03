@@ -143,7 +143,7 @@ describe("stored sessions per system", () => {
 		for (const key of [
 			"fnb.auth.p1",
 			"fnb.auth.p1-code-verifier",
-			"fnb.auth.p1-flow-abc-code-verifier",
+			"fnb.auth.p1-flow-abcdef0123456789-code-verifier",
 			"fnb.auth.p1-user",
 			"fnb.auth.p10",
 			"fnb.auth.p2",
@@ -157,6 +157,48 @@ describe("stored sessions per system", () => {
 			"fnb.auth.p2",
 		]);
 		expect(hasStoredSession(p2)).toBe(true);
+	});
+
+	it("forgets p1 and keeps every key of p1-b, whose id starts with p1 and a hyphen (S6)", () => {
+		const p1b = system("p1-b", "http://127.0.0.1:57521");
+		const own = [
+			"fnb.auth.p1",
+			"fnb.auth.p1-code-verifier",
+			"fnb.auth.p1-flows-code-verifier",
+			"fnb.auth.p1-flow-0123456789abcdef0123456789abcdef-code-verifier",
+			"fnb.auth.p1-user",
+		];
+		const kept = [
+			"fnb.auth.p1-b",
+			"fnb.auth.p1-b-code-verifier",
+			"fnb.auth.p1-b-flows-code-verifier",
+			"fnb.auth.p1-b-flow-0123456789abcdef0123456789abcdef-code-verifier",
+			"fnb.auth.p1-b-user",
+			"fnb.auth.p1-flow-short-code-verifier",
+			"fnb.auth.p1-other",
+		];
+		for (const key of [...own, ...kept]) window.localStorage.setItem(key, "x");
+		forgetStoredSession(p1);
+		expect(Object.keys(window.localStorage).sort()).toEqual([...kept].sort());
+		expect(hasStoredSession(p1)).toBe(false);
+		expect(hasStoredSession(p1b)).toBe(true);
+	});
+
+	it("forgets p1-b and keeps p1's keys", () => {
+		const p1b = system("p1-b", "http://127.0.0.1:57521");
+		for (const key of [
+			"fnb.auth.p1",
+			"fnb.auth.p1-user",
+			"fnb.auth.p1-b",
+			"fnb.auth.p1-b-user",
+		]) {
+			window.localStorage.setItem(key, "x");
+		}
+		forgetStoredSession(p1b);
+		expect(Object.keys(window.localStorage).sort()).toEqual([
+			"fnb.auth.p1",
+			"fnb.auth.p1-user",
+		]);
 	});
 
 	it("sign-out of all removes every fnb.auth key, also of a system no longer listed", () => {

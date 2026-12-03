@@ -7,12 +7,35 @@ import {
 	supabaseDefaultStorageKey,
 } from "./systems";
 
-/** A session's keys: the key itself and every `<key>-…` supabase-js adds (the user, PKCE verifiers per flow). */
+/** The suffixes supabase-js (auth-js 2.119) writes after a storage key: the user, the PKCE flow index, the legacy verifier. */
+const SESSION_KEY_SUFFIXES = [
+	"-user",
+	"-flows-code-verifier",
+	"-code-verifier",
+];
+/** A per-flow PKCE verifier slot: `-flow-<flow id>-code-verifier`, the flow id as auth-js validates it. */
+const FLOW_VERIFIER_SLOT = /^-flow-[A-Za-z0-9_-]{8,64}-code-verifier$/;
+
+/**
+ * A session's keys: the key itself and exactly the keys supabase-js derives from it. Never a bare `<key>-` prefix:
+ * system ids may hold a hyphen, so `fnb.auth.p1-b…` belongs to system p1-b, not to p1 (S6).
+ */
 function sessionKeys(storage: Storage, key: string): string[] {
 	const keys: string[] = [];
 	for (let index = 0; index < storage.length; index += 1) {
 		const name = storage.key(index);
-		if (name === key || name?.startsWith(`${key}-`)) keys.push(name);
+		if (name === null) continue;
+		if (name === key) {
+			keys.push(name);
+			continue;
+		}
+		if (!name.startsWith(key)) continue;
+		const suffix = name.slice(key.length);
+		if (
+			SESSION_KEY_SUFFIXES.includes(suffix) ||
+			FLOW_VERIFIER_SLOT.test(suffix)
+		)
+			keys.push(name);
 	}
 	return keys;
 }
