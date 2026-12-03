@@ -63,6 +63,10 @@ jobs:
         run: |
           node scripts/check-doc-links.mjs --self-test
           node scripts/check-doc-links.mjs
+      - name: The requirement counts of docs/requirements.md 8.1 and 8.2 match its rows
+        run: |
+          node scripts/check-requirements.mjs --self-test
+          node scripts/check-requirements.mjs
       - name: Web build of the demo with the bundle and size checks
         env:
           VITE_SUPABASE_URL: ""

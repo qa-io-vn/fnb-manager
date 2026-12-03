@@ -1004,12 +1004,12 @@ A possible legal change after the deep dive: Decree 239/2026/NĐ-CP of 26 June 2
 
 ```mermaid
 pie showData
-    title Requirements by status on 2026-11-19
-    "verified locally" : 178
-    "built" : 88
-    "in build" : 39
+    title Requirements by status on 2026-12-03
+    "verified locally" : 180
+    "built" : 89
+    "in build" : 49
     "designed" : 6
-    "planned" : 47
+    "planned" : 34
     "waits for owner" : 18
 ```
 
@@ -1021,25 +1021,25 @@ Functional requirements:
 | FR-CON | 14 | 2 | – | – | 1 | – | 17 |
 | FR-SYNC | 27 | – | – | – | – | 1 | 28 |
 | FR-DQ | 10 | 1 | – | – | 1 | 1 | 13 |
-| FR-ANA | 16 | – | – | – | 1 | – | 17 |
+| FR-ANA | 16 | – | 1 | – | – | – | 17 |
 | FR-REP | 18 | 1 | – | – | – | 2 | 21 |
 | FR-THM | 4 | 5 | – | – | – | – | 9 |
 | FR-SET | 1 | 10 | – | – | – | – | 11 |
 | FR-EXP | – | 9 | 1 | – | – | – | 10 |
 | FR-STR | 1 | – | 4 | 5 | – | – | 10 |
-| FR-NOT | 15 | 1 | 14 | 1 | 11 | – | 42 |
+| FR-NOT | 15 | 3 | 17 | 1 | 6 | – | 42 |
 | FR-OPS | 2 | 3 | – | – | 8 | 4 | 17 |
 | FR-CMP | 6 | 7 | 3 | – | 1 | 3 | 20 |
 | FR-STF | – | 11 | 9 | – | 3 | – | 23 |
-| FR-LOY | – | 16 | 1 | – | 11 | 1 | 29 |
+| FR-LOY | – | 17 | 7 | – | 4 | 1 | 29 |
 | FR-POR | 3 | 2 | 1 | – | 6 | – | 12 |
-| **FR total** | **131** | **68** | **33** | **6** | **43** | **15** | **296** |
+| **FR total** | **131** | **71** | **43** | **6** | **30** | **15** | **296** |
 
 Non-functional requirements:
 
 | Area | verified locally | built | in build | designed | planned | waits for owner | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| NFR-SEC | 5 | 5 | 3 | – | 1 | 1 | 15 |
+| NFR-SEC | 7 | 3 | 3 | – | 1 | 1 | 15 |
 | NFR-PRV | 6 | 1 | – | – | – | – | 7 |
 | NFR-PERF | 6 | 1 | 1 | – | – | 1 | 9 |
 | NFR-AVL | 3 | – | – | – | – | 1 | 4 |
@@ -1050,15 +1050,15 @@ Non-functional requirements:
 | NFR-MNT | 5 | 4 | – | – | 2 | – | 11 |
 | NFR-OBS | 3 | 1 | – | – | – | – | 4 |
 | NFR-HYG | 4 | 1 | – | – | 1 | – | 6 |
-| **NFR total** | **47** | **20** | **6** | – | **4** | **3** | **80** |
+| **NFR total** | **49** | **18** | **6** | – | **4** | **3** | **80** |
 
 ### 8.2 Counts by priority and status
 
 | Priority | verified locally | built | in build | designed | planned | waits for owner | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Must | 158 | 57 | 33 | 4 | 24 | 16 | 292 |
-| Should | 19 | 30 | 6 | 1 | 20 | 2 | 78 |
-| Could | 1 | 1 | – | 1 | 3 | – | 6 |
+| Must | 160 | 56 | 38 | 4 | 18 | 16 | 292 |
+| Should | 19 | 32 | 10 | 1 | 14 | 2 | 78 |
+| Could | 1 | 1 | 1 | 1 | 2 | – | 6 |
 
 ### 8.3 Roadmap phases to requirements
 
