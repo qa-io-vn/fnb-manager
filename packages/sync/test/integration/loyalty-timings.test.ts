@@ -260,16 +260,12 @@ describe.skipIf(!ENABLED)(
 							}),
 						);
 						timings.push(
-							await time(
-								"loyalty_shift_anomalies (92 days)",
-								3,
-								async () => {
-									const rows = await tx`
+							await time("loyalty_shift_anomalies (92 days)", 3, async () => {
+								const rows = await tx`
 									select * from public.loyalty_shift_anomalies(array[${fixture.store}::uuid], (${fixture.day}::date - 91), ${fixture.day}::date)
 								`;
-									expect(rows.length).toBeGreaterThanOrEqual(0);
-								},
-							),
+								expect(rows.length).toBeGreaterThanOrEqual(0);
+							}),
 						);
 						// the wallet as a customer: a typical member, then the member with the longest ledger
 						const wallet = async (

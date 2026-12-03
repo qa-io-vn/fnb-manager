@@ -208,7 +208,9 @@ describe.skipIf(!ENABLED)("notify dispatch on the local stack", () => {
 		});
 		expect(resent).not.toBe("");
 		expect(resent).not.toBe(id);
-		const [copy] = await sql<{ resend_of: string; dedupe_key: string; status: string }[]>`
+		const [copy] = await sql<
+			{ resend_of: string; dedupe_key: string; status: string }[]
+		>`
 			select resend_of::text as resend_of, dedupe_key, status from public.outbound_messages where id = ${resent}::uuid
 		`;
 		expect(copy?.resend_of).toBe(id);

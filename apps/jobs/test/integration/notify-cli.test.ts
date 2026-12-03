@@ -807,7 +807,16 @@ describe.skipIf(!ENABLED)("alerts through the CLI on the local stack", () => {
 		expect(originals.length).toBeGreaterThan(0);
 		for (const attempt of [1, 2]) {
 			const resent = await fnb(
-				["digest", "--tenant", fixture.slug, "--date", day, "--resend", "--at", at],
+				[
+					"digest",
+					"--tenant",
+					fixture.slug,
+					"--date",
+					day,
+					"--resend",
+					"--at",
+					at,
+				],
 				{ ...fixture.environment, CI: "1" },
 			);
 			expect(resent.code, `${attempt}: ${resent.stderr}`).toBe(0);
@@ -825,7 +834,15 @@ describe.skipIf(!ENABLED)("alerts through the CLI on the local stack", () => {
 			).toEqual(["1", "2"]);
 		}
 		const refused = await fnb(
-			["digest", "--tenant", fixture.slug, "--date", day, "--resend", "--dry-run"],
+			[
+				"digest",
+				"--tenant",
+				fixture.slug,
+				"--date",
+				day,
+				"--resend",
+				"--dry-run",
+			],
 			fixture.environment,
 		);
 		expect(refused.code).toBe(2);

@@ -21,7 +21,13 @@
 // in CI (CI=true) the stack is the job's own fresh one.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,7 +54,9 @@ export function parseTime(text) {
  */
 export function fakedInstant(now, vietnamTime, daysAhead = 0) {
 	if (!Number.isInteger(daysAhead) || daysAhead < 0 || daysAhead > 3660) {
-		throw new Error(`days ahead must be a whole number from 0 to 3660: ${daysAhead}`);
+		throw new Error(
+			`days ahead must be a whole number from 0 to 3660: ${daysAhead}`,
+		);
 	}
 	const minutes = parseTime(vietnamTime);
 	const local = new Date(now.getTime() + VIETNAM_OFFSET_MINUTES * 60_000);
@@ -142,7 +150,11 @@ function run(command, args, options = {}) {
 	return result;
 }
 
-function dockerExec(container, script, { detach = false, user = "postgres" } = {}) {
+function dockerExec(
+	container,
+	script,
+	{ detach = false, user = "postgres" } = {},
+) {
 	const args = ["exec"];
 	if (detach) args.push("-d");
 	args.push("-u", user, container, "sh", "-c", script);
@@ -151,19 +163,25 @@ function dockerExec(container, script, { detach = false, user = "postgres" } = {
 
 function must(result, what) {
 	if (result.status !== 0) {
-		throw new Error(`${what} failed: ${(result.stderr || result.stdout || "").trim().slice(0, 800)}`);
+		throw new Error(
+			`${what} failed: ${(result.stderr || result.stdout || "").trim().slice(0, 800)}`,
+		);
 	}
 	return result;
 }
 
 function findLibrary(container, explicit) {
 	if (explicit) {
-		if (!existsSync(explicit)) throw new Error(`--lib ${explicit} does not exist`);
+		if (!existsSync(explicit))
+			throw new Error(`--lib ${explicit} does not exist`);
 		return explicit;
 	}
 	const onHost = HOST_LIBS.find((path) => existsSync(path));
 	if (onHost) return onHost;
-	const left = dockerExec(container, `test -s ${WORK}/libfaketime.so.1 || test -s /tmp/libfaketime.so.1`);
+	const left = dockerExec(
+		container,
+		`test -s ${WORK}/libfaketime.so.1 || test -s /tmp/libfaketime.so.1`,
+	);
 	if (left.status === 0) return null;
 	throw new Error(
 		"no glibc libfaketime.so.1: pass --lib <file> (from the Debian or Ubuntu package libfaketime), or on Linux run sudo apt-get install -y libfaketime",
@@ -171,16 +189,48 @@ function findLibrary(container, explicit) {
 }
 
 function prepare(container, library) {
-	must(dockerExec(container, `rm -rf ${WORK}/data ${WORK}/tests ${WORK}/out && mkdir -p ${WORK}/out`, { user: "root" }), "clean the work folder");
-	must(dockerExec(container, `mkdir -p ${WORK} && chown postgres ${WORK} ${WORK}/out`, { user: "root" }), "make the work folder");
-	if (library) {
-		must(run("docker", ["cp", library, `${container}:${WORK}/libfaketime.so.1`]), "copy libfaketime");
-	} else {
-		must(dockerExec(container, `test -s ${WORK}/libfaketime.so.1 || cp /tmp/libfaketime.so.1 ${WORK}/libfaketime.so.1`, { user: "root" }), "reuse libfaketime");
-	}
-	must(dockerExec(container, `chmod 755 ${WORK}/libfaketime.so.1`, { user: "root" }), "make libfaketime readable");
 	must(
-		dockerExec(container, `pg_basebackup -h 127.0.0.1 -U supabase_admin -D ${WORK}/data -X stream -c fast && chmod 700 ${WORK}/data`),
+		dockerExec(
+			container,
+			`rm -rf ${WORK}/data ${WORK}/tests ${WORK}/out && mkdir -p ${WORK}/out`,
+			{ user: "root" },
+		),
+		"clean the work folder",
+	);
+	must(
+		dockerExec(
+			container,
+			`mkdir -p ${WORK} && chown postgres ${WORK} ${WORK}/out`,
+			{ user: "root" },
+		),
+		"make the work folder",
+	);
+	if (library) {
+		must(
+			run("docker", ["cp", library, `${container}:${WORK}/libfaketime.so.1`]),
+			"copy libfaketime",
+		);
+	} else {
+		must(
+			dockerExec(
+				container,
+				`test -s ${WORK}/libfaketime.so.1 || cp /tmp/libfaketime.so.1 ${WORK}/libfaketime.so.1`,
+				{ user: "root" },
+			),
+			"reuse libfaketime",
+		);
+	}
+	must(
+		dockerExec(container, `chmod 755 ${WORK}/libfaketime.so.1`, {
+			user: "root",
+		}),
+		"make libfaketime readable",
+	);
+	must(
+		dockerExec(
+			container,
+			`pg_basebackup -h 127.0.0.1 -U supabase_admin -D ${WORK}/data -X stream -c fast && chmod 700 ${WORK}/data`,
+		),
 		"copy the database (pg_basebackup)",
 	);
 }
@@ -209,7 +259,10 @@ function startCopy(container, instant) {
 	].join("\n");
 	must(dockerExec(container, launch, { detach: true }), "start the copy");
 	for (let attempt = 0; attempt < 60; attempt += 1) {
-		const probe = dockerExec(container, `psql -h ${WORK} -p ${PORT} -U supabase_admin -d postgres -X -tAc "select to_char(now() at time zone 'UTC', 'YYYY-MM-DD HH24:MI')"`);
+		const probe = dockerExec(
+			container,
+			`psql -h ${WORK} -p ${PORT} -U supabase_admin -d postgres -X -tAc "select to_char(now() at time zone 'UTC', 'YYYY-MM-DD HH24:MI')"`,
+		);
 		if (probe.status === 0) return probe.stdout.trim();
 		spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 500)"]);
 	}
@@ -218,7 +271,10 @@ function startCopy(container, instant) {
 }
 
 function stopCopy(container) {
-	dockerExec(container, `pg_ctl -D ${WORK}/data -m fast -w stop >/dev/null 2>&1 || true`);
+	dockerExec(
+		container,
+		`pg_ctl -D ${WORK}/data -m fast -w stop >/dev/null 2>&1 || true`,
+	);
 }
 
 function runFiles(container, files) {
@@ -245,23 +301,45 @@ function main() {
 	const options = parseArgs(process.argv.slice(2));
 	const project = projectId(root);
 	const container = options.container ?? `supabase_db_${project}`;
-	if (!options.allowShared && process.env.CI !== "true" && container === `supabase_db_${SHARED_PROJECT_ID}`) {
-		throw new Error("this is the shared stack: pass --allow-shared to copy it (the copy is read-only for the source)");
+	if (
+		!options.allowShared &&
+		process.env.CI !== "true" &&
+		container === `supabase_db_${SHARED_PROJECT_ID}`
+	) {
+		throw new Error(
+			"this is the shared stack: pass --allow-shared to copy it (the copy is read-only for the source)",
+		);
 	}
 	const testsDir = join(root, "supabase", "tests");
-	const all = readdirSync(testsDir).filter((name) => name.endsWith(".sql")).sort();
-	const files = options.files.length ? options.files.map((file) => basename(file)) : all;
+	const all = readdirSync(testsDir)
+		.filter((name) => name.endsWith(".sql"))
+		.sort();
+	const files = options.files.length
+		? options.files.map((file) => basename(file))
+		: all;
 	for (const file of files) {
 		if (!all.includes(file)) throw new Error(`no such pgTAP file: ${file}`);
-		if (!/^[\w.-]+$/.test(file)) throw new Error(`unexpected file name: ${file}`);
+		if (!/^[\w.-]+$/.test(file))
+			throw new Error(`unexpected file name: ${file}`);
 	}
 	const library = findLibrary(container, options.lib);
 	prepare(container, library);
-	must(run("docker", ["cp", testsDir, `${container}:${WORK}/tests`]), "copy the tests");
-	must(dockerExec(container, `chown -R postgres ${WORK}/tests`, { user: "root" }), "own the tests");
+	must(
+		run("docker", ["cp", testsDir, `${container}:${WORK}/tests`]),
+		"copy the tests",
+	);
+	must(
+		dockerExec(container, `chown -R postgres ${WORK}/tests`, { user: "root" }),
+		"own the tests",
+	);
 
 	const now = new Date();
-	const report = { started: now.toISOString(), container, daysAhead: options.daysAhead, runs: [] };
+	const report = {
+		started: now.toISOString(),
+		container,
+		daysAhead: options.daysAhead,
+		runs: [],
+	};
 	let failures = 0;
 	try {
 		for (const time of options.times) {
@@ -271,28 +349,51 @@ function main() {
 				const results = runFiles(container, files);
 				const failed = results.filter((result) => !result.ok);
 				failures += failed.length;
-				report.runs.push({ vietnamTime: time, utc: instant, databaseClock: clock, files: results.length, failed });
-				console.log(`${time} Vietnam (UTC ${instant}, database ${clock}): ${results.length - failed.length} of ${results.length} files pass`);
+				report.runs.push({
+					vietnamTime: time,
+					utc: instant,
+					databaseClock: clock,
+					files: results.length,
+					failed,
+				});
+				console.log(
+					`${time} Vietnam (UTC ${instant}, database ${clock}): ${results.length - failed.length} of ${results.length} files pass`,
+				);
 				for (const result of failed) {
-					console.log(`  ${result.file}: planned ${result.planned ?? "none"}, ${result.passed} ok, ${result.failed.length} not ok`);
-					for (const line of [...result.failed, ...result.errors].slice(0, 8)) console.log(`    ${line}`);
+					console.log(
+						`  ${result.file}: planned ${result.planned ?? "none"}, ${result.passed} ok, ${result.failed.length} not ok`,
+					);
+					for (const line of [...result.failed, ...result.errors].slice(0, 8))
+						console.log(`    ${line}`);
 				}
 			} finally {
 				stopCopy(container);
 			}
 		}
 	} finally {
-		dockerExec(container, `rm -rf ${WORK}/data ${WORK}/tests ${WORK}/out`, { user: "root" });
+		dockerExec(container, `rm -rf ${WORK}/data ${WORK}/tests ${WORK}/out`, {
+			user: "root",
+		});
 	}
 	if (options.reportDir) {
 		mkdirSync(options.reportDir, { recursive: true });
-		writeFileSync(join(options.reportDir, "pgtap-clock.json"), `${JSON.stringify(report, null, 2)}\n`);
+		writeFileSync(
+			join(options.reportDir, "pgtap-clock.json"),
+			`${JSON.stringify(report, null, 2)}\n`,
+		);
 	}
-	console.log(failures === 0 ? "every file passes at every time" : `${failures} file runs failed`);
+	console.log(
+		failures === 0
+			? "every file passes at every time"
+			: `${failures} file runs failed`,
+	);
 	process.exitCode = failures === 0 ? 0 : 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+if (
+	process.argv[1] &&
+	resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+) {
 	try {
 		main();
 	} catch (error) {

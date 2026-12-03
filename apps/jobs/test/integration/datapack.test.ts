@@ -23,7 +23,10 @@ import { runCli } from "../../src/cli.js";
 import { findRepositoryRoot } from "../../src/config/env-file.js";
 import { withReportSnapshot } from "../../src/datapack/snapshot.js";
 import { capture } from "../support/capture.js";
-import { addFixtureLogin, addPublisherLogin } from "../support/fixture-logins.js";
+import {
+	addFixtureLogin,
+	addPublisherLogin,
+} from "../support/fixture-logins.js";
 
 const ROOT = findRepositoryRoot();
 const ENABLED = process.env.DATAPACK_INTEGRATION === "1";
@@ -212,9 +215,7 @@ describe.skipIf(!ENABLED)(
 			for (const [key, rows] of browserRows) {
 				expect(directRows.get(key), key).toBe(rows);
 			}
-			expect(
-				browser.calls.some((call) => call.rows.length > 0),
-			).toBe(true);
+			expect(browser.calls.some((call) => call.rows.length > 0)).toBe(true);
 
 			const browserFile = write("browser-pack.json", browser.text);
 			const cliFile = join(scratch, "cli-pack.json");

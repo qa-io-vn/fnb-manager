@@ -13,7 +13,18 @@ describe("parseTime", () => {
 		assert.equal(parseTime("23:59"), 23 * 60 + 59);
 		assert.equal(parseTime("12:30"), 750);
 	});
-	for (const bad of ["24:00", "23:60", "7:00", "07:5", "", " 07:00", "07:00 ", "ab:cd", "-1:00", "07:00;rm"]) {
+	for (const bad of [
+		"24:00",
+		"23:60",
+		"7:00",
+		"07:5",
+		"",
+		" 07:00",
+		"07:00 ",
+		"ab:cd",
+		"-1:00",
+		"07:00;rm",
+	]) {
 		it(`refuses ${JSON.stringify(bad)}`, () => {
 			assert.throws(() => parseTime(bad), /not a time/);
 		});
@@ -26,36 +37,72 @@ describe("parseTime", () => {
 describe("fakedInstant", () => {
 	const at = (iso) => new Date(iso);
 	it("gives the same Vietnam day when the time is still ahead", () => {
-		assert.equal(fakedInstant(at("2026-12-03T05:00:00Z"), "18:30"), "2026-12-03 11:30:00");
+		assert.equal(
+			fakedInstant(at("2026-12-03T05:00:00Z"), "18:30"),
+			"2026-12-03 11:30:00",
+		);
 	});
 	it("moves to the next Vietnam day when the time has passed", () => {
-		assert.equal(fakedInstant(at("2026-12-03T05:00:00Z"), "06:00"), "2026-12-03 23:00:00");
+		assert.equal(
+			fakedInstant(at("2026-12-03T05:00:00Z"), "06:00"),
+			"2026-12-03 23:00:00",
+		);
 	});
 	it("treats the exact minute as passed, so the instant is always ahead of now", () => {
-		assert.equal(fakedInstant(at("2026-12-03T05:30:00Z"), "12:30"), "2026-12-04 05:30:00");
-		assert.equal(fakedInstant(at("2026-12-03T05:29:59Z"), "12:30"), "2026-12-03 05:30:00");
+		assert.equal(
+			fakedInstant(at("2026-12-03T05:30:00Z"), "12:30"),
+			"2026-12-04 05:30:00",
+		);
+		assert.equal(
+			fakedInstant(at("2026-12-03T05:29:59Z"), "12:30"),
+			"2026-12-03 05:30:00",
+		);
 	});
 	it("puts 00:30 Vietnam time on the UTC day before", () => {
-		assert.equal(fakedInstant(at("2026-12-03T05:00:00Z"), "00:30"), "2026-12-03 17:30:00");
+		assert.equal(
+			fakedInstant(at("2026-12-03T05:00:00Z"), "00:30"),
+			"2026-12-03 17:30:00",
+		);
 	});
 	it("uses the Vietnam date, not the UTC date, near midnight", () => {
-		assert.equal(fakedInstant(at("2026-12-03T17:10:00Z"), "00:30"), "2026-12-03 17:30:00");
-		assert.equal(fakedInstant(at("2026-12-03T17:40:00Z"), "00:30"), "2026-12-04 17:30:00");
+		assert.equal(
+			fakedInstant(at("2026-12-03T17:10:00Z"), "00:30"),
+			"2026-12-03 17:30:00",
+		);
+		assert.equal(
+			fakedInstant(at("2026-12-03T17:40:00Z"), "00:30"),
+			"2026-12-04 17:30:00",
+		);
 	});
 	it("crosses a month and a year end", () => {
-		assert.equal(fakedInstant(at("2026-12-31T16:00:00Z"), "00:30"), "2026-12-31 17:30:00");
-		assert.equal(fakedInstant(at("2026-12-31T18:00:00Z"), "00:30"), "2027-01-01 17:30:00");
+		assert.equal(
+			fakedInstant(at("2026-12-31T16:00:00Z"), "00:30"),
+			"2026-12-31 17:30:00",
+		);
+		assert.equal(
+			fakedInstant(at("2026-12-31T18:00:00Z"), "00:30"),
+			"2027-01-01 17:30:00",
+		);
 	});
 	it("adds whole days ahead", () => {
-		assert.equal(fakedInstant(at("2026-12-03T05:00:00Z"), "18:30", 60), "2027-02-01 11:30:00");
+		assert.equal(
+			fakedInstant(at("2026-12-03T05:00:00Z"), "18:30", 60),
+			"2027-02-01 11:30:00",
+		);
 	});
 	for (const bad of [-1, 1.5, Number.NaN, 3661]) {
 		it(`refuses ${bad} days ahead`, () => {
-			assert.throws(() => fakedInstant(at("2026-12-03T05:00:00Z"), "18:30", bad), /days ahead/);
+			assert.throws(
+				() => fakedInstant(at("2026-12-03T05:00:00Z"), "18:30", bad),
+				/days ahead/,
+			);
 		});
 	}
 	it("accepts 3660 days ahead", () => {
-		assert.match(fakedInstant(at("2026-12-03T05:00:00Z"), "18:30", 3660), /^2036-/);
+		assert.match(
+			fakedInstant(at("2026-12-03T05:00:00Z"), "18:30", 3660),
+			/^2036-/,
+		);
 	});
 });
 
@@ -83,7 +130,10 @@ describe("judgeTap", () => {
 		assert.equal(verdict.planned, null);
 	});
 	it("fails an ERROR from psql even when every printed test passed", () => {
-		const verdict = judgeTap("1..1\nok 1 - a\n", "psql:/tmp/t.sql:9: ERROR:  boom\n");
+		const verdict = judgeTap(
+			"1..1\nok 1 - a\n",
+			"psql:/tmp/t.sql:9: ERROR:  boom\n",
+		);
 		assert.equal(verdict.ok, false);
 		assert.equal(verdict.errors.length, 1);
 	});
