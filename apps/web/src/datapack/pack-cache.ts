@@ -1,10 +1,13 @@
+import { storageNamespace } from "../lib/storage-namespace";
+
 export const PACK_KEY_PREFIX = "fnb.pack.";
 export const OWNER_NOTE_KEY_PREFIX = "fnb.pack.owner-note.";
 export const PACK_CACHE_SIZE = 5;
 export const PACK_CACHE_DAYS = 14;
 
 const DAY_MILLISECONDS = 86_400_000;
-const PACK_KEY = /^fnb\.pack\.([0-9a-f]{64})$/;
+/** `fnb.pack.<hash>` for the first system, `fnb.pack.<system id>.<hash>` for another (storage-namespace.ts) */
+const PACK_KEY = /^fnb\.pack\.((?:[a-z0-9-]{1,16}\.)?)([0-9a-f]{64})$/;
 
 export interface CachedPack {
 	readonly packId: string;
@@ -21,7 +24,7 @@ function deviceStorage(): Storage | null {
 }
 
 function packKey(packId: string): string {
-	return `${PACK_KEY_PREFIX}${packId}`;
+	return `${PACK_KEY_PREFIX}${storageNamespace()}${packId}`;
 }
 
 function remove(storage: Storage, key: string): void {
@@ -32,12 +35,22 @@ function remove(storage: Storage, key: string): void {
 	}
 }
 
-function packKeys(storage: Storage): string[] {
+/** the packs of one namespace (the active system's by default), or of every system with null */
+function packKeys(
+	storage: Storage,
+	namespace: string | null = storageNamespace(),
+): string[] {
 	const keys: string[] = [];
 	try {
 		for (let index = 0; index < storage.length; index += 1) {
 			const key = storage.key(index);
-			if (key !== null && PACK_KEY.test(key)) keys.push(key);
+			const match = key === null ? null : PACK_KEY.exec(key);
+			if (
+				key !== null &&
+				match &&
+				(namespace === null || match[1] === namespace)
+			)
+				keys.push(key);
 		}
 	} catch {
 		return keys;
@@ -46,7 +59,7 @@ function packKeys(storage: Storage): string[] {
 }
 
 function readEntry(storage: Storage, key: string): CachedPack | null {
-	const packId = PACK_KEY.exec(key)?.[1];
+	const packId = PACK_KEY.exec(key)?.[2];
 	if (packId === undefined) return null;
 	try {
 		const raw = storage.getItem(key);
@@ -112,14 +125,17 @@ export function rememberPack(
 	}
 }
 
-export function forgetPacks(): void {
+/** Forgets the active system's packs, one namespace's, or with null every system's (sign-out of all). */
+export function forgetPacks(
+	namespace: string | null = storageNamespace(),
+): void {
 	const storage = deviceStorage();
 	if (storage === null) return;
-	for (const key of packKeys(storage)) remove(storage, key);
+	for (const key of packKeys(storage, namespace)) remove(storage, key);
 }
 
 function ownerNoteKey(tenantId: string): string {
-	return `${OWNER_NOTE_KEY_PREFIX}${tenantId}`;
+	return `${OWNER_NOTE_KEY_PREFIX}${storageNamespace()}${tenantId}`;
 }
 
 export function rememberedOwnerNote(tenantId: string): string {

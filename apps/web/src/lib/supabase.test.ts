@@ -1,0 +1,204 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	adoptLegacySession,
+	createSystemClient,
+	ForeignRequestError,
+	forgetEveryStoredSession,
+	forgetStoredSession,
+	guardedFetch,
+	hasStoredSession,
+} from "./supabase";
+import type { SystemEntry } from "./systems";
+
+function jwt(payload: Record<string, unknown>): string {
+	const encode = (value: unknown) =>
+		Buffer.from(JSON.stringify(value)).toString("base64url");
+	return `${encode({ alg: "HS256" })}.${encode(payload)}.signature`;
+}
+
+function system(id: string, url: string, legacy = false): SystemEntry {
+	return {
+		id,
+		label: id,
+		url,
+		publishableKey: `sb_publishable_${id}xxxxxxxx`,
+		defaultTenantId: null,
+		accent: null,
+		legacy,
+	};
+}
+
+const p1 = system("p1", "http://127.0.0.1:57321");
+const p2 = system("p2", "http://127.0.0.1:57421");
+const tokenOf = (target: SystemEntry) =>
+	jwt({ iss: `${target.url}/auth/v1`, sub: "u1", role: "authenticated" });
+
+afterEach(() => window.localStorage.clear());
+
+describe("guardedFetch (security S1)", () => {
+	const ok = () => vi.fn(async () => new Response("{}"));
+
+	it("sends a request to its own system with its own token", async () => {
+		const base = ok();
+		await guardedFetch(p1, base)(`${p1.url}/rest/v1/tenants`, {
+			headers: { Authorization: `Bearer ${tokenOf(p1)}` },
+		});
+		expect(base).toHaveBeenCalledOnce();
+	});
+
+	it("sends a request that carries only the publishable key", async () => {
+		const base = ok();
+		await guardedFetch(p1, base)(`${p1.url}/auth/v1/token`, {
+			headers: new Headers({ Authorization: `Bearer ${p1.publishableKey}` }),
+		});
+		expect(base).toHaveBeenCalledOnce();
+	});
+
+	it("sends a request without a bearer", async () => {
+		const base = ok();
+		await guardedFetch(p1, base)(`${p1.url}/auth/v1/settings`);
+		expect(base).toHaveBeenCalledOnce();
+	});
+
+	it("throws on a forged token of another system, and nothing is sent", async () => {
+		const base = ok();
+		await expect(
+			guardedFetch(p1, base)(`${p1.url}/rest/v1/tenants`, {
+				headers: { Authorization: `Bearer ${tokenOf(p2)}` },
+			}),
+		).rejects.toBeInstanceOf(ForeignRequestError);
+		expect(base).not.toHaveBeenCalled();
+	});
+
+	it("throws on the other system's publishable key", async () => {
+		const base = ok();
+		await expect(
+			guardedFetch(p1, base)(`${p1.url}/rest/v1/tenants`, {
+				headers: { Authorization: `Bearer ${p2.publishableKey}` },
+			}),
+		).rejects.toThrow(/another system/);
+		expect(base).not.toHaveBeenCalled();
+	});
+
+	it("throws on a bearer that is no token at all", async () => {
+		const base = ok();
+		await expect(
+			guardedFetch(p1, base)(`${p1.url}/rest/v1/x`, {
+				headers: { Authorization: "Bearer not-a-token" },
+			}),
+		).rejects.toBeInstanceOf(ForeignRequestError);
+		expect(base).not.toHaveBeenCalled();
+	});
+
+	it("throws on a request to another system's address, even with its own token", async () => {
+		const base = ok();
+		await expect(
+			guardedFetch(p1, base)(`${p2.url}/rest/v1/tenants`, {
+				headers: { Authorization: `Bearer ${tokenOf(p1)}` },
+			}),
+		).rejects.toThrow(/address/);
+		expect(base).not.toHaveBeenCalled();
+	});
+
+	it("reads the headers of a Request object", async () => {
+		const base = ok();
+		const request = new Request(`${p1.url}/rest/v1/x`, {
+			headers: { Authorization: `Bearer ${tokenOf(p2)}` },
+		});
+		await expect(guardedFetch(p1, base)(request)).rejects.toBeInstanceOf(
+			ForeignRequestError,
+		);
+		expect(base).not.toHaveBeenCalled();
+	});
+});
+
+describe("stored sessions per system", () => {
+	const stored = (target: SystemEntry, userId: string) =>
+		JSON.stringify({
+			access_token: tokenOf(target),
+			refresh_token: "r",
+			token_type: "bearer",
+			expires_in: 3600,
+			expires_at: Math.floor(Date.now() / 1000) + 3600,
+			user: { id: userId, aud: "authenticated" },
+		});
+
+	it("a system's client reads its own session and never the other's", async () => {
+		window.localStorage.setItem("fnb.auth.p1", stored(p1, "user-of-p1"));
+		const [one, two] = await Promise.all([
+			createSystemClient(p1),
+			createSystemClient(p2),
+		]);
+		const [first, second] = await Promise.all([
+			one.auth.getSession(),
+			two.auth.getSession(),
+		]);
+		expect(first.data.session?.user.id).toBe("user-of-p1");
+		expect(second.data.session).toBeNull();
+		await one.auth.stopAutoRefresh();
+		await two.auth.stopAutoRefresh();
+	});
+
+	it("forgets one system's keys and keeps the other's", () => {
+		for (const key of [
+			"fnb.auth.p1",
+			"fnb.auth.p1-code-verifier",
+			"fnb.auth.p1-flow-abc-code-verifier",
+			"fnb.auth.p1-user",
+			"fnb.auth.p10",
+			"fnb.auth.p2",
+		]) {
+			window.localStorage.setItem(key, "x");
+		}
+		forgetStoredSession(p1);
+		expect(hasStoredSession(p1)).toBe(false);
+		expect(Object.keys(window.localStorage).sort()).toEqual([
+			"fnb.auth.p10",
+			"fnb.auth.p2",
+		]);
+		expect(hasStoredSession(p2)).toBe(true);
+	});
+
+	it("sign-out of all removes every fnb.auth key, also of a system no longer listed", () => {
+		window.localStorage.setItem("fnb.auth.p1", "x");
+		window.localStorage.setItem("fnb.auth.gone", "x");
+		window.localStorage.setItem("fnb.preferences.v2", "{}");
+		forgetEveryStoredSession();
+		expect(window.localStorage.getItem("fnb.auth.p1")).toBeNull();
+		expect(window.localStorage.getItem("fnb.auth.gone")).toBeNull();
+		expect(window.localStorage.getItem("fnb.preferences.v2")).toBe("{}");
+	});
+});
+
+describe("the session saved before the list (upgrade, design 1.3)", () => {
+	const legacy = system("p1", "https://abc.supabase.co", true);
+
+	it("moves to the listed system's key once, so nobody is signed out", () => {
+		window.localStorage.setItem("sb-abc-auth-token", "session");
+		window.localStorage.setItem("sb-abc-auth-token-code-verifier", "verifier");
+		window.localStorage.setItem("sb-abc-auth-token-user", "user");
+		adoptLegacySession(legacy);
+		expect(window.localStorage.getItem("fnb.auth.p1")).toBe("session");
+		expect(window.localStorage.getItem("fnb.auth.p1-code-verifier")).toBe(
+			"verifier",
+		);
+		expect(window.localStorage.getItem("fnb.auth.p1-user")).toBe("user");
+		expect(
+			Object.keys(window.localStorage).filter((key) => key.startsWith("sb-")),
+		).toEqual([]);
+	});
+
+	it("never overwrites a session the listed system already has", () => {
+		window.localStorage.setItem("sb-abc-auth-token", "old");
+		window.localStorage.setItem("fnb.auth.p1", "new");
+		adoptLegacySession(legacy);
+		expect(window.localStorage.getItem("fnb.auth.p1")).toBe("new");
+	});
+
+	it("leaves a system that was not the single project alone", () => {
+		window.localStorage.setItem("sb-abc-auth-token", "old");
+		adoptLegacySession({ ...legacy, legacy: false });
+		expect(window.localStorage.getItem("fnb.auth.p1")).toBeNull();
+		expect(window.localStorage.getItem("sb-abc-auth-token")).toBe("old");
+	});
+});

@@ -72,3 +72,23 @@ describe("contentSecurityPolicy", () => {
 		]);
 	});
 });
+
+describe("contentSecurityPolicy with a systems list (design 1.3, S4)", () => {
+	it("allows every listed system's origin exactly, once each, and nothing else", () => {
+		const policy = contentSecurityPolicy({
+			supabaseUrl: "https://old.supabase.co",
+			systemOrigins: [
+				"https://one.supabase.co",
+				"http://127.0.0.1:57421",
+				"https://one.supabase.co",
+			],
+		});
+		const connect = policy
+			.split("; ")
+			.find((part) => part.startsWith("connect-src "));
+		expect(connect).toBe(
+			"connect-src 'self' https://one.supabase.co http://127.0.0.1:57421",
+		);
+		expect(policy).not.toContain("*.supabase.co");
+	});
+});

@@ -23,6 +23,9 @@ export const lazySources = [
 	/src\/settings\/rewards\/demo-rewards-source\.ts$/,
 	/src\/settings\/(manual|staff|notify)\/(demo|supabase)-[a-z]+-source\.ts$/,
 	/src\/settings\/notify\/demo-digests\.ts$/,
+	/src\/auth\/login-page\.tsx$/,
+	/src\/shell\/switcher\/switcher-(menu|sheet)\.tsx$/,
+	/src\/state\/preferences-migration\.ts$/,
 ];
 
 export const eagerSources = [];

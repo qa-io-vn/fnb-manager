@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { useActiveSystem } from "../auth/session";
 import type {
 	NamedStore,
 	RowSource,
@@ -50,8 +51,10 @@ export function TenantScopeProvider({ children }: { children: ReactNode }) {
 		enabled: source !== null,
 	});
 	const tenants = tenantsQuery.data ?? [];
+	const defaultTenantId = useActiveSystem()?.defaultTenantId ?? null;
 	const tenant =
 		tenants.find((candidate) => candidate.id === preferences.tenantId) ??
+		tenants.find((candidate) => candidate.id === defaultTenantId) ??
 		tenants[0];
 
 	const storesQuery = useQuery({

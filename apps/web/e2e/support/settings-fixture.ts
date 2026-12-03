@@ -293,8 +293,11 @@ async function signInAs(page: Page, login: SettingsLogin): Promise<void> {
 	).toBeVisible();
 }
 
-export async function createSettingsFixture(): Promise<SettingsFixture> {
-	const sql = openFixtureDatabase();
+/** env: E2E_DATABASE_URL picks the stack (a loopback database only); the systems e2e makes one fixture per stack */
+export async function createSettingsFixture(
+	env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<SettingsFixture> {
+	const sql = openFixtureDatabase(env);
 	try {
 		await removeLeftovers(sql);
 		const hex = randomBytes(4).toString("hex");

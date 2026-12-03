@@ -186,5 +186,21 @@
 	"stale.banner": "Dữ liệu chưa được cập nhật từ {time}.",
 	"stale.bannerOn": "Dữ liệu chưa được cập nhật từ {time} ngày {date}.",
 	"stale.never": "Dữ liệu chưa được đồng bộ lần nào.",
-	"stale.unreachable": "Không kết nối được máy chủ. Số liệu có thể chưa mới."
+	"stale.unreachable": "Không kết nối được máy chủ. Số liệu có thể chưa mới.",
+	"shell.shop": "Quán",
+	"shell.shop.open": "Đổi quán",
+	"shell.system.signIn": "Đăng nhập {system}",
+	"shell.system.noAccess": "Không có quyền truy cập",
+	"shell.system.signOut": "Đăng xuất khỏi {system}",
+	"shell.system.signOutAll": "Đăng xuất tất cả",
+	"shell.system.loading": "Đang tải…",
+	"shell.system.failed": "Không đọc được hệ thống này.",
+	"shell.system.close": "Đóng",
+	"shell.system.linkRefused": "Liên kết này nhắc tới một hệ thống không có trong danh sách, nên đã bị bỏ qua.",
+	"shell.role.owner": "Chủ",
+	"shell.role.manager": "Quản lý",
+	"shell.role.staff": "Nhân viên",
+	"shell.role.viewer": "Xem",
+	"auth.login.system": "Đăng nhập vào {system} ({host}).",
+	"auth.login.otherSystems": "Hệ thống khác"
 }

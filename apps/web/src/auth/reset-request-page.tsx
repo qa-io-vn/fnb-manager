@@ -5,15 +5,18 @@ import { Button } from "../components/ui/button";
 import { TextField } from "../components/ui/field";
 import { TextLink } from "../components/ui/text-link";
 import { useT } from "../i18n";
+import { systemRedirectUrl } from "../lib/system-link";
 import { AuthLayout } from "./auth-layout";
 import { useSession } from "./session";
 
 export const NEW_PASSWORD_ROUTE = "/mat-khau-moi";
 
+/** The reset link returns to this page for this one system (`?system=<id>`, design 1.4). */
 export function recoveryRedirectUrl(
 	location: Pick<Location, "origin" | "pathname">,
+	systemId: string,
 ): string {
-	return `${location.origin}${location.pathname}#${NEW_PASSWORD_ROUTE}`;
+	return systemRedirectUrl(location, systemId, NEW_PASSWORD_ROUTE);
 }
 
 type RequestState = "idle" | "sending" | "sent" | "failed";
@@ -21,7 +24,7 @@ type RequestState = "idle" | "sending" | "sent" | "failed";
 export function ResetRequestPage() {
 	const t = useT();
 	const { isConfigured } = useAppMode();
-	const { client, clientFailed } = useSession();
+	const { client, clientFailed, systemId } = useSession();
 	const emailId = useId();
 	const [email, setEmail] = useState("");
 	const [state, setState] = useState<RequestState>("idle");
@@ -30,13 +33,13 @@ export function ResetRequestPage() {
 
 	const submit = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		if (!client) {
+		if (!client || systemId === null) {
 			setState("failed");
 			return;
 		}
 		setState("sending");
 		const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
-			redirectTo: recoveryRedirectUrl(window.location),
+			redirectTo: recoveryRedirectUrl(window.location, systemId),
 		});
 		setState(error ? "failed" : "sent");
 	};

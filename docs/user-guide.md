@@ -87,6 +87,23 @@ The navigation sits at the bottom on a phone and on the left on a wide screen.
 
 ![The open store choice on a computer, with "Tất cả" and the two sample stores ticked](user-guide/store-choice.png)
 
+## Several shop systems (Đổi quán)
+
+A page built for more than one system (one database each, for example one for a cafe and one for a snail restaurant) shows a shop button at the top left instead of the app title. With one system nothing changes: no shop button, and the "Chủ sở hữu" list as before.
+
+- The button shows the shop on screen, a short system tag (P1, P2 …) and, when it helps, the system's name. Press it: a menu opens on a computer, a sheet from the bottom on a phone.
+- The menu lists each system under its name:
+  - one row per shop you can open there, with your role: Chủ, Quản lý, Nhân viên or Xem. The shop on screen is in bold. Press another row to switch; the page stays the same (a report reopens for the new shop with that shop's own store choice and the same period).
+  - "Đăng nhập Hệ thống 2" when you are not signed in to that system. It opens the sign-in page **of that system**: the page says "Đăng nhập vào Hệ thống 2 (…)" with its address, and fills in the e-mail you last used there. Each system has its own logins and passwords, even with the same e-mail.
+  - "Không có quyền truy cập" (greyed) with "Đăng xuất" when your login of that system belongs to no shop there.
+  - "Đăng xuất khỏi Hệ thống 2" under a system's shops signs out of that system only; you stay signed in to the others.
+  - "Đăng xuất tất cả" at the bottom signs out of every system on this device.
+- The browser keeps each system signed in on its own: switching never asks for a password again, and signing out of one never signs out another. "Đăng xuất" in the top bar signs out of the system on screen.
+- A password reset is for one system: ask for it from that system's sign-in page; the e-mail's link opens the "Mật khẩu mới" page of that system only.
+- A link may name a system (`?system=p2`). A link naming a system the page does not list is ignored, and a line says "Liên kết này nhắc tới một hệ thống không có trong danh sách, nên đã bị bỏ qua."
+- Reports, exports, data packs and plans always cover one system: nothing adds up two systems.
+- Opened inside another website's frame, the page shows only "Mở trang này trong cửa sổ riêng." and does nothing else: open the address in its own tab.
+
 ## Hôm nay (Today)
 
 Hôm nay has two sections, each with a badge that says whether the day is reconciled (see "Data freshness" below).

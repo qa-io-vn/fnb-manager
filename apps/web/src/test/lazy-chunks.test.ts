@@ -35,6 +35,10 @@ const manifestKeys = [
 	"src/settings/rewards/demo-rewards-source.ts",
 	"src/settings/staff/demo-staff-source.ts",
 	"src/settings/notify/demo-digests.ts",
+	"src/auth/login-page.tsx",
+	"src/shell/switcher/switcher-menu.tsx",
+	"src/shell/switcher/switcher-sheet.tsx",
+	"src/state/preferences-migration.ts",
 	"../../node_modules/.pnpm/fflate@0.8.3/node_modules/fflate/esm/browser.js",
 ];
 

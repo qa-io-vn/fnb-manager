@@ -1,3 +1,5 @@
+import { type SystemEntry, systemsFromEnv } from "./systems";
+
 export interface SupabaseConfig {
 	url: string;
 	publishableKey: string;
@@ -13,7 +15,9 @@ export function supabaseConfigFrom(
 	return { url: trimmedUrl, publishableKey: trimmedKey };
 }
 
-export const supabaseConfig: SupabaseConfig | null = supabaseConfigFrom(
-	import.meta.env.VITE_SUPABASE_URL,
-	import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-);
+/** The systems of this build (systems.ts); empty in the demo build. */
+export const configuredSystems: readonly SystemEntry[] = systemsFromEnv({
+	VITE_SYSTEMS: import.meta.env.VITE_SYSTEMS,
+	VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
+	VITE_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+});

@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { useSystemCount } from "../auth/session";
 import { cn } from "../components/ui/cn";
 import { fieldVariants } from "../components/ui/field";
 import { useT } from "../i18n";
@@ -12,6 +13,7 @@ import { FreshnessBadge } from "./freshness-badge";
 import { LanguageToggle } from "./language-toggle";
 import { activeSection } from "./navigation";
 import { PeriodPicker, periodSummary } from "./period-picker";
+import { ShopSwitcher } from "./shop-switcher";
 import { SignOutButton } from "./sign-out-button";
 import { StaleDataBanner } from "./stale-data-banner";
 import { StoreSelect, storeSelectionLabel } from "./store-select";
@@ -93,6 +95,7 @@ function ScopeControlsReady({
 }) {
 	const t = useT();
 	const formatters = useFormatters(scope.tenant);
+	const multiSystem = useSystemCount() > 1;
 	const panelId = useId();
 	const [open, setOpen] = useState(false);
 	const summary = [
@@ -112,11 +115,13 @@ function ScopeControlsReady({
 				id={panelId}
 				className={`${open ? "flex" : "hidden"} order-last w-full flex-wrap items-end gap-2 lg:order-none lg:flex lg:w-auto print:hidden`}
 			>
-				<TenantSelect
-					tenants={scope.tenants}
-					tenant={scope.tenant}
-					onChange={scope.selectTenant}
-				/>
+				{multiSystem ? null : (
+					<TenantSelect
+						tenants={scope.tenants}
+						tenant={scope.tenant}
+						onChange={scope.selectTenant}
+					/>
+				)}
 				<StoreSelect
 					stores={scope.stores}
 					selected={scope.selectedStores}
@@ -162,6 +167,7 @@ function usePublishedHeight(
 export function TopBar() {
 	const t = useT();
 	const header = useRef<HTMLElement>(null);
+	const multiSystem = useSystemCount() > 1;
 	usePublishedHeight(header, TOP_BAR_HEIGHT_PROPERTY);
 	return (
 		<header
@@ -172,9 +178,13 @@ export function TopBar() {
 			<ScopeStaleBanner />
 			<div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-2">
 				<div className="flex items-center justify-between gap-2">
-					<p className="truncate text-lg font-semibold lg:invisible">
-						{t("app.title")}
-					</p>
+					{multiSystem ? (
+						<ShopSwitcher />
+					) : (
+						<p className="truncate text-lg font-semibold lg:invisible">
+							{t("app.title")}
+						</p>
+					)}
 					<div className="flex items-center gap-2">
 						<LanguageToggle />
 						<DemoExitButton />

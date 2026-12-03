@@ -1,4 +1,5 @@
 import { readStoredJson, writeStoredJson } from "../lib/storage";
+import { storageNamespace } from "../lib/storage-namespace";
 import {
 	dayCount,
 	type ExportPlan,
@@ -129,7 +130,7 @@ export function deviceMonth(now: Date): MonthKey {
 }
 
 export function monthlyTallyKey(month: MonthKey): string {
-	return `${MONTHLY_TALLY_PREFIX}${month}`;
+	return `${MONTHLY_TALLY_PREFIX}${storageNamespace()}${month}`;
 }
 
 function tallyValue(value: unknown): number | undefined {

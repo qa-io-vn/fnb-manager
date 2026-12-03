@@ -13,12 +13,25 @@ import { type CsvDialect, DEFAULT_CSV_DIALECT, isCsvDialect } from "../lib/csv";
 import { defaultPeriod, type Period, parsePeriod } from "../lib/period";
 import { readStoredJson, writeStoredJson } from "../lib/storage";
 
-export const PREFERENCES_KEY = "fnb.preferences.v1";
+/** v2 keeps the tenant and stores per system (scopes); v1 is read once into the first system's scope (preferences-migration.ts) */
+export const PREFERENCES_KEY = "fnb.preferences.v2";
+export const PREFERENCES_V1_KEY = "fnb.preferences.v1";
+/** the scope of the demo build, which has no system */
+export const DEMO_SCOPE = "demo";
 const DEFAULT_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
+export interface SystemScope {
+	tenantId: string | null;
+	storeIds: string[] | null;
+}
 
 export interface Preferences {
 	language: Language;
 	languageChosen: boolean;
+	/** the system the page shows (null until the session provider picks one) */
+	activeSystemId: string | null;
+	/** each system's tenant and stores; tenantId and storeIds below are the active system's */
+	scopes: Record<string, SystemScope>;
 	tenantId: string | null;
 	storeIds: string[] | null;
 	period: Period;
@@ -36,6 +49,8 @@ export function defaultPreferences(now: Date = new Date()): Preferences {
 	return {
 		language: "vi",
 		languageChosen: false,
+		activeSystemId: null,
+		scopes: {},
 		tenantId: null,
 		storeIds: null,
 		period: defaultPeriod(today),
@@ -63,6 +78,58 @@ export function chosenLanguageOf(
 		: stored.language;
 }
 
+function parseScope(value: unknown): SystemScope | null {
+	if (typeof value !== "object" || value === null) return null;
+	const stored = value as Record<string, unknown>;
+	return {
+		tenantId: typeof stored.tenantId === "string" ? stored.tenantId : null,
+		storeIds: isStringArray(stored.storeIds) ? stored.storeIds : null,
+	};
+}
+
+const SCOPE_ID = /^[a-z0-9-]{1,16}$/;
+
+function parseScopes(value: unknown): Record<string, SystemScope> {
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		return {};
+	const scopes: Record<string, SystemScope> = {};
+	for (const [id, scope] of Object.entries(value)) {
+		const parsed = SCOPE_ID.test(id) ? parseScope(scope) : null;
+		if (parsed !== null) scopes[id] = parsed;
+	}
+	return scopes;
+}
+
+export function scopeKeyOf(preferences: Pick<Preferences, "activeSystemId">) {
+	return preferences.activeSystemId ?? DEMO_SCOPE;
+}
+
+/** v2 as stored: the shared fields, the active system and the scopes; tenantId and storeIds come from the scope. */
+export function parsePreferencesV2(
+	value: unknown,
+): Partial<Preferences> | undefined {
+	const parsed = parsePreferences(value);
+	if (parsed === undefined) return undefined;
+	const stored = value as Record<string, unknown>;
+	delete parsed.tenantId;
+	delete parsed.storeIds;
+	const activeSystemId =
+		typeof stored.activeSystemId === "string" &&
+		SCOPE_ID.test(stored.activeSystemId)
+			? stored.activeSystemId
+			: null;
+	const scopes = parseScopes(stored.scopes);
+	const scope = scopes[activeSystemId ?? DEMO_SCOPE];
+	return {
+		...parsed,
+		activeSystemId,
+		scopes,
+		tenantId: scope?.tenantId ?? null,
+		storeIds: scope?.storeIds ?? null,
+	};
+}
+
+/** v1 (one tenant and its stores, no system) and the shared fields of v2 */
 export function parsePreferences(
 	value: unknown,
 ): Partial<Preferences> | undefined {
@@ -107,8 +174,24 @@ export function reanchoredToday(
 export function storedPreferencesOf(
 	preferences: Preferences,
 ): Record<string, unknown> {
-	const { language, languageChosen, ...rest } = preferences;
-	return languageChosen ? { ...rest, language, languageChosen } : rest;
+	const { language, languageChosen, tenantId, storeIds, ...rest } = preferences;
+	const scopes = withScope(rest.scopes, scopeKeyOf(preferences), {
+		tenantId,
+		storeIds,
+	});
+	const stored = { ...rest, scopes };
+	return languageChosen ? { ...stored, language, languageChosen } : stored;
+}
+
+/** the scopes with one system's tenant and stores; a system with nothing chosen keeps no entry */
+function withScope(
+	scopes: Record<string, SystemScope>,
+	key: string,
+	scope: SystemScope,
+): Record<string, SystemScope> {
+	if (scope.tenantId === null && scope.storeIds === null && !(key in scopes))
+		return scopes;
+	return { ...scopes, [key]: scope };
 }
 
 export function withDefaultLanguage(
@@ -121,12 +204,38 @@ export function withDefaultLanguage(
 	return { ...preferences, language };
 }
 
+/** The preferences after a switch of system: the old system's scope saved, the new one's tenant and stores loaded. */
+export function withActiveSystem(
+	preferences: Preferences,
+	systemId: string | null | undefined,
+): Preferences {
+	if (systemId === undefined || systemId === preferences.activeSystemId)
+		return preferences;
+	const scopes = withScope(preferences.scopes, scopeKeyOf(preferences), {
+		tenantId: preferences.tenantId,
+		storeIds: preferences.storeIds,
+	});
+	const scope = scopes[systemId ?? DEMO_SCOPE];
+	return {
+		...preferences,
+		activeSystemId: systemId,
+		scopes,
+		tenantId: scope?.tenantId ?? null,
+		storeIds: scope?.storeIds ?? null,
+	};
+}
+
+function withoutSystem(change: Partial<Preferences>): Partial<Preferences> {
+	const { activeSystemId: _system, scopes: _scopes, ...rest } = change;
+	return rest;
+}
+
 export function loadPreferences(now: Date = new Date()): Preferences {
 	return reanchoredToday(
 		{
 			...defaultPreferences(now),
 			periodSetOn: "",
-			...readStoredJson(PREFERENCES_KEY, parsePreferences),
+			...readStoredJson(PREFERENCES_KEY, parsePreferencesV2),
 		},
 		now,
 	);
@@ -153,8 +262,8 @@ export function PreferencesProvider({
 	const update = useCallback((change: Partial<Preferences>) => {
 		setPreferences((previous) => {
 			const next = {
-				...previous,
-				...change,
+				...withActiveSystem(previous, change.activeSystemId),
+				...withoutSystem(change),
 				...(change.language ? { languageChosen: true } : {}),
 				...(change.period ? { periodSetOn: localToday(new Date()) } : {}),
 			};

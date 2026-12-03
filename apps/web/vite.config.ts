@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin, type Rolldown } from "vite";
 import { contentSecurityPolicy } from "./src/lib/content-security-policy.ts";
+import { validateSystemsForBuild } from "./src/lib/systems-schema.ts";
 
 const basePath = process.env.VITE_BASE_PATH || "/";
 const buildId = `${new Date().toISOString()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -31,9 +32,22 @@ function versionFile(id: string): Plugin {
 const demoRowSourceModule = /\/src\/demo\/demo-row-source\.ts$/;
 
 function isDemoBuild(env: Record<string, string | undefined>): boolean {
+	if (env.VITE_SYSTEMS?.trim()) return false;
 	return (
 		!env.VITE_SUPABASE_URL?.trim() || !env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
 	);
+}
+
+/**
+ * The origins of the listed systems for the policy, after the zod check of VITE_SYSTEMS (design 1.3): a bad entry, a
+ * duplicate, a non-https URL off loopback, credentials, or a secret or service_role key fails the build (and the dev
+ * server) with the entry and field named, never the value.
+ */
+function systemOrigins(
+	env: Record<string, string | undefined>,
+): string[] | undefined {
+	const raw = env.VITE_SYSTEMS?.trim() ?? "";
+	return raw === "" ? undefined : validateSystemsForBuild(raw);
 }
 
 function staticChunkClosure(
@@ -93,12 +107,14 @@ const inlineScript = /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
 
 function contentSecurityPolicyMeta(): Plugin {
 	let supabaseUrl: string | undefined;
+	let origins: string[] | undefined;
 	let demo = true;
 	let serving = false;
 	return {
 		name: "fnb-content-security-policy",
 		configResolved(config) {
 			demo = isDemoBuild(config.env);
+			origins = systemOrigins(config.env);
 			supabaseUrl = demo ? undefined : config.env.VITE_SUPABASE_URL;
 			serving = config.command === "serve";
 		},
@@ -114,6 +130,7 @@ function contentSecurityPolicyMeta(): Plugin {
 					: [];
 				const policy = contentSecurityPolicy({
 					supabaseUrl,
+					systemOrigins: origins,
 					...(serving ? { dev: { inlineScriptHashes: hashes } } : {}),
 				});
 				return [

@@ -4,6 +4,9 @@ const portOffset = Number(process.env.E2E_PORT_OFFSET ?? "0");
 const livePort = 5191 + portOffset;
 const demoPort = 5192 + portOffset;
 const pagesPort = 5193 + portOffset;
+const systemsPort = 5194 + portOffset;
+/** The systems list of the two-stack e2e (docs/web-app.md "Several systems"); without it that project has no server. */
+const systemsList = process.env.E2E_SYSTEMS ?? "";
 const pagesBasePath = "/fnb-manager/";
 const pagesOutDir = `node_modules/.cache/pages-demo-${portOffset}`;
 const resultsDir = `node_modules/.cache/playwright-results-${portOffset}`;
@@ -57,6 +60,11 @@ export default defineConfig({
 			testMatch: /pages\/.*\.spec\.ts/,
 			use: { baseURL: `http://127.0.0.1:${pagesPort}${pagesBasePath}` },
 		},
+		{
+			name: "systems",
+			testMatch: /systems\/.*\.spec\.ts/,
+			use: { baseURL: `http://127.0.0.1:${systemsPort}` },
+		},
 		...(deployedUrl === ""
 			? []
 			: [
@@ -86,6 +94,17 @@ export default defineConfig({
 						reuseExistingServer: false,
 						timeout: 60_000,
 						env: demoEnv,
+					},
+				]
+			: []),
+		...(serves("systems") && systemsList !== ""
+			? [
+					{
+						command: `vite --host 127.0.0.1 --port ${systemsPort} --strictPort`,
+						url: `http://127.0.0.1:${systemsPort}`,
+						reuseExistingServer: false,
+						timeout: 60_000,
+						env: { ...demoEnv, VITE_SYSTEMS: systemsList },
 					},
 				]
 			: []),

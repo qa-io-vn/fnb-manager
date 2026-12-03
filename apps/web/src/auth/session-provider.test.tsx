@@ -1,0 +1,216 @@
+import type {
+	AuthChangeEvent,
+	Session,
+	SupabaseClient,
+} from "@supabase/supabase-js";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { act, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SystemEntry } from "../lib/systems";
+import { SystemLinkNotice } from "../shell/system-link-notice";
+import { PreferencesProvider } from "../state/preferences";
+import { renderWithLanguage } from "../test/render";
+import { SessionProvider, useSession, useSystems } from "./session";
+
+function system(id: string): SystemEntry {
+	return {
+		id,
+		label: `Hệ thống ${id}`,
+		url: `https://${id}.supabase.co`,
+		publishableKey: `sb_publishable_${id}xxxxxxxx`,
+		defaultTenantId: null,
+		accent: null,
+		legacy: false,
+	};
+}
+
+const systems = [system("p1"), system("p2")];
+
+function fakeClient(userId: string | null) {
+	let listener: (event: AuthChangeEvent, session: Session | null) => void =
+		() => undefined;
+	let current = userId ? ({ user: { id: userId } } as Session) : null;
+	const auth = {
+		onAuthStateChange: vi.fn((callback: typeof listener) => {
+			listener = callback;
+			return { data: { subscription: { unsubscribe: () => undefined } } };
+		}),
+		getSession: vi.fn(async () => ({ data: { session: current } })),
+		startAutoRefresh: vi.fn(async () => undefined),
+		stopAutoRefresh: vi.fn(async () => undefined),
+		signOut: vi.fn(async () => ({ error: null })),
+		exchangeCodeForSession: vi.fn(async () => ({ error: null })),
+	};
+	return {
+		client: { auth } as unknown as SupabaseClient,
+		auth,
+		emit(event: AuthChangeEvent, id: string | null) {
+			current = id ? ({ user: { id } } as Session) : null;
+			listener(event, current);
+		},
+	};
+}
+
+const rendered: string[] = [];
+const loaded: string[] = [];
+const queryClients = new Map<string, ReturnType<typeof useQueryClient>>();
+let controls: ReturnType<typeof useSystems> | null = null;
+
+function Probe() {
+	const { systemId, status } = useSession();
+	controls = useSystems();
+	const queryClient = useQueryClient();
+	if (systemId) queryClients.set(systemId, queryClient);
+	const { data } = useQuery({
+		queryKey: ["supabase", "tenants"],
+		queryFn: async () => `rows of ${systemId}`,
+		enabled: status === "signed-in",
+	});
+	if (data) rendered.push(`${systemId}: ${data}`);
+	return (
+		<p data-testid="probe">
+			{systemId} {status} {data ?? "-"}
+		</p>
+	);
+}
+
+function renderProvider(fakes: Record<string, ReturnType<typeof fakeClient>>) {
+	return renderWithLanguage(
+		<PreferencesProvider>
+			<SessionProvider
+				systems={systems}
+				loadClient={async (entry) => {
+					loaded.push(entry.id);
+					const fake = fakes[entry.id];
+					if (!fake) throw new Error("unlisted");
+					return fake.client;
+				}}
+			>
+				<SystemLinkNotice />
+				<Probe />
+			</SessionProvider>
+		</PreferencesProvider>,
+	);
+}
+
+beforeEach(() => {
+	rendered.length = 0;
+	loaded.length = 0;
+	queryClients.clear();
+	controls = null;
+});
+
+afterEach(() => {
+	window.localStorage.clear();
+	window.history.replaceState(null, "", "/");
+});
+
+describe("SessionProvider across systems", () => {
+	it("S6: after a switch no query result of the other system is rendered; each keeps its session and cache", async () => {
+		const fakes = { p1: fakeClient("a"), p2: fakeClient("b") };
+		renderProvider(fakes);
+		await screen.findByText("p1 signed-in rows of p1");
+		rendered.length = 0;
+		act(() => controls?.activate("p2"));
+		await screen.findByText("p2 signed-in rows of p2");
+		expect(rendered.every((line) => line.startsWith("p2: rows of p2"))).toBe(
+			true,
+		);
+		act(() => controls?.activate("p1"));
+		await screen.findByText("p1 signed-in rows of p1");
+		expect(fakes.p1.auth.signOut).not.toHaveBeenCalled();
+		expect(queryClients.get("p1")).not.toBe(queryClients.get("p2"));
+	});
+
+	it("a user change in one system clears that system's cache only", async () => {
+		const fakes = { p1: fakeClient("a"), p2: fakeClient("b") };
+		renderProvider(fakes);
+		await screen.findByText("p1 signed-in rows of p1");
+		act(() => controls?.activate("p2"));
+		await screen.findByText("p2 signed-in rows of p2");
+		const p1Cache = queryClients.get("p1");
+		const p2Cache = queryClients.get("p2");
+		expect(p1Cache?.getQueryData(["supabase", "tenants"])).toBe("rows of p1");
+		act(() => fakes.p2.emit("SIGNED_IN", "c"));
+		await waitFor(() =>
+			expect(p2Cache?.getQueryData(["supabase", "tenants"])).not.toBe(
+				"rows of p2",
+			),
+		);
+		expect(p1Cache?.getQueryData(["supabase", "tenants"])).toBe("rows of p1");
+	});
+
+	it("opens the system a listed ?system= names, and removes it from the address", async () => {
+		window.history.replaceState(null, "", "/?system=p2#/bao-cao");
+		const fakes = { p1: fakeClient("a"), p2: fakeClient("b") };
+		renderProvider(fakes);
+		await screen.findByText("p2 signed-in rows of p2");
+		expect(window.location.search).toBe("");
+		expect(window.location.hash).toBe("#/bao-cao");
+		expect(screen.queryByTestId("system-link-refused")).toBeNull();
+	});
+
+	it("a listed ?system= wins over the system saved on this device, and is then saved", async () => {
+		window.localStorage.setItem(
+			"fnb.preferences.v2",
+			JSON.stringify({ activeSystemId: "p2", scopes: {} }),
+		);
+		window.history.replaceState(null, "", "/?system=p1#/");
+		const fakes = { p1: fakeClient("a"), p2: fakeClient("b") };
+		renderProvider(fakes);
+		await screen.findByText("p1 signed-in rows of p1");
+		expect(
+			JSON.parse(window.localStorage.getItem("fnb.preferences.v2") ?? "{}")
+				.activeSystemId,
+		).toBe("p1");
+		expect(rendered.some((line) => line.startsWith("p2"))).toBe(false);
+		// the saved system was never opened on the way
+		expect(loaded).toEqual(["p1"]);
+	});
+
+	it("S2: hands a ?code= to the named system's client only", async () => {
+		window.history.replaceState(null, "", "/?system=p2&code=abc#/mat-khau-moi");
+		const fakes = { p1: fakeClient(null), p2: fakeClient(null) };
+		renderProvider(fakes);
+		await waitFor(() =>
+			expect(fakes.p2.auth.exchangeCodeForSession).toHaveBeenCalledWith("abc"),
+		);
+		expect(fakes.p1.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+		expect(window.location.search).toBe("");
+	});
+
+	it.each([
+		"/?system=p9",
+		"/?system=..%2F&code=abc",
+		"/?system=https%3A%2F%2Fevil.example",
+		"/?code=abc",
+	])(
+		"S3: refuses %s: no exchange, the active system unchanged, a notice shown",
+		async (address) => {
+			window.history.replaceState(null, "", address);
+			const fakes = { p1: fakeClient("a"), p2: fakeClient("b") };
+			renderProvider(fakes);
+			await screen.findByText("p1 signed-in rows of p1");
+			expect(screen.getByTestId("system-link-refused")).toHaveTextContent(
+				"không có trong danh sách",
+			);
+			expect(fakes.p1.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+			expect(fakes.p2.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+			expect(window.location.search).toBe("");
+		},
+	);
+
+	it("sign-out of the active system leaves the other's session and storage", async () => {
+		const fakes = { p1: fakeClient("a"), p2: fakeClient("b") };
+		window.localStorage.setItem("fnb.auth.p1", "x");
+		window.localStorage.setItem("fnb.auth.p2", "x");
+		renderProvider(fakes);
+		await screen.findByText("p1 signed-in rows of p1");
+		await act(async () => {
+			await controls?.signOutSystem("p1");
+		});
+		expect(window.localStorage.getItem("fnb.auth.p1")).toBeNull();
+		expect(window.localStorage.getItem("fnb.auth.p2")).toBe("x");
+		expect(fakes.p2.auth.signOut).not.toHaveBeenCalled();
+	});
+});
