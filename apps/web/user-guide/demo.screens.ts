@@ -537,11 +537,8 @@ test("the printed report", async ({ page }) => {
 	await shootViewport(page, "report-print");
 });
 
-test("the demo banner and a page that is coming", async ({ page }) => {
+test("the demo banner", async ({ page }) => {
 	await page.setViewportSize(COMPUTER);
 	await openToday(page);
 	await shootElement(page.getByTestId("demo-banner"), "demo-banner");
-	await page.goto("/#/ke-hoach");
-	await expect(page.getByTestId("placeholder-phase")).toBeVisible();
-	await shootViewport(page, "coming-soon");
 });
