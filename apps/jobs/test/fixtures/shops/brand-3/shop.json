@@ -1,0 +1,22 @@
+{
+	"brandKey": "brand-3",
+	"tenantSlug": "quan-mau-ba",
+	"system": "p2",
+	"systemHost": true,
+	"codeRef": null,
+	"status": "planned",
+	"modes": ["table"],
+	"pos": "native",
+	"origins": {
+		"manager": "https://manager.example.com",
+		"counter": null,
+		"order": null,
+		"website": null
+	},
+	"zalo": {
+		"config": "brand-3.json",
+		"copy": "brand-3.copy.json",
+		"counterCopy": "brand-3.counter.copy.json"
+	},
+	"todo": ["the shop's own address is not bought yet"]
+}

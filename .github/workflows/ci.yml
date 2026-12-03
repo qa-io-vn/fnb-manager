@@ -65,6 +65,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - name: The shop check passes the synthetic shop fixtures (one folder per shop, names never values)
+        run: node apps/jobs/bin/fnb.mjs shop check --shop apps/jobs/test/fixtures/shops/brand-1 --shop apps/jobs/test/fixtures/shops/brand-3
       - name: No workflow or job exposes a cloud secret beyond its steps
         run: |
           node scripts/check-workflow-secrets.mjs --self-test

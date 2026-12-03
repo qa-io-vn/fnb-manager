@@ -15,6 +15,7 @@ import { notifyOpsCommands } from "./notify-ops.js";
 import { onboardCommand } from "./onboard.js";
 import { photosPruneCommand } from "./photos.js";
 import { publishPlanCommand } from "./publish-plan.js";
+import { shopCommands } from "./shop.js";
 import type { CommandSpec } from "./spec.js";
 import { statusCommand } from "./status.js";
 import { syncCommands } from "./sync.js";
@@ -40,6 +41,7 @@ export const COMMANDS: readonly CommandSpec[] = [
 	datapackCommand,
 	publishPlanCommand,
 	...zaloCommands,
+	...shopCommands,
 	photosPruneCommand,
 	...loyaltyCommands,
 	...loyaltyCodeCommands,

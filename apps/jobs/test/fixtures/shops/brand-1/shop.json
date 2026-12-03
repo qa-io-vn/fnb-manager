@@ -1,0 +1,21 @@
+{
+	"brandKey": "brand-1",
+	"tenantSlug": "quan-mau-mot",
+	"system": "p1",
+	"systemHost": true,
+	"codeRef": "main",
+	"status": "active",
+	"modes": ["delivery"],
+	"pos": "ipos",
+	"origins": {
+		"manager": "https://manager.example.com",
+		"counter": "https://manager.example.com/counter/",
+		"order": null,
+		"website": "https://www.example.com"
+	},
+	"zalo": {
+		"config": "brand-1.json",
+		"copy": "brand-1.copy.json",
+		"counterCopy": "brand-1.counter.copy.json"
+	}
+}

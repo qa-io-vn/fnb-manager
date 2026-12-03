@@ -67,3 +67,47 @@ test("without the private list the rule is skipped", () => {
 		rmSync(root, { recursive: true, force: true });
 	}
 });
+
+test("a shop manifest copied into the public tree with a real shop's name, an email or a phone is caught", () => {
+	const root = repository(true);
+	try {
+		mkdirSync(
+			join(root, "apps", "jobs", "test", "fixtures", "shops", "brand-9"),
+			{
+				recursive: true,
+			},
+		);
+		writeFileSync(
+			join(
+				root,
+				"apps",
+				"jobs",
+				"test",
+				"fixtures",
+				"shops",
+				"brand-9",
+				"shop.json",
+			),
+			`${JSON.stringify(
+				{
+					brandKey: "brand-9",
+					tenantSlug: "qzxwvu ployk",
+					todo: [`owner shop.owner${"@"}realmail.vn`, `+84${"912345678"}`],
+				},
+				null,
+				"\t",
+			)}\n`,
+		);
+		const run = scan(root);
+		assert.equal(run.status, 1);
+		const shop = run.stdout
+			.split("\n")
+			.filter((line) => line.includes("brand-9"));
+		assert.ok(shop.some((line) => /:3 forbidden term$/.test(line)));
+		assert.ok(shop.some((line) => /email address/.test(line)));
+		assert.ok(shop.some((line) => /vietnamese phone number/.test(line)));
+		assert.doesNotMatch(run.stdout.toLowerCase(), /qzx|ployk/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});

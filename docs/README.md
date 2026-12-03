@@ -20,6 +20,7 @@ Every public document of the repository, grouped by the reader who needs it, wit
 | [decisions.md](decisions.md) | Why the system is built the way it is (the architecture decision records) |
 | [go-live.md](go-live.md) | The first cloud deployment, step by step |
 | [secrets.md](secrets.md) | Every credential and variable, where it lives and who holds it |
+| [shops.md](shops.md) | One folder per shop: the shop manifest and secret-names file, the checks on them, the systems and their GitHub Environments |
 | [manual-data.md](manual-data.md) | What the owner types in because the POS does not know it: item costs, monthly targets and payment fees |
 | [strategy.md](strategy.md) | The AI data pack and the plan format the owner's own assistant works with |
 | [metrics.md](metrics.md) | The definition of every metric the reports, exports, data pack and digests use |
