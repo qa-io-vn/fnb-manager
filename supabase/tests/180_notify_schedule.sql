@@ -169,8 +169,13 @@ select is(
 );
 
 select lives_ok($$ select app.enable_notify('http://127.0.0.1:9/functions/v1/notify') $$, 'the schedule is enabled again');
+insert into app.notification_link_codes (channel_id, purpose, code_sha256, issued_at, expires_at)
+select c.id, 'bot_link', encode(sha256(convert_to('pgtap-180-waiting', 'UTF8')), 'hex'), now(), now() + interval '1 hour'
+from public.notification_channels c
+where c.tenant_id = (select tenant_1 from fx)
+limit 1;
 delete from app.notify_tickets;
-select is((app.notify_tick(now(), true, (select tenant_1 from fx)) ->> 'ticket_posted'), 'true', 'with a message waiting the tick posts a ticket');
+select is((app.notify_tick(now(), true, (select tenant_1 from fx)) ->> 'ticket_posted'), 'true', 'with work waiting (a pending link, which no quiet hours hold back) the tick posts a ticket');
 select is((select count(*)::integer from app.notify_tickets where reason = 'schedule'), 1, 'one ticket, issued for the schedule');
 select is((app.notify_tick(now(), true, (select tenant_1 from fx)) ->> 'ticket_posted'), 'false', 'a second tick at once posts no second ticket');
 update app.notify_tickets set issued_at = now() - interval '3 minutes 59 seconds';
