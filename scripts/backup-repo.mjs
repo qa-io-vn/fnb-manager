@@ -18,6 +18,7 @@ import {
 	appendFileSync,
 	closeSync,
 	copyFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	openSync,
@@ -161,17 +162,26 @@ export function writeParts(file, folder, partBytes = PART_BYTES) {
 	return names;
 }
 
+/** Runs git and answers its exit status; a non-zero one throws unless `allowFailure` (a signal counts as -1). */
 function defaultGit(args, { cwd, env, allowFailure = false }) {
 	const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
-	if (result.status !== 0 && !allowFailure) {
-		throw new Error(`git ${args[0]} failed (exit ${result.status})`);
+	const status = result.status ?? -1;
+	if (status !== 0 && !allowFailure) {
+		throw new Error(`git ${args[0]} failed (exit ${status})`);
 	}
-	return result.status === 0;
+	return status;
 }
+
+/** `git ls-remote --exit-code` answers 2 when no ref matches: the branch is absent, a first run. */
+const LS_REMOTE_NO_MATCH = 2;
 
 /**
  * Stores `file` in the backup repository: fetch the branch (absent on the first run), add the parts, delete what
  * falls out of the retention, and push one orphan commit in place of the branch.
+ *
+ * The forced push replaces the branch, so the earlier backups survive only if they were read first. `ls-remote` tells
+ * an absent branch (a first run) from a failure to reach or read the repository; a failure, a failed fetch, or a
+ * branch that exists but holds no backup stops the run before anything is pushed.
  */
 export function pushBackup({
 	file,
@@ -195,12 +205,27 @@ export function pushBackup({
 	try {
 		mkdirSync(workDir, { recursive: true });
 		run(["init", "--quiet"]);
-		const fetched = run(
-			["fetch", "--quiet", "--depth", "1", url, `refs/heads/${BRANCH}`],
+		const listed = run(
+			["ls-remote", "--quiet", "--exit-code", "--heads", url, `refs/heads/${BRANCH}`],
 			{ allowFailure: true },
 		);
-		if (fetched) run(["checkout", "--quiet", "FETCH_HEAD"]);
 		const folder = join(workDir, FOLDER);
+		if (listed === 0) {
+			run(["fetch", "--quiet", "--depth", "1", url, `refs/heads/${BRANCH}`]);
+			run(["checkout", "--quiet", "FETCH_HEAD"]);
+			const earlier = existsSync(folder)
+				? readdirSync(folder).filter((name) => backupStampOf(name) !== null)
+				: [];
+			if (earlier.length === 0) {
+				throw new Error(
+					`the branch ${BRANCH} exists but holds no backup; nothing was pushed`,
+				);
+			}
+		} else if (listed !== LS_REMOTE_NO_MATCH) {
+			throw new Error(
+				`git ls-remote failed (exit ${listed}); nothing was pushed`,
+			);
+		}
 		mkdirSync(folder, { recursive: true });
 		const added = writeParts(file, folder, partBytes);
 		const removed = planRetention(readdirSync(folder), keep);

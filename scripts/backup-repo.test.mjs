@@ -4,7 +4,10 @@
 // case, public, archived, unreadable, unreachable, private); error guessing of a token in a message, an argument, a URL
 // or the backup repository's config (security); a state-transition test of three pushes against a local bare
 // repository with real git (first run on an absent branch, a second, a third past the retention), which also proves
-// that a backup past the retention leaves the branch's history; and the workflow's wiring read from backup.yml.
+// that a backup past the retention leaves the branch's history; a decision table of the remote branch before the
+// forced push (absent, present and fetched, present but the fetch fails, present but empty, unreachable), each with a
+// stubbed git and the unreachable one also with real git, where every case but the first two pushes nothing; and the
+// workflow's wiring read from backup.yml.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -221,7 +224,7 @@ test("git gets the token as a header for github.com through the environment, nev
 			workDir: join(dir, "work"),
 			git: (args) => {
 				calls.push(args);
-				return !args.includes("fetch");
+				return args[0] === "ls-remote" ? 2 : 0;
 			},
 		});
 	} finally {
@@ -240,6 +243,90 @@ test("git gets the token as a header for github.com through the environment, nev
 			.filter((arg) => arg.startsWith("https://"))
 			.every((url) => url === "https://github.com/example-org/db-backups.git"),
 	);
+});
+
+/** A stubbed git: `answers` gives the exit status of a subcommand (0 when absent); it throws as the real one does. */
+function stubGit(answers, calls, onFetch = () => {}) {
+	return (args, { cwd, allowFailure = false }) => {
+		calls.push(args[0]);
+		const status = answers[args[0]] ?? 0;
+		if (args[0] === "fetch" && status === 0) onFetch(cwd);
+		if (status !== 0 && !allowFailure) {
+			throw new Error(`git ${args[0]} failed (exit ${status})`);
+		}
+		return status;
+	};
+}
+
+function pushWith(answers, onFetch) {
+	const calls = [];
+	const dir = mkdtempSync(join(tmpdir(), "backup-branch-"));
+	try {
+		const file = join(dir, "backup-20261220T050000Z.tar.gz.age");
+		writeFileSync(file, "x");
+		let result;
+		let error;
+		try {
+			result = pushBackup({
+				file,
+				repo: "example-org/db-backups",
+				token: TOKEN,
+				keep: 8,
+				workDir: join(dir, "work"),
+				git: stubGit(answers, calls, onFetch),
+			});
+		} catch (caught) {
+			error = caught;
+		}
+		return { calls, result, error };
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+const earlierBackup = (cwd) => {
+	mkdirSync(join(cwd, "database"), { recursive: true });
+	writeFileSync(
+		join(cwd, "database", "backup-20261213T050000Z.tar.gz.age.part-000"),
+		"y",
+	);
+};
+
+test("an absent branch is a first run: no fetch, one push", () => {
+	const { calls, result, error } = pushWith({ "ls-remote": 2 });
+	assert.equal(error, undefined);
+	assert.ok(!calls.includes("fetch"));
+	assert.ok(calls.includes("push"));
+	assert.deepEqual(result.kept, ["20261220T050000Z"]);
+});
+
+test("a present branch is fetched and its backups kept beside the new one", () => {
+	const { calls, result, error } = pushWith({ "ls-remote": 0 }, earlierBackup);
+	assert.equal(error, undefined);
+	assert.ok(calls.indexOf("fetch") < calls.indexOf("push"));
+	assert.deepEqual(result.kept, ["20261213T050000Z", "20261220T050000Z"]);
+});
+
+test("a present branch whose fetch fails pushes nothing, so the earlier backups stay (data loss guard)", () => {
+	const { calls, error } = pushWith({ "ls-remote": 0, fetch: 128 });
+	assert.match(error?.message ?? "", /git fetch failed/);
+	assert.ok(!calls.includes("push"), "no push after a failed fetch");
+	assert.ok(!calls.includes("commit"));
+});
+
+test("a present branch holding no backup pushes nothing", () => {
+	const { calls, error } = pushWith({ "ls-remote": 0 });
+	assert.match(error?.message ?? "", /holds no backup/);
+	assert.ok(!calls.includes("push"));
+});
+
+test("ls-remote failing for any other reason (network, rate limit, a token that cannot read) pushes nothing", () => {
+	for (const status of [1, 128, -1]) {
+		const { calls, error } = pushWith({ "ls-remote": status });
+		assert.match(error?.message ?? "", /ls-remote failed/, `exit ${status}`);
+		assert.ok(!calls.includes("fetch"), `exit ${status}`);
+		assert.ok(!calls.includes("push"), `exit ${status}`);
+	}
 });
 
 function git(args, cwd) {
@@ -294,6 +381,29 @@ test("three pushes to a bare repository: first run, second, third past the reten
 			[],
 			"the work folders are deleted",
 		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("an unreachable remote with real git pushes nothing and leaves no work folder", () => {
+	const dir = mkdtempSync(join(tmpdir(), "backup-unreachable-"));
+	try {
+		const file = join(dir, "backup-20261220T050000Z.tar.gz.age");
+		writeFileSync(file, "x");
+		assert.throws(
+			() =>
+				pushBackup({
+					file,
+					repo: "example-org/db-backups",
+					token: TOKEN,
+					keep: 2,
+					remoteUrl: join(dir, "missing.git"),
+					workDir: join(dir, "work"),
+				}),
+			/ls-remote failed/,
+		);
+		assert.ok(!readdirSync(dir).includes("work"));
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
