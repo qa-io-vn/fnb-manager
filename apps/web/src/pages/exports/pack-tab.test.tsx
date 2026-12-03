@@ -92,11 +92,12 @@ vi.mock("../../auth/session", () => ({
 		client: {
 			rpc: async () => ({ data: "fence", error: null }),
 			auth: {
-				signOut: async () => {
-					current.signedOut += 1;
-					return { error: null };
-				},
+				signOut: async () => ({ error: null }),
 			},
+		},
+		// the sign-out button ends the session through the session's own signOut since #302, not the client's
+		signOut: async () => {
+			current.signedOut += 1;
 		},
 	}),
 }));
