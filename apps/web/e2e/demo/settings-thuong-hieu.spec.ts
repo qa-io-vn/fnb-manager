@@ -73,7 +73,9 @@ test("the owner renames the demo brand for the session and imports its menu once
 	const text = (await page.locator("main").textContent()) ?? "";
 	expect(RAW_KEY.test(text)).toBe(false);
 	await page.getByRole("button", { name: "VI", exact: true }).click();
-	await settingsNav(page).getByRole("link", { name: "Cửa hàng" }).click();
+	await settingsNav(page)
+		.getByRole("link", { name: "Cửa hàng", exact: true })
+		.click();
 	await expectCurrentSettingsPage(page, "Cửa hàng");
 	await settingsNav(page).getByRole("link", { name: "Thương hiệu" }).click();
 	await expectCurrentSettingsPage(page, "Thương hiệu");

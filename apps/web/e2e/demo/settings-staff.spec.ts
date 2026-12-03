@@ -175,7 +175,9 @@ test("an owner adds, edits, deactivates and reactivates a person and changes the
 	);
 	await expect(revenue).toHaveAttribute("data-saved", "store_totals");
 
-	await settingsNav(page).getByRole("link", { name: "Cửa hàng" }).click();
+	await settingsNav(page)
+		.getByRole("link", { name: "Cửa hàng", exact: true })
+		.click();
 	await expectCurrentSettingsPage(page, "Cửa hàng");
 	await settingsNav(page).getByRole("link", { name: "Nhân viên" }).click();
 	await expect(row(page, "Nhân viên 5")).toHaveAttribute(
