@@ -32,6 +32,11 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: node scripts/check-public-safe.mjs
+      - name: The links to the owner's shop repositories stay ignored (docs/private/shops)
+        run: |
+          for path in docs/private/shops docs/private/shops/brand-1 docs/private/shops/brand-3 docs/private/shops/brand-1/shop.json; do
+            git check-ignore -q --no-index "$path" || { echo "::error::$path is not ignored by git"; exit 1; }
+          done
       - name: The public-safety scan's own rules (forbidden-terms list), G-83
         run: node --test scripts/check-public-safe.test.mjs
       - name: The shown-names check's own rules (no shown name holds a forbidden term)

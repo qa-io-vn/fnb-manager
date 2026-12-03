@@ -6,6 +6,10 @@ coverage/
 !.env.example
 .playwright-mcp/
 docs/private/
+# The owner's shop repositories are linked at docs/private/shops/<brand-key> (junctions or symlinks). git sees a link
+# as a file, and a pattern ending in / matches only folders, so these lines have no trailing slash.
+/docs/private/shops
+/docs/private/shops/*
 .ipos-snapshot/
 supabase/.temp/
 supabase/.branches/
