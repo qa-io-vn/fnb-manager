@@ -13,6 +13,8 @@
 --   iPOS bill-step trigger and the invoice tables key on it).
 -- * customer_place_order re-checks a web guest's mode and gate, caps a web guest's table rounds per table and its
 --   deliveries at one open; customer_call_staff needs a fresh table gate; customer_menu answers the store's phone.
+-- * A web guest's table token is tried only with a fresh table gate at the store, and its misses count under web_table,
+--   apart from the Mini App's customer_table (app.customer_table_from_token), so web guesses never lock the Mini App.
 
 -- 1. The web ordering origins ---------------------------------------------------------------------------------------
 
@@ -329,6 +331,101 @@ comment on function app.web_guest_refusal(app.customer_logins, text, uuid, times
 
 revoke all on function app.web_gate_hours(), app.web_guest_refusal(app.customer_logins, text, uuid, timestamptz) from public, anon, authenticated;
 
+-- table-token misses of web guests are counted apart (endpoint web_table, its policy in web_guest_sign_in): a web guest
+-- costs nothing to mint, so its guesses must never lock a store's table QR for the Mini App's diners (customer_table)
+drop function app.table_from_token(uuid, uuid, text, uuid, timestamptz);
+
+create function app.table_from_token(p_tenant_id uuid, p_store_id uuid, p_token text, p_caller uuid, p_at timestamptz,
+  p_endpoint text default 'customer_table')
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_locked timestamptz;
+  v_table public.store_tables;
+begin
+  if p_endpoint is null or p_endpoint not in ('customer_table', 'web_table') then
+    raise exception 'a table token is counted under customer_table or web_table' using errcode = '22023';
+  end if;
+  if p_token is null or p_token !~ '^[A-Za-z0-9_-]{1,64}$' then
+    raise exception 'a table token is 1 to 64 of A-Z, a-z, 0-9, _ and -' using errcode = '22023';
+  end if;
+  v_locked := app.code_attempt_gate(p_endpoint, p_tenant_id, p_store_id, p_caller, p_at);
+  if v_locked is not null then
+    return jsonb_build_object('state', 'refused', 'refusal', 'rate_limited', 'retry_at', v_locked);
+  end if;
+  select t.* into v_table
+  from public.store_tables t
+  where t.qr_token_sha256 = app.table_qr_hash(p_token)
+    and t.store_id = p_store_id
+    and t.tenant_id = p_tenant_id
+    and t.active;
+  if v_table.id is null then
+    perform app.code_attempt_record(p_endpoint, p_tenant_id, p_store_id, p_caller, p_at);
+    return jsonb_build_object('state', 'refused', 'refusal', 'table_unknown');
+  end if;
+  return jsonb_build_object('state', 'ok', 'table_id', v_table.id, 'label', v_table.label, 'area', v_table.area);
+end;
+$$;
+
+comment on function app.table_from_token(uuid, uuid, text, uuid, timestamptz, text) is 'resolves a table token at a store for a caller: the active table whose current token hashes to it, or the refusal table_unknown for any miss (unknown, rotated, inactive or another store''s token), which counts against the caller and the store under p_endpoint: customer_table for a Mini App customer, web_table for a web guest (each 10 and 50 in 15 minutes, then a 15-minute lock answered rate_limited with retry_at and the code_guessing_lockout alert; the two never lock each other); 22023 for a malformed token or another endpoint';
+
+create function app.customer_table_from_token(p_login app.customer_logins, p_tenant_id uuid, p_store_id uuid, p_token text, p_at timestamptz)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  if p_login.channel is distinct from 'web' then
+    return app.table_from_token(p_tenant_id, p_store_id, p_token, p_login.user_id, p_at, 'customer_table');
+  end if;
+  if p_token is null or p_token !~ '^[A-Za-z0-9_-]{1,64}$' then
+    raise exception 'a table token is 1 to 64 of A-Z, a-z, 0-9, _ and -' using errcode = '22023';
+  end if;
+  -- a web guest tries a token only with a fresh table gate at a table of this store; without one nothing is counted
+  if p_login.gate_table_at is null or p_login.gate_table_at <= p_at - app.web_gate_hours()
+     or not exists (select 1 from public.store_tables t where t.id = p_login.gate_table_id and t.store_id = p_store_id) then
+    return jsonb_build_object('state', 'refused', 'refusal', 'gate_expired');
+  end if;
+  return app.table_from_token(p_tenant_id, p_store_id, p_token, p_login.user_id, p_at, 'web_table');
+end;
+$$;
+
+comment on function app.customer_table_from_token(app.customer_logins, uuid, uuid, text, timestamptz) is 'a customer function''s table token for its login: a Mini App login''s misses count under customer_table; a web guest needs a fresh table gate at a table of the store (else gate_expired, nothing counted) and its misses count under web_table, so web guesses never lock the Mini App''s table QR; 22023 for a malformed token; internal';
+
+revoke all on function app.table_from_token(uuid, uuid, text, uuid, timestamptz, text),
+  app.customer_table_from_token(app.customer_logins, uuid, uuid, text, timestamptz) from public, anon, authenticated, service_role;
+
+-- customer_table (latest in tables_and_calls): the token through the login's counter
+create or replace function app.customer_table(p_store_code text, p_table_token text, p_at timestamptz default now())
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx record;
+  v_tenant uuid;
+  v_found jsonb;
+begin
+  select c.* into v_ctx from app.customer_menu_store(p_store_code) c;
+  select s.tenant_id into v_tenant from public.stores s where s.id = v_ctx.store_id;
+  v_found := app.customer_table_from_token(v_ctx.login, v_tenant, v_ctx.store_id, p_table_token, p_at);
+  if v_found ->> 'state' <> 'ok' then
+    return v_found;
+  end if;
+  return jsonb_build_object('state', 'ok', 'table', jsonb_build_object('label', v_found ->> 'label', 'area', v_found ->> 'area'));
+end;
+$$;
+
+comment on function app.customer_table(text, text, timestamptz) is 'the table a scanned QR names at a store of the session''s brand (native-till.md section 4): {state: ok, table: {label, area}}, or refused with table_unknown (every miss alike), rate_limited or, for a web guest without a fresh table gate at the store, gate_expired; 22023 for a malformed token or a store not of the brand';
+
 -- 8. The ordering functions, redefined from their latest bodies ------------------------------------------------------
 
 -- customer_menu (latest in bilingual_menu): the stores of the login's brand; the store block gains its public phone
@@ -428,7 +525,7 @@ declare
 begin
   select c.* into v_ctx from app.customer_menu_store(p_store_code) c;
   select s.tenant_id into v_tenant from public.stores s where s.id = v_ctx.store_id;
-  v_found := app.table_from_token(v_tenant, v_ctx.store_id, p_table_token, (v_ctx.login).user_id, p_at);
+  v_found := app.customer_table_from_token(v_ctx.login, v_tenant, v_ctx.store_id, p_table_token, p_at);
   if v_found ->> 'state' <> 'ok' then
     return v_found;
   end if;
@@ -743,7 +840,7 @@ begin
     if jsonb_typeof(p_request -> 'table_token') is distinct from 'string' then
       return app.order_refused('table_unknown');
     end if;
-    v_table := app.table_from_token(v_store.tenant_id, v_store.id, p_request ->> 'table_token', v_login.user_id, p_at);
+    v_table := app.customer_table_from_token(v_login, v_store.tenant_id, v_store.id, p_request ->> 'table_token', p_at);
     if v_table ->> 'state' <> 'ok' then
       return app.order_refused(v_table ->> 'refusal', case when v_table ? 'retry_at' then jsonb_build_object('retry_at', v_table -> 'retry_at') else '{}'::jsonb end);
     end if;

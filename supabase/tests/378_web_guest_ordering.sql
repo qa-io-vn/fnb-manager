@@ -6,10 +6,11 @@
 -- confusion (W13: gate kind x order type x the origin's modes now x the store's order types); state transitions of a
 -- guest's session (gate fresh -> stale: reads only -> re-gated); security cases W3 (member-only functions refused),
 -- W4 (another guest's order is unknown, its own list only), W6 (a replay answers the first order once), W16 (a fee sent
--- by the client is refused); RLS (a web guest reads no row of the order tables directly, anon nothing new); and the
--- Mini App unchanged (channel zalo, three open orders per login).
+-- by the client is refused), table-token guesses (a guest without a table gate is never counted, a web guest's misses
+-- count under web_table apart from the Mini App's customer_table); RLS (a web guest reads no row of the order tables
+-- directly, anon nothing new); and the Mini App unchanged (channel zalo, three open orders per login).
 begin;
-select plan(57);
+select plan(63);
 
 create temp table fx as
 select
@@ -193,6 +194,18 @@ select is(pg_temp.call((select g_t from fx), format('select app.customer_call_st
 select is(pg_temp.call((select g_edge from fx), format('select app.customer_call_staff(''wa-1'', %L, %s)', pg_temp.tok((select t5 from fx)), pg_temp.at0())) ->> 'state', 'calling', 'a gate 11 h 59 min old still calls');
 update app.customer_logins set gate_table_at = (select t0 from fx) - interval '5 minutes' where user_id = (select g_stale from fx);
 select is(pg_temp.outcome(pg_temp.place((select g_stale from fx), pg_temp.req('table', 1, 29000, (select t5 from fx)))), 'placed', 're-gated (the minting function renewed its gate), it places again');
+
+-- 3b. A web guest's table-token guesses never count against the Mini App's table QR (customer_table)
+select is((select string_agg(distinct coalesce(pg_temp.call((select g_d from fx), format('select app.customer_%s(''wa-1'', %L, %s)', f, 'GUESSGUESSGUESS' || lpad(g::text, 2, '0'), pg_temp.at0())) ->> 'refusal', 'none'), ',')
+    from generate_series(1, 12) g cross join (values ('table'), ('call_staff')) as v (f)), 'gate_expired',
+  'a delivery guest (no table gate) guessing tokens in customer_table and customer_call_staff gets gate_expired every time');
+select is((select count(*)::integer from app.code_attempts a where a.subject_id = (select g_d from fx)), 0, 'and none of its guesses is counted anywhere');
+select is(pg_temp.call((select g_t2 from fx), format('select app.customer_table(''wa-1'', %L, %s)', 'GUESSGUESSGUESS99', pg_temp.at0())) ->> 'refusal', 'table_unknown',
+  'a table guest''s miss is table_unknown');
+select is((select string_agg(distinct a.endpoint, ',') from app.code_attempts a where a.subject_id = (select g_t2 from fx)), 'web_table', 'counted under web_table, not customer_table');
+select is(pg_temp.call((select zalo_u from fx), format('select app.customer_table(''wa-1'', %L, %s)', 'GUESSGUESSGUESS98', pg_temp.at0())) ->> 'refusal', 'table_unknown',
+  'a Mini App customer''s miss is table_unknown too');
+select is((select string_agg(distinct a.endpoint, ',') from app.code_attempts a where a.subject_id = (select zalo_u from fx)), 'customer_table', 'and still counted under customer_table');
 
 -- 4. Mode confusion (W13) ---------------------------------------------------------------------------------------------
 

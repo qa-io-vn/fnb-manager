@@ -6,9 +6,10 @@
 -- channel) and of lifting (owner, manager of the store, manager of another store, staff); security cases W9 (a purged
 -- guest's orders stay without identity, its marks and blocks stay), W14 (a blocked phone on a fresh session, device
 -- and network; only its keyed hash is kept), W21 (three suspected pranks from three sessions block the phone or the
--- device), W22 (forget my contact); and the Mini App's per-login prank block unchanged.
+-- device), W22 (forget my contact), W21 x W22 (forgetting the contact before a suspected prank still marks and blocks
+-- the phone); and the Mini App's per-login prank block unchanged.
 begin;
-select plan(47);
+select plan(52);
 
 create temp table fx as
 select
@@ -193,6 +194,23 @@ select is((select (d.address is null and d.receiver_phone is null and not d.forg
   'and its contact is blanked as it closes');
 select is(pg_temp.call((select zalo_u from fx), 'select app.customer_forget_my_contact()'), '{"blanked": 0, "waiting": 0}'::jsonb, 'a Mini App customer may ask too');
 select is(pg_temp.call(null, 'select app.customer_forget_my_contact()') ->> 'error', '42501', 'without a session nobody can');
+
+-- 4b. Forgetting does not dodge the phone mark (W21 x W22): three guests on three devices each order a delivery to one
+-- phone, ask to forget their contact while the order is open, and the counter cancels each as a suspected prank
+
+create temp table fp as select n, pg_temp.guest('forget-prank-' || n, 'device-forget-prank-' || n) as u from generate_series(1, 4) n;
+create temp table fpo as select n, pg_temp.id(pg_temp.place(u, pg_temp.req('delivery', '0912000555'), interval '8 hours')) as o from fp where n <= 3;
+select is((select string_agg(pg_temp.call(u, format('select app.customer_forget_my_contact(%L::timestamptz)', (select t0 + interval '8 hours 1 minute' from fx))) ->> 'waiting', ',' order by n)
+    from fp where n <= 3), '1,1,1', 'each guest asks to forget the contact of its open delivery');
+select is((select string_agg(pg_temp.act(o, 'cancel', 'suspected_prank', interval '8 hours 2 minutes') ->> 'customer_blocked', ',' order by n) from fpo), 'false,false,true',
+  'the counter cancels each as a suspected prank: the third blocks');
+select is((select count(*)::integer from app.web_abuse_marks m where m.kind = 'phone' and m.order_id in (select o from fpo)), 3,
+  'each cancellation marks the phone although its contact was to be forgotten');
+select is((select count(*)::integer from app.order_deliveries d where d.order_id in (select o from fpo)
+    and d.receiver_phone is null and d.address is null and d.blanked_at is not null and not d.forget_on_close), 3,
+  'and the contacts are blanked once the phone is marked');
+select is(pg_temp.outcome(pg_temp.place((select u from fp where n = 4), pg_temp.req('delivery', '0912000555'), interval '9 hours')), 'blocked',
+  'a fresh guest on a fresh device ordering to that phone is refused');
 
 -- 5. The web link of a table card --------------------------------------------------------------------------------------
 

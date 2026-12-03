@@ -13,7 +13,10 @@
 
 -- 1. Prank marks and blocks -----------------------------------------------------------------------------------------
 
--- latest body in native_orders; a web login also marks its keys and may be blocked across sessions
+-- latest body in native_orders; a web login also marks its keys and may be blocked across sessions. The phone is read
+-- before a contact the customer asked to forget is blanked: orders_blank_forgotten_contact leaves a suspected_prank
+-- cancellation alone and this function blanks the contact once the phone is marked (else forgetting the contact would
+-- dodge the phone mark and the phone block)
 create or replace function app.order_block_if_pranks(p_order public.orders, p_at timestamptz)
 returns boolean
 language plpgsql
@@ -25,6 +28,7 @@ declare
   v_phone text;
   v_key record;
   v_web_blocked boolean := false;
+  v_login_blocked boolean := false;
 begin
   select l.* into v_login from app.customer_logins l where l.id = p_order.customer_login_id;
   if v_login.channel = 'web' then
@@ -57,21 +61,23 @@ begin
       end if;
     end loop;
   end if;
-  if p_order.customer_login_id is null
-     or (select count(*) from public.orders o
-         where o.tenant_id = p_order.tenant_id and o.customer_login_id = p_order.customer_login_id
-           and o.cancel_reason = 'suspected_prank' and o.cancelled_at > p_at - interval '7 days') < 3
-     or exists (select 1 from public.customer_order_blocks b where b.customer_login_id = p_order.customer_login_id and b.blocked_until > p_at)
+  if p_order.customer_login_id is not null
+     and (select count(*) from public.orders o
+          where o.tenant_id = p_order.tenant_id and o.customer_login_id = p_order.customer_login_id
+            and o.cancel_reason = 'suspected_prank' and o.cancelled_at > p_at - interval '7 days') >= 3
+     and not exists (select 1 from public.customer_order_blocks b where b.customer_login_id = p_order.customer_login_id and b.blocked_until > p_at)
   then
-    return v_web_blocked;
+    insert into public.customer_order_blocks (tenant_id, store_id, customer_login_id, blocked_until, reason, created_at)
+    values (p_order.tenant_id, p_order.store_id, p_order.customer_login_id, p_at + interval '7 days', 'suspected_prank', p_at);
+    v_login_blocked := true;
   end if;
-  insert into public.customer_order_blocks (tenant_id, store_id, customer_login_id, blocked_until, reason, created_at)
-  values (p_order.tenant_id, p_order.store_id, p_order.customer_login_id, p_at + interval '7 days', 'suspected_prank', p_at);
-  return true;
+  -- the phone is marked: a contact the customer asked to forget goes now
+  perform app.order_blank_forgotten_contact(p_order.id, p_at);
+  return v_web_blocked or v_login_blocked;
 end;
 $$;
 
-comment on function app.order_block_if_pranks(public.orders, timestamptz) is 'after the counter cancels an order as suspected_prank: blocks the customer login for 7 days on its third such cancellation in 7 days; for a web guest also marks its device and, for a delivery, the phone''s keyed hash (app.web_abuse_marks), and blocks a key with three marks in 7 days for 30 days (app.web_blocks), across sessions and surviving the guest purge; answers whether anything was blocked; internal';
+comment on function app.order_block_if_pranks(public.orders, timestamptz) is 'after the counter cancels an order as suspected_prank: blocks the customer login for 7 days on its third such cancellation in 7 days; for a web guest also marks its device and, for a delivery, the phone''s keyed hash (app.web_abuse_marks), and blocks a key with three marks in 7 days for 30 days (app.web_blocks), across sessions and surviving the guest purge; then blanks the delivery contact if the customer asked to forget it (the phone is marked first); answers whether anything was blocked; internal';
 
 create function app.manager_lift_web_block(p_order_id uuid, p_at timestamptz default now())
 returns jsonb
@@ -167,6 +173,19 @@ comment on function public.customer_forget_my_contact() is 'RPC for the customer
 revoke all on function app.customer_forget_my_contact(timestamptz), public.customer_forget_my_contact() from public, anon, authenticated;
 grant execute on function public.customer_forget_my_contact() to authenticated;
 
+create function app.order_blank_forgotten_contact(p_order_id uuid, p_at timestamptz)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update app.order_deliveries d
+  set address = null, note = null, receiver_name = null, receiver_phone = null, blanked_at = p_at, forget_on_close = false
+  where d.order_id = p_order_id and d.forget_on_close and d.blanked_at is null;
+$$;
+
+comment on function app.order_blank_forgotten_contact(uuid, timestamptz) is 'blanks an order''s delivery contact if the customer asked to forget it while the order was open (forget_on_close); internal';
+
 create function app.blank_forgotten_contact_on_close()
 returns trigger
 language plpgsql
@@ -174,19 +193,20 @@ security definer
 set search_path = ''
 as $$
 begin
-  update app.order_deliveries d
-  set address = null, note = null, receiver_name = null, receiver_phone = null, blanked_at = now(), forget_on_close = false
-  where d.order_id = new.id and d.forget_on_close and d.blanked_at is null;
+  perform app.order_blank_forgotten_contact(new.id, now());
   return null;
 end;
 $$;
 
-comment on function app.blank_forgotten_contact_on_close() is 'trigger: when an order closes (completed, cancelled, delivery_failed), blanks its delivery contact if the customer asked to forget it while it was open';
+comment on function app.blank_forgotten_contact_on_close() is 'trigger: when an order closes (completed, cancelled, delivery_failed), blanks its delivery contact if the customer asked to forget it while it was open; a suspected_prank cancellation is left to app.order_block_if_pranks, which marks the phone first';
 
-revoke all on function app.blank_forgotten_contact_on_close() from public, anon, authenticated, service_role;
+revoke all on function app.order_blank_forgotten_contact(uuid, timestamptz), app.blank_forgotten_contact_on_close() from public, anon, authenticated, service_role;
 
+-- a suspected_prank cancellation is skipped: counter_order_act runs app.order_block_if_pranks after the move, which
+-- must still read the phone to mark it and then blanks the contact itself
 create trigger orders_blank_forgotten_contact after update of status on public.orders
-for each row when (new.status in ('completed', 'cancelled', 'delivery_failed') and old.status is distinct from new.status and new.order_type = 'delivery')
+for each row when (new.status in ('completed', 'cancelled', 'delivery_failed') and old.status is distinct from new.status and new.order_type = 'delivery'
+  and new.cancel_reason is distinct from 'suspected_prank')
 execute function app.blank_forgotten_contact_on_close();
 
 -- 3. The web link of a table card -----------------------------------------------------------------------------------

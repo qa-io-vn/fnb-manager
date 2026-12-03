@@ -5,8 +5,9 @@
 --
 -- * checks the origin's brand and modes, the store (the brand's, app.ordering_live, ordering on, the mode among its
 --   order types; for a delivery: offered and accepting now);
--- * table gate: resolves the token like customer_table (misses counted per device and per store by the customer_table
---   policy, and per network by web_order_session_table, with their locks; one table_unknown for every miss);
+-- * table gate: resolves the token like customer_table (misses counted per device and per store by the web_table
+--   policy, apart from the Mini App's customer_table, and per network by web_order_session_table, with their locks; one
+--   table_unknown for every miss);
 -- * refuses a blocked device;
 -- * limits, counted on app.web_guest_mints: per device 10 (table) and 3 (delivery) sessions an hour; per network 120
 --   (table) and 30 (delivery) new devices an hour; per store a soft ceiling of 300 (table) and 100 (delivery) sessions
@@ -65,7 +66,7 @@ comment on table app.web_guest_mints is 'one row per web guest session the gate 
 alter table app.web_guest_mints enable row level security;
 revoke all on table app.web_guest_mints from public, anon, authenticated, service_role;
 
--- 3. Code-attempt policy for table-token misses per network --------------------------------------------------------
+-- 3. Code-attempt policies for web table-token misses -----------------------------------------------------------------
 
 alter table app.code_attempt_policies drop constraint code_attempt_policies_endpoint_check;
 alter table app.code_attempt_policies add constraint code_attempt_policies_endpoint_check check (endpoint = any (array[
@@ -74,14 +75,18 @@ alter table app.code_attempt_policies add constraint code_attempt_policies_endpo
   'staff_clock_in', 'counter_member_lookup', 'customer_stamp_code', 'customer_invoice_request', 'customer_change_pickup',
   'customer_inbox_read', 'customer_marketing', 'customer_claim_code', 'manager_offer_write', 'manager_promo_code',
   'manager_store_info', 'customer_favourite', 'customer_feedback', 'manager_feedback_answer',
-  'web_order_session_table', 'web_order_session_delivery', 'web_order_new_device'
+  'web_order_session_table', 'web_order_session_delivery', 'web_order_new_device', 'web_table'
 ]::text[]));
 
+-- web_table: a web guest's table-token misses (at minting per device, in customer_table, customer_call_staff and
+-- customer_place_order per guest) and the store's, 10 and 50 in 15 minutes like customer_table but apart from it: a
+-- guest costs nothing to mint, so a web flood may lock the store's web table entry but never the Mini App's;
 -- web_order_session_table: table-token misses at minting per network (a coarse ceiling: 40 per 15 minutes, a
--- prankster's guesses do not lock a whole Wi-Fi early; the device and the store are counted by customer_table);
+-- prankster's guesses do not lock a whole Wi-Fi early; the device and the store are counted by web_table);
 -- web_order_session_delivery and web_order_new_device: the names the owner alerts of the delivery ceiling and of the
 -- daily cap carry (the counts themselves are on app.web_guest_mints, per mode); never locking
 insert into app.code_attempt_policies (endpoint, counts, caller_max, scope_max, window_length, lockout) values
+  ('web_table', 'misses', 10, 50, interval '15 minutes', interval '15 minutes'),
   ('web_order_session_table', 'misses', 40, 10000, interval '15 minutes', interval '15 minutes'),
   ('web_order_session_delivery', 'calls', 1000, 10000, interval '1 hour', interval '1 minute'),
   ('web_order_new_device', 'calls', 1000, 10000, interval '1 hour', interval '1 minute');
@@ -202,7 +207,7 @@ begin
     if v_locked is not null then
       return jsonb_build_object('state', 'refused', 'refusal', 'rate_limited', 'retry_at', v_locked);
     end if;
-    v_table := app.table_from_token(v_store.tenant_id, v_store_id, p_table_token, v_device_uuid, p_at);
+    v_table := app.table_from_token(v_store.tenant_id, v_store_id, p_table_token, v_device_uuid, p_at, 'web_table');
     if v_table ->> 'state' <> 'ok' then
       if v_table ->> 'refusal' = 'table_unknown' then
         perform app.code_attempt_record('web_order_session_table', v_store.tenant_id, v_store_id, v_network_uuid, p_at);

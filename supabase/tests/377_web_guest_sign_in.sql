@@ -10,11 +10,12 @@
 -- the project cap at the cap and one under, the 24-hour window's edge, the 50 % alert); equivalence partitions of the
 -- arguments (22023 for each malformed one); security cases W1 (no token, a rotated token, an unknown origin: nothing
 -- created), W2 (a token of another brand in the same tenant is a miss), W11/W12 (the same answer for every miss, the lock
--- after ten misses per device and the store's alert after fifty), W17 (a verified guest of another brand or device is
+-- after ten misses per device and the store's alert after fifty, counted under web_table: fifty web misses from two
+-- networks never lock a Mini App login's table QR), W17 (a verified guest of another brand or device is
 -- never re-used), W19 (forty devices behind one network all get sessions; a block on one device never refuses another),
 -- W23 (past the store ceiling a verified guest and a known device still pass).
 begin;
-select plan(77);
+select plan(80);
 
 create temp table fx as
 select
@@ -252,7 +253,28 @@ select is((select string_agg(distinct pg_temp.outcome(pg_temp.mint('table', 'wa-
   'table_unknown', 'forty misses from forty devices on one network');
 select is(pg_temp.outcome(pg_temp.mint('table', 'wa-1', 'CCCCCCCCCCCCCCCCCCCCCC', 'dev-scan-x', 'net-scan', 5.1)), 'rate_limited', 'lock that network''s token guesses (web_order_session_table)');
 select is((select count(*)::integer from public.alert_events e where e.tenant_id = (select tenant_a from fx) and e.rule_key = 'code_guessing_lockout'
-           and e.dedupe_key like 'code_guessing_lockout:customer_table:store:%'), 1, 'fifty misses at the store raise the owner''s alert once');
+           and e.dedupe_key like 'code_guessing_lockout:web_table:store:%'), 1, 'fifty misses at the store raise the owner''s alert once (web_table)');
+select is(pg_temp.outcome(pg_temp.mint('table', 'wa-1', pg_temp.tok((select table_a1 from fx)), 'dev-late', 'net-late', 5.1)), 'rate_limited',
+  'the fifty web misses from two networks lock the store''s web table entry, even for a fresh device with a valid token');
+-- a Mini App customer at the same store, at the same instant
+create function pg_temp.mini_app(p_sql text) returns jsonb language plpgsql as $$
+declare
+  v jsonb;
+begin
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', (select zalo_u from fx), 'role', 'authenticated',
+    'app_metadata', (select u.raw_app_meta_data from auth.users u where u.id = (select zalo_u from fx)))::text, true);
+  begin
+    execute p_sql into v;
+  exception when others then
+    v := jsonb_build_object('error', sqlstate);
+  end;
+  perform set_config('request.jwt.claims', '', true);
+  return v;
+end;
+$$;
+select is(pg_temp.mini_app(format('select app.customer_table(''wa-1'', %L, %L::timestamptz)', pg_temp.tok((select table_a1 from fx)), (select t0 + interval '5.1 hours' from fx))) ->> 'state', 'ok',
+  'but a Mini App login''s valid customer_table call still answers ok: web misses never lock the Mini App''s table QR');
+select is((select count(*)::integer from app.code_attempts a where a.endpoint = 'customer_table'), 0, 'no web miss is counted under customer_table');
 
 -- 6. The per-device and per-network limits ------------------------------------------------------------------------------
 

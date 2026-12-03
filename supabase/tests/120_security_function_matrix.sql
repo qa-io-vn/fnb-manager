@@ -573,13 +573,13 @@ insert into matrix (fn, label, statement, expect) values
 ('import_menu_from_pos', 'import_menu_from_pos of brand B from B1',
   $$select public.import_menu_from_pos('{brand_b}', '{store_b1}') ->> 'state'$$,
   '{"*": "DENY", "owner_b": "^ok:imported$"}'),
--- ADR-060 step 2: tables, their QR codes and staff calls.
+-- ADR-060 step 2: tables, their QR codes and staff calls (a web guest without a table gate at A1 has no token tried: ADR-086).
 ('customer_table', 'customer_table with an unknown token at A1',
   $$select public.customer_table('sa-1', 'AAAAAAAAAAAAAAAAAAAAAA') ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:table_unknown$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:gate_expired$", "customer_b": "BAD"}'),
 ('customer_call_staff', 'customer_call_staff with an unknown token at A1',
   $$select public.customer_call_staff('sa-1', 'AAAAAAAAAAAAAAAAAAAAAA') ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:table_unknown$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:gate_expired$", "customer_b": "BAD"}'),
 ('table_qr_links', 'table_qr_links of A1',
   $$select jsonb_array_length(public.table_qr_links('{store_a1}') -> 'tables')$$,
   '{"*": "DENY", "owner": "^ok:0$", "owner_a1": "^ok:0$", "manager": "^ok:0$", "manager_a1": "^ok:0$"}'),
