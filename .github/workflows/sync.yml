@@ -118,8 +118,9 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     environment: ${{ matrix.environment }}
     timeout-minutes: 60
+    # No variable at job level: GitHub prints a step's env, job env included, in the step's log and masks secrets only.
+    # The legs read no variable at all (the commands here need the database URL, a secret, and never the API URL).
     env:
-      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       TZ: Asia/Ho_Chi_Minh
     steps:
       # The iPOS sync runs on system p1 only (scripts/system-plan.mjs leaves every other system out); this step stops a
@@ -153,9 +154,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - name: Mask the system's variables
-        if: steps.config.outputs.configured == 'true'
-        run: node scripts/mask-values.mjs SUPABASE_URL
       - if: steps.config.outputs.configured == 'true'
         run: pnpm install --frozen-lockfile
       - name: The system answers as this leg's system, at the code's schema (skew check)

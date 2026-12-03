@@ -98,18 +98,91 @@ test("the pull request's migration dry run is a job of its own, outside the Envi
 	assert.doesNotMatch(text.slice(0, text.indexOf("  migrate:")), /--yes/);
 });
 
-test("a system job that reads a variable masks it with mask-values before installing", () => {
-	for (const file of ["sync.yml", "deploy-mini-apps.yml"]) {
+// GitHub prints a step's env, job-level env included, at the top of the step's log and masks secrets only. So a
+// variable's value reaches a system job's step only from the job's mask step on; before it only as a presence flag
+// (vars.X != ''), which holds "true" or "false".
+const VARIABLE_VALUE = /\$\{\{\s*vars\.([A-Z0-9_]+)\s*\}\}/g;
+// Counts, not names: masking a value such as 14 would blot out every 14 in the log.
+const NON_IDENTIFYING_VARIABLES = new Set(["BACKUP_KEEP"]);
+
+/** The env block of a job itself (4 spaces in), not of its steps. */
+function jobEnvOf(job) {
+	const match = /\n {4}env:\n((?: {6}.+\n)+)/.exec(job);
+	return match === null ? "" : match[1];
+}
+
+test("no job holds a variable in its job-level env, in any workflow", () => {
+	for (const file of readdirSync(WORKFLOWS).filter((name) =>
+		name.endsWith(".yml"),
+	)) {
 		const text = read(file);
-		const mask = text.indexOf("run: node scripts/mask-values.mjs SUPABASE_URL");
-		const install = text.indexOf("run: pnpm install --frozen-lockfile");
-		assert.ok(mask > -1, `${file} does not mask SUPABASE_URL`);
-		assert.ok(mask < install, `${file} installs before it masks`);
+		for (const job of Object.keys(environmentsOf(text))) {
+			assert.doesNotMatch(
+				jobEnvOf(jobText(text, job)),
+				/vars\./,
+				`${file}: job ${job} holds a variable in its job env`,
+			);
+		}
 	}
+});
+
+test("in a system job no step before the mask step holds a variable's value, and the mask step masks each one", () => {
+	for (const [file, jobs] of Object.entries(SYSTEM_JOBS)) {
+		for (const job of jobs) {
+			const steps = stepsOf(jobText(read(file), job));
+			const mask = steps.findIndex((step) =>
+				step.includes("run: node scripts/mask-values.mjs "),
+			);
+			const masked = new Set(
+				mask === -1
+					? []
+					: /run: node scripts\/mask-values\.mjs ([A-Z0-9_ ]+)$/m
+							.exec(steps[mask])[1]
+							.split(" "),
+			);
+			steps.forEach((step, index) => {
+				for (const [, name] of step.matchAll(VARIABLE_VALUE)) {
+					if (NON_IDENTIFYING_VARIABLES.has(name)) continue;
+					assert.ok(
+						mask !== -1 && index >= mask,
+						`${file}: ${job} step ${index + 1} holds vars.${name} before the mask step`,
+					);
+					assert.ok(masked.has(name), `${file}: ${job} never masks ${name}`);
+				}
+			});
+		}
+	}
+});
+
+test("deploy-mini-apps checks its variables by presence and masks them before installing; sync reads no variable", () => {
+	const text = read("deploy-mini-apps.yml");
+	const mask = text.indexOf(
+		"run: node scripts/mask-values.mjs SUPABASE_URL SUPABASE_PUBLISHABLE_KEY",
+	);
+	const install = text.indexOf("run: pnpm install --frozen-lockfile");
+	assert.ok(mask > -1, "deploy-mini-apps does not mask SUPABASE_URL");
+	assert.ok(mask < install, "deploy-mini-apps installs before it masks");
+	for (const name of ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"]) {
+		assert.ok(
+			text.includes(
+				`HAS_${name}: ${["$", "{{ "].join("")}vars.${name} != '' }}`,
+			),
+			`${name} is not checked by presence`,
+		);
+	}
+	// The mask step's own env header shows the URL; the project ref in it is hidden by GitHub's secret masking.
+	const maskStep = stepsOf(jobText(text, "deploy")).find((step) =>
+		step.includes("run: node scripts/mask-values.mjs SUPABASE_URL"),
+	);
 	assert.match(
-		read("deploy-mini-apps.yml"),
+		maskStep,
+		/SUPABASE_PROJECT_ID: \$\{\{ secrets\.SUPABASE_PROJECT_ID \}\}/,
+	);
+	assert.match(
+		text,
 		/set \+a\n\s+# .+\n\s+node scripts\/mask-values\.mjs APP_ID ZMP_TOKEN\n/,
 	);
+	assert.doesNotMatch(read("sync.yml"), /vars\./);
 });
 
 test("no workflow echoes a secret or a variable (the no-echo lint over every file)", () => {
@@ -126,7 +199,6 @@ const MATRIX_JOBS = {
 	"deploy-functions.yml": "deploy",
 	"deploy-mini-apps.yml": "deploy",
 	"migrate.yml": "migrate",
-	"notify-on-failure.yml": "alert",
 	"notify.yml": "tick",
 	"sync.yml": "sync",
 	"zalo-tokens.yml": "tokens",
@@ -138,6 +210,16 @@ function jobText(text, job) {
 	const rest = text.slice(start + 1);
 	const next = rest.slice(3).search(/\n {2}[\w-]+:\n/);
 	return next === -1 ? rest : rest.slice(0, next + 4);
+}
+
+/** The steps of a job's text, each from its "      - " line on. */
+function stepsOf(job) {
+	const at = job.indexOf("\n    steps:\n");
+	assert.notEqual(at, -1, "the job has no steps");
+	return job
+		.slice(at + "\n    steps:\n".length)
+		.split(/\n(?= {6}- )/)
+		.filter((step) => step.startsWith("      - "));
 }
 
 test("each per-system workflow plans its legs from config/systems.json and runs one leg per system", () => {
@@ -175,7 +257,6 @@ test("each per-system workflow plans its legs from config/systems.json and runs 
 
 test("a manual run chooses its system; migrate defaults to p1 and sync offers no system without iPOS", () => {
 	for (const file of Object.keys(MATRIX_JOBS)) {
-		if (file === "notify-on-failure.yml") continue;
 		const text = read(file);
 		assert.match(
 			text,
@@ -258,3 +339,50 @@ test("every leg with a database reads the system's capabilities as its leg; the 
 		}
 	}
 });
+
+test("failure alerts go through system p1 alone: no plan job and no matrix, so one alert per failure even with a broken systems file", () => {
+	const text = read("notify-on-failure.yml");
+	assert.deepEqual(environmentsOf(text), { alert: "system-p1" });
+	const alert = jobText(text, "alert");
+	assert.doesNotMatch(alert, /\n {4}needs:/);
+	assert.doesNotMatch(alert, /matrix/);
+	assert.doesNotMatch(
+		text,
+		/scripts\/system-plan\.mjs|^ +config\/systems\.json$/m,
+	);
+});
+
+// A failing secret check must stop neither the OA refresh (two skipped refreshes let the OA access token expire) nor a
+// Mini App deploy: it is the leg's last step and runs whatever the earlier steps did.
+for (const [file, job, guarded] of [
+	[
+		"zalo-tokens.yml",
+		"tokens",
+		[
+			"run: node apps/jobs/bin/fnb.mjs zalo oa refresh",
+			"run: node apps/jobs/bin/fnb.mjs zalo zmp rotate",
+		],
+	],
+	["deploy-mini-apps.yml", "deploy", ["npx -y zmp-cli@4.0.5 deploy"]],
+]) {
+	test(`${file}: the secret check comes after the work it must not block and runs even when that work failed`, () => {
+		const steps = stepsOf(jobText(read(file), job));
+		const check = steps.findIndex((step) =>
+			step.includes("run: node apps/jobs/bin/fnb.mjs system check-secrets"),
+		);
+		assert.equal(
+			check,
+			steps.length - 1,
+			"the secret check is not the leg's last step",
+		);
+		assert.match(
+			steps[check],
+			/\n {8}if: steps\.config\.outputs\.configured == 'true' && !cancelled\(\)\n/,
+		);
+		for (const marker of guarded) {
+			const index = steps.findIndex((step) => step.includes(marker));
+			assert.ok(index > -1, `${marker} not found`);
+			assert.ok(index < check, `${marker} runs after the secret check`);
+		}
+	});
+}

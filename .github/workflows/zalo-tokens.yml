@@ -82,16 +82,6 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SYSTEM: ${{ matrix.id }}
         run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM"
-      - name: This system's environment holds the Zalo App secrets of its own brands and no other
-        if: steps.config.outputs.configured == 'true'
-        env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          SYSTEM: ${{ matrix.id }}
-          HAS_ZALO_APP_SECRET_BRAND_1: ${{ secrets.ZALO_APP_SECRET_BRAND_1 != '' }}
-          HAS_ZALO_APP_SECRET_BRAND_2: ${{ secrets.ZALO_APP_SECRET_BRAND_2 != '' }}
-          HAS_ZALO_APP_SECRET_BRAND_3: ${{ secrets.ZALO_APP_SECRET_BRAND_3 != '' }}
-          HAS_ZALO_APP_SECRET_BRAND_4: ${{ secrets.ZALO_APP_SECRET_BRAND_4 != '' }}
-        run: node apps/jobs/bin/fnb.mjs system check-secrets --system "$SYSTEM"
       - name: Mask credential fields
         if: steps.config.outputs.configured == 'true'
         env:
@@ -119,3 +109,15 @@ jobs:
           ZALO_APP_SECRET_BRAND_3: ${{ secrets.ZALO_APP_SECRET_BRAND_3 }}
           ZALO_APP_SECRET_BRAND_4: ${{ secrets.ZALO_APP_SECRET_BRAND_4 }}
         run: node apps/jobs/bin/fnb.mjs zalo zmp rotate
+      # Last, whatever the token steps did: a missing or misplaced Zalo App secret turns the leg red, but it never
+      # stops the OA refresh or the rotation above (two skipped refreshes let the OA access token expire).
+      - name: This system's environment holds the Zalo App secrets of its own brands and no other
+        if: steps.config.outputs.configured == 'true' && !cancelled()
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SYSTEM: ${{ matrix.id }}
+          HAS_ZALO_APP_SECRET_BRAND_1: ${{ secrets.ZALO_APP_SECRET_BRAND_1 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_2: ${{ secrets.ZALO_APP_SECRET_BRAND_2 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_3: ${{ secrets.ZALO_APP_SECRET_BRAND_3 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_4: ${{ secrets.ZALO_APP_SECRET_BRAND_4 != '' }}
+        run: node apps/jobs/bin/fnb.mjs system check-secrets --system "$SYSTEM"

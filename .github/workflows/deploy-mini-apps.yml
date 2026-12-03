@@ -61,12 +61,14 @@ jobs:
     environment: ${{ matrix.environment }}
     timeout-minutes: 30
     steps:
+      # GitHub prints a step's env in its log and masks secrets only: until the mask step below has run, a variable
+      # reaches a step as a presence flag (vars.X != '' is "true" or "false"), never as its value.
       - name: Check the configuration and choose the version
         id: config
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          HAS_SUPABASE_URL: ${{ vars.SUPABASE_URL != '' }}
+          HAS_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY != '' }}
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             echo "stage=testing" >> "$GITHUB_OUTPUT"
@@ -75,8 +77,8 @@ jobs:
           fi
           missing=""
           [ -n "$SUPABASE_DB_URL" ] || missing="$missing SUPABASE_DB_URL (secret)"
-          [ -n "$SUPABASE_URL" ] || missing="$missing SUPABASE_URL (variable)"
-          [ -n "$SUPABASE_PUBLISHABLE_KEY" ] || missing="$missing SUPABASE_PUBLISHABLE_KEY (variable)"
+          [ "$HAS_SUPABASE_URL" = "true" ] || missing="$missing SUPABASE_URL (variable)"
+          [ "$HAS_SUPABASE_PUBLISHABLE_KEY" = "true" ] || missing="$missing SUPABASE_PUBLISHABLE_KEY (variable)"
           if [ -n "$missing" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "Mini App deploys are not configured yet (missing:$missing); nothing was deployed." >> "$GITHUB_STEP_SUMMARY"
@@ -92,9 +94,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # The first step that holds a variable's value. Its own env header still shows the URL; the project ref in it is
+      # hidden there too while the job references the SUPABASE_PROJECT_ID secret, which GitHub masks wherever it shows.
       - name: Mask the system's variables
         if: steps.config.outputs.configured == 'true'
         env:
+          SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
         run: node scripts/mask-values.mjs SUPABASE_URL SUPABASE_PUBLISHABLE_KEY
@@ -111,16 +116,6 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SYSTEM: ${{ matrix.id }}
         run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM"
-      - name: This system's environment holds the Zalo App secrets of its own brands and no other
-        if: steps.config.outputs.configured == 'true'
-        env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          SYSTEM: ${{ matrix.id }}
-          HAS_ZALO_APP_SECRET_BRAND_1: ${{ secrets.ZALO_APP_SECRET_BRAND_1 != '' }}
-          HAS_ZALO_APP_SECRET_BRAND_2: ${{ secrets.ZALO_APP_SECRET_BRAND_2 != '' }}
-          HAS_ZALO_APP_SECRET_BRAND_3: ${{ secrets.ZALO_APP_SECRET_BRAND_3 != '' }}
-          HAS_ZALO_APP_SECRET_BRAND_4: ${{ secrets.ZALO_APP_SECRET_BRAND_4 != '' }}
-        run: node apps/jobs/bin/fnb.mjs system check-secrets --system "$SYSTEM"
       - name: List the configured Mini Apps
         id: rows
         if: steps.config.outputs.configured == 'true'
@@ -187,3 +182,15 @@ jobs:
             unset APP_ID ZMP_TOKEN
           done < "$RUNNER_TEMP/mini-apps.txt"
           echo "Deployed $number Mini App build(s) as $STAGE versions. Quotas: 300 Development and 60 Testing deploys per 30 days per Mini App." >> "$GITHUB_STEP_SUMMARY"
+      # Last, whatever the deploy did: a missing or misplaced Zalo App secret turns the leg red, but the deploy above
+      # (which reads no Zalo App secret) does not wait on it.
+      - name: This system's environment holds the Zalo App secrets of its own brands and no other
+        if: steps.config.outputs.configured == 'true' && !cancelled()
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SYSTEM: ${{ matrix.id }}
+          HAS_ZALO_APP_SECRET_BRAND_1: ${{ secrets.ZALO_APP_SECRET_BRAND_1 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_2: ${{ secrets.ZALO_APP_SECRET_BRAND_2 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_3: ${{ secrets.ZALO_APP_SECRET_BRAND_3 != '' }}
+          HAS_ZALO_APP_SECRET_BRAND_4: ${{ secrets.ZALO_APP_SECRET_BRAND_4 != '' }}
+        run: node apps/jobs/bin/fnb.mjs system check-secrets --system "$SYSTEM"
