@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export const settingsSlugs = [
 	"cua-hang",
 	"thuong-hieu",
+	"ket-noi",
 	"du-lieu-nhap-tay",
 	"phan-loai",
 	"ngay-le",

@@ -22,6 +22,8 @@ import {
 	listDemoBrands,
 	saveDemoBrandName,
 } from "./brands/demo-brands";
+import type { StoreConnection } from "./connections/connections";
+import { demoConnections } from "./connections/demo-connections";
 import {
 	byKeys,
 	demoAuditOf,
@@ -702,6 +704,23 @@ export function createDemoSettingsSource(
 			storeId,
 		): Promise<MenuImportAnswer> {
 			return importDemoBrandMenu(store, brandId, storeId);
+		},
+
+		async storeConnections(): Promise<StoreConnection[]> {
+			return demoConnections(
+				store
+					.storeProfiles()
+					.flatMap((profile) => storeProfileOf(store, profile) ?? []),
+				currentDemoAsOf(),
+			);
+		},
+
+		async setStoreIncrementalSync(): Promise<StoreConnection> {
+			throw new SettingsWriteError("forbidden");
+		},
+
+		async requestStoreResync(): Promise<StoreConnection> {
+			throw new SettingsWriteError("forbidden");
 		},
 	};
 }

@@ -7,6 +7,7 @@ import type {
 	TranNoResetPeriod,
 } from "@fnb/reports";
 import type { Language } from "../i18n";
+import type { StoreConnection } from "./connections/connections";
 import type { OpeningHours } from "./validation";
 
 export type TenantRole = "owner" | "manager" | "staff" | "viewer" | "publisher";
@@ -373,6 +374,20 @@ export interface SettingsSource {
 		brandId: string,
 		storeId: string,
 	): Promise<MenuImportAnswer>;
+	/** Each store's connection and sync state (owner_store_connections); owners only, forbidden otherwise. */
+	storeConnections(tenantId: string): Promise<StoreConnection[]>;
+	/** Pauses (false) or resumes (true) a store's incremental schedule; an owner of the store only. */
+	setStoreIncrementalSync(
+		tenantId: string,
+		storeId: string,
+		enabled: boolean,
+	): Promise<StoreConnection>;
+	/** Asks the next nightly run to sync a finished day of the store again; an owner of the store only. */
+	requestStoreResync(
+		tenantId: string,
+		storeId: string,
+		businessDate: IsoDate,
+	): Promise<StoreConnection>;
 }
 
 export type SettingsWriteCode =

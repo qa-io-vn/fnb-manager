@@ -39,6 +39,7 @@ import settingsChecklistsEn from "./messages/settings-checklists.en.json" with {
 import settingsChecklistsVi from "./messages/settings-checklists.vi.json" with {
 	type: "json",
 };
+import type settingsConnectionsVi from "./messages/settings-connections.vi.json";
 import type settingsDigestVi from "./messages/settings-digest.vi.json";
 import settingsFeesEn from "./messages/settings-fees.en.json" with {
 	type: "json",
@@ -172,6 +173,7 @@ export type MessageKey =
 	| keyof typeof settingsLoyaltyVi
 	| keyof typeof settingsRewardsVi
 	| keyof typeof settingsBrandsVi
+	| keyof typeof settingsConnectionsVi
 	| keyof typeof settingsNotifyVi
 	| keyof typeof settingsDigestVi
 	| keyof typeof loyaltyVi

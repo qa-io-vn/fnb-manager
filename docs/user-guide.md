@@ -491,6 +491,15 @@ This page lists each brand of your business with its stores. It was built on 202
 - **Nhập thực đơn từ POS** (Import the menu from the POS): while a brand's menu is still empty and was never imported, an owner whose stores include every store of the brand can bring in the items, sizes and prices from the POS catalogue of one of the brand's stores. Choose the store under "Lấy từ danh mục POS của cửa hàng": the page then says how many items, sizes and prices and categories that catalogue would bring. A catalogue with nothing to sell cannot be imported, because the import can be done only once and would then bring nothing. "Nhập thực đơn từ POS" asks first, naming the store and saying the import is done once and only into an empty menu; "Hủy" (or Esc) closes it without importing. "Nhập thực đơn" imports, and the page lists what it made: categories, items, sizes and prices, option groups, options, and the alcohol and beer kept hidden. Afterwards the menu is edited by hand in the counter app (Quản lý, Thực đơn và giá), and the page says when and from which store it was imported. If the menu was already imported, already has items, or the store is not one of the brand's, the page says so in plain words; if the connection drops, "Thử lại" tries again.
 - In the demo the sample brand "Thương hiệu mẫu" covers both sample stores; its name and its import last until the page is reloaded.
 
+### Cửa hàng & kết nối (Stores and connections)
+
+This page shows how each store's point of sale is connected and whether its data is arriving. It was built on 2026-12-02 and has no screenshot yet. Only owners find it in the list; anyone else who opens its address reads why and sees no store.
+
+- Each store has a card: its state (Đang đồng bộ, Tạm dừng đồng bộ trong ngày, Ngừng hoạt động, or Tài khoản cần kiểm tra when the POS account needs attention), the point of sale and the account by its number ("Tài khoản 1"; its key is never shown), when the intraday and nightly syncs last succeeded, how many of the last 14 days were checked against the POS totals, and whether opening hours are set, with a link to the Cửa hàng page to edit them.
+- **Tạm dừng đồng bộ trong ngày** stops the store's syncs during the day from the next round, for example while the POS is being changed; **Tiếp tục đồng bộ trong ngày** starts them again. The nightly sync is not affected.
+- **Đồng bộ lại ngày**: choose a finished day from yesterday back to 62 days and press **Yêu cầu đồng bộ lại**; the card then lists the day as waiting.
+- In the demo the two sample stores are shown read-only.
+
 ### Dữ liệu nhập tay (Manual data)
 
 ![Giá vốn on a computer: the scope locked while a cost is typed, a search for "matcha", one item with today's cost, its share of the price and its history of two costs, and the next item with a new cost dated 01/01/2023; the box for the CSV template and import sits above the search](user-guide/settings-gia-von.png)
