@@ -597,7 +597,7 @@ The trigger `tenant_members_redact_notifications` redacts their message rows at 
 
 ### 4.15 Handling a data-subject request
 
-The law sets the deadlines ([deep-dives/vietnam-legal-requirements.md](deep-dives/vietnam-legal-requirements.md)): a first response within 2 working days; completion within 20 days, or 30 when a processor handles the data. The owner is the controller and answers; the operator records and acts. The dashboard tooling arrives in phase 17a; until then requests are handled in the SQL editor.
+The law sets the deadlines ([deep-dives/vietnam-legal-requirements.md](deep-dives/vietnam-legal-requirements.md)): a first response within 2 working days; completion within 20 days, or 30 when a processor handles the data. The owner is the controller and answers; the operator records and acts. The tooling is built (#252, #253, #254): Khách hàng → Tra cứu dữ liệu looks a customer up and records a request, Khách hàng → Yêu cầu về dữ liệu lists the open requests by deadline and carries them out (export, name correction, deletion by an owner), and the alert rule `dsr_due_soon` warns the owner before a deadline ([user-guide.md](user-guide.md)). The SQL below does the same from the SQL editor, for a request about a member or a staff member, which the pages do not handle, and when the web app is down.
 
 1. **Record** the request; the trigger fills both deadlines from the tenant's country and time zone:
 
@@ -640,14 +640,59 @@ where status in ('received', 'in_progress') order by completion_due_at;
 
 ### 4.16 Responding to a personal-data breach
 
-A breach is any unauthorised access to, loss of or disclosure of personal data: member e-mails and chat ids, customer phones and names, cashier names, consent evidence. The personal-data law requires notice to the Ministry of Public Security (A05) **within 72 hours**, and breach records are kept **5 years** ([deep-dives/vietnam-legal-requirements.md](deep-dives/vietnam-legal-requirements.md); ADR-021). The owner notifies, with legal advice; this runbook gets the facts ready. Phase 17a builds the full breach runbook with its tooling (roadmap); until then these steps apply.
+A breach is any unauthorised access to, loss of, change to or disclosure of personal data we hold: member e-mails and chat ids, customer phones and names, consent evidence, staff roster rows and Zalo identities, cashier names, the raw POS payloads in `sale_payloads`, order and e-invoice buyer details, and the copies of all of these in backups and exports. The personal-data law requires notice to the Ministry of Public Security (Department A05) **within 72 hours** of discovering the breach, and breach records are kept **5 years** ([deep-dives/vietnam-legal-requirements.md](deep-dives/vietnam-legal-requirements.md); ADR-021; FR-CMP-05). The owner is the controller: the owner decides, signs and sends the notice, with legal advice. The operator runs the steps below, keeps the clock and gets the facts ready. A suspected breach is handled as a breach until step 3 shows it is not one.
 
-1. **Contain, in the first hour.** Rotate every exposed credential (4.8). Disable a compromised login (Supabase dashboard, Authentication → Users). If the sync path is involved, pause the schedule with `select app.disable_incremental_sync();`, and disable the "Sync" workflow in the Actions tab if the nightly must stop too ("Scheduled workflows active" re-enables only workflows GitHub disabled for inactivity). To stop messages before 12c's switch exists, remove the `NOTIFY_*` GitHub secrets or unlink the destinations. If a secret reached the public repository, treat it as exposed: rotate first; rewriting git history needs the owner.
-2. **Preserve evidence at once.** Platform logs are kept one day on the Free plan: export the relevant Supabase logs now. GitHub keeps run logs for 90 days by default.
-3. **Assess within 24 hours.** Which data, which tenant, how many people, since when, and whether it left our control.
-4. **Notify within 72 hours.** Count them from the earliest moment that could apply until the legal read confirms when the clock starts. The owner sends the notice with what is known and completes it later. Whether and how to inform the people affected is part of the legal read.
-5. **Record** the breach, the timeline and the actions privately (never in this repository) and keep the record 5 years.
-6. **Follow up:** fix the cause, add a test or a scan rule, update this runbook or an ADR, and add any new identifier to the private identifier list of the public-safety scan.
+**The clock.** Start it at the earliest moment that could count: the first time anyone of ours had reason to believe personal data was exposed (an alert, a message from a customer, a leaked file seen online, a secret-scanning e-mail), not the moment the facts were confirmed. Write that time down first. Until the legal read says otherwise, the 72 hours run from it.
+
+| Hours from the start | Step | Who |
+|---|---|---|
+| 0 to 1 | 1. Record the start and contain | operator; owner told at once |
+| 0 to 2 | 2. Preserve the evidence | operator |
+| up to 24 | 3. Assess | operator, owner |
+| up to 48 | 4. Draft the notice | operator drafts, owner and legal adviser review |
+| before 72 | 5. Notify the authority | owner |
+| as decided in step 4 | 6. Inform the people affected | owner |
+| within 7 days | 7. Close and follow up | operator, owner |
+
+**1. Record the start and contain (first hour).** Open the private breach record (the template below) on the owner's machine and write the clock's start, who noticed and how. Tell the owner at once, by phone, not in a group chat. Then stop the leak, whichever of these applies:
+- A leaked credential: rotate it now (4.8; the POS password 4.7). A secret in the public repository counts as exposed even if the commit is reverted: rotate first, and leave rewriting git history to the owner.
+- A compromised login: disable or delete the user (Supabase dashboard, Authentication → Users); remove a member (4.14); deactivate a staff member on Nhân viên, which ends their Zalo sessions.
+- The sync path: `select app.disable_incremental_sync();` stops the incremental schedule; `select app.disable_github_dispatch();` stops the nightly dispatcher (ADR-082); disable the "Sync" workflow in the Actions tab if the GitHub fallback schedule must stop too.
+- Messages: unlink the affected destinations (`fnb notify unlink`, 4.14) or remove the `NOTIFY_*` secrets so no message carries more data.
+- A public page or Mini App serving data it should not: take the version down (disable the Pages deploy or roll the Mini App back to its previous version in the Zalo console).
+- A lost device holding exports or a backup key: change the passwords it held, and treat the files on it as disclosed.
+
+**2. Preserve the evidence (first two hours).** Supabase keeps platform and Edge Function logs one day on the Free plan: export the API, Auth, Postgres and Edge Function logs of the window now. GitHub keeps run logs for 90 days by default: download the logs of the runs involved. Save, privately: the `public.sync_runs` and `app.github_dispatches` rows of the window, `outbound_messages` rows (status and route only), the affected Auth users' last sign-in times, and the commit or file that leaked. Never put any of it in the repository, an issue or a chat group; keep it with the breach record. Do not restore over the evidence: a database restore (4.10) goes into a second project.
+
+**3. Assess (within 24 hours).** Answer, in the record: what data (which tables and columns, whether phones or names are among them); whose (which tenant, how many customers, members and staff, counted with SQL, not guessed); since when and until when; whether it left our control (copied, published, only reachable) and who could have it; the likely cause; whether the containment holds. Read `public.sync_runs`, the exported logs and the rows of step 2. Decide with the owner whether it is a breach of personal data; if it is not, record why and close at step 7.
+
+**4. Draft the notice (within 48 hours).** The notice to A05 gives, as far as known: the controller (the shop's legal entity) and its contact; what happened and when, when it was discovered; the kinds of data and the number of people and records; the likely consequences; the measures taken and planned; whether and how the people affected are told. What is not known yet is said to be under assessment: a notice sent on time with gaps is better than a complete one sent late. The legal adviser confirms the form and the channel of the notice, whether a processor (Supabase, GitHub, a message provider) must be told or must tell us, and whether and how to inform the people affected.
+
+**5. Notify the authority (before 72 hours).** The owner sends the notice and keeps the proof of sending (the receipt, the e-mail, the reference). If the 72 hours could not be met, the notice says why. Send a follow-up with the facts found later.
+
+**6. Inform the people affected.** When step 4 decided so, the owner tells the people affected, in Vietnamese and plainly: what happened, what data, what we did, what they can do, and whom to contact. Customers through the channel they gave us (the shop's Zalo OA, or a call), members and staff directly. Never send the list of people affected to anyone who does not need it.
+
+**7. Close and follow up (within 7 days).** Fix the cause, add a test or a scan rule that would have caught it, add any new identifier to the private identifier list of the public-safety scan, and update this runbook or an ADR. Record the closing date. Keep the record and the evidence **5 years** from the closing date, privately, on the owner's machines and their backup; then delete them.
+
+**The breach record (template).** One file per breach, kept with the owner's private documents, never in this repository. Its fields, in this order:
+
+| Field | What goes in it |
+|---|---|
+| Reference | a running number for the year, such as `B-2027-01` |
+| Clock start | the earliest moment that could count, with how it was learnt and by whom |
+| Timeline | one line per event: time, what happened or was done, by whom |
+| Containment | what was rotated, disabled or taken down, and when |
+| Evidence | what was exported or saved, and where it is kept |
+| Data and people | the tables and kinds of data; the counts of customers, members, staff and records; the tenants and stores |
+| Window | from when to when the data was exposed |
+| Cause | the likely cause, and whether a processor was involved |
+| Assessment | breach or not, and the reasons; the likely consequences |
+| Notice to A05 | sent at, by whom, the channel, the reference or receipt; the follow-ups |
+| People informed | whether, when, how and how many |
+| Follow-up | the fix, the test or scan rule, the runbook or ADR change, with commits |
+| Closed | the date, and the date the record may be deleted (5 years later) |
+
+**Rehearsal.** The runbook is rehearsed with the owner against the clock with a made-up incident (#313): the operator plays steps 1 to 4 on the local stack, the owner plays step 5 up to the point of sending. Only the date and pass or fail go into [status.md](status.md); the rehearsal's record is kept privately like a real one.
 
 ### 4.17 Mini App deploys
 

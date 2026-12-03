@@ -22,7 +22,7 @@ What is not in place yet (section 12 lists every open item):
 - Backups are built but not running until the owner sets the bucket and key secrets.
 - The web app carries its Content Security Policy as a `meta` tag (since 2026-11-20, R-AS11), because GitHub Pages cannot send headers (ADR-023); a `meta` policy cannot set `frame-ancestors`, so framing stays unguarded on Pages.
 - Two workflows expose two cloud secrets to dependency install scripts; CI has no explicit token permissions; actions are pinned to major tags and nothing updates dependencies automatically.
-- Data-subject tooling, the breach runbook and the cross-border decision belong to Track C and are planned.
+- The data-subject tooling is built (#252 to #254) and the breach runbook is written (operations.md 4.16; the owner's rehearsal is #313); the cross-border decision belongs to Track C and is planned.
 
 ## 2. Data classification
 
@@ -482,7 +482,7 @@ Hosting personal data on Supabase in Singapore and on GitHub is a cross-border t
 
 ### 8.7 Breach procedure
 
-The deep dive records a duty to notify the Ministry of Public Security's A05 department within 72 hours of a personal-data breach and to keep breach records for five years. ADR-021 calls for a 72-hour breach runbook; the roadmap places it in phase 17a. Until it exists, a suspected breach follows the incident steps in section 11 and is recorded with its time of discovery, the data and subjects involved and the actions taken, so that the 72-hour clock can be met.
+The deep dive records a duty to notify the Ministry of Public Security's A05 department within 72 hours of a personal-data breach and to keep breach records for five years. ADR-021 calls for a 72-hour breach runbook: it is [operations.md, 4.16](operations.md#416-responding-to-a-personal-data-breach) (2026-12-03): the clock starts at the earliest moment that could count, then containment in the first hour, evidence in two, the assessment within 24 hours, the notice drafted within 48 and sent by the owner before 72, the people affected informed as the legal read decides, and a private record kept 5 years. The owner's timed rehearsal is #313.
 
 ## 9. Vendor security observations (ADR-025)
 
@@ -555,7 +555,7 @@ Owner defaults in force for customer data since 2026-11-19 (the choices that clo
 | Correct the claim that no API role reaches the token caches | `service_role` holds Supabase's default grant on every `public` table, `pos_account_tokens`, `zalo_tokens`, `sale_payloads`, `oa_events` and `oa_users` included (pgTAP `42` relies on it for `zalo_tokens`); revoke what the service role does not use, or reword sections 2, 4.6 and 6 | backend stream | open |
 | Switch each OA's webhook from `observe` to `enforce` | Until then an unsigned or wrongly signed OA event is stored with its outcome; the switch waits for the device check that confirms the signed bytes | owner, with the builder | #210 |
 | Write and publish the staff notice (Cài đặt → Pháp lý, kind `staff_notice`, in Vietnamese) | No pairing code is checked until one is published; the seed's demo notice is a placeholder, not a legal text | owner | before staff pair (#218) |
-| Write the 72-hour breach runbook and the data-subject tooling | Legal duties (ADR-021) | builder with the owner | phase 17a |
+| Rehearse the 72-hour breach runbook against the clock (written 2026-12-03, operations.md 4.16) | Legal duties (ADR-021) | owner with the builder | #313 |
 | Decide the cross-border dossier or exemption | ADR-019, gate G3 | owner | before Track C goes public |
 | Change the tea shop's POS password; owner decision on the private vendor observations (ADR-025) | Owner actions in the roadmap | owner | open |
 

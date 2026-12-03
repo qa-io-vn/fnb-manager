@@ -522,7 +522,7 @@ Duties from Vietnamese law built into the schema, the apps and the campaign engi
 | FR-CMP-02 | **Consent checked before a send.** The system shall check active consent for the policy's purpose before every send to a member or a customer. | P2, P12, P19a · ADR-021 | A message to a member whose consent was revoked while it was held is cancelled. | Must | verified locally | `pgtap:27_notify_policy` |
 | FR-CMP-03 | **Data-subject request deadlines.** The system shall record data-subject requests (access, correction, deletion, export, objection, withdrawal of consent) with the first response due in 2 working days (weekends and national holidays skipped) and completion due in 20 days, or 30 when a processor handles the data. | P2 · ADR-021 | A request received on a Friday at 10:00 is due on Tuesday at 10:00; one received on 29 April is due on 5 May. | Must | verified locally | `pgtap:12_consent_and_legal` |
 | FR-CMP-04 | **Data-subject tooling.** The system shall give owners and managers a per-purpose consent view with opt-out, and let them look up, correct, export and delete a customer, cascading a deletion across memberships, points, coupons and consent evidence, tracked against the deadlines. | P17a · ADR-021 | A deletion request removes a synthetic customer and every dependent row and is logged against its deadline. | Must | in build | The deletion is built at `62d7b8d` (part of #252): `dsr_delete`, for an owner with every store, carries out a deletion request in one transaction (held pool codes quarantined; memberships with their ledger rows, stamps, claims, check-ins and redemptions; consent records; outbound messages redacted; the customer's logins and Auth users; then the customer row) and logs the counts per table and whether both deadlines were met in `data_subject_request_actions`; a second call changes nothing. `pgtap:91_data_subject_deletion` (47: refused to managers, staff, viewers, another tenant's owner and the customer; no row of the subject left; another customer and the same phone in another tenant untouched; a late deletion logged as late; consent evidence otherwise never deleted or truncated), and customers file the request in the app (`customer_request_deletion`, `pgtap:66_customer_join`). Not built: the per-purpose consent view with opt-out, look-up, correction and export and the `dsr_due_soon` alert (the rest of #252), and the web pages (#254) |
-| FR-CMP-05 | **Breach runbook.** The system shall provide a breach runbook for notifying the authority within 72 hours and keeping breach records for 5 years. | P17a · ADR-021 | The runbook exists and a dry run meets the 72-hour clock. | Must | planned | planned |
+| FR-CMP-05 | **Breach runbook.** The system shall provide a breach runbook for notifying the authority within 72 hours and keeping breach records for 5 years. | P17a · ADR-021 | The runbook exists and a dry run meets the 72-hour clock. | Must | waits for owner | The runbook is written ([operations.md, 4.16](operations.md#416-responding-to-a-personal-data-breach), 2026-12-03, #252): the clock, seven timed steps from containment to the 5-year record, and the private record's fields; the timed dry run with the owner is #313 |
 | FR-CMP-06 | **Message log kept a year.** The system shall log every message to a customer or staff member with an opaque recipient reference (never a raw phone or address), channel, template, purpose, consent reference and time, and keep it at least one year. | P2, P12 · ADR-021 | Retention cannot be set below 366 days; bodies may be purged earlier while the log row stays. | Must | verified locally | `pgtap:26_notify_schema`, `pgtap:28_notify_outbox` |
 | FR-CMP-07 | **Anti-spam floor for advertising.** The system shall refuse an allowed advertising policy unless it requires consent, allows at most 3 messages in a rolling 24 hours inside 07:00–22:00 without critical bypass, carries an opt-out text and a `[QC]` or `[AD]` label (or an approved template), and, for e-mail, puts the label in the subject with sender information and a refusal line. | P12 · ADR-021 | Every floor violation is refused as `postgres` and as the service role; a lawful tightening is accepted. | Must | verified locally | `pgtap:26_notify_schema` |
 | FR-CMP-08 | **Operational messages kept apart.** The system shall treat internal operational messages as their own class, refuse customer classes on internal channels, and require the `notifications` consent for every member destination. | P12 | A customer class on the Zalo Bot is refused; an operational member policy without consent is refused. | Must | verified locally | `pgtap:26_notify_schema`, `pgtap:27_notify_policy` |
@@ -981,7 +981,7 @@ The rules below come from [deep-dives/vietnam-legal-requirements.md](deep-dives/
 | Consent is explicit, per purpose and provable; silence or pre-ticked boxes are not consent | Law 91/2025/QH15 on personal data (PDPL) Art. 9; Decree 356/2025 Art. 6 (§1) | Append-only consent ledger per purpose with evidence; member notifications only after the member's own acceptance; staff operations data (`staff_ops`) only after the person's own acceptance of the published staff notice, which no owner or manager can write for them | FR-CMP-01, FR-NOT-10, FR-CMP-18 | verified locally; in build (`staff_ops`) |
 | Marketing needs its own consent and can be stopped at any time | PDPL Art. 28 (§1) | A separate marketing toggle, never pre-ticked; "Dừng nhận tin" honoured within one sync interval; no promotional send without consent | FR-CMP-16, FR-NOT-39 | planned |
 | Data-subject rights: first response in 2 working days, deletion in 20 days (30 with a processor) | PDPL; Decree 356/2025 (§1) | Request register with computed deadlines; lookup, correction, export and cascading deletion tooling | FR-CMP-03, FR-CMP-04 | verified locally (register); planned (tooling) |
-| Breach notice within 72 hours; breach records kept 5 years | PDPL; Decree 356/2025 (§1) | Breach runbook | FR-CMP-05 | planned |
+| Breach notice within 72 hours; breach records kept 5 years | PDPL; Decree 356/2025 (§1) | Breach runbook | FR-CMP-05 | waits for owner (runbook written; the owner's dry run, #313) |
 | Cross-border transfer and processing impact dossiers within 60 days, unless the household or micro-enterprise relief applies (small enterprises may defer to 2030) | PDPL Art. 20, 21, 38; Decree 356/2025 (§1) | Legal form recorded per tenant; the dossier or the exemption is recorded before Track C goes public (gate G3) | FR-CMP-09 | waits for owner |
 | Data protection officer where required | Decree 356/2025 Art. 13 (§1) | Decision recorded before publication | FR-CMP-20 | waits for owner |
 | Published information-protection rules; notice and consent before collection; a choice about advertising use; deletion when retention ends | Consumer Protection Law 19/2023 Art. 16, 17, 18, 20 (§4) | Privacy notice per tenant shown in the Mini Apps; retention and purge rules | FR-CMP-17, NFR-PRV-03 | waits for owner; verified locally (purge) |
@@ -1009,8 +1009,8 @@ pie showData
     "built" : 89
     "in build" : 49
     "designed" : 6
-    "planned" : 34
-    "waits for owner" : 18
+    "planned" : 33
+    "waits for owner" : 19
 ```
 
 Functional requirements:
@@ -1029,11 +1029,11 @@ Functional requirements:
 | FR-STR | 1 | – | 4 | 5 | – | – | 10 |
 | FR-NOT | 15 | 3 | 17 | 1 | 6 | – | 42 |
 | FR-OPS | 2 | 3 | – | – | 8 | 4 | 17 |
-| FR-CMP | 6 | 7 | 3 | – | 1 | 3 | 20 |
+| FR-CMP | 6 | 7 | 3 | – | – | 4 | 20 |
 | FR-STF | – | 11 | 9 | – | 3 | – | 23 |
 | FR-LOY | – | 17 | 7 | – | 4 | 1 | 29 |
 | FR-POR | 3 | 2 | 1 | – | 6 | – | 12 |
-| **FR total** | **131** | **71** | **43** | **6** | **30** | **15** | **296** |
+| **FR total** | **131** | **71** | **43** | **6** | **29** | **16** | **296** |
 
 Non-functional requirements:
 
@@ -1056,7 +1056,7 @@ Non-functional requirements:
 
 | Priority | verified locally | built | in build | designed | planned | waits for owner | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Must | 160 | 56 | 38 | 4 | 18 | 16 | 292 |
+| Must | 160 | 56 | 38 | 4 | 17 | 17 | 292 |
 | Should | 19 | 32 | 10 | 1 | 14 | 2 | 78 |
 | Could | 1 | 1 | 1 | 1 | 2 | – | 6 |
 
