@@ -11,7 +11,8 @@
 // Supabase stack from that worktree's supabase folder (project fnb_release_check, ports 569xx; never the shared stack
 // FNB_Managment on 543xx, and it refuses a database on 54322), runs the Regression pack (scripts/regression.mjs) with
 // every switch the nightly run sets plus the checks only CI's pull-request jobs run (the Mini App builds for two
-// synthetic brands), writes report.json and report.md under <os temp>/fnb-release-check/, then stops and removes the
+// synthetic brands and the customer app for the Zalo runtime; pgtap-clock takes the glibc libfaketime from
+// PGTAP_CLOCK_LIB), writes report.json and report.md under <os temp>/fnb-release-check/, then stops and removes the
 // stack and the worktree, also after a failure or Ctrl+C. Exit 0 only when every step passed.
 // github: prints the steps (the variable, the push, the pull request, the report); with --run it pushes the branch and
 // opens the pull request itself, with the token from GITHUB_TOKEN or the git credential helper, never printed.
@@ -32,6 +33,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { HOST_LIBS as CLOCK_HOST_LIBS } from "./pgtap-clock.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WINDOWS = process.platform === "win32";
@@ -56,11 +58,72 @@ export const EXPECTED_SKIPS = new Set([
 ]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
+/**
+ * The glibc libfaketime the pack's pgtap-clock step copies into the throwaway database container: PGTAP_CLOCK_LIB from
+ * the shell (a PC: the file from the Debian or Ubuntu package libfaketime, see docs/test-plan.md section 13.5), else the
+ * package's own file on a Linux machine. Answers { path } or { problem }; a run that includes pgtap-clock stops before
+ * the checkout on a problem rather than finding out two hours later.
+ */
+export function clockLibrary(environment = process.env, exists = existsSync) {
+	const named = environment.PGTAP_CLOCK_LIB?.trim();
+	if (named) {
+		return exists(named)
+			? { path: named }
+			: { problem: `PGTAP_CLOCK_LIB names ${named}, which does not exist` };
+	}
+	const onHost = CLOCK_HOST_LIBS.find((path) => exists(path));
+	if (onHost) return { path: onHost };
+	return {
+		problem:
+			"no glibc libfaketime.so.1 for the pgtap-clock step: set PGTAP_CLOCK_LIB to the file from the Debian or Ubuntu package libfaketime (docs/test-plan.md section 13.5), or --skip pgtap-clock for a partial run",
+	};
+}
+
+/**
+ * The Regression pack's environment on the throwaway stack: every switch regression.yml's pack job sets (its env block,
+ * kept equal by release-check.test.mjs), the stack's addresses and keys, and the throwaway stack's database and mail for
+ * the suites whose defaults name the shared stack.
+ */
+export function packEnvironment({
+	databaseUrl,
+	apiUrl,
+	publishable,
+	secret,
+	mailPort,
+	clockLib,
+	maxWorkers = "2",
+}) {
+	return {
+		// what regression.yml sets for the nightly pack
+		DATABASE_URL: databaseUrl,
+		PARITY_POSTGRES: "1",
+		LOYALTY_INTEGRATION: "1",
+		NOTIFY_INTEGRATION: "1",
+		ZALO_INTEGRATION: "1",
+		DATAPACK_INTEGRATION: "1",
+		PGTAP_CLOCK: "1",
+		REGRESSION_MAX_WORKERS: maxWorkers,
+		// regression.yml installs libfaketime on the runner; here pgtap-clock.mjs is handed the file
+		...(clockLib ? { PGTAP_CLOCK_LIB: clockLib } : {}),
+		SUPABASE_URL: apiUrl,
+		SUPABASE_PUBLISHABLE_KEY: publishable,
+		SUPABASE_SECRET_KEY: secret,
+		// the defaults some suites fall back to name the shared stack: these name the throwaway one
+		E2E_DATABASE_URL: databaseUrl,
+		...(mailPort ? { E2E_MAIL_URL: `http://127.0.0.1:${mailPort}` } : {}),
+	};
+}
+
+/** Whether a run with these --only and --skip includes the step. */
+export function includesStep(options, id) {
+	return (!options.only || options.only.has(id)) && !options.skip.has(id);
+}
+
 const USAGE = [
 	"usage: node scripts/release-check.mjs [--where local|github] [--ref <branch or sha>] [--only <id,...>] [--skip <id,...>] [--run]",
 	"  --where  local (this PC, a throwaway stack) or github (a pull request); default RELEASE_CHECK from the shell, else local",
 	"  --ref    what to test: a branch, tag or commit (default HEAD; github mode needs a branch)",
-	"  --only, --skip  step ids (node scripts/regression.mjs --list, plus mini-app-builds and mini-app-development-probe)",
+	"  --only, --skip  step ids (node scripts/regression.mjs --list, plus mini-app-builds, mini-app-zalo-runtime and mini-app-development-probe)",
 	"  --run    github mode only: push the branch and open the pull request instead of printing the steps",
 ].join("\n");
 
@@ -267,7 +330,78 @@ export function parseStatus(output) {
 // ---------------------------------------------------------------------------------------------------------------
 // The checks only CI's pull-request jobs run (the Regression pack runs everything else of them)
 
-/** ci.yml's mini-apps job before its browser checks: both Mini Apps for two synthetic brands, and a Development build. */
+/** ci.yml's "Build the customer Mini App for the Zalo runtime" step, command for command. */
+function zaloRuntimeCommands(root, config) {
+	const generated = join(
+		root,
+		"apps",
+		"zalo-customer",
+		"node_modules",
+		".cache",
+		"app-config",
+		"zalo-brand-1.json",
+	);
+	const commands = [
+		{
+			command: "pnpm",
+			args: [
+				"--filter",
+				"@fnb/zalo-mini",
+				"app-config",
+				"--config",
+				config,
+				"--brand",
+				"brand-1",
+				"--app",
+				"customer",
+				"--out",
+				generated,
+			],
+		},
+	];
+	for (const ordering of ["off", "on"]) {
+		commands.push({
+			command: "pnpm",
+			args: [
+				"--filter",
+				"@fnb/zalo-customer",
+				"exec",
+				"vite",
+				"build",
+				"--outDir",
+				`dist/zalo-${ordering}`,
+				"--emptyOutDir",
+			],
+			environment: {
+				MINI_APP_CONFIG: generated,
+				VITE_ZALO_RUNTIME: "zalo",
+				VITE_BRAND_KEY: "brand-1",
+				VITE_SUPABASE_URL: "https://example.invalid",
+				VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_synthetic",
+				VITE_MINI_APP_STAGE: "testing",
+				VITE_ORDERING: ordering,
+			},
+		});
+	}
+	commands.push({
+		command: "node",
+		args: [
+			"packages/zalo-mini/scripts/check-budget.mjs",
+			"--app",
+			"apps/zalo-customer",
+			"--dist",
+			"dist/zalo-off",
+			"--dist",
+			"dist/zalo-on",
+		],
+	});
+	return commands;
+}
+
+/**
+ * ci.yml's mini-apps job before its browser checks: both Mini Apps for two synthetic brands, the customer app for the
+ * Zalo runtime (G-107), and a Development build. release-check.test.mjs keeps every check-budget call of that job here.
+ */
 export function ciOnlySteps(root) {
 	const config = join(
 		root,
@@ -351,6 +485,16 @@ export function ciOnlySteps(root) {
 			level: "build",
 			timeout: 30 * MINUTE,
 			commands: builds,
+		},
+		{
+			// G-107: a Zalo-runtime build loads the real SDK (through the shim in packages/zalo-mini/src/sdk) where the
+			// builds above load the mocked one; synthetic values only, no real ids or keys
+			id: "mini-app-zalo-runtime",
+			title:
+				"The customer Mini App built for the Zalo runtime, loyalty and ordering, within the first-load budget (ci.yml mini-apps, G-107)",
+			level: "build",
+			timeout: 20 * MINUTE,
+			commands: zaloRuntimeCommands(root, config),
 		},
 		{
 			id: "mini-app-development-probe",
@@ -982,7 +1126,21 @@ async function runLocal(options) {
 		steps.push(row);
 		if (problem) throw new Error(`${id}: ${problem}`);
 	};
+	let clockLib = null;
 	try {
+		if (includesStep(options, "pgtap-clock")) {
+			await setupStep(
+				"clock-library",
+				"the glibc libfaketime for the pack's pgtap-clock step (PGTAP_CLOCK_LIB)",
+				() => {
+					const found = clockLibrary();
+					if (found.problem) return found.problem;
+					clockLib = found.path;
+					setupLog.write(`libfaketime ${clockLib}\n`);
+					return null;
+				},
+			);
+		}
 		await setupStep(
 			"checkout",
 			`the ref ${ref} (${commit.slice(0, 12)}) in a throwaway worktree, LF line endings`,
@@ -1084,20 +1242,15 @@ async function runLocal(options) {
 				const mailPort = ports.local_smtp ?? ports.inbucket;
 				environment = {
 					...environment,
-					// what regression.yml sets for the nightly pack
-					DATABASE_URL: status.DB_URL,
-					PARITY_POSTGRES: "1",
-					LOYALTY_INTEGRATION: "1",
-					NOTIFY_INTEGRATION: "1",
-					ZALO_INTEGRATION: "1",
-					DATAPACK_INTEGRATION: "1",
-					REGRESSION_MAX_WORKERS: process.env.REGRESSION_MAX_WORKERS ?? "2",
-					SUPABASE_URL: status.API_URL,
-					SUPABASE_PUBLISHABLE_KEY: publishable,
-					SUPABASE_SECRET_KEY: secret,
-					// the defaults some suites fall back to name the shared stack: these name the throwaway one
-					E2E_DATABASE_URL: status.DB_URL,
-					...(mailPort ? { E2E_MAIL_URL: `http://127.0.0.1:${mailPort}` } : {}),
+					...packEnvironment({
+						databaseUrl: status.DB_URL,
+						apiUrl: status.API_URL,
+						publishable,
+						secret,
+						mailPort,
+						clockLib,
+						maxWorkers: process.env.REGRESSION_MAX_WORKERS ?? "2",
+					}),
 				};
 				setupLog.write(
 					`API ${status.API_URL}, database port ${urlPort(status.DB_URL)}, mail port ${mailPort ?? "none"}\n`,
@@ -1140,10 +1293,8 @@ async function runLocal(options) {
 			});
 		}
 
-		const extra = ciOnlySteps(checkout).filter(
-			(step) =>
-				(!options.only || options.only.has(step.id)) &&
-				!options.skip.has(step.id),
+		const extra = ciOnlySteps(checkout).filter((step) =>
+			includesStep(options, step.id),
 		);
 		for (const step of extra) {
 			process.stdout.write(`\n==> ${step.id}: ${step.title}\n`);

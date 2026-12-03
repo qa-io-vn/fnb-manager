@@ -16,7 +16,8 @@
 // for each time and removed at the end. The source database is never written.
 //
 // libfaketime must be the glibc build (the database image runs glibc binaries in an Alpine container): --lib <file>,
-// else the Debian or Ubuntu package's file on this machine (CI: sudo apt-get install -y libfaketime), else a copy left
+// else PGTAP_CLOCK_LIB=<file> from the shell (how the release check passes it on a PC), else the Debian or Ubuntu
+// package's file on this machine (CI: sudo apt-get install -y libfaketime), else a copy left
 // in the container by an earlier run. On a PC the shared stack (project FNB_Managment) is refused unless --allow-shared;
 // in CI (CI=true) the stack is the job's own fresh one.
 
@@ -36,7 +37,7 @@ export const VIETNAM_OFFSET_MINUTES = 7 * 60;
 export const SHARED_PROJECT_ID = "FNB_Managment";
 const WORK = "/tmp/pgtap-clock";
 const PORT = 5440;
-const HOST_LIBS = [
+export const HOST_LIBS = [
 	"/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1",
 	"/usr/lib/faketime/libfaketime.so.1",
 ];
@@ -60,6 +61,13 @@ export function replicationAccess(hbaFile = HBA_FILE) {
 		allow: `grep -qF '${HBA_MARK}' ${hbaFile} || echo '${line}' >> ${hbaFile}; ${reload}`,
 		revoke: `grep -vF '${HBA_MARK}' ${hbaFile} > ${hbaFile}.pgtap-clock && cat ${hbaFile}.pgtap-clock > ${hbaFile}; rm -f ${hbaFile}.pgtap-clock; ${reload}`,
 	};
+}
+
+/** The library named for the run: --lib, else PGTAP_CLOCK_LIB from the environment (blank counts as unset), else null. */
+export function namedLibrary(flag, environment = process.env) {
+	if (flag) return flag;
+	const named = environment.PGTAP_CLOCK_LIB?.trim();
+	return named ? named : null;
 }
 
 /** "HH:MM" in Vietnam time, validated. */
@@ -194,7 +202,7 @@ function must(result, what) {
 function findLibrary(container, explicit) {
 	if (explicit) {
 		if (!existsSync(explicit))
-			throw new Error(`--lib ${explicit} does not exist`);
+			throw new Error(`--lib or PGTAP_CLOCK_LIB: ${explicit} does not exist`);
 		return explicit;
 	}
 	const onHost = HOST_LIBS.find((path) => existsSync(path));
@@ -205,7 +213,7 @@ function findLibrary(container, explicit) {
 	);
 	if (left.status === 0) return null;
 	throw new Error(
-		"no glibc libfaketime.so.1: pass --lib <file> (from the Debian or Ubuntu package libfaketime), or on Linux run sudo apt-get install -y libfaketime",
+		"no glibc libfaketime.so.1: pass --lib <file> or set PGTAP_CLOCK_LIB (from the Debian or Ubuntu package libfaketime), or on Linux run sudo apt-get install -y libfaketime",
 	);
 }
 
@@ -352,7 +360,7 @@ function main() {
 		if (!/^[\w.-]+$/.test(file))
 			throw new Error(`unexpected file name: ${file}`);
 	}
-	const library = findLibrary(container, options.lib);
+	const library = findLibrary(container, namedLibrary(options.lib));
 	prepare(container, library);
 	must(
 		run("docker", ["cp", testsDir, `${container}:${WORK}/tests`]),

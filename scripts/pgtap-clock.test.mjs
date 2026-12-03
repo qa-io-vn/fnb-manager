@@ -4,6 +4,7 @@ import {
 	DEFAULT_TIMES,
 	fakedInstant,
 	judgeTap,
+	namedLibrary,
 	parseTime,
 	replicationAccess,
 } from "./pgtap-clock.mjs";
@@ -172,4 +173,34 @@ describe("replicationAccess", () => {
 	it("never opens replication to every host or user", () => {
 		assert.doesNotMatch(access.line, /0\.0\.0\.0|::|\ball\b/);
 	});
+});
+
+describe("namedLibrary: --lib, else PGTAP_CLOCK_LIB, else none", () => {
+	// Equivalence partitions of the flag (given, absent) × the variable (a path, blank, unset); the flag wins.
+	const rows = [
+		[
+			"/a/libfaketime.so.1",
+			{ PGTAP_CLOCK_LIB: "/b/libfaketime.so.1" },
+			"/a/libfaketime.so.1",
+		],
+		["/a/libfaketime.so.1", {}, "/a/libfaketime.so.1"],
+		[
+			null,
+			{ PGTAP_CLOCK_LIB: "C:liblibfaketime.so.1" },
+			"C:liblibfaketime.so.1",
+		],
+		[
+			null,
+			{ PGTAP_CLOCK_LIB: "  /b/libfaketime.so.1 " },
+			"/b/libfaketime.so.1",
+		],
+		[null, { PGTAP_CLOCK_LIB: "   " }, null],
+		[null, { PGTAP_CLOCK_LIB: "" }, null],
+		[null, {}, null],
+	];
+	for (const [flag, environment, expected] of rows) {
+		it(`--lib ${JSON.stringify(flag)} with ${JSON.stringify(environment)} names ${JSON.stringify(expected)}`, () => {
+			assert.equal(namedLibrary(flag, environment), expected);
+		});
+	}
 });
