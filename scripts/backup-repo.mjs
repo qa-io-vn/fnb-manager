@@ -206,7 +206,14 @@ export function pushBackup({
 		mkdirSync(workDir, { recursive: true });
 		run(["init", "--quiet"]);
 		const listed = run(
-			["ls-remote", "--quiet", "--exit-code", "--heads", url, `refs/heads/${BRANCH}`],
+			[
+				"ls-remote",
+				"--quiet",
+				"--exit-code",
+				"--heads",
+				url,
+				`refs/heads/${BRANCH}`,
+			],
 			{ allowFailure: true },
 		);
 		const folder = join(workDir, FOLDER);
