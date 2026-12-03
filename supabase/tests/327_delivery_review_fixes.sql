@@ -246,8 +246,9 @@ select is((pg_temp.call((select manager_u from fx), format('select app.manager_d
 
 create temp table o6 as select pg_temp.place(12) as id;
 create temp table o7 as select pg_temp.place(6, 2, '{}'::jsonb, '0987 600 012') as id;
-insert into public.data_subject_requests (tenant_id, subject_type, subject_id, contact, request_type)
-select tenant_a, 'customer', member_c, 'mini_app', 'deletion' from fx;
+-- received on the test's own clock (before the 09:00 erase), never at the run's now()
+insert into public.data_subject_requests (tenant_id, subject_type, subject_id, contact, request_type, received_at)
+select tenant_a, 'customer', member_c, 'mini_app', 'deletion', pg_temp.at('2026-12-02 08:00')::timestamptz from fx;
 create temp table dsr as
 select app.dsr_erase_customer((select r.id from public.data_subject_requests r where r.tenant_id = (select tenant_a from fx)), (select owner_u from fx), pg_temp.at('2026-12-02 09:00')) as r;
 select is((select (r -> 'counts' ->> 'delivery_contacts_blanked')::integer from dsr), 2,

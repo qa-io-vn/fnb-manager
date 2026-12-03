@@ -322,7 +322,11 @@ begin
   return (select status::text from public.orders where id = p_order);
 end;
 $$;
-create function pg_temp.card(p_user uuid) returns jsonb language sql as $$ select pg_temp.call(p_user, 'select app.customer_stamp_card()') $$;
+-- the card is read on the test's own clock (an hour after noon), so its 7-day list of attached orders never depends
+-- on the day the suite runs
+create function pg_temp.card(p_user uuid) returns jsonb language sql as $$
+  select pg_temp.call(p_user, format('select app.customer_stamp_card(%L::timestamptz)', (select noon from fx) + interval '1 hour'))
+$$;
 -- The staff member who takes the cash and the manager who hands it back are on shift at A1 (migrations
 -- counter_payment_needs_shift and cash_refund_needs_shift).
 insert into public.staff_shifts (tenant_id, store_id, user_id, business_date, clock_in_at, opening_cash)
