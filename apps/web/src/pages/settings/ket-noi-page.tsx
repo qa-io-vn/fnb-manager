@@ -95,8 +95,7 @@ function ConnectionCard({
 	const t = useT();
 	const { tenant } = useReadyTenantScope();
 	const formatters = useFormatters(tenant);
-	const today = todayIn(tenant.timeZone, new Date());
-	const bounds = resyncBounds(today);
+	const bounds = resyncBounds(connection);
 	const dateId = useId();
 	const [date, setDate] = useState("");
 	const [dateRefused, setDateRefused] = useState(false);
@@ -198,7 +197,7 @@ function ConnectionCard({
 						className="flex flex-wrap items-end gap-2"
 						onSubmit={(event) => {
 							event.preventDefault();
-							if (!resyncDateAllowed(date, today)) {
+							if (!resyncDateAllowed(date, connection)) {
 								setDateRefused(true);
 								return;
 							}

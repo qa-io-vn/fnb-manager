@@ -27,6 +27,8 @@ export interface StoreConnection {
 	readonly lastSuccess: Readonly<Partial<Record<SyncKind, string>>>;
 	readonly verifiedDays: number;
 	readonly resyncDates: readonly IsoDate[];
+	/** The store's open business day (its time zone and day start), the server's; re-sync days end before it. */
+	readonly businessToday: IsoDate;
 }
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -44,6 +46,7 @@ const connectionRow = z.object({
 	last_success: z.record(z.string(), z.string()),
 	verified_days_14: z.number().int().min(0).max(VERIFIED_WINDOW_DAYS),
 	resync_dates: z.array(isoDate),
+	business_today: isoDate,
 });
 
 function connectionOf(row: z.infer<typeof connectionRow>): StoreConnection {
@@ -65,6 +68,7 @@ function connectionOf(row: z.infer<typeof connectionRow>): StoreConnection {
 		lastSuccess,
 		verifiedDays: row.verified_days_14,
 		resyncDates: row.resync_dates as IsoDate[],
+		businessToday: row.business_today as IsoDate,
 	};
 }
 
@@ -91,16 +95,22 @@ export interface ResyncBounds {
 	readonly max: IsoDate;
 }
 
-export function resyncBounds(today: IsoDate): ResyncBounds {
+type BusinessDay = Pick<StoreConnection, "businessToday">;
+
+/**
+ * The days a re-sync may ask for: finished business days of the store, so up to the day before its open business day
+ * (the server's `business_today`, from the store's time zone and day start, not the tenant's calendar date).
+ */
+export function resyncBounds({ businessToday }: BusinessDay): ResyncBounds {
 	return {
-		min: addDays(today, -RESYNC_MAX_DAYS_BACK),
-		max: addDays(today, -1),
+		min: addDays(businessToday, -RESYNC_MAX_DAYS_BACK),
+		max: addDays(businessToday, -1),
 	};
 }
 
-export function resyncDateAllowed(date: string, today: IsoDate): boolean {
+export function resyncDateAllowed(date: string, store: BusinessDay): boolean {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-	const { min, max } = resyncBounds(today);
+	const { min, max } = resyncBounds(store);
 	return date >= min && date <= max;
 }
 

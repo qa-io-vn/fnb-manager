@@ -22,5 +22,6 @@ export function demoConnections(
 		},
 		verifiedDays: 14 - index,
 		resyncDates: [],
+		businessToday: asOf,
 	}));
 }

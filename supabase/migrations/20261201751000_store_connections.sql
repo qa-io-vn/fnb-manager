@@ -56,12 +56,13 @@ as $$
         group by sr.kind
       ) r
     ), '{}'::jsonb),
+    'business_today', d.today,
     'verified_days_14', (
       select count(*) from public.sync_checks c
       where c.store_id = p_store.id
         and c.is_matched
-        and c.business_date > (now() at time zone p_store.timezone)::date - 15
-        and c.business_date < (now() at time zone p_store.timezone)::date
+        and c.business_date > d.today - 15
+        and c.business_date < d.today
     ),
     'resync_dates', coalesce((
       select jsonb_agg(q.business_date order by q.business_date)
@@ -70,10 +71,12 @@ as $$
     ), '[]'::jsonb)
   )
   from public.pos_accounts a
+  -- the store's business date now (ADR-007: local time less the day start), as the sync assigns business_date
+  cross join lateral (select app.store_business_date(p_store.id, now()) as today) d
   where a.id = p_store.pos_account_id;
 $$;
 
-comment on function app.store_connection_json(public.stores) is 'one store''s row of Cài đặt → Cửa hàng & kết nối: shown name, code, active, the connector and the account by its position in the tenant (never its key), the account status, the incremental switch, whether opening hours are set, the newest successful run per kind (a store''s own run or a run of its whole account), matched sync_checks days among the 14 finished business days before today, and the open re-sync requests';
+comment on function app.store_connection_json(public.stores) is 'one store''s row of Cài đặt → Cửa hàng & kết nối: shown name, code, active, the connector and the account by its position in the tenant (never its key), the account status, the incremental switch, whether opening hours are set, the newest successful run per kind (a store''s own run or a run of its whole account), the store''s current business date (business_today, from its time zone and day start), matched sync_checks days among the 14 finished business days before it, and the open re-sync requests';
 
 create function app.owner_store_connections(p_tenant_id uuid)
 returns jsonb
@@ -157,7 +160,8 @@ declare
   v_today date;
 begin
   v_store := app.owner_store_or_refuse(p_store_id);
-  v_today := (now() at time zone v_store.timezone)::date;
+  -- the store's open business day (ADR-007), not the calendar date: before the day start it is still yesterday's
+  v_today := app.store_business_date(v_store.id, now());
   if p_business_date is null or p_business_date >= v_today or p_business_date < v_today - 62 then
     raise exception 'a re-sync covers a finished business day of the last 62 days' using errcode = '22023';
   end if;
@@ -168,7 +172,7 @@ begin
 end;
 $$;
 
-comment on function app.owner_request_store_resync(uuid, date) is 'an owner asks the next nightly run to sync one finished business day (before today, at most 62 days back, in the store''s time zone) of one store again; a second request for an open day is a no-op; returns the store''s connection row; 42501 for anyone else, 22023 for a day out of range';
+comment on function app.owner_request_store_resync(uuid, date) is 'an owner asks the next nightly run to sync one finished business day (before the store''s current business date, from its time zone and day start, at most 62 days back) of one store again; a second request for an open day is a no-op; returns the store''s connection row; 42501 for anyone else, 22023 for a day out of range';
 
 create function public.owner_store_connections(p_tenant_id uuid)
 returns jsonb language sql stable security definer set search_path = ''

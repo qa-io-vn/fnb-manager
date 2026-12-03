@@ -29,6 +29,7 @@ const row = {
 	},
 	verified_days_14: 13,
 	resync_dates: ["2026-11-30"],
+	business_today: "2026-12-02",
 };
 
 describe("connectionsAccessOf", () => {
@@ -57,6 +58,7 @@ describe("parseConnections", () => {
 			incrementalSync: true,
 			verifiedDays: 13,
 			resyncDates: ["2026-11-30"],
+			businessToday: "2026-12-02",
 		});
 		expect(connection?.lastSuccess).toEqual({
 			incremental: row.last_success.incremental,
@@ -76,6 +78,8 @@ describe("parseConnections", () => {
 		["a non-positive account position", { account_position: 0 }],
 		["a malformed re-sync date", { resync_dates: ["30/11/2026"] }],
 		["a store id that is not a UUID", { store_id: "1; drop table" }],
+		["no business day", { business_today: undefined }],
+		["a malformed business day", { business_today: "2026-12-02T00:00" }],
 	])("refuses %s", (_label, change) => {
 		expect(() => parseConnection({ ...row, ...change })).toThrow();
 	});
@@ -86,7 +90,7 @@ describe("parseConnections", () => {
 });
 
 describe("re-sync day bounds", () => {
-	const today = "2026-12-02" as IsoDate;
+	const today = { businessToday: "2026-12-02" as IsoDate };
 
 	it("allows yesterday back to 62 days and nothing else (boundaries)", () => {
 		expect(resyncBounds(today)).toEqual({
@@ -97,6 +101,14 @@ describe("re-sync day bounds", () => {
 		expect(resyncDateAllowed("2026-10-01", today)).toBe(true);
 		expect(resyncDateAllowed("2026-12-02", today)).toBe(false);
 		expect(resyncDateAllowed("2026-09-30", today)).toBe(false);
+	});
+
+	it("follow the store's business day, not the calendar date (a day starting at 04:00, at 02:00 local)", () => {
+		// 2026-12-10 02:00 in the store's zone: its business day 2026-12-09 is still open
+		const store = parseConnection({ ...row, business_today: "2026-12-09" });
+		expect(resyncBounds(store).max).toBe("2026-12-08");
+		expect(resyncDateAllowed("2026-12-09", store)).toBe(false);
+		expect(resyncDateAllowed("2026-12-08", store)).toBe(true);
 	});
 
 	it("refuses text that is not a date", () => {
@@ -158,6 +170,7 @@ describe("demoConnections", () => {
 			name: "Demo one",
 			connector: "mock",
 			openingHoursSet: false,
+			businessToday: "2026-12-02",
 		});
 	});
 });

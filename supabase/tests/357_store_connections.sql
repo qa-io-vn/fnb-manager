@@ -1,8 +1,11 @@
 -- #296: Cài đặt → Cửa hàng & kết nối (migration store_connections).
 -- Equivalence classes of the caller: owner (unlimited), owner limited to one store, manager, staff, viewer,
 -- another tenant's owner, anonymous; of the day asked for: yesterday, today, the oldest allowed day, one day older.
+-- Boundary of the business day (ADR-007): a store whose day starts at 04:00 is pinned just after its local midnight
+-- by giving it the fixed-offset zone where it is 00:xx now; its open business day is the calendar day before, so
+-- that day is refused as unfinished, counts for nothing in the 14 verified days, and is the row's business_today.
 begin;
-select plan(34);
+select plan(39);
 
 create temp table fx as
 select
@@ -18,7 +21,14 @@ select
   'cccccccc-cccc-4ccc-8ccc-000000035702'::uuid as account_a2,
   'ffffffff-ffff-4fff-8fff-000000035701'::uuid as store_a1,
   'ffffffff-ffff-4fff-8fff-000000035702'::uuid as store_a2,
-  (now() at time zone 'Asia/Ho_Chi_Minh')::date as today;
+  (now() at time zone 'Asia/Ho_Chi_Minh')::date as today,
+  'cccccccc-cccc-4ccc-8ccc-000000035703'::uuid as account_b1,
+  'ffffffff-ffff-4fff-8fff-000000035703'::uuid as store_b1,
+  -- the Etc/GMT zone (POSIX sign: Etc/GMT+5 is UTC-5) where the local hour is 0 now
+  case
+    when extract(hour from now() at time zone 'UTC') <= 12 then 'Etc/GMT+' || extract(hour from now() at time zone 'UTC')::int
+    else 'Etc/GMT-' || (24 - extract(hour from now() at time zone 'UTC')::int)
+  end as late_zone;
 
 insert into auth.users (id, instance_id, aud, role, email)
 select u.id, '00000000-0000-0000-0000-000000000000'::uuid, 'authenticated', 'authenticated', u.email
@@ -41,12 +51,22 @@ select tenant_b, 'connections-pgtap-b', 'Connections pgTAP B' from fx;
 insert into public.pos_accounts (id, tenant_id, connector, account_key, display_name, created_at)
 select account_a1, tenant_a, 'mock', 'connections-secret-key-one', 'Synthetic account one', now() - interval '2 days' from fx
 union all
-select account_a2, tenant_a, 'mock', 'connections-secret-key-two', 'Synthetic account two', now() - interval '1 day' from fx;
+select account_a2, tenant_a, 'mock', 'connections-secret-key-two', 'Synthetic account two', now() - interval '1 day' from fx
+union all
+select account_b1, tenant_b, 'mock', 'connections-secret-key-three', 'Synthetic account three', now() - interval '1 day' from fx;
 
 insert into public.stores (id, tenant_id, pos_account_id, external_id, name, opening_hours)
 select store_a1, tenant_a, account_a1, 'connections-store-a1', 'Synthetic store A1', '{"mon": [["07:00", "22:00"]]}'::jsonb from fx
 union all
 select store_a2, tenant_a, account_a2, 'connections-store-a2', 'Synthetic store A2', null from fx;
+
+insert into public.stores (id, tenant_id, pos_account_id, external_id, name, timezone, business_day_start_minutes)
+select store_b1, tenant_b, account_b1, 'connections-store-b1', 'Synthetic store B1', late_zone, 240 from fx;
+
+-- the late store's local calendar date and its open business day, the day before
+create temp table late as
+select (now() at time zone late_zone)::date as calendar_today, (now() at time zone late_zone)::date - 1 as business_today from fx;
+grant select on late to authenticated;
 
 insert into public.tenant_members (tenant_id, user_id, role, store_ids)
 select fx.tenant_a, m.user_id, m.role::public.tenant_role, m.store_ids
@@ -71,6 +91,10 @@ select tenant_a, account_a1, store_a1, 'incremental'::public.sync_kind, 'failed'
 
 insert into public.sync_checks (tenant_id, store_id, business_date, is_matched)
 select tenant_a, store_a1, today - d, d <> 3 from fx, generate_series(0, 20) as d;
+
+-- the late store: its open business day and the finished one before it are both matched
+insert into public.sync_checks (tenant_id, store_id, business_date, is_matched)
+select fx.tenant_b, fx.store_b1, late.business_today - d, true from fx, late, generate_series(0, 1) as d;
 
 grant select on fx to authenticated;
 
@@ -173,6 +197,17 @@ select is(pg_temp.json_as((select owner_a from fx), format('select public.owner_
   jsonb_build_array((select today - 62 from fx), (select today - 1 from fx)), 'the open requests are listed oldest first');
 select is(pg_temp.outcome_as((select owner_a from fx), format('select public.owner_request_store_resync(%L, %L)', (select store_a1 from fx), (select today - 1 from fx))),
   'ok', 'asking for the same day twice is a no-op');
+
+-- a store whose business day starts at 04:00, just after its local midnight
+select is((select extract(hour from now() at time zone late_zone)::int from fx), 0, 'the late store''s clock reads just after midnight');
+select is(pg_temp.json_as((select owner_b from fx), format('select public.owner_store_connections(%L)', (select tenant_b from fx))) -> 0 ->> 'business_today',
+  (select business_today::text from late), 'its business_today is still the calendar day before');
+select is((pg_temp.json_as((select owner_b from fx), format('select public.owner_store_connections(%L)', (select tenant_b from fx))) -> 0 ->> 'verified_days_14')::int,
+  1, 'its open business day is not a verified day; only the finished one before it counts');
+select is(pg_temp.outcome_as((select owner_b from fx), format('select public.owner_request_store_resync(%L, %L)', (select store_b1 from fx), (select business_today from late))),
+  '22023', 'its open business day, though the calendar has moved on, is refused as unfinished');
+select is(pg_temp.outcome_as((select owner_b from fx), format('select public.owner_request_store_resync(%L, %L)', (select store_b1 from fx), (select business_today - 1 from late))),
+  'ok', 'the business day before it is finished and accepted');
 
 reset role;
 select is((select count(*)::int from public.store_resync_requests where store_id = (select store_a1 from fx)), 2, 'one open request per day');

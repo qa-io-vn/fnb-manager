@@ -4009,7 +4009,7 @@ The internal functions are for the server only: `app.display_name_valid(text)` (
 
 ### 3.39 Store connections (Cài đặt → Cửa hàng & kết nối, #296)
 
-Built in migration `store_connections` (20261201751000, pgTAP `357`). The owner reads each store's connection and sync state, pauses or resumes its incremental schedule and asks for a finished business day to be synced again by the next nightly run. Every answer row is `app.store_connection_json(store)`: `{store_id, name (shown name), code, active, connector, account_position, account_status, incremental_sync, opening_hours_set, last_success: {kind: finished_at}, verified_days_14, resync_dates}`. The account is named only by its position among the tenant's accounts (by `created_at`, then `id`), never by its key or name; `last_success` holds the newest successful run per kind of the store itself or of its whole account; `verified_days_14` counts matched `sync_checks` days among the 14 finished business days before today in the store's time zone.
+Built in migration `store_connections` (20261201751000, pgTAP `357`). The owner reads each store's connection and sync state, pauses or resumes its incremental schedule and asks for a finished business day to be synced again by the next nightly run. Every answer row is `app.store_connection_json(store)`: `{store_id, name (shown name), code, active, connector, account_position, account_status, incremental_sync, opening_hours_set, last_success: {kind: finished_at}, business_today, verified_days_14, resync_dates}`. The account is named only by its position among the tenant's accounts (by `created_at`, then `id`), never by its key or name; `last_success` holds the newest successful run per kind of the store itself or of its whole account; `business_today` is the store's open business day now, from its time zone and day start (`app.store_business_date`, ADR-007, as the sync assigns `business_date`), so a store whose day starts at 04:00 is still on yesterday at 02:00; `verified_days_14` counts matched `sync_checks` days among the 14 finished business days before it.
 
 #### `public.owner_store_connections`
 
@@ -4043,7 +4043,7 @@ returns jsonb
 
 - **Status:** built (migration `store_connections`); the nightly runner does not read the requests yet, so a request waits in `store_resync_requests` until it does.
 - **Who may call:** an owner whose scope holds the store (`42501` otherwise).
-- **Bad input:** a day that is not finished (today or later in the store's time zone) or older than 62 days is `22023`.
+- **Bad input:** a day that is not finished (the store's `business_today` or later, so before its day start the calendar's yesterday too) or older than 62 days is `22023`.
 - **Notes:** one open request per store and day; asking again is a no-op. Answers the store's connection row with the open `resync_dates`.
 
 The internal functions are for the server only (no API role): `app.store_connection_json(stores)`, `app.owner_store_connections(uuid)`, `app.owner_store_or_refuse(uuid)` (the owner-scope guard), `app.owner_set_store_incremental_sync(uuid, boolean)` and `app.owner_request_store_resync(uuid, date)`. The table `public.store_resync_requests` (RLS: the store's owners read; no API role writes) holds the requests.
