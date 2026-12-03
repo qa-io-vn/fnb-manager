@@ -1,5 +1,5 @@
 begin;
-select plan(32);
+select plan(47);
 
 create temp table fx as
 select
@@ -80,6 +80,18 @@ select ok(not app.kick_notify('continue'), 'a fourth chained continuation is ref
 delete from app.notify_tickets;
 select ok(app.kick_notify('kick'), 'another kick starts a new chain');
 
+insert into public.tenants (id, slug, name, timezone)
+values ('ffffffff-ffff-4fff-8fff-000032000002', 'notify-it-pgtap-schedule-idle', 'Notify pgTAP schedule idle', 'Asia/Ho_Chi_Minh');
+delete from app.notify_tickets;
+create temp table idle_tick as select app.notify_tick(now(), true, 'ffffffff-ffff-4fff-8fff-000032000002') as summary;
+select is((select summary ->> 'ticket_posted' from idle_tick), 'false', 'the tick posts no ticket while no work is waiting');
+select is(
+  (select concat_ws(':', summary ->> 'due_messages', summary ->> 'pending_links', coalesce(summary ->> 'due_digests', '0')) from idle_tick),
+  '0:0:0',
+  'nothing was waiting: no due message, no pending link, no due digest'
+);
+select is((select count(*)::integer from app.notify_tickets), 0, 'and no ticket was issued');
+
 select is(app.evaluate_intraday_rules('2026-11-20 00:30+00', (select tenant_1 from fx)), 0, 'nothing before the minimum open minutes or the nightly limit');
 select is(app.evaluate_intraday_rules('2026-11-20 03:00+00', (select tenant_1 from fx)), 2, 'zero sales while open and a missing nightly each record one reading');
 select is(
@@ -154,6 +166,44 @@ select is(
   (select state from public.alert_events where tenant_id = (select tenant_1 from fx) and rule_key = 'dsr_due_soon'),
   'resolved',
   'the episode resolves once nothing is due'
+);
+
+select lives_ok($$ select app.enable_notify('http://127.0.0.1:9/functions/v1/notify') $$, 'the schedule is enabled again');
+delete from app.notify_tickets;
+select is((app.notify_tick(now(), true, (select tenant_1 from fx)) ->> 'ticket_posted'), 'true', 'with a message waiting the tick posts a ticket');
+select is((select count(*)::integer from app.notify_tickets where reason = 'schedule'), 1, 'one ticket, issued for the schedule');
+select is((app.notify_tick(now(), true, (select tenant_1 from fx)) ->> 'ticket_posted'), 'false', 'a second tick at once posts no second ticket');
+update app.notify_tickets set issued_at = now() - interval '3 minutes 59 seconds';
+select is((app.notify_tick(now(), true, (select tenant_1 from fx)) ->> 'ticket_posted'), 'false', 'boundary: a ticket issued 3 minutes 59 seconds ago still holds the next one back');
+update app.notify_tickets set issued_at = now() - interval '4 minutes';
+select is((app.notify_tick(now(), true, (select tenant_1 from fx)) ->> 'ticket_posted'), 'true', 'boundary: 4 minutes after the last ticket the tick posts again');
+
+update app.notify_settings set last_housekeeping_at = timestamptz '2026-11-21 12:00+00' - interval '19 hours 59 minutes 59 seconds';
+select is((app.notify_tick('2026-11-21 12:00+00', true, (select tenant_1 from fx)) ->> 'housekeeping'), 'false', 'boundary: housekeeping does not run again within 20 hours');
+update app.notify_settings set last_housekeeping_at = timestamptz '2026-11-21 12:00+00' - interval '20 hours';
+select is((app.notify_tick('2026-11-21 12:00+00', true, (select tenant_1 from fx)) ->> 'housekeeping'), 'true', 'boundary: 20 hours after the last housekeeping it runs');
+
+insert into cron.job_run_details (runid, jobid, job_pid, database, username, command, status, return_message, start_time, end_time)
+values
+  (9180000000001, null, 0, 'postgres', 'postgres', 'select 180 /* pgtap old */', 'succeeded', 'synthetic', now() - interval '7 days 1 hour', now() - interval '7 days 1 second'),
+  (9180000000002, null, 0, 'postgres', 'postgres', 'select 180 /* pgtap recent */', 'succeeded', 'synthetic', now() - interval '7 days 1 hour', now() - interval '6 days 23 hours 59 minutes 59 seconds');
+create temp table housekeeping_run as select app.notify_housekeeping(now()) as summary;
+select is((select count(*)::integer from cron.job_run_details where command = 'select 180 /* pgtap old */'), 0, 'housekeeping removes cron.job_run_details rows that ended more than 7 days ago');
+select is((select count(*)::integer from cron.job_run_details where command = 'select 180 /* pgtap recent */'), 1, 'boundary: a row that ended a second inside the 7 days stays');
+
+select ok(
+  not has_function_privilege('anon', 'app.enable_notify(text, text)', 'execute')
+  and not has_function_privilege('authenticated', 'app.enable_notify(text, text)', 'execute')
+  and not has_function_privilege('service_role', 'app.enable_notify(text, text)', 'execute')
+  and not has_function_privilege('public', 'app.enable_notify(text, text)', 'execute'),
+  'security: no API role and not public can execute enable_notify'
+);
+select ok(
+  not has_function_privilege('anon', 'app.disable_notify()', 'execute')
+  and not has_function_privilege('authenticated', 'app.disable_notify()', 'execute')
+  and not has_function_privilege('service_role', 'app.disable_notify()', 'execute')
+  and not has_function_privilege('public', 'app.disable_notify()', 'execute'),
+  'security: no API role and not public can execute disable_notify'
 );
 
 create temp table unfiltered_tick as select app.notify_tick(now(), false) as summary;
