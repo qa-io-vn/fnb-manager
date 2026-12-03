@@ -66,7 +66,7 @@ step "Web build with the bundle and size checks" pnpm --filter @fnb/web build
 step "Web end-to-end tests (live, demo, pages)" pnpm --filter @fnb/web test:e2e
 step "Docker is available for gitleaks" require_command docker
 step "Secret scan of the git history" gitleaks_history
-step "Public-safety scan" node scripts/check-public-safe.mjs
+step "Public-safety scan (with the private term lists)" node scripts/check-public-safe.mjs --require-lists
 
 trap - ERR
 echo ""

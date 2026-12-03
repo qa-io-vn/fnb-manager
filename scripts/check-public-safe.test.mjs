@@ -57,12 +57,120 @@ test("a listed term is refused as a whole word in contents and paths, ignoring c
 	}
 });
 
-test("without the private list the rule is skipped", () => {
+test("without the private list the rule is skipped, and the scan says no real name was checked", () => {
 	const root = repository(false);
 	try {
 		const run = scan(root);
 		assert.equal(run.status, 0);
 		assert.match(run.stdout, /no findings/);
+		assert.match(
+			run.stdout,
+			/^public-safe scan: warning: docs\/private\/forbidden-terms\.txt and docs\/private\/identifiers\.txt missing or empty, so no real name from them was checked$/m,
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+// The local gate (scripts/verify.sh) passes --require-lists: a checkout without the private lists, such as a fresh
+// worktree, must not report a vacuous pass. Equivalence classes: both lists / one list / none / a list with no usable
+// line (boundary: "x" is below the 2-character minimum of a term, "abc" below the 4 of an identifier).
+function lists(root, { terms, identifiers }) {
+	if (terms !== undefined) {
+		writeFileSync(join(root, "docs", "private", "forbidden-terms.txt"), terms);
+	}
+	if (identifiers !== undefined) {
+		writeFileSync(
+			join(root, "docs", "private", "identifiers.txt"),
+			identifiers,
+		);
+	}
+}
+
+function cleanRepository() {
+	const root = mkdtempSync(join(tmpdir(), "public-safe-lists-"));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	writeFileSync(join(root, ".gitignore"), "docs/private/\n");
+	mkdirSync(join(root, "docs", "private"), { recursive: true });
+	writeFileSync(join(root, "notes.md"), "Nothing private here.\n");
+	return root;
+}
+
+function scanWith(root, args) {
+	return spawnSync(process.execPath, [SCRIPT, ...args], {
+		cwd: root,
+		encoding: "utf8",
+	});
+}
+
+for (const [label, given, status, reported] of [
+	[
+		"both lists",
+		{ terms: `${TERM}\n`, identifiers: "zqxjkv-id\n" },
+		0,
+		/^public-safe scan: 1 forbidden term\(s\) and 1 private identifier\(s\) checked$/m,
+	],
+	[
+		"the identifiers list missing",
+		{ terms: `${TERM}\n` },
+		1,
+		/^public-safe scan: error: docs\/private\/identifiers\.txt missing or empty, so no real name from it was checked$/m,
+	],
+	[
+		"the terms list missing",
+		{ identifiers: "zqxjkv-id\n" },
+		1,
+		/^public-safe scan: error: docs\/private\/forbidden-terms\.txt missing or empty/m,
+	],
+	[
+		"no list",
+		{},
+		1,
+		/error: docs\/private\/forbidden-terms\.txt and docs\/private\/identifiers\.txt missing/,
+	],
+	[
+		"lists with no usable line",
+		{ terms: "x\n\n", identifiers: "abc\n" },
+		1,
+		/error: docs\/private\/forbidden-terms\.txt and docs\/private\/identifiers\.txt missing or empty/,
+	],
+]) {
+	test(`--require-lists with ${label} exits ${status}`, () => {
+		const root = cleanRepository();
+		try {
+			lists(root, given);
+			const run = scanWith(root, ["--require-lists"]);
+			assert.equal(run.status, status, run.stdout);
+			assert.match(run.stdout, reported);
+			assert.match(run.stdout, /no findings/);
+			assert.doesNotMatch(run.stdout.toLowerCase(), /qzx|ployk|zqxjkv/);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+}
+
+test("an unknown argument is a usage error (exit 2), so a typo cannot drop the list requirement", () => {
+	const root = cleanRepository();
+	try {
+		const run = scanWith(root, ["--require-list"]);
+		assert.equal(run.status, 2);
+		assert.match(run.stderr, /usage: node scripts\/check-public-safe\.mjs/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a finding still fails the scan when the lists are present, with or without --require-lists", () => {
+	const root = cleanRepository();
+	try {
+		lists(root, { terms: `${TERM}\n`, identifiers: "zqxjkv-id\n" });
+		writeFileSync(join(root, "leak.md"), "see zqxjkv-id here\n");
+		for (const args of [[], ["--require-lists"]]) {
+			const run = scanWith(root, args);
+			assert.equal(run.status, 1);
+			assert.match(run.stdout, /leak\.md:1 private identifier/);
+		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

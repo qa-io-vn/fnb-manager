@@ -2,6 +2,20 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
+// node scripts/check-public-safe.mjs [--require-lists]
+//
+// The real names live only in the ignored docs/private/forbidden-terms.txt (whole words) and identifiers.txt
+// (substrings). Without them the scan still runs its pattern rules but checks no real name, and says so; with
+// --require-lists (the local gate, scripts/verify.sh) a missing or empty list fails the scan, so a checkout without
+// the private lists cannot report a vacuous pass. CI has no private lists and runs without the flag.
+const usage = "usage: node scripts/check-public-safe.mjs [--require-lists]";
+const argv = process.argv.slice(2);
+if (argv.some((argument) => argument !== "--require-lists")) {
+	console.error(usage);
+	process.exit(2);
+}
+const requireLists = argv.includes("--require-lists");
+
 const repoRoot = process.cwd();
 const ignoredPrefixes = [
 	"node_modules/",
@@ -189,9 +203,25 @@ for (const [position, file] of trackedFiles().entries()) {
 	});
 }
 
+// Counts and file names only, never a term.
+const missingLists = [
+	...(forbiddenTerms.length === 0 ? ["forbidden-terms.txt"] : []),
+	...(privateIdentifiers.length === 0 ? ["identifiers.txt"] : []),
+];
+if (missingLists.length === 0) {
+	console.log(
+		`public-safe scan: ${forbiddenTerms.length} forbidden term(s) and ${privateIdentifiers.length} private identifier(s) checked`,
+	);
+} else {
+	console.log(
+		`public-safe scan: ${requireLists ? "error" : "warning"}: docs/private/${missingLists.join(" and docs/private/")} missing or empty, so no real name from ${missingLists.length === 1 ? "it" : "them"} was checked`,
+	);
+}
+const listsFail = requireLists && missingLists.length > 0;
+
 if (findings.length === 0) {
 	console.log("public-safe scan: no findings");
-	process.exit(0);
+	process.exit(listsFail ? 1 : 0);
 }
 
 for (const finding of findings) {
