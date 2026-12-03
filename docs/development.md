@@ -374,7 +374,7 @@ CI adds the Postgres parity run and the web end-to-end suite on a freshly reset 
 - Biome 2.6.6: tabs, double quotes, the recommended rules, sorted imports.
 - No comments in code. Names, small functions and test titles carry the explanation; the reasoning goes into the commit message, the pull request or the docs. Only comments a machine reads (pragmas, generated files) are allowed.
 - Inputs from outside (POS responses, environment variables, RPC rows) are parsed with zod schemas at the edge.
-- SQL: every function sets `search_path = ''` and qualifies every name (`app.data_roles` is the one exception today; request R-T01 in [plan.md, section 8.1](plan.md#81-open-correction-requests)); read functions are `stable` and `security invoker`; argument checks raise SQLSTATE `22023` with a plain message; `revoke` from `public` and `anon`, then `grant execute` to `authenticated` and `service_role` only where the browser or a job needs it; internal helpers live in the schema `app`, which the API does not expose.
+- SQL: every function sets `search_path = ''` and qualifies every name (no exception: `app.data_roles`, the last one, pins it since migration `data_roles_search_path`, and `pgtap:03_rls_enabled` audits every function of `public` and `app`; request R-T01, closed 2026-12-03); read functions are `stable` and `security invoker`; argument checks raise SQLSTATE `22023` with a plain message; `revoke` from `public` and `anon`, then `grant execute` to `authenticated` and `service_role` only where the browser or a job needs it; internal helpers live in the schema `app`, which the API does not expose.
 
 ### Words
 
