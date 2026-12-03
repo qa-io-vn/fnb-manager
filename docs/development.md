@@ -550,7 +550,7 @@ The workflow secrets and variables are listed in [secrets.md](secrets.md). In ev
 
 ### Date drift
 
-- The seed's dates follow its reset date; on a stack reset days ago, "yesterday" in the seed is not yesterday. Tests must anchor on the seeded data (section 5). If a pgTAP test fails only on a long-lived stack, look for `current_date` compared with seeded rows.
+- The seed's dates follow its reset date; on a stack reset days ago, "yesterday" in the seed is not yesterday. Tests must anchor on the seeded data (section 5). If a pgTAP test fails only on a long-lived stack, look for `current_date` compared with seeded rows. To see a failure before its day comes, or one that depends on the hour, run the files on a faked clock: `node scripts/pgtap-clock.mjs --container supabase_db_<project_id> [--times 00:30,06:00] [--days-ahead N] <files>` (a copy of the database in the same container; needs a glibc `libfaketime.so.1`, `--lib <file>` or the Debian/Ubuntu package; [test-plan.md](test-plan.md) section 2.13).
 - Reports end at the last complete business day of the selected stores, in each store's time zone and day start; Hôm nay owns the running day. A report never shows today.
 - The demo anchors its generated data to today in Asia/Ho_Chi_Minh, so its numbers move with the calendar.
 

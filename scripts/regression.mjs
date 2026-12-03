@@ -578,6 +578,20 @@ function regressionSteps() {
 			...pnpm("exec", "supabase", "test", "db"),
 		},
 		{
+			id: "pgtap-clock",
+			title:
+				"pgTAP: every file at 00:30, 06:00, 12:30 and 18:30 Vietnam time on a faked-clock copy (PGTAP_CLOCK)",
+			level: "database",
+			gate: all(gates.stack, () =>
+				process.env.PGTAP_CLOCK === "1"
+					? null
+					: "PGTAP_CLOCK=1 is not set: the faked-clock run needs libfaketime (CI installs it)",
+			),
+			timeout: 60 * MINUTE,
+			command: "node",
+			args: ["scripts/pgtap-clock.mjs"],
+		},
+		{
 			id: "concurrency-bill-caps",
 			title:
 				"Concurrency: eight parallel staff bills against a cap of three (scratch tenant, removed afterwards)",
