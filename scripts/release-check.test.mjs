@@ -748,7 +748,10 @@ describe("the workflows follow RELEASE_CHECK on a pull request only", () => {
 
 	test("regression.yml keeps its triggers: the night's schedule, pull requests to main, a run by hand with the pack choice", () => {
 		const workflow = read(".github/workflows/regression.yml");
-		assert.match(workflow, /\n {2}schedule:\n {4}- cron: "\d+ \d+ \* \* \*"/);
+		assert.match(
+			workflow,
+			/\n {2}schedule:\n(?: {4}#.*\n)* {4}- cron: "\d+ \d+ \* \* \*"/,
+		);
 		assert.match(workflow, /\n {2}pull_request:\n {4}branches: \[main\]/);
 		assert.match(workflow, /\n {2}workflow_dispatch:\n {4}inputs:\n {6}pack:/);
 		assert.match(
