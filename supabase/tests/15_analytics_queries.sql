@@ -14,6 +14,13 @@ select
   '2025-06-30'::date as baseline_target
 from (select max(i.business_date) + 1 as seed_anchor from public.invoices i where i.tenant_id = '11111111-1111-4111-8111-111111111111') as a;
 
+select set_config(
+  'app.analytics_now',
+  case when f.seed_anchor < current_date then (now() - (current_date - f.seed_anchor) * interval '1 day')::text else '' end,
+  true
+)
+from fixture f;
+
 select app.refresh_analytics(f.demo_tenant_id, f.seed_from - 1, f.seed_to + 1) from fixture f;
 
 create temp table demo_sales as
@@ -273,11 +280,11 @@ select is(
 );
 
 create temp table future_pace as
-select p.* from fixture f cross join lateral public.month_pace(f.both_stores, (date_trunc('month', current_date) + interval '1 month')::date) p;
+select p.* from fixture f cross join lateral public.month_pace(f.both_stores, (date_trunc('month', app.analytics_now()::date) + interval '1 month')::date) p;
 
 select is(
   (select (elapsed_days, remaining_days, month_to_date_net_amount) from future_pace),
-  (select (0, extract(day from date_trunc('month', current_date) + interval '2 months' - interval '1 day')::integer, 0::numeric)),
+  (select (0, extract(day from date_trunc('month', app.analytics_now()::date) + interval '2 months' - interval '1 day')::integer, 0::numeric)),
   'a future month has no month to date and forecasts every one of its days'
 );
 select ok(

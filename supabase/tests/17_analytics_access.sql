@@ -17,6 +17,13 @@ select
   '77777777-7777-4777-8777-777777777777'::uuid as other_pos_account_id,
   (select max(i.business_date) + 1 from public.invoices i where i.tenant_id = '11111111-1111-4111-8111-111111111111') as seed_anchor;
 
+select set_config(
+  'app.analytics_now',
+  case when f.seed_anchor < current_date then (now() - (current_date - f.seed_anchor) * interval '1 day')::text else '' end,
+  true
+)
+from fixture f;
+
 insert into auth.users (id, instance_id, aud, role, email)
 select tea_staff_id, '00000000-0000-0000-0000-000000000000'::uuid, 'authenticated'::varchar, 'authenticated'::varchar, 'staff@example.com'::varchar from fixture
 union all
@@ -58,7 +65,7 @@ select
   (select count(*) from public.agg_shift_cash where store_id = f.tea_store_id) as tea_shift_rows,
   (select sum(invoices) from public.agg_daily_sales where store_id = f.tea_store_id) as tea_invoices,
   (select count(*) from public.agg_daily_sales where tenant_id = f.other_tenant_id) as other_daily_rows,
-  (select count(*) from app.daily_sales_facts(f.demo_tenant_id, current_date - 45, current_date + 1)) as demo_live_rows,
+  (select count(*) from app.daily_sales_facts(f.demo_tenant_id, app.analytics_now()::date - 45, app.analytics_now()::date + 1)) as demo_live_rows,
   (select max(refreshed_at) from public.agg_daily_sales where tenant_id = f.demo_tenant_id) as demo_refreshed_at,
   (select count(*) from public.analytics_refreshes where tenant_id = f.demo_tenant_id) as demo_refresh_rows,
   (select count(*) from public.analytics_refreshes where tenant_id = f.demo_tenant_id and from_date = f.seed_anchor - 1 and to_date = f.seed_anchor and finished_at is not null and rows > 0) as demo_short_refresh_rows,
