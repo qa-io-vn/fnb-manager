@@ -4,15 +4,8 @@ import { shiftIsoDate } from "@fnb/core";
 import { SyncEngine } from "@fnb/sync";
 import { PostgresSyncRepository } from "@fnb/sync/postgres";
 import type { Sql } from "postgres";
-import { createAdapterRegistry } from "../channels/registry.js";
 import { FIXTURE_TENANT_SLUG_PREFIX } from "../channels/secrets.js";
 import { webhookAddressHint } from "../channels/webhook.js";
-import {
-	CLI_CYCLE_LIMITS,
-	type CycleBudgetLimits,
-	createCycleBudget,
-} from "../dispatch/budget.js";
-import { runNotifyCycle } from "../dispatch/cycle.js";
 import type { CycleReport } from "../dispatch/report.js";
 import type { NotifyRepository } from "../dispatch/repository.js";
 import {
@@ -21,19 +14,17 @@ import {
 	issueLinkCode,
 	prepareBotDestination,
 } from "../postgres/destinations.js";
-import { createPostgresDigestBuilder } from "../postgres/digest-builder.js";
-import { createPostgresNotifyRepository } from "../postgres/repository.js";
 import { localIsoDate } from "../render/format.js";
 import {
 	INTEGRATION_SECRET_NAMES,
 	SYNTHETIC_BOT_TOKEN,
 	SYNTHETIC_EMAIL_KEY,
-	SYNTHETIC_TELEGRAM_BOT,
 	SYNTHETIC_TELEGRAM_TOKEN,
-	SYNTHETIC_WEBHOOK_SECRET,
-	syntheticEnvironment,
 } from "./environment.js";
 import type { MockProviders } from "./mock-providers.js";
+import { createTenantCycle, type FixtureCycleOptions } from "./tenant-cycle.js";
+
+export type { FixtureCycleOptions } from "./tenant-cycle.js";
 
 export const FIXTURE_SLUG_PREFIX = FIXTURE_TENANT_SLUG_PREFIX;
 const FIXTURE_TIMEZONE = "Asia/Ho_Chi_Minh";
@@ -48,14 +39,6 @@ export interface FixtureMember {
 	readonly storeIds: readonly string[] | null;
 }
 
-export interface FixtureCycleOptions {
-	readonly at?: Date | (() => Date);
-	readonly worker?: string;
-	readonly runSqlTick?: boolean;
-	readonly repository?: NotifyRepository;
-	readonly budget?: Partial<CycleBudgetLimits>;
-	readonly buildDigests?: boolean;
-}
 
 export interface FixtureAccountEntry {
 	readonly key: string;
@@ -220,17 +203,13 @@ export async function createFixtureTenant(
 	}
 	const tenantId = tenant.id;
 	const logins: string[] = [];
-	const environment = syntheticEnvironment({
+	const tenantCycle = createTenantCycle(sql, {
+		mock: options.mock,
 		databaseUrl: options.databaseUrl,
-		mockEnvironment: options.mock.environment(),
+		tenantId,
+		worker: `it-${id}`,
 	});
-	options.mock.registerZaloBot(SYNTHETIC_BOT_TOKEN, "Bot synthetic");
-	options.mock.registerTelegramBot(
-		SYNTHETIC_TELEGRAM_TOKEN,
-		SYNTHETIC_TELEGRAM_BOT,
-	);
-	options.mock.registerEmailKey(SYNTHETIC_EMAIL_KEY);
-	options.mock.registerWebhookSecret(SYNTHETIC_WEBHOOK_SECRET);
+	const environment = tenantCycle.environment;
 	const seed = options.seed ?? 1;
 
 	const cleanup = async () => {
@@ -317,47 +296,11 @@ export async function createFixtureTenant(
 	}
 	const { account, accountKey, storeIds, owner, manager } = prepared;
 
-	const repository = (): NotifyRepository =>
-		createPostgresNotifyRepository(sql, { environment, simulatedClock: true });
+	const repository = (): NotifyRepository => tenantCycle.repository();
 
 	const cycle = (
 		cycleOptions: FixtureCycleOptions = {},
-	): Promise<CycleReport> => {
-		const at = cycleOptions.at;
-		const clock =
-			at === undefined
-				? () => new Date()
-				: typeof at === "function"
-					? at
-					: () => at;
-		return runNotifyCycle({
-			...(cycleOptions.buildDigests === true
-				? {
-						digests: createPostgresDigestBuilder(sql, {
-							environment,
-							simulatedClock: true,
-						}),
-					}
-				: {}),
-			repository: cycleOptions.repository ?? repository(),
-			adapters: createAdapterRegistry(),
-			environment,
-			runtime: "cli",
-			worker: cycleOptions.worker ?? `it-${id}`,
-			tenantId,
-			clock,
-			fetch: (input, init) => fetch(input, init),
-			log: () => undefined,
-			budget: createCycleBudget({
-				...CLI_CYCLE_LIMITS,
-				linkPollSeconds: 5,
-				...(cycleOptions.budget ?? {}),
-			}),
-			runSqlTick: cycleOptions.runSqlTick ?? false,
-			dryRun: false,
-			sleep: async () => undefined,
-		});
-	};
+	): Promise<CycleReport> => tenantCycle.cycle(cycleOptions);
 
 	const linkZaloBot = async (
 		member: FixtureMember,
