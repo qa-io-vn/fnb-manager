@@ -87,6 +87,7 @@ jobs:
       NOTIFY_INTEGRATION: "1"
       ZALO_INTEGRATION: "1"
       DATAPACK_INTEGRATION: "1"
+      PGTAP_CLOCK: "1"
       REGRESSION_MAX_WORKERS: "2"
     steps:
       - uses: actions/checkout@v5
@@ -102,6 +103,9 @@ jobs:
       # WebKit too: both Mini Apps run a phone-webkit project (an iPhone), which failed 69 tests on four nights for want of it
       - name: Install Chromium and WebKit for the web and Mini App browser checks
         run: pnpm --filter @fnb/web exec playwright install --with-deps chromium webkit
+      # The glibc libfaketime of the pgtap-clock step, which runs pgTAP on a copy of the database at four faked times (#323)
+      - name: Install libfaketime for the faked-clock pgTAP run
+        run: sudo apt-get install -y --no-install-recommends libfaketime
       - run: pnpm exec supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor,postgres-meta
       - name: Load the migrations and the seed on the fresh CI stack
         run: pnpm exec supabase db reset

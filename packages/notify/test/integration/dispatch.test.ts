@@ -173,6 +173,67 @@ describe.skipIf(!ENABLED)("notify dispatch on the local stack", () => {
 		expect((await messageRow(sql, id))?.status).toBe("uncertain");
 	}, 60_000);
 
+	it("crash between send and record, then a person's resend: one cycle sends it exactly once more (#63)", async () => {
+		const day = shiftIsoDate(tomorrow, 2);
+		const at = localInstant(day, 10, 0);
+		const id = await enqueueAlert(
+			sql,
+			fixture,
+			ownerChannel,
+			at,
+			"Cảnh báo thử nghiệm gửi lại sau sự cố.",
+		);
+		const before = sentTo(mock, ownerChat);
+		const base = fixture.repository();
+		const crashing: NotifyRepository = {
+			...base,
+			finishSend: async () => {
+				throw new Error("synthetic crash after the provider accepted");
+			},
+		};
+		await fixture.cycle({ at, repository: crashing });
+		await sql`select app.recover_message_leases(${new Date(at.getTime() + 3 * MINUTE)}::timestamptz, ${fixture.tenantId}::uuid)`;
+		expect((await messageRow(sql, id))?.status).toBe("uncertain");
+		expect(sentTo(mock, ownerChat)).toBe(before + 1);
+		const resent = await sql.begin(async (transaction) => {
+			await transaction.unsafe("set local role authenticated");
+			await transaction.unsafe(
+				"select set_config('request.jwt.claims', $1, true)",
+				[JSON.stringify({ sub: fixture.owner.userId, role: "authenticated" })],
+			);
+			const [row] = await transaction<{ id: string }[]>`
+				select public.resend_message(${id}::uuid)::text as id
+			`;
+			return row?.id ?? "";
+		});
+		expect(resent).not.toBe("");
+		expect(resent).not.toBe(id);
+		const [copy] = await sql<
+			{ resend_of: string; dedupe_key: string; status: string }[]
+		>`
+			select resend_of::text as resend_of, dedupe_key, status from public.outbound_messages where id = ${resent}::uuid
+		`;
+		expect(copy?.resend_of).toBe(id);
+		expect(copy?.dedupe_key.endsWith(":resend:1")).toBe(true);
+		// the copy is queued now and lives 24 hours: it goes in the next cycle inside the alert hours from now
+		const soon = new Date(Date.now() + MINUTE);
+		const today = localIsoDate(soon, ZONE);
+		const morning = localInstant(today, 8, 0);
+		const evening = localInstant(today, 20, 0);
+		const cycleAt =
+			soon < morning
+				? morning
+				: soon < evening
+					? soon
+					: localInstant(shiftIsoDate(today, 1), 8, 0);
+		await fixture.cycle({ at: cycleAt });
+		expect(sentTo(mock, ownerChat)).toBe(before + 2);
+		expect((await messageRow(sql, resent))?.status).toBe("sent");
+		expect((await messageRow(sql, id))?.status).toBe("uncertain");
+		await fixture.cycle({ at: new Date(cycleAt.getTime() + 60 * MINUTE) });
+		expect(sentTo(mock, ownerChat)).toBe(before + 2);
+	}, 60_000);
+
 	it("connection lost after the provider accepted (Zalo half): the row turns uncertain at once and is never resent", async () => {
 		const day = shiftIsoDate(tomorrow, 2);
 		const at = localInstant(day, 10, 0);

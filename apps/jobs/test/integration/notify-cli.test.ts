@@ -786,4 +786,66 @@ describe.skipIf(!ENABLED)("alerts through the CLI on the local stack", () => {
 		expect(refused.code).toBe(2);
 		expect(refused.stderr).toContain("22023");
 	}, 120_000);
+
+	it("digest --resend run twice for a built digest queues copies numbered :resend:1 then :resend:2 (#53)", async () => {
+		const day = shiftIsoDate(today, -1);
+		const at = zonedInstant(today, 9 * 60, ZONE).toISOString();
+		const built = await fnb(
+			["digest", "--tenant", fixture.slug, "--date", day, "--at", at],
+			{ ...fixture.environment, CI: "1" },
+		);
+		expect(built.code, built.stderr).toBe(0);
+		const digestRows = () =>
+			sql<{ dedupe_key: string; channel_id: string }[]>`
+				select dedupe_key, channel_id::text as channel_id from public.outbound_messages
+				where tenant_id = ${fixture.tenantId}::uuid and kind = 'digest' and business_date = ${day}::date
+				order by created_at, dedupe_key
+			`;
+		const originals = (await digestRows()).filter(
+			(row) => !row.dedupe_key.includes(":resend:"),
+		);
+		expect(originals.length).toBeGreaterThan(0);
+		for (const attempt of [1, 2]) {
+			const resent = await fnb(
+				[
+					"digest",
+					"--tenant",
+					fixture.slug,
+					"--date",
+					day,
+					"--resend",
+					"--at",
+					at,
+				],
+				{ ...fixture.environment, CI: "1" },
+			);
+			expect(resent.code, `${attempt}: ${resent.stderr}`).toBe(0);
+			expect(resent.stdout).toContain(`(resend ${attempt})`);
+		}
+		const copies = (await digestRows()).filter((row) =>
+			row.dedupe_key.includes(":resend:"),
+		);
+		expect(copies).toHaveLength(originals.length * 2);
+		for (const original of originals) {
+			expect(
+				copies
+					.filter((copy) => copy.channel_id === original.channel_id)
+					.map((copy) => copy.dedupe_key.split(":resend:").at(-1)),
+			).toEqual(["1", "2"]);
+		}
+		const refused = await fnb(
+			[
+				"digest",
+				"--tenant",
+				fixture.slug,
+				"--date",
+				day,
+				"--resend",
+				"--dry-run",
+			],
+			fixture.environment,
+		);
+		expect(refused.code).toBe(2);
+		expect((await digestRows()).length).toBe(originals.length * 3);
+	}, 120_000);
 });

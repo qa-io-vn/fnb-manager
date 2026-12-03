@@ -1,23 +1,32 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	buildDataPack,
 	type CanonicalValue,
 	canonicalJson,
+	comparePackTexts,
 	type DataPack,
+	type DataPackRequest,
 	lintPlan,
 	planLintCodeOf,
 	planRecord,
 	sha256Hex,
 } from "@fnb/datapack";
 import { miniPack, samplePlan } from "@fnb/datapack/testing";
+import { createRpcReportSource, type RpcClient } from "@fnb/reports";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCli } from "../../src/cli.js";
 import { findRepositoryRoot } from "../../src/config/env-file.js";
+import { withReportSnapshot } from "../../src/datapack/snapshot.js";
 import { capture } from "../support/capture.js";
+import {
+	addFixtureLogin,
+	addPublisherLogin,
+} from "../support/fixture-logins.js";
 
 const ROOT = findRepositoryRoot();
 const ENABLED = process.env.DATAPACK_INTEGRATION === "1";
@@ -41,8 +50,6 @@ const GOLDEN_PACK = join(
 	"demo-pack.json",
 );
 const LOOPBACK = /^postgres(ql)?:\/\/[^@]+@(127\.0\.0\.1|localhost|\[::1\]):/;
-const PASSWORD_PREFIX = "it-datapack-";
-const AUTH_INSTANCE_ID = "00000000-0000-0000-0000-000000000000";
 
 interface Login {
 	readonly userId: string;
@@ -60,15 +67,9 @@ let planText: string;
 const plansBefore = { count: 0 };
 
 async function insertLogin(role: string, hex: string): Promise<Login> {
-	const userId = randomUUID();
-	const email = `it-${role}-${hex}@example.com`;
-	const password = `${PASSWORD_PREFIX}${hex}`;
-	await sql`insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change, email_change_token_current, phone_change, phone_change_token, reauthentication_token, is_sso_user, is_anonymous)
-		values (${AUTH_INSTANCE_ID}, ${userId}, 'authenticated', 'authenticated', ${email}, extensions.crypt(${password}, extensions.gen_salt('bf')), now(), '{"provider": "email", "providers": ["email"]}'::jsonb, '{}'::jsonb, now(), now(), '', '', '', '', '', '', '', '', false, false)`;
-	await sql`insert into auth.identities (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
-		values (${randomUUID()}, ${userId}, ${userId}, 'email', jsonb_build_object('sub', ${userId}::text, 'email', ${email}::text, 'email_verified', true, 'phone_verified', false), now(), now(), now())`;
-	await sql`insert into public.tenant_members (tenant_id, user_id, role) values (${tenantId}, ${userId}, ${role}::public.tenant_role)`;
-	return { userId, email, password };
+	return role === "publisher"
+		? addPublisherLogin(sql, tenantId, hex)
+		: addFixtureLogin(sql, tenantId, role, hex);
 }
 
 async function signedIn(login: Login): Promise<SupabaseClient> {
@@ -99,6 +100,12 @@ async function fnb(argv: string[], login: Login) {
 		{ streams: io.streams, loadEnvFile: false, rootDir: ROOT },
 	);
 	return { code, stdout: io.stdout(), stderr: io.stderr() };
+}
+
+function shiftDays(day: string, days: number): string {
+	const date = new Date(`${day}T00:00:00Z`);
+	date.setUTCDate(date.getUTCDate() + days);
+	return date.toISOString().slice(0, 10);
 }
 
 function write(name: string, text: string): string {
@@ -155,6 +162,138 @@ describe.skipIf(!ENABLED)(
 			await sql`delete from auth.users where email like 'it-owner-%@example.com' or email like 'it-publisher-%@example.com'`;
 			await sql.end();
 			rmSync(scratch, { recursive: true, force: true });
+		});
+
+		it("scenario 1: the browser and the command line build the same pack byte for byte apart from the timestamp, with equal rows per call; the publisher builds none and reads no sales (#144)", async () => {
+			const storeIds = pack.request.stores.map((store) => store.id);
+			const [anchor] = await sql`
+				select to_char(max(business_date), 'YYYY-MM-DD') as as_of from public.invoices where tenant_id = ${tenantId}
+			`;
+			const asOf = String(anchor?.as_of);
+			const request: DataPackRequest = {
+				storeIds,
+				asOf,
+				horizon: "90d",
+				language: "vi",
+				focus: "doanh thu buổi sáng",
+				ownerNote: null,
+				sample: false,
+			};
+			const browserClient = await signedIn(owner);
+			const browser = await buildDataPack(request, {
+				source: createRpcReportSource(browserClient as unknown as RpcClient),
+				clock: { now: () => new Date("2030-01-01T00:00:00.000Z") },
+				fence: async () => {
+					const { data, error } = await browserClient.rpc("pack_fence", {
+						store_ids: storeIds,
+					});
+					if (error) throw error;
+					return String(data);
+				},
+			});
+			const direct = await withReportSnapshot(sql, owner.userId, (source) =>
+				buildDataPack(request, {
+					source,
+					clock: { now: () => new Date("2030-01-02T00:00:00.000Z") },
+					fence: null,
+				}),
+			);
+			const compared = await comparePackTexts(browser.text, direct.text);
+			expect(compared.valid).toBe(true);
+			expect(compared.identical_apart_from_generated_at).toBe(true);
+			expect(compared.pack_id_equal).toBe(true);
+			expect(compared.tables_differing).toEqual([]);
+			expect(browser.text).not.toBe(direct.text);
+			expect(browser.calls.length).toBeGreaterThan(10);
+			const rowsByKey = (calls: typeof browser.calls) =>
+				new Map(calls.map((call) => [call.key, JSON.stringify(call.rows)]));
+			const browserRows = rowsByKey(browser.calls);
+			const directRows = rowsByKey(direct.calls);
+			expect([...directRows.keys()].sort()).toEqual(
+				[...browserRows.keys()].sort(),
+			);
+			for (const [key, rows] of browserRows) {
+				expect(directRows.get(key), key).toBe(rows);
+			}
+			expect(browser.calls.some((call) => call.rows.length > 0)).toBe(true);
+
+			const browserFile = write("browser-pack.json", browser.text);
+			const cliFile = join(scratch, "cli-pack.json");
+			const cliEnvironment = {
+				DATABASE_URL,
+				SUPABASE_URL,
+				SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE_KEY,
+				SUPABASE_SECRET_KEY: "synthetic-secret-never-used",
+			};
+			const [tenantRow] =
+				await sql`select slug from public.tenants where id = ${tenantId}`;
+			const slug = String(tenantRow?.slug);
+			const cliArgs = (member: string, out: string) => [
+				"datapack",
+				"--tenant",
+				slug,
+				...storeIds.flatMap((id) => ["--store", id]),
+				"--member",
+				member,
+				"--as-of",
+				asOf,
+				"--horizon",
+				"90d",
+				"--language",
+				"vi",
+				"--focus",
+				"doanh thu buổi sáng",
+				"--out",
+				out,
+			];
+			const io = capture();
+			const code = await runCli(cliArgs(owner.email, cliFile), cliEnvironment, {
+				streams: io.streams,
+				loadEnvFile: false,
+				rootDir: ROOT,
+			});
+			expect(code, io.stderr()).toBe(0);
+			const cliText = readFileSync(cliFile, "utf8");
+			const againstCli = await comparePackTexts(browser.text, cliText);
+			expect(againstCli.identical_apart_from_generated_at).toBe(true);
+			expect(againstCli.pack_id_equal).toBe(true);
+			const check = capture();
+			const checked = await runCli(
+				["datapack", "--check", browserFile, "--against", cliFile],
+				cliEnvironment,
+				{ streams: check.streams, loadEnvFile: false, rootDir: ROOT },
+			);
+			expect(checked, check.stderr()).toBe(0);
+
+			const refusedIo = capture();
+			const refused = await runCli(
+				cliArgs(publisher.email, join(scratch, "publisher-pack.json")),
+				cliEnvironment,
+				{ streams: refusedIo.streams, loadEnvFile: false, rootDir: ROOT },
+			);
+			expect(refused).toBe(1);
+			expect(refusedIo.stderr()).toContain("reads no figures");
+			const publisherClient = await signedIn(publisher);
+			const { data: publisherRows, error: publisherError } =
+				await publisherClient.rpc("period_summary", {
+					store_ids: storeIds,
+					from_date: asOf,
+					to_date: asOf,
+				});
+			const salesRows = (
+				(publisherRows as { invoices?: number }[] | null) ?? []
+			).filter((row) => Number(row.invoices ?? 0) > 0);
+			expect(publisherError === null ? salesRows : []).toEqual([]);
+			const { data: ownerRows } = await browserClient.rpc("period_summary", {
+				store_ids: storeIds,
+				from_date: shiftDays(asOf, -27),
+				to_date: asOf,
+			});
+			expect(
+				((ownerRows as { invoices?: number }[] | null) ?? []).some(
+					(row) => Number(row.invoices ?? 0) > 0,
+				),
+			).toBe(true);
 		});
 
 		it("scenario 2: the publisher publishes and republishes; the owner reads the plan and the publisher does not; rejections, a direct insert and the owner's login are refused", async () => {

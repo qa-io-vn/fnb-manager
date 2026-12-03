@@ -48,6 +48,8 @@ jobs:
         run: node --test scripts/release-check.test.mjs
       - name: The RLS audit's own rules, without a database (#118)
         run: node --test scripts/rls-audit.test.mjs
+      - name: The faked-clock pgTAP run's own rules (times, instants, TAP verdicts), without a database (#323)
+        run: node --test scripts/pgtap-clock.test.mjs
 
   code:
     name: Lint, typecheck, unit tests
@@ -164,7 +166,15 @@ jobs:
           export SUPABASE_URL="$API_URL" SUPABASE_PUBLISHABLE_KEY="$PUBLISHABLE_KEY" SUPABASE_SECRET_KEY="$SECRET_KEY"
           pnpm --filter @fnb/jobs exec vitest run test/integration/loyalty-pipeline.test.ts test/integration/datapack.test.ts test/integration/zalo-oa-menu-cli.test.ts --no-file-parallelism
           pnpm --filter @fnb/notify test:integration
+          pnpm --filter @fnb/jobs exec vitest run test/integration/notify-cli.test.ts
           pnpm --filter @fnb/zalo exec vitest run test/integration/token-jobs.test.ts
+      # #53, #67: the notification suites leave no fixture tenant and no poll-state row of a synthetic (_IT) secret behind
+      - name: No notification fixture is left on the stack
+        run: |
+          db="supabase_db_$(grep -m1 '^project_id' supabase/config.toml | cut -d'"' -f2)"
+          left=$(docker exec "$db" psql -U postgres -X -tA -c "select (select count(*) from public.tenants where slug like 'notify-it-%') || ':' || (select count(*) from app.bot_poll_state where right(secret_name, 3) = '_IT')")
+          echo "notify-it- tenants and _IT poll rows left: $left"
+          test "$left" = "0:0"
       - if: always()
         run: pnpm exec supabase stop --no-backup
 
