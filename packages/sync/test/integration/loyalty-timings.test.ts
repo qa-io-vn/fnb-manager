@@ -21,8 +21,10 @@ const BUDGET_MS = {
 	recognise_rail_events: 2_000, // one store-day, target 2 s
 	loyalty_members_page_last_page: 1_000, // 100 rows at the last keyset page, target 300 ms
 	customer_wallet_typical: 500, // a member with about 40 ledger rows
-	customer_wallet_long_ledger: 3_000, // a member with over 2,000 ledger rows; the history is cut at 100
+	customer_wallet_long_ledger: 400, // a member with over 2,000 ledger rows, most of their credits expired; 1.18 s before #324, about 30 ms after
 	member_share_by_shift_92_days: 3_000, // the longest range allowed
+	reconcile_redemptions: 2_000, // one store-day, target 2 s (#325)
+	loyalty_shift_anomalies_92_days: 400, // the longest range, target 400 ms (#325)
 } as const;
 
 // Written to the error stream too, so the numbers show in the run output even when the reporter hides logs of passing tests.
@@ -138,8 +140,8 @@ async function build(tx: Sql): Promise<{
 		insert into public.loyalty_ledger (tenant_id, programme_id, membership_id, entry_kind, stamp_delta, point_delta, reason, occurred_at)
 		select (select t from px), (select prog from px), pc.mid, 'adjust', 0, 1, 'synthetic volume', now() - make_interval(mins => g.n)
 		from generate_series(1, 182000) g (n) join pc on pc.n = (g.n % ${MEMBERS}) + 1;
-		insert into public.loyalty_ledger (tenant_id, programme_id, membership_id, entry_kind, stamp_delta, point_delta, reason, occurred_at)
-		select (select t from px), (select prog from px), pc.mid, 'adjust', 0, 1, 'synthetic long ledger', now() - make_interval(secs => g.n)
+		insert into public.loyalty_ledger (tenant_id, programme_id, membership_id, entry_kind, stamp_delta, point_delta, reason, occurred_at, expires_at)
+		select (select t from px), (select prog from px), pc.mid, 'adjust', 0, 1, 'synthetic long ledger', now() - make_interval(hours => g.n * 12), now() - make_interval(hours => g.n * 12) + interval '365 days'
 		from generate_series(1, 2000) g (n) join pc on pc.n = 1;
 		analyze public.invoices, public.invoice_lines, public.loyalty_ledger, public.memberships, public.customers, public.shifts;
 		`,
@@ -211,6 +213,14 @@ describe.skipIf(!ENABLED)(
 									tx`select app.recognise_rail_events(${fixture.tenant}::uuid, ${fixture.day}::date, ${fixture.day}::date, now())`,
 							),
 						);
+						timings.push(
+							await time(
+								"reconcile_redemptions (1 store-day)",
+								1,
+								() =>
+									tx`select app.reconcile_redemptions(${fixture.tenant}::uuid, ${fixture.day}::date, ${fixture.day}::date, now())`,
+							),
+						);
 						// reads as the owner
 						await tx.unsafe("set local role authenticated");
 						await tx.unsafe(
@@ -248,6 +258,18 @@ describe.skipIf(!ENABLED)(
 								`;
 								expect(rows.length).toBeGreaterThan(200);
 							}),
+						);
+						timings.push(
+							await time(
+								"loyalty_shift_anomalies (92 days)",
+								3,
+								async () => {
+									const rows = await tx`
+									select * from public.loyalty_shift_anomalies(array[${fixture.store}::uuid], (${fixture.day}::date - 91), ${fixture.day}::date)
+								`;
+									expect(rows.length).toBeGreaterThanOrEqual(0);
+								},
+							),
 						);
 						// the wallet as a customer: a typical member, then the member with the longest ledger
 						const wallet = async (
@@ -317,6 +339,12 @@ describe.skipIf(!ENABLED)(
 			);
 			expect(worst("loyalty_members_page")).toBeLessThan(
 				BUDGET_MS.loyalty_members_page_last_page,
+			);
+			expect(worst("reconcile_redemptions")).toBeLessThan(
+				BUDGET_MS.reconcile_redemptions,
+			);
+			expect(worst("loyalty_shift_anomalies")).toBeLessThan(
+				BUDGET_MS.loyalty_shift_anomalies_92_days,
 			);
 			expect(worst("customer_wallet typical")).toBeLessThan(
 				BUDGET_MS.customer_wallet_typical,
