@@ -9,11 +9,26 @@ const seedPath = fileURLToPath(
 );
 const env = loadEnv("development", appRoot, "VITE_");
 
+/**
+ * The stack's mail catcher: E2E_MAIL_URL (the release check's throwaway stack sets it, scripts/release-check.mjs), else
+ * the address `supabase status -o env` exports (MAILPIT_URL; INBUCKET_URL on older CLIs), else E2E_MAIL_PORT on
+ * 127.0.0.1, else the default stack's 54324, so a scratch stack on other ports reaches its own catcher.
+ */
+export function mailCatcherUrl(environment: NodeJS.ProcessEnv): string {
+	const url =
+		environment.E2E_MAIL_URL ||
+		environment.MAILPIT_URL ||
+		environment.INBUCKET_URL;
+	if (url) return url.replace(/\/+$/, "");
+	const port = environment.E2E_MAIL_PORT;
+	if (port && /^\d{1,5}$/.test(port)) return `http://127.0.0.1:${port}`;
+	return "http://127.0.0.1:54324";
+}
+
 export const localStack = {
 	url: env.VITE_SUPABASE_URL ?? "",
 	publishableKey: env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "",
-	// E2E_MAIL_URL: the release check's throwaway stack has its mail catcher on another port (scripts/release-check.mjs)
-	mailCatcherUrl: process.env.E2E_MAIL_URL || "http://127.0.0.1:54324",
+	mailCatcherUrl: mailCatcherUrl(process.env),
 };
 
 export const isLocalStackConfigured =

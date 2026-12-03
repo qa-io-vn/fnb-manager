@@ -600,6 +600,11 @@ function regressionSteps() {
 			timeout: 5 * MINUTE,
 			command: "bash",
 			args: ["supabase/snippets/bill-parallel-caps.sh"],
+			// the snippet refuses the shared stack's container unless allowed; a GitHub runner's stack is fresh and its own
+			environment:
+				process.env.GITHUB_ACTIONS === "true"
+					? { BILL_CAPS_ALLOW_SHARED: "1" }
+					: {},
 		},
 		{
 			id: "parity-postgres",
