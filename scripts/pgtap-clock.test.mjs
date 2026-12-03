@@ -5,6 +5,7 @@ import {
 	fakedInstant,
 	judgeTap,
 	parseTime,
+	replicationAccess,
 } from "./pgtap-clock.mjs";
 
 describe("parseTime", () => {
@@ -142,5 +143,33 @@ describe("judgeTap", () => {
 	});
 	it("does not count a TODO-looking comment as a test", () => {
 		assert.equal(judgeTap("1..1\n# ok 2 - not a test\nok 1 - a\n").ok, true);
+	});
+});
+
+describe("replicationAccess", () => {
+	const access = replicationAccess("/etc/postgresql/pg_hba.conf");
+	it("adds a replication line for supabase_admin on the loopback only, marked", () => {
+		assert.equal(
+			access.line,
+			"host replication supabase_admin 127.0.0.1/32 trust # pgtap-clock",
+		);
+		assert.ok(
+			access.allow.startsWith(
+				"grep -qF '# pgtap-clock' /etc/postgresql/pg_hba.conf || echo '",
+			),
+		);
+	});
+	it("removes only the marked line and reloads after each change", () => {
+		assert.equal(
+			access.revoke.startsWith(
+				"grep -vF '# pgtap-clock' /etc/postgresql/pg_hba.conf > /etc/postgresql/pg_hba.conf.pgtap-clock && cat /etc/postgresql/pg_hba.conf.pgtap-clock > /etc/postgresql/pg_hba.conf; rm -f /etc/postgresql/pg_hba.conf.pgtap-clock;",
+			),
+			true,
+		);
+		for (const script of [access.allow, access.revoke])
+			assert.ok(script.includes("select pg_reload_conf()"));
+	});
+	it("never opens replication to every host or user", () => {
+		assert.doesNotMatch(access.line, /0\.0\.0\.0|::|\ball\b/);
 	});
 });

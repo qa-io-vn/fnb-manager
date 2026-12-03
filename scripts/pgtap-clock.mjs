@@ -41,6 +41,27 @@ const HOST_LIBS = [
 	"/usr/lib/faketime/libfaketime.so.1",
 ];
 
+const HBA_FILE = "/etc/postgresql/pg_hba.conf";
+const HBA_MARK = "# pgtap-clock";
+
+/**
+ * The shell lines that let pg_basebackup's replication connection in over the container's loopback, and take that
+ * permission away again. The stack's pg_hba.conf trusts 127.0.0.1 for "all" databases, which in PostgreSQL never
+ * matches a replication connection, so on a fresh stack the copy failed with "no pg_hba.conf entry for replication
+ * connection". The line is marked, added once, and removed after the copy (rewriting the file in place, so its owner
+ * stays postgres); each change is followed by a reload. Only the container's configuration changes, never the database.
+ */
+export function replicationAccess(hbaFile = HBA_FILE) {
+	const line = `host replication supabase_admin 127.0.0.1/32 trust ${HBA_MARK}`;
+	const reload =
+		'psql -h 127.0.0.1 -U supabase_admin -d postgres -X -tAc "select pg_reload_conf()" >/dev/null';
+	return {
+		line,
+		allow: `grep -qF '${HBA_MARK}' ${hbaFile} || echo '${line}' >> ${hbaFile}; ${reload}`,
+		revoke: `grep -vF '${HBA_MARK}' ${hbaFile} > ${hbaFile}.pgtap-clock && cat ${hbaFile}.pgtap-clock > ${hbaFile}; rm -f ${hbaFile}.pgtap-clock; ${reload}`,
+	};
+}
+
 /** "HH:MM" in Vietnam time, validated. */
 export function parseTime(text) {
 	const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text);
@@ -226,13 +247,22 @@ function prepare(container, library) {
 		}),
 		"make libfaketime readable",
 	);
+	const access = replicationAccess();
 	must(
-		dockerExec(
-			container,
-			`pg_basebackup -h 127.0.0.1 -U supabase_admin -D ${WORK}/data -X stream -c fast && chmod 700 ${WORK}/data`,
-		),
-		"copy the database (pg_basebackup)",
+		dockerExec(container, access.allow, { user: "root" }),
+		"allow the copy's replication connection (pg_hba.conf)",
 	);
+	try {
+		must(
+			dockerExec(
+				container,
+				`pg_basebackup -h 127.0.0.1 -U supabase_admin -D ${WORK}/data -X stream -c fast && chmod 700 ${WORK}/data`,
+			),
+			"copy the database (pg_basebackup)",
+		);
+	} finally {
+		dockerExec(container, access.revoke, { user: "root" });
+	}
 }
 
 function startCopy(container, instant) {
