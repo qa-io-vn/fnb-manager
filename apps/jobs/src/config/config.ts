@@ -4,6 +4,7 @@ import {
 	IPOS_APP_KEY_VARIABLE,
 	parseAccountEntries,
 } from "@fnb/runner";
+import { enforcedSsl, type PostgresSsl } from "@fnb/sync/postgres";
 import { z } from "zod";
 import type { Environment } from "./env-file.js";
 import { ConfigError } from "./errors.js";
@@ -11,6 +12,7 @@ import { ConfigError } from "./errors.js";
 export interface DatabaseSetting {
 	url: string;
 	variable: "DATABASE_URL" | "SUPABASE_DB_URL";
+	ssl: PostgresSsl | false;
 }
 
 export interface SupabaseApiSetting {
@@ -46,7 +48,13 @@ export function databaseSetting(environment: Environment): DatabaseSetting {
 					`${variable} must be a postgresql:// connection string`,
 				);
 			}
-			return { url: value, variable };
+			const ssl = enforcedSsl(value);
+			if (ssl === null) {
+				throw new ConfigError(
+					`${variable} lets the connection to a remote host fall back to plaintext; drop its sslmode or set sslmode=require, verify-ca or verify-full`,
+				);
+			}
+			return { url: value, variable, ssl };
 		}
 	}
 	throw new ConfigError(

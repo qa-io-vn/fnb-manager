@@ -34,6 +34,7 @@ export class Services {
 			const setting = databaseSetting(this.environment);
 			const sql = createPostgresClient(setting.url, {
 				applicationName: "fnb-cli",
+				...(setting.ssl === false ? {} : { ssl: setting.ssl }),
 			});
 			this.database = {
 				sql,

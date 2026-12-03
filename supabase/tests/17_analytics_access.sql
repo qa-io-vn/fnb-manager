@@ -107,9 +107,9 @@ select is(
 );
 select throws_ok(
   $$ select public.refresh_my_analytics(current_date - 92, current_date) $$,
-  'P0001',
+  '22023',
   null,
-  'the wrapper rejects a range longer than 92 days'
+  'the wrapper rejects a range longer than 92 days with 22023'
 );
 select lives_ok(
   $$ select public.refresh_my_analytics(current_date - 91, current_date) $$,

@@ -164,4 +164,16 @@ describe("fnb", () => {
 		expect(result.code).toBe(1);
 		expect(result.stderr).toContain("configuration: set DATABASE_URL");
 	});
+
+	it("refuses a remote database URL with a plaintext sslmode before opening a connection", async () => {
+		const result = await run(["status"], {
+			DATABASE_URL:
+				"postgresql://postgres:synthetic@192.0.2.10:5432/postgres?sslmode=disable",
+		});
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain(
+			"configuration: DATABASE_URL lets the connection to a remote host fall back to plaintext",
+		);
+		expect(result.stderr).not.toContain("synthetic");
+	});
 });

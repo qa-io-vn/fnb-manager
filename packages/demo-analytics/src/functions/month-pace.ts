@@ -24,6 +24,7 @@ import {
 	dailySales,
 	type HandlerArgs,
 	type HandlerContext,
+	requireStoreIds,
 } from "./support.js";
 
 type Row = AnalyticsRow<"month_pace">;
@@ -74,6 +75,7 @@ export function monthPace(
 	args: HandlerArgs<"month_pace">,
 	context: HandlerContext,
 ): Row[] {
+	requireStoreIds("month_pace", args.store_ids);
 	const periodStart = firstOfMonth(args.month_start);
 	const lastDay = lastOfMonth(periodStart);
 	const asOf = minDate(

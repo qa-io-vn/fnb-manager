@@ -6,6 +6,7 @@ import {
 	type HandlerArgs,
 	type HandlerContext,
 	periodTotals,
+	requireStoreIds,
 } from "./support.js";
 
 type Row = AnalyticsRow<"period_compare">;
@@ -21,6 +22,7 @@ export function periodCompare(
 	args: HandlerArgs<"period_compare">,
 	context: HandlerContext,
 ): Row[] {
+	requireStoreIds("period_compare", args.store_ids);
 	const rows: Row[] = [];
 	for (const bound of periodBounds(args.grain, args.anchor)) {
 		if (bound.period === "baseline") {

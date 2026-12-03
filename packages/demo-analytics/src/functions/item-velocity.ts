@@ -1,7 +1,11 @@
 import { type AnalyticsRow, addDays, type IsoDate } from "@fnb/reports";
 import type { AggregateStore } from "../aggregates.js";
 import { money, PgDecimal, quantity } from "../pg-numeric.js";
-import type { HandlerArgs, HandlerContext } from "./support.js";
+import {
+	type HandlerArgs,
+	type HandlerContext,
+	requireStoreIds,
+} from "./support.js";
 
 type Row = AnalyticsRow<"item_velocity">;
 
@@ -64,6 +68,7 @@ export function itemVelocity(
 	args: HandlerArgs<"item_velocity">,
 	_context: HandlerContext,
 ): Row[] {
+	requireStoreIds("item_velocity", args.store_ids);
 	const asOf: IsoDate = args.as_of_date;
 	const from = addDays(asOf, -VELOCITY_HISTORY_DAYS);
 	const priorTo = addDays(asOf, -VELOCITY_WINDOW_DAYS);

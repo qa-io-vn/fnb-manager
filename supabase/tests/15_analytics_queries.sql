@@ -96,9 +96,9 @@ select is(
 );
 select throws_ok(
   $$ select * from public.period_compare(array['22222222-2222-4222-8222-000000000001']::uuid[], 'quarter', current_date) $$,
-  'P0001',
+  '22023',
   null,
-  'period_compare rejects an unknown grain'
+  'period_compare rejects an unknown grain with 22023'
 );
 
 insert into public.agg_daily_sales (tenant_id, store_id, business_date, invoices, net_amount)
