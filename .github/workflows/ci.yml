@@ -2,7 +2,9 @@ name: CI
 
 # The owner's testing rhythm (2026-12-01, docs/test-plan.md "Daily testing"): a push to main runs only the quick gates
 # (secrets, lint, typecheck, unit tests, builds), so work moves fast; the slow suites (pgTAP, the web and Mini App
-# browser checks) run every night in the Regression pack, and here on a pull request or when started by hand.
+# browser checks) run every night in the Regression pack, and here when started by hand. On a pull request they run
+# only when the repository variable RELEASE_CHECK is github; unset or local, the release check runs on the PC
+# (node scripts/release-check.mjs, docs/test-plan.md section 13.5) and a pull request runs the quick gates alone.
 on:
   push:
     branches: [main]
@@ -36,6 +38,8 @@ jobs:
         run: node --test scripts/check-shown-names.test.mjs
       - name: The real sign-in check's own rules, against a fake network (G-109)
         run: node --test scripts/zalo-sign-in-check.test.mjs
+      - name: The release check's own rules (where it runs, the throwaway stack, the report, this wiring)
+        run: node --test scripts/release-check.test.mjs
 
   code:
     name: Lint, typecheck, unit tests
@@ -97,8 +101,8 @@ jobs:
 
   database:
     name: Migrations and pgTAP tests
-    # nightly in the Regression pack; here on a pull request or by hand
-    if: github.event_name != 'push'
+    # nightly in the Regression pack; here by hand, or on a pull request when the release check runs on GitHub
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || vars.RELEASE_CHECK == 'github')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -154,7 +158,7 @@ jobs:
 
   e2e:
     name: Web end-to-end tests (${{ matrix.part }})
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || vars.RELEASE_CHECK == 'github')
     runs-on: ubuntu-latest
     # G-59: one job took 29 minutes; the live specs (own local stack) and the demo and pages specs run as parallel shards.
     timeout-minutes: 25
@@ -218,7 +222,7 @@ jobs:
 
   mini-apps:
     name: Mini App builds, budgets and browser checks
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || vars.RELEASE_CHECK == 'github')
     runs-on: ubuntu-latest
     # 30 since 2026-11-23: the job took 14 to 18 minutes and run 45151976690 was cancelled at the old 20-minute limit
     timeout-minutes: 30
@@ -265,7 +269,7 @@ jobs:
   # (playwright.config.ts webServer), so each shard needs nothing from the job above.
   customer-mini-app-e2e:
     name: Customer Mini App in the browser (shard ${{ matrix.shard }} of 3)
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || vars.RELEASE_CHECK == 'github')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:

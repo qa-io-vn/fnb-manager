@@ -12,7 +12,8 @@ const env = loadEnv("development", appRoot, "VITE_");
 export const localStack = {
 	url: env.VITE_SUPABASE_URL ?? "",
 	publishableKey: env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "",
-	mailCatcherUrl: "http://127.0.0.1:54324",
+	// E2E_MAIL_URL: the release check's throwaway stack has its mail catcher on another port (scripts/release-check.mjs)
+	mailCatcherUrl: process.env.E2E_MAIL_URL || "http://127.0.0.1:54324",
 };
 
 export const isLocalStackConfigured =
