@@ -79,7 +79,7 @@ function watchBearers(page: Page): string[] {
 		const bearer = /^Bearer (.+)$/.exec(
 			request.headers().authorization ?? "",
 		)?.[1];
-		if (!bearer || !bearer.startsWith("eyJ")) return;
+		if (!bearer?.startsWith("eyJ")) return;
 		const payload = JSON.parse(
 			Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString("utf8"),
 		) as { iss?: string };
