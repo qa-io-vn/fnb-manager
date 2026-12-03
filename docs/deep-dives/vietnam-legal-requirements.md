@@ -41,6 +41,14 @@ The Consumer Protection Law 19/2023/QH15 (1 July 2024) bans harassment against t
 
 Zalo's platform rules are stricter than the law for ZNS (no promotions, vouchers or birthday wishes; 06:00–22:00; 200–300 VND per message) and allow advertising only in broadcasts to followers (1 per day, 4 free per month, Tăng trưởng 2,500,000 VND/year or Toàn diện 6,000,000 VND/year from 1 June 2026). An OA may message a user only after the user interacted or allowed interaction. Mini Apps cannot be published without terms covering personal data use and may request the phone number only at the relevant step.
 
+
+**Note 2026-12-02 (phase 12, #69).** Recorded for the phase 12 notification design from the sources listed below as they stood in this repository; not legal advice, and the owner's legal read stays an owner item (#15).
+
+- **What binds advertising.** Decree 91/2020's hours, daily caps, the [QC] label, prior consent and the opt-out instruction apply to advertising messages. The global `channel_policies` rows carry them as floors for the `advertising` class: e-mail 07:00–22:00 (the decree sets no hours for e-mail; the window is a stricter choice), at most 3 a day, the [QC] label in the subject, prior consent and the refusal text.
+- **What applies to internal messages.** The digest and the operational alerts go to the business's own owner and managers about their own operations; Article 3(1) keeps them outside advertising, so they are the `operational` class (ADR-033): a member's own consent for the `notifications` purpose, quiet hours 00:00–06:00 by the system's choice, and no advertising label.
+- **The draft that would replace Decree 91/2020.** A draft decree under consultation would bring messaging apps such as Zalo into scope, proposed to take effect on 1 January 2027; it was not adopted when this note was written. A change becomes a data migration of the policy rows, not a code change.
+- **Decree 356/2025.** The personal-data rules of section 1 govern the consent ledger and the message log; the timing of a member's withdrawal (effective at once, the waiting messages cancelled) follows the system's design, and a legal read of the decree's own time limits is part of #15.
+- **To re-check online** before go-live: the status of the draft decree and any change to Decree 91/2020 (this note was written without a network check).
 ## Checklist for this project
 
 1. Confirm each brand's legal form and record the PDPL Art. 38 position.
@@ -77,6 +85,7 @@ Zalo's platform rules are stricter than the law for ZNS (no promotions, vouchers
 - Decree 123 Art. 10 cl. 6(đ) on discounts: https://vnc-os.com/vi/tham-khao-ve-viec-lap-hoa-don-chiet-khau-thuong-mai-theo-nghi-dinh-so-123-2020-nd-cp-va-thong-tu-so-78-2021-tt-btc/
 - MoF answer on free promotional goods: https://chinhsachonline.chinhphu.vn/cach-viet-hoa-don-hang-khuyen-mai-khong-thu-tien-70834.htm
 - Decree 141/2026 threshold (Tạp chí Công Thương): https://tapchicongthuong.vn/chinh-thuc--nang-nguong-chiu-thue-voi-ho-kinh-doanh-len-1-ty-dong-nam--ap-dung-tu-1-1-2026-514336.htm
+- Note 2026-12-02 (phase 12, #69): see the dated note at the end of section 4.
 - Decree 91/2020 chapters 1 and 3: https://hethongphapluat.com/nghi-dinh-91-2020-nd-cp-ve-chong-tin-nhan-rac-thu-dien-tu-rac-cuoc-goi-rac/chuong-1 and https://hethongphapluat.com/nghi-dinh-91-2020-nd-cp-ve-chong-tin-nhan-rac-thu-dien-tu-rac-cuoc-goi-rac/chuong-3
 - Spam fines after Decree 14/2022 (LSVN, 9 Feb 2022): https://lsvn.vn/nhan-tin-quang-cao-sau-22h-bi-phat-toi-30-trieu-dong1644378618-a115071.html
 - Draft replacement of Decree 91 (VnEconomy, 10 Sep 2026): https://vneconomy.vn/de-xuat-thay-nghi-dinh-91-siet-quan-ly-cuoc-goi-va-tin-nhan-rac.htm

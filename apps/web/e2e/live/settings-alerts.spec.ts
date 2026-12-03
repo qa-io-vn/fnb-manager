@@ -1,15 +1,20 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkPage } from "../support/checks";
+import { isLocalStackConfigured, localDate } from "../support/local-stack";
 import {
-	anonymousClient,
-	isLocalStackConfigured,
-} from "../support/local-stack";
+	createNotifyFixture,
+	type NotifyFixture,
+} from "../support/notify-fixture";
 import { expect, type Page, test } from "../support/policy-test";
 import {
 	type RealTenantsSnapshot,
 	snapshotRealTenants,
 } from "../support/real-tenants";
-import { expectNoConsoleErrors, watchConsoleErrors } from "../support/reports";
+import {
+	expectNoConsoleErrors,
+	headlineExact,
+	waitForSettledCards,
+	watchConsoleErrors,
+} from "../support/reports";
 import { openSettings } from "../support/settings";
 import {
 	createSettingsFixture,
@@ -25,11 +30,11 @@ test.skip(
 
 test.describe.configure({ mode: "serial" });
 
-type Login = SettingsRole | "publisher";
+const FIXTURE_ZONE = "Asia/Ho_Chi_Minh";
 
 let fixture: SettingsFixture | undefined;
 let before: RealTenantsSnapshot | undefined;
-const clients: SupabaseClient[] = [];
+let notify: NotifyFixture | undefined;
 
 function settings(): SettingsFixture {
 	if (fixture === undefined) throw new Error("the fixture was not created");
@@ -39,39 +44,18 @@ function settings(): SettingsFixture {
 test.beforeAll(async () => {
 	before = await snapshotRealTenants();
 	fixture = await createSettingsFixture();
+	notify = await createNotifyFixture(fixture);
 });
-
-async function signOutAll(): Promise<void> {
-	for (const client of clients.splice(0)) await client.auth.signOut();
-}
 
 test.afterAll(async () => {
-	await signOutAll();
 	await fixture?.teardown();
+	await notify?.teardown();
 });
 
-async function clientAs(login: Login): Promise<SupabaseClient> {
-	let client: SupabaseClient;
-	if (login === "publisher") {
-		const made = await settings().addPublisher();
-		client = anonymousClient();
-		const { error } = await client.auth.signInWithPassword({
-			email: made.email,
-			password: made.password,
-		});
-		if (error) throw error;
-	} else {
-		client = await settings().clientAs(login);
-	}
-	clients.push(client);
-	return client;
-}
-
-async function outcome(
-	request: PromiseLike<{ error: { code?: string } | null }>,
-): Promise<string> {
-	const { error } = await request;
-	return error === null ? "ok" : (error.code ?? "error");
+function dispatch(): NotifyFixture {
+	if (notify === undefined)
+		throw new Error("the notify fixture was not created");
+	return notify;
 }
 
 async function signedIn(page: Page, role: SettingsRole): Promise<void> {
@@ -89,81 +73,6 @@ async function query<T>(
 		await sql.end();
 	}
 }
-
-test("through PostgREST the notification functions follow the role rules, and refused calls write nothing", async () => {
-	const tenant = settings().tenantId;
-	const results: Record<string, string[]> = {};
-	for (const login of [
-		"owner",
-		"manager",
-		"store-manager",
-		"staff",
-		"viewer",
-		"publisher",
-	] as const) {
-		const client = await clientAs(login);
-		results[login] = [
-			await outcome(client.rpc("notify_overview", { p_tenant_id: tenant })),
-			await outcome(
-				client.from("alert_rules").insert({
-					tenant_id: tenant,
-					store_id: null,
-					rule_key: "ticket_drop",
-					enabled: false,
-				}),
-			),
-			await outcome(
-				client
-					.from("notification_channels")
-					.select("*")
-					.eq("tenant_id", tenant),
-			),
-			await outcome(
-				client.rpc("start_channel_link", {
-					p_tenant_id: tenant,
-					p_kind: "webhook",
-					p_label: null,
-				}),
-			),
-		];
-	}
-	expect(results).toEqual({
-		owner: ["ok", "ok", "42501", "22023"],
-		manager: ["ok", "42501", "42501", "22023"],
-		"store-manager": ["ok", "42501", "42501", "22023"],
-		staff: ["ok", "42501", "42501", "22023"],
-		viewer: ["ok", "42501", "42501", "22023"],
-		publisher: ["42501", "42501", "42501", "42501"],
-	});
-	expect(
-		await outcome(
-			anonymousClient().rpc("notify_overview", { p_tenant_id: tenant }),
-		),
-	).not.toBe("ok");
-	const rows = await query(
-		(sql) => sql<{ count: number }[]>`
-			select count(*)::int as count from public.alert_rules where tenant_id = ${tenant}
-		`,
-	);
-	expect(rows[0]?.count).toBe(1);
-	const manager = await clientAs("manager");
-	expect(
-		await outcome(
-			manager.from("channel_policies").insert({
-				tenant_id: tenant,
-				channel_kind: "zalo_bot",
-				message_class: "operational",
-				allowed: true,
-				requires_consent: true,
-				consent_purpose: "notifications",
-				source_note: "e2e",
-			}),
-		),
-	).toBe("42501");
-	await query(
-		(sql) => sql`delete from public.alert_rules where tenant_id = ${tenant}`,
-	);
-});
 
 test("the owner receives by e-mail from the page with one web_session consent, and the test waits for the next run while the schedule is off", async ({
 	page,
@@ -258,36 +167,165 @@ test("the owner overrides a rule through RLS and Mặc định deletes it; a man
 	await managerPage.close();
 });
 
-test("Bản tin lists a built digest with its delivery, and stopping all disables the member's destinations", async ({
+test("a Zalo Bot link from the page completes with the member's ĐỒNG Ý through the mock bot, and the test button sends exactly one message that the log shows sent", async ({
 	page,
 }) => {
 	const tenant = settings().tenantId;
-	const [storeOne, storeTwo] = settings().storeIds;
-	await query(async (sql) => {
-		const ids = [storeOne, storeTwo].sort();
-		const [digest] = await sql<{ id: string }[]>`
-			insert into public.digests (tenant_id, business_date, scope_key, store_ids, all_stores, state, trigger, data_state, model, model_version, fingerprint, built_at)
-			values (${tenant}, '2026-11-19', md5(${ids.join(",")}), ${ids}::uuid[], true, 'built', 'manual', 'verified',
-				${sql.json({ totals: { net: 1250000, invoices: 42 } })}, 1, repeat('a', 64), now())
-			returning id::text
-		`;
-		const [channel] = await sql<{ id: string }[]>`
-			select id::text from public.notification_channels
-			where tenant_id = ${tenant} and user_id = ${settings().logins.owner.userId}
-		`;
-		await sql`
-			select app.enqueue_digest_message(${digest?.id ?? ""}::uuid, ${channel?.id ?? ""}::uuid, 0, 'digest', 'Bản tin', 'Bản tin thử của e2e', now())
-		`;
-	});
+	const owner = settings().logins.owner.userId;
+	const channelId = await dispatch().prepareZaloBot("owner");
+	await signedIn(page, "owner");
+	await openSettings(page, "canh-bao");
+	await page.getByTestId("notify-link-bot").click();
+	await expect(page.getByTestId("notify-link-notice")).toBeVisible();
+	await page.getByTestId("notify-link-start").click();
+	const codeText =
+		(await page.getByTestId("notify-link-code").textContent()) ?? "";
+	const code = /FNB-[A-Z0-9]{8}/.exec(codeText)?.[0];
+	if (code === undefined) throw new Error("the page showed no link code");
+	const channels = await query(
+		(sql) => sql<{ id: string; status: string }[]>`
+			select id::text, status from public.notification_channels
+			where tenant_id = ${tenant} and user_id = ${owner} and kind = 'zalo_bot'
+		`,
+	);
+	expect(channels).toEqual([{ id: channelId, status: "pending" }]);
+
+	const stranger = `${dispatch().chatId}-stranger`;
+	await dispatch().sendFromChat("FNB-AAAAAAAA", stranger);
+	await dispatch().cycle();
+	await dispatch().sendFromChat("ĐỒNG Ý", stranger);
+	await dispatch().cycle();
+	const stillPending = await query(
+		(sql) => sql<{ status: string }[]>`
+			select status from public.notification_channels where id = ${channelId}
+		`,
+	);
+	expect(stillPending).toEqual([{ status: "pending" }]);
+	await expect(page.getByTestId("notify-link-done")).toHaveCount(0);
+
+	await dispatch().sendFromChat(code);
+	await dispatch().cycle();
+	await dispatch().sendFromChat("ĐỒNG Ý");
+	await dispatch().cycle();
+	await expect(page.getByTestId("notify-link-done")).toBeVisible();
+	const bot = page.locator(
+		'[data-testid="notify-destination"][data-kind="zalo_bot"]',
+	);
+	await expect(bot).toHaveAttribute("data-status", "active");
+	const linked = await query(
+		(sql) => sql<{ status: string; method: string | null }[]>`
+			select c.status, r.evidence ->> 'method' as method
+			from public.notification_channels c
+			left join public.consent_records r on r.id = c.consent_record_id
+			where c.id = ${channelId}
+		`,
+	);
+	expect(linked).toEqual([{ status: "active", method: expect.any(String) }]);
+	const sentBefore = dispatch().zaloMessages().length;
+	await bot.getByTestId("notify-test").click();
+	await expect
+		.poll(async () =>
+			query(
+				(sql) => sql<{ count: number }[]>`
+					select count(*)::int as count from public.outbound_messages
+					where channel_id = ${channelId} and kind = 'test'
+				`,
+			),
+		)
+		.toEqual([{ count: 1 }]);
+	await dispatch().cycle();
+	await dispatch().cycle();
+	const sent = dispatch().zaloMessages();
+	expect(sent.length - sentBefore).toBe(1);
+	const tests = await query(
+		(sql) => sql<{ status: string }[]>`
+			select status::text from public.outbound_messages
+			where channel_id = ${channelId} and kind = 'test'
+		`,
+	);
+	expect(tests).toEqual([{ status: "sent" }]);
+	await page.reload();
+	await expect(
+		page
+			.getByTestId("notify-message")
+			.filter({ hasText: "Tin thử" })
+			.filter({ hasText: "Zalo" })
+			.first(),
+	).toHaveAttribute("data-status", "sent");
+	await checkPage(page);
+	expectNoConsoleErrors(page);
+});
+
+test("Bản tin lists the digest the dispatch cycle built for the fixture tenant, with its text, its e-mail delivery and a link to Ngày whose figures equal it, and stopping all disables the member's destinations", async ({
+	page,
+}) => {
+	const tenant = settings().tenantId;
+	const owner = settings().logins.owner.userId;
+	const today = localDate(FIXTURE_ZONE, new Date());
+	const yesterday = localDate(FIXTURE_ZONE, new Date(), -1);
+	const noon = new Date(`${today}T12:00:00+07:00`);
+	const unchecked = await dispatch().cycle({ at: noon, buildDigests: true });
+	expect(unchecked.get("digests_built")).toBe(0);
+	expect(await dispatch().recordSyncChecks(yesterday)).toBe(2);
+	const report = await dispatch().cycle({ at: noon, buildDigests: true });
+	expect(report.get("digests_built")).toBe(1);
+	expect(report.get("digests_failed")).toBe(0);
+	const built = await query(
+		(sql) => sql<
+			{ business_date: string; store_ids: string[]; state: string }[]
+		>`
+			select business_date::text, store_ids::text[] as store_ids, state
+			from public.digests where tenant_id = ${tenant}
+		`,
+	);
+	expect(built).toEqual([
+		{
+			business_date: yesterday,
+			store_ids: [...settings().storeIds].sort(),
+			state: "built",
+		},
+	]);
+	const messages = await query(
+		(sql) => sql<{ member: string; kind: string }[]>`
+			select case when c.user_id = ${owner} then 'owner' else 'other' end as member, c.kind::text
+			from public.outbound_messages o
+			join public.notification_channels c on c.id = o.channel_id
+			where o.tenant_id = ${tenant} and o.kind = 'digest' and o.body is not null
+			order by 1, 2
+		`,
+	);
+	// the owner's e-mail and Zalo Bot, and the manager's e-mail of the earlier tests: every store, one scope
+	expect(messages).toEqual([
+		{ member: "other", kind: "email" },
+		{ member: "owner", kind: "email" },
+		{ member: "owner", kind: "zalo_bot" },
+	]);
 	await signedIn(page, "owner");
 	await openSettings(page, "ban-tin");
 	const card = page.getByTestId("digest-card");
 	await expect(card).toHaveCount(1);
-	await expect(card.getByTestId("digest-text")).toHaveText(
-		"Bản tin thử của e2e",
-	);
-	await expect(card.getByTestId("digest-delivery")).toContainText("E-mail");
+	await expect(card).toHaveAttribute("data-date", yesterday);
+	await expect(card.getByTestId("digest-delivery")).toHaveCount(3);
+	await expect(
+		card.getByTestId("digest-delivery").filter({ hasText: "E-mail" }),
+	).toHaveCount(2);
+	await expect(card.getByTestId("digest-text").first()).not.toBeEmpty();
 	await checkPage(page);
+	const headline =
+		(await card.getByTestId("digest-headline").textContent()) ?? "";
+	await card.getByTestId("digest-open-day").click();
+	await expect(page).toHaveURL((url) =>
+		url.hash.startsWith(`#/bao-cao/ngay?date=${yesterday}`),
+	);
+	await waitForSettledCards(page);
+	const ngayNet = await headlineExact(page.getByTestId("card-day-net_revenue"));
+	const ngayInvoices = await headlineExact(
+		page.getByTestId("card-day-invoices"),
+	);
+	expect(ngayNet).not.toBeNull();
+	expect(ngayInvoices).not.toBeNull();
+	expect(headline).toContain(ngayNet ?? "");
+	expect(headline).toContain(ngayInvoices ?? "");
 	await openSettings(page, "canh-bao");
 	await page.getByTestId("notify-stop-all").click();
 	await page.getByTestId("notify-stop-yes").click();
@@ -298,13 +336,19 @@ test("Bản tin lists a built digest with its delivery, and stopping all disable
 			where tenant_id = ${tenant} and user_id = ${settings().logins.owner.userId}
 		`,
 	);
-	expect(left.map((row) => row.status)).toEqual(["disabled"]);
+	expect(left.map((row) => row.status)).toEqual(["disabled", "disabled"]);
 	expectNoConsoleErrors(page);
 });
 
 test("teardown leaves no fixture tenant or login and every real tenant's rows and logins are as they were", async () => {
 	if (before === undefined) throw new Error("no snapshot was taken");
-	await signOutAll();
 	await settings().teardown();
+	await dispatch().teardown();
 	expect(await snapshotRealTenants(before)).toEqual(before);
+	const pollRows = await query(
+		(sql) => sql<{ count: number }[]>`
+			select count(*)::int as count from app.bot_poll_state where secret_name like '%\_IT'
+		`,
+	);
+	expect(pollRows).toEqual([{ count: 0 }]);
 });

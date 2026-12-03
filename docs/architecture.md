@@ -724,7 +724,7 @@ Credentials live in three places only: the owner's local `.env`, GitHub Actions 
 | The OA and Mini App developer token pairs | no | no | rows of `zalo_tokens`, closed to every API role, because their refresh tokens are single-use | the token jobs (#206) and `deploy-mini-apps.yml` |
 | Publisher login for `fnb publish-plan` | planned | no | no | phase 11b |
 
-`docs/secrets.md` still names the Zalo Bot secret `ZALO_BOT_TOKEN` and omits four `NOTIFY_*` names; the code and workflows use the names above. A correction has been requested; the update is scheduled for step 12c.
+`docs/secrets.md` names every `NOTIFY_*` variable the code and the workflows use (corrected 2026-12-02, #70).
 
 ## 8. Cross-cutting concerns
 

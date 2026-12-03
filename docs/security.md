@@ -400,8 +400,8 @@ The plan-publishing path signs in as a dedicated member with role `publisher`, n
 - **Edge Function secrets** are set from a file outside the repository with `pnpm exec supabase secrets set --env-file <file> --remote=<project ref>`, each value in single quotes; names may not start with `SUPABASE_`.
 - **Masking.** GitHub masks whole secret values only; `fnb mask-credentials` masks the fields inside them at the start of every job (section 4.4).
 - **Backups.** Dumps are encrypted with the `age` public key in `BACKUP_AGE_RECIPIENT` before upload; the private key stays offline with the owner.
-- **Rotation.** Rotate the POS passwords, the Supabase secret key and the Zalo secrets at launch and whenever a person with access leaves: rotate at the provider, update the secret, re-run the affected workflow, and confirm the next scheduled run is green ([secrets.md](secrets.md), "Rotation"). A changed POS password must reach `.env`, the GitHub secret and the Edge Function secret.
-- **Known drift.** [secrets.md](secrets.md) names the Zalo Bot secret `ZALO_BOT_TOKEN` and omits `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_FROM_NAME`, `NOTIFY_TELEGRAM_BOT_TOKEN` and `NOTIFY_WEBHOOK_SECRET`, which `sync.yml` and `notify.yml` already read; the update is scheduled for step 12c.
+- **Rotation.** Rotate the POS passwords, the Supabase secret key and the Zalo secrets at launch and whenever a person with access leaves: rotate at the provider, update the secret, re-run the affected workflow, and confirm the next scheduled run is green ([secrets.md](secrets.md), "Rotation"). A changed POS password, like a `NOTIFY_*` token, must reach `.env`, the GitHub secret and the Edge Function secret.
+- **Notification secrets.** [secrets.md](secrets.md) names every `NOTIFY_*` variable the code and the workflows read (corrected 2026-12-02, #70: the Zalo Bot secret is `NOTIFY_ZALO_BOT_TOKEN`), and [operations.md](operations.md) 4.8 rotates them in all three places, the Edge Function secrets included.
 
 ## 7. Public-repository hygiene (ADR-015)
 

@@ -182,11 +182,11 @@ jobs:
             args+=(--dry-run)
           fi
           node apps/jobs/bin/fnb.mjs "${args[@]}"
-      - name: Build due digests
+      - name: Build due digests and revise the last two after the nightly
         if: always() && steps.config.outputs.configured == 'true'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-        run: node apps/jobs/bin/fnb.mjs digest --due
+        run: node apps/jobs/bin/fnb.mjs digest --due --revise
       - name: Send due messages
         if: always() && steps.config.outputs.configured == 'true'
         env:

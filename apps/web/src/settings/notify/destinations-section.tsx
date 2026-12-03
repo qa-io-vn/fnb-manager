@@ -10,6 +10,7 @@ import {
 	NotifySection,
 	useNotifyAction,
 } from "./common";
+import { LinkNotice } from "./link-notice";
 import { invalidateNotify } from "./queries";
 import {
 	type Destination,
@@ -599,12 +600,7 @@ function LinkFlow({
 					data-testid="notify-link-notice"
 				>
 					<p className="font-medium">{t("settings.notify.link.noticeTitle")}</p>
-					<p className="text-sm">
-						{t("settings.notify.link.notice", {
-							tenant: tenantName,
-							channel: channelName(stage.channel),
-						})}
-					</p>
+					<LinkNotice tenantName={tenantName} channel={stage.channel} />
 					<div className="flex flex-wrap gap-2">
 						<Button
 							size="compact"

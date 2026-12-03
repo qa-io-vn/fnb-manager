@@ -178,6 +178,9 @@ importers:
       '@fnb/metrics':
         specifier: workspace:^
         version: link:../../packages/metrics
+      '@fnb/notify':
+        specifier: workspace:^
+        version: link:../../packages/notify
       '@fnb/reports':
         specifier: workspace:^
         version: link:../../packages/reports

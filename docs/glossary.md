@@ -76,7 +76,8 @@ Names from `reportNames`; routes from [`web-app.md`](web-app.md).
 | Phân loại món | Item roles and category mapping | `#/cai-dat/phan-loai`; `settings.mapping.*` | the roles tab built (10a); category mapping and payment kinds 10b |
 | Ngưỡng báo cáo | Report thresholds | `#/cai-dat/bao-cao`; `settings.thresholds.*` | built (10a): the menu, cash and hour thresholds of `report_settings`, and "Thiết bị này", the device's CSV format |
 | Ngày lễ | Holidays | `#/cai-dat/ngay-le` | 10b |
-| Cảnh báo | Alerts: destinations, rules and a test button | `#/cai-dat/canh-bao` | after step 12c |
+| Cảnh báo | Alerts: destinations, rules and a test button | `#/cai-dat/canh-bao`; `settings.notify.*` | built (12): destinations and linking, the test button, rules, sending hours, history, the message log and stopping |
+| Bản tin | Digests: the daily digests sent | `#/cai-dat/ban-tin`; `settings.digest.*` | built (12): the digests sent, newest first, with their delivery, a correction and a link to Ngày |
 | Pháp lý | Legal texts (the consent view comes in phase 17a) | `#/cai-dat/phap-ly` | 10b |
 | Nhân viên | Staff: the roster, pairing codes, the staff app's QR code per store and the staff revenue level | `#/cai-dat/nhan-vien`; `settings.staff.*` | built (14a, #214); listed for owners and managers only ([below](#staff-and-the-staff-app-phase-14a)); the owner's contact note for staff added in 14b |
 | Checklist | Checklists: the opening, mid-shift and closing checklists of each store | `#/cai-dat/checklist`; `settings.checklists.*` | built (14b, #220); listed for owners and managers only ([below](#shift-operations-phase-14b)) |
@@ -227,11 +228,12 @@ Each card has an id in `@fnb/reports` and a title key `report.<report>.<name>.ti
 
 | Vietnamese | English | Code id | Meaning |
 |---|---|---|---|
-| Bản tin ngày | daily digest | table `digests`; `fnb digest` | the short daily summary built from the Ngày report and sent to a chat or e-mail; in build (step 12b) |
-| Cảnh báo vận hành | operational alert | tables `alert_events`, `alert_rule_catalog` | its own message about a problem that needs action soon, such as a refused POS login, a failed or stale sync, a failed job or a failing channel; business warnings such as low revenue are lines of the digest instead; in build (step 12b) |
-| Cài đặt → Cảnh báo | Settings → Alerts | route `#/cai-dat/canh-bao` | the planned screen for destinations, alert rules and a test message; designed (after step 12c) |
+| Bản tin ngày | daily digest | table `digests`; `fnb digest` | the short daily summary built from the Ngày report and sent to a chat or e-mail; built (phase 12), turned on per business by go-live section 7a |
+| Cảnh báo vận hành | operational alert | tables `alert_events`, `alert_rule_catalog` | its own message about a problem that needs action soon, such as a refused POS login, a failed or stale sync, a failed job or a failing channel; business warnings such as low revenue are lines of the digest instead; built (phase 12), turned on per business by go-live section 7a |
+| Cài đặt → Cảnh báo | Settings → Alerts | route `#/cai-dat/canh-bao` | the screen for destinations, linking, alert rules, sending hours, a test message, history and stopping; built (phase 12) |
+| Cài đặt → Bản tin | Settings → Digests | route `#/cai-dat/ban-tin` | the list of the digests sent, with their delivery, a correction and a link to the same day in Ngày; built (phase 12) |
 | Mã liên kết | link code | `FNB-` plus 8 characters (`app.issue_link_code`) | the one-time code a member sends to the Zalo Bot to link their chat, valid 15 minutes; verified locally (step 12a) |
-| Mã xác nhận | confirmation code | 6 digits; `app.confirm_email_link` | the code e-mailed to a member's login address to link it, valid 15 minutes; the member hands it back, and five wrong codes remove the pending destination; in build (step 12b) |
+| Mã xác nhận | confirmation code | 6 digits; `app.confirm_email_link` | the code e-mailed to a member's login address to link it, valid 15 minutes; the member hands it back, and five wrong codes remove the pending destination; built (phase 12), turned on per business by go-live section 7a |
 | ĐỒNG Ý | I agree | the reply a member sends | accepts a linked chat and records the member's consent to notifications |
 | DỪNG | stop | the reply a member sends (also "DUNG", any case) | in a linked Zalo Bot chat: withdraws the member's consent to notifications, cancels their waiting messages, disables all their destinations (e-mail included) and confirms once; handled by `bot-webhook` once the bot is in webhook mode (#207, built) |
 | Mã liên kết (in a Mini App) | binding code | 6 digits; `fnb zalo bind`, `app.zalo_binding_codes` | the code a member enters once in a Mini App, then "Liên kết", to bind their Zalo account; see [Binding code](#binding-code) (#205, built). Staff on the roster pair with a [pairing code](#pairing-code) instead (14a) |

@@ -90,6 +90,8 @@ Date 2026-11-07 · Status accepted
 
 Backfill is accepted at ≥ 99 % of store-days reconciled with every exception explained privately; one month syncs in under 5 minutes within a stated API-call budget; the E2E suite must be green with zero flakes over five consecutive runs on a staging Supabase project seeded with mock data; v1.0 requires a 7-day parallel verification against Fabi reports A01, B07 and C02 per store; backups are encrypted and restore-tested. The nightly digest runs as the last step of the final incremental sync of the day so it never misses the evening peak.
 
+Note 2026-12-02 (R-FX07): the digest no longer runs as the last step of the final incremental sync of the day. It is sent once every store of its scope has settled the day, or at the 06:30 deadline if one has not, and corrected at most once ([ADR-031](#adr-031--the-digest-is-the-ngày-report-as-its-recipient-sees-it-sent-once-its-stores-have-settled-the-day-or-at-0630-corrected-at-most-once)); the rest of this record is unchanged.
+
 ## ADR-015 — Secret and identifier scanning uses generic rules in CI
 
 Date 2026-11-07 · Status accepted

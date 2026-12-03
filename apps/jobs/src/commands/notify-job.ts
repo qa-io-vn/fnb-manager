@@ -235,7 +235,7 @@ export const notifyJobFailedCommand: CommandSpec = {
 		"A Sync failure whose root cause is already open (an auth_failed episode, or a sync episode seen since the run started) is recorded as suppressed and sends nothing.",
 		"After recording, it dispatches inline for up to 60 seconds with the secrets this job has; at night the message is held by the quiet hours and released by the next tick.",
 		"Exit codes: 0 the event was recorded (sent, queued, held, suppressed, or no tenant receives job_failed); 2 usage error; 3 the database could not be reached within 10 seconds; 4 connected but the record failed (or the --tenant slug does not exist).",
-		"The listener then runs scripts/notify-fallback.mjs only when the event was not recorded: the install failed, or this command exited 2, 3 or 4. The script sends one fixed message, naming that cause, to each entry of the GitHub secret NOTIFY_FALLBACK_TARGETS (fnb notify fallback-entry prints an entry); a message that was only queued or held never triggers it.",
+		"The listener then runs scripts/notify-fallback.mjs only when the event was not recorded: the install failed, or this command exited with anything but 0 (2, 3, 4, or 1 for an unexpected error). The script sends one fixed message, naming that cause, to each entry of the GitHub secret NOTIFY_FALLBACK_TARGETS (fnb notify fallback-entry prints an entry); a message that was only queued or held never triggers it.",
 		"Output carries the workflow key, the conclusion and counts only.",
 	],
 	run: jobFailed,

@@ -1,0 +1,451 @@
+// node --test scripts/notify-workflows.test.mjs: the workflow side of notifications step 12c (FR-NOT-26, FR-NOT-42,
+// FR-OPS-09, NFR-SEC-07, NFR-SEC-08): the failure listener notify-on-failure.yml, the keep-alive workflow's exit 1 after
+// it re-enabled a workflow, the notify check at the end of notify.yml and the digest revision in sync.yml. The files
+// are read as indented text, step by step; the listener's database step and the keep-alive step run for real under
+// bash with fake `node` and `gh` commands on the PATH, so no test reaches GitHub, a database or a provider.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+	chmodSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const WORKFLOWS = join(ROOT, ".github", "workflows");
+
+function read(file) {
+	return readFileSync(join(WORKFLOWS, file), "utf8").replace(/\r\n/g, "\n");
+}
+
+function indentOf(line) {
+	return line.length - line.trimStart().length;
+}
+
+/** The steps of one job as `{ name, uses, if, env, run, keys }`, read from the indented text. */
+function stepsOf(text, job) {
+	const lines = text.split("\n");
+	const jobLine = lines.indexOf(`  ${job}:`);
+	assert.notEqual(jobLine, -1, `job ${job} not found`);
+	let index = lines.findIndex(
+		(line, at) => at > jobLine && line === "    steps:",
+	);
+	assert.notEqual(index, -1, `job ${job} has no steps`);
+	const steps = [];
+	let step = null;
+	let block = null;
+	for (index += 1; index < lines.length; index += 1) {
+		const line = lines[index];
+		if (line.trim() === "") {
+			if (block?.key === "run") block.lines.push("");
+			continue;
+		}
+		const indent = indentOf(line);
+		if (indent < 6) break;
+		if (indent === 6 && line.startsWith("      - ")) {
+			step = { env: {}, keys: [], run: undefined };
+			steps.push(step);
+			block = null;
+			const rest = line.slice(8);
+			block = parseKey(step, rest);
+			continue;
+		}
+		if (block !== null && indent > 8) {
+			if (block.key === "env") {
+				const match = /^\s+([A-Z_][A-Z0-9_]*):\s*(.*)$/.exec(line);
+				if (match) step.env[match[1]] = match[2];
+			} else if (block.key === "run") {
+				block.lines.push(line.slice(10));
+				step.run = block.lines.join("\n");
+			}
+			continue;
+		}
+		if (indent === 8) {
+			block = parseKey(step, line.slice(8));
+		}
+	}
+	return steps;
+}
+
+function parseKey(step, text) {
+	if (text.trimStart().startsWith("#")) return null;
+	const match = /^([\w-]+):\s*(.*)$/.exec(text);
+	if (!match) return null;
+	const [, key, value] = match;
+	step.keys.push(key);
+	if (key === "env" && value === "") return { key: "env" };
+	if (key === "run" && (value === "|" || value === ">-")) {
+		const block = { key: "run", lines: [] };
+		step.run = "";
+		return block;
+	}
+	step[key] = value;
+	return null;
+}
+
+const SECRET = /\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}/;
+const TOKEN_SECRETS = new Set([
+	"SUPABASE_DB_URL",
+	"NOTIFY_FALLBACK_TARGETS",
+	"NOTIFY_ZALO_BOT_TOKEN",
+	"NOTIFY_EMAIL_API_KEY",
+	"NOTIFY_EMAIL_FROM",
+	"NOTIFY_EMAIL_FROM_NAME",
+	"NOTIFY_TELEGRAM_BOT_TOKEN",
+	"NOTIFY_WEBHOOK_SECRET",
+]);
+
+function secretsOf(step) {
+	return Object.values(step.env)
+		.map((value) => SECRET.exec(value)?.[1])
+		.filter((name) => name !== undefined);
+}
+
+function workflowNames() {
+	return readdirSync(WORKFLOWS)
+		.filter((file) => file.endsWith(".yml"))
+		.map((file) => ({
+			file,
+			name: /^name:\s*(.+)$/m.exec(read(file))?.[1].trim(),
+		}));
+}
+
+const LISTENER = "notify-on-failure.yml";
+
+function watchedNames(text) {
+	const lines = text.split("\n");
+	const start = lines.indexOf("    workflows:");
+	assert.notEqual(start, -1, "the listener names no workflows");
+	const names = [];
+	for (let index = start + 1; index < lines.length; index += 1) {
+		const match = /^ {6}- (.+)$/.exec(lines[index]);
+		if (!match) break;
+		names.push(match[1].trim());
+	}
+	return names;
+}
+
+test("the listener watches exactly the scheduled and deploying workflows, each by the name its file carries", () => {
+	const text = read(LISTENER);
+	assert.match(text, /^on:\n {2}workflow_run:\n/m);
+	assert.match(text, /^ {4}types: \[completed\]$/m);
+	const watched = watchedNames(text);
+	assert.deepEqual(watched, [
+		"Sync",
+		"Backup database",
+		"Migrate database",
+		"Deploy web app",
+		"Deploy Edge Functions",
+		"Notify",
+		"Scheduled workflows active",
+		"Zalo tokens",
+	]);
+	const names = new Map(workflowNames().map((entry) => [entry.name, entry]));
+	for (const name of watched) {
+		assert.ok(names.has(name), `no workflow file is named "${name}"`);
+	}
+	for (const unwatched of [
+		"CI",
+		"Regression",
+		"Security",
+		"Cron probe (peak minutes)",
+		"Cron probe (off-peak minutes)",
+		"Notify on workflow failure",
+	]) {
+		assert.ok(!watched.includes(unwatched), `${unwatched} must not be watched`);
+	}
+});
+
+test("the listener runs only for a failed, timed-out or never-started run outside pull requests, read-only, one group per run", () => {
+	const text = read(LISTENER);
+	const condition = /^ {4}if: >-\n((?: {6}.+\n)+)/m.exec(text)?.[1] ?? "";
+	assert.match(
+		condition,
+		/github\.event\.workflow_run\.event != 'pull_request' &&/,
+	);
+	assert.match(
+		condition,
+		/contains\(fromJSON\('\["failure", "timed_out", "startup_failure"\]'\), github\.event\.workflow_run\.conclusion\)/,
+	);
+	assert.match(text, /^permissions:\n {2}contents: read\n\n/m);
+	assert.doesNotMatch(text, /write/);
+	assert.match(
+		text,
+		/^ {2}group: notify-on-failure-\$\{\{ github\.event\.workflow_run\.id \}\}$/m,
+	);
+});
+
+test("event values reach the listener's steps through env only, never interpolated into a shell line", () => {
+	const text = read(LISTENER);
+	for (const step of stepsOf(text, "alert")) {
+		if (step.run === undefined) continue;
+		assert.doesNotMatch(
+			step.run,
+			/\$\{\{/,
+			`step "${step.name ?? step.uses}" interpolates an expression into its shell`,
+		);
+	}
+	for (const [variable, field] of [
+		["WORKFLOW_NAME", "name"],
+		["RUN_ID", "id"],
+		["RUN_ATTEMPT", "run_attempt"],
+		["RUN_STARTED_AT", "run_started_at"],
+		["CONCLUSION", "conclusion"],
+	]) {
+		assert.match(
+			text,
+			new RegExp(
+				`^ {6}${variable}: \\$\\{\\{ github\\.event\\.workflow_run\\.${field} \\}\\}$`,
+				"m",
+			),
+		);
+	}
+});
+
+test("secrets reach only the configuration check and the steps that run fnb or the fallback script, and each masks first", () => {
+	const steps = stepsOf(read(LISTENER), "alert");
+	const masked = new Set();
+	for (const step of steps) {
+		const secrets = secretsOf(step);
+		const label = step.name ?? step.uses;
+		if (step.uses !== undefined || step.name === "Install") {
+			assert.deepEqual(secrets, [], `${label} must hold no secret`);
+			continue;
+		}
+		if (step.id === "config") {
+			assert.deepEqual(secrets.sort(), [
+				"NOTIFY_FALLBACK_TARGETS",
+				"SUPABASE_DB_URL",
+			]);
+			continue;
+		}
+		for (const secret of secrets) {
+			assert.ok(TOKEN_SECRETS.has(secret), `${label}: unexpected ${secret}`);
+		}
+		if (secrets.length === 0) continue;
+		const firstLine = step.run.split("\n")[0];
+		if (firstLine === "node scripts/notify-fallback.mjs mask") {
+			for (const secret of secrets) masked.add(secret);
+			continue;
+		}
+		if (firstLine === "node apps/jobs/bin/fnb.mjs mask-credentials") {
+			continue;
+		}
+		assert.match(
+			firstLine,
+			/^node scripts\/notify-fallback\.mjs send /,
+			`${label} holds secrets without masking them first`,
+		);
+		for (const secret of secrets) {
+			assert.ok(masked.has(secret), `${label}: ${secret} was never masked`);
+		}
+	}
+	const order = steps.map((step) => step.name ?? step.uses);
+	assert.ok(
+		order.indexOf("Mask the fallback targets") <
+			order.indexOf("pnpm/action-setup@v4"),
+		"the masking runs before anything is installed or logged",
+	);
+	const checkout = steps.find((step) => step.uses === "actions/checkout@v5");
+	assert.ok(checkout.keys.includes("with"));
+	assert.match(read(LISTENER), /persist-credentials: false/);
+});
+
+test("the direct send runs when nothing was recorded, the install's outcome and the exit code reaching it through env", () => {
+	const steps = stepsOf(read(LISTENER), "alert");
+	const byId = Object.fromEntries(
+		steps.filter((step) => step.id).map((step) => [step.id, step]),
+	);
+	assert.equal(byId.pnpm["continue-on-error"], "true");
+	assert.equal(byId.install["continue-on-error"], "true");
+	assert.equal(byId.install.if, "steps.pnpm.outcome == 'success'");
+	assert.equal(byId.database["continue-on-error"], "true");
+	assert.equal(byId.database.if, "steps.install.outcome == 'success'");
+	const send = steps.at(-1);
+	assert.equal(send.name, "Send directly without the database");
+	assert.equal(
+		send.if,
+		"steps.config.outputs.configured == 'true' && steps.database.outputs.exit_code != '0'",
+	);
+	assert.equal(send.env.INSTALL_OUTCOME, "${{ steps.install.outcome }}");
+	assert.equal(
+		send.env.DATABASE_EXIT,
+		"${{ steps.database.outputs.exit_code }}",
+	);
+	assert.match(
+		send.run,
+		/--install "\$INSTALL_OUTCOME" --database-exit "\$DATABASE_EXIT"$/,
+	);
+});
+
+function fakeCommands(directory, scripts) {
+	for (const [name, body] of Object.entries(scripts)) {
+		const path = join(directory, name);
+		writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`);
+		chmodSync(path, 0o755);
+	}
+}
+
+function runStep(script, environment, fakes) {
+	const directory = mkdtempSync(join(tmpdir(), "notify-workflows-"));
+	try {
+		const bin = join(directory, "bin");
+		spawnSync("mkdir", ["-p", bin]);
+		fakeCommands(bin, fakes);
+		const output = join(directory, "output");
+		const summary = join(directory, "summary");
+		const calls = join(directory, "calls");
+		writeFileSync(output, "");
+		writeFileSync(summary, "");
+		writeFileSync(calls, "");
+		const scriptFile = join(directory, "step.sh");
+		writeFileSync(scriptFile, script);
+		const result = spawnSync("bash", ["-e", scriptFile], {
+			encoding: "utf8",
+			env: {
+				PATH: `${bin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`,
+				GITHUB_OUTPUT: output,
+				GITHUB_STEP_SUMMARY: summary,
+				CALLS: calls,
+				...environment,
+			},
+		});
+		return {
+			status: result.status,
+			stdout: result.stdout,
+			output: readFileSync(output, "utf8"),
+			summary: readFileSync(summary, "utf8"),
+			calls: readFileSync(calls, "utf8"),
+		};
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+
+const bashAvailable = spawnSync("bash", ["-c", "exit 0"]).status === 0;
+
+test("the database step records the job-failed exit code for the direct send, and only a recorded event (0) skips it", {
+	skip: !bashAvailable,
+}, () => {
+	const database = stepsOf(read(LISTENER), "alert").find(
+		(step) => step.id === "database",
+	);
+	for (const code of [0, 1, 2, 3, 4]) {
+		const result = runStep(
+			database.run,
+			{
+				WORKFLOW_NAME: 'Sync"; touch injected; echo "',
+				CONCLUSION: "failure",
+				RUN_ID: "1",
+				RUN_ATTEMPT: "1",
+				RUN_STARTED_AT: "2026-12-01T20:23:00Z",
+				CODE: String(code),
+			},
+			{
+				node: [
+					'printf "%s\\n" "$*" >> "$CALLS"',
+					'if [ "$3" = "job-failed" ]; then exit "$CODE"; fi',
+					"exit 0",
+				].join("\n"),
+			},
+		);
+		assert.equal(result.status, code, `exit ${code} passes through`);
+		assert.equal(result.output, `exit_code=${code}\n`);
+		const calls = result.calls.trim().split("\n");
+		assert.equal(calls[0], "apps/jobs/bin/fnb.mjs mask-credentials");
+		assert.equal(
+			calls[1],
+			'apps/jobs/bin/fnb.mjs notify job-failed --workflow Sync"; touch injected; echo " --conclusion failure --run-id 1 --attempt 1 --started-at 2026-12-01T20:23:00Z',
+		);
+	}
+	const masking = runStep(
+		database.run,
+		{ CODE: "0" },
+		{
+			node: '[ "$2" = "mask-credentials" ] && exit 1; exit 0',
+		},
+	);
+	assert.notEqual(masking.status, 0);
+	assert.equal(
+		masking.output,
+		"",
+		"a failed masking records no exit code, so the direct send still runs",
+	);
+});
+
+test("Scheduled workflows active exits 1 after re-enabling a workflow and keeps its summary; with none disabled it exits 0", {
+	skip: !bashAvailable,
+}, () => {
+	const text = read("workflows-active.yml");
+	assert.match(text, /^ {6}GH_REPO: \$\{\{ github\.repository \}\}$/m);
+	const [step] = stepsOf(text, "check");
+	const disabled = runStep(
+		step.run,
+		{},
+		{
+			gh: [
+				'printf "%s\\n" "$*" >> "$CALLS"',
+				'if [ "$1 $2" = "workflow list" ]; then printf "101 Sync\\n202 Backup database\\n"; fi',
+				"exit 0",
+			].join("\n"),
+		},
+	);
+	assert.equal(disabled.status, 1);
+	assert.match(disabled.summary, /^Re-enabled: Sync$/m);
+	assert.match(disabled.summary, /^Re-enabled: Backup database$/m);
+	assert.match(disabled.summary, /failure listener/);
+	assert.match(disabled.calls, /^workflow enable 101$/m);
+	assert.match(disabled.calls, /^workflow enable 202$/m);
+	assert.match(disabled.stdout, /::warning::/);
+	const active = runStep(
+		step.run,
+		{},
+		{
+			gh: 'printf "%s\\n" "$*" >> "$CALLS"; exit 0',
+		},
+	);
+	assert.equal(active.status, 0);
+	assert.equal(active.summary, "All workflows active\n");
+	assert.doesNotMatch(active.calls, /enable/);
+});
+
+test("Notify ends with fnb notify check, run even after a failed tick, holding only the database URL", () => {
+	const steps = stepsOf(read("notify.yml"), "tick");
+	const last = steps.at(-1);
+	assert.equal(last.name, "Check the notification pipeline");
+	assert.equal(
+		last.if,
+		"always() && steps.config.outputs.configured == 'true'",
+	);
+	assert.deepEqual(secretsOf(last), ["SUPABASE_DB_URL"]);
+	assert.deepEqual(Object.keys(last.env), ["SUPABASE_DB_URL"]);
+	assert.equal(last.run, "node apps/jobs/bin/fnb.mjs notify check");
+});
+
+test("Sync builds the due digests and revises the last two after the nightly, with the dispatcher's gate left intact", () => {
+	const text = read("sync.yml");
+	const steps = stepsOf(text, "sync");
+	const digest = steps.find((step) => /fnb\.mjs digest/.test(step.run ?? ""));
+	assert.equal(digest.run, "node apps/jobs/bin/fnb.mjs digest --due --revise");
+	assert.equal(
+		digest.if,
+		"always() && steps.config.outputs.configured == 'true'",
+	);
+	assert.deepEqual(secretsOf(digest), ["SUPABASE_DB_URL"]);
+	const sync = steps.findIndex((step) => step.name === "Sync the window");
+	const tick = steps.findIndex((step) => /notify tick$/.test(step.run ?? ""));
+	assert.ok(sync < steps.indexOf(digest) && steps.indexOf(digest) < tick);
+	assert.match(text, /^ {4}needs: tonight$/m);
+	assert.match(
+		text,
+		/^ {4}if: \$\{\{ !cancelled\(\) && \(needs\.tonight\.result == 'skipped' \|\| needs\.tonight\.outputs\.run == 'true'\) \}\}$/m,
+	);
+	assert.match(text, /run: node scripts\/nightly-already-ran\.mjs sync$/m);
+});

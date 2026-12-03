@@ -29,3 +29,5 @@ jobs:
             echo "Re-enabled: ${name}" >> "$GITHUB_STEP_SUMMARY"
           done
           echo "::warning::Scheduled workflows had been disabled by inactivity and were re-enabled"
+          echo "The run fails on purpose so that the failure listener (notify-on-failure.yml) reports the re-enabled workflows." >> "$GITHUB_STEP_SUMMARY"
+          exit 1

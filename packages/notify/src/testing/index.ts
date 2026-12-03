@@ -51,3 +51,10 @@ export {
 	type MockZbsServer,
 	startMockZbs,
 } from "./mock-zbs.js";
+export {
+	createTenantCycle,
+	registerSyntheticCredentials,
+	type TenantCycle,
+	TenantCycleError,
+	type TenantCycleOptions,
+} from "./tenant-cycle.js";

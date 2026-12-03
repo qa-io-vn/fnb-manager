@@ -34,6 +34,8 @@ const SHEETS = {
 		"settings",
 		"settings-thresholds",
 		"settings-mapping",
+		"settings-notify",
+		"settings-digest",
 	],
 } as const;
 
