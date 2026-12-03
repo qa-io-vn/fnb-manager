@@ -1,3 +1,6 @@
 {
-	"systems": [{ "id": "p1", "environment": "system-p1" }]
+	"systems": [
+		{ "id": "p1", "environment": "system-p1" },
+		{ "id": "p2", "environment": "system-p2" }
+	]
 }

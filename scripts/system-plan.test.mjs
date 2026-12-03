@@ -27,22 +27,20 @@ function refused(run, pattern) {
 	);
 }
 
-test("the tracked systems file plans one leg, p1, for every workflow", () => {
+// p2 joined on 2026-12-03 (step 8 of the repo split): every workflow gets both legs, the iPOS sync p1 only
+test("the tracked systems file plans p1 and p2, and the sync p1 alone", () => {
 	const systems = parseSystems(
 		readFileSync(
 			fileURLToPath(new URL("../config/systems.json", import.meta.url)),
 			"utf8",
 		),
 	);
-	for (const workflow of [
-		"backup",
-		"notify",
-		"migrate",
-		"sync",
-		"zalo-tokens",
-	]) {
-		assert.deepEqual(planMatrix(systems, { workflow }), { include: [P1] });
+	for (const workflow of ["backup", "notify", "migrate", "zalo-tokens"]) {
+		assert.deepEqual(planMatrix(systems, { workflow }), { include: TWO });
 	}
+	assert.deepEqual(planMatrix(systems, { workflow: "sync" }), {
+		include: [P1],
+	});
 });
 
 test("with two systems every workflow but sync gets both legs, and --system narrows to one", () => {

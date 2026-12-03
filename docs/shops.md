@@ -1,6 +1,6 @@
 # Shops and systems
 
-One codebase serves several shops. Each shop is described by a private folder of the owner (one private repository per shop); the code never names a real shop, so every example here is synthetic. A **system** is one Supabase project with its own GitHub Environment (`system-p1`, later `system-p2`); one system can hold several shops as separate tenants.
+One codebase serves several shops. Each shop is described by a private folder of the owner (one private repository per shop); the code never names a real shop, so every example here is synthetic. A **system** is one Supabase project with its own GitHub Environment (`system-p1`, and `system-p2` since 2026-12-03); one system can hold several shops as separate tenants.
 
 ## The shop folder
 
