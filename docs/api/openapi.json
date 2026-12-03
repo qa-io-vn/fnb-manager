@@ -5280,6 +5280,80 @@
 			],
 			"type": "object"
 		},
+		"legal_decisions": {
+			"description": "the tenant's legal decisions the publication gate reads (#282, ADR-019, ADR-021): the cross-border decision (gate G3), the data-protection-officer decision and the hosting plan (gate G4); no identifier is stored: a filing is its date, an officer is a role",
+			"properties": {
+				"created_at": {
+					"default": "now()",
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"created_by": {
+					"default": "auth.uid()",
+					"format": "uuid",
+					"type": "string"
+				},
+				"cross_border": {
+					"default": "pending",
+					"enum": [
+						"pending",
+						"dossier_filed",
+						"household_exemption",
+						"micro_enterprise_exemption",
+						"small_enterprise_deferral"
+					],
+					"format": "public.cross_border_decision",
+					"type": "string"
+				},
+				"cross_border_filed_on": {
+					"description": "the date the cross-border dossier was filed; set exactly when cross_border is dossier_filed",
+					"format": "date",
+					"type": "string"
+				},
+				"dpo": {
+					"default": "pending",
+					"enum": ["pending", "not_required", "appointed"],
+					"format": "public.dpo_decision",
+					"type": "string"
+				},
+				"dpo_role": {
+					"description": "the role appointed as data-protection officer, such as owner (a role, never a name); set exactly when dpo is appointed",
+					"format": "text",
+					"type": "string"
+				},
+				"hosting_plan": {
+					"default": "pending",
+					"description": "pro: the database runs on the Supabase Pro plan; g4_recorded: the owner recorded gate G4 for the plan in use",
+					"enum": ["pending", "pro", "g4_recorded"],
+					"format": "public.hosting_plan_decision",
+					"type": "string"
+				},
+				"tenant_id": {
+					"description": "Note:\nThis is a Primary Key.<pk/>\nThis is a Foreign Key to `tenants.id`.<fk table='tenants' column='id'/>",
+					"format": "uuid",
+					"type": "string"
+				},
+				"updated_at": {
+					"default": "now()",
+					"format": "timestamp with time zone",
+					"type": "string"
+				},
+				"updated_by": {
+					"default": "auth.uid()",
+					"format": "uuid",
+					"type": "string"
+				}
+			},
+			"required": [
+				"tenant_id",
+				"cross_border",
+				"dpo",
+				"hosting_plan",
+				"created_at",
+				"updated_at"
+			],
+			"type": "object"
+		},
 		"legal_documents": {
 			"description": "versioned legal texts of a tenant; a published or retired version never changes",
 			"properties": {
@@ -12765,6 +12839,15 @@
 				"$ref": "#/definitions/items"
 			}
 		},
+		"body.legal_decisions": {
+			"description": "legal_decisions",
+			"in": "body",
+			"name": "legal_decisions",
+			"required": false,
+			"schema": {
+				"$ref": "#/definitions/legal_decisions"
+			}
+		},
 		"body.legal_documents": {
 			"description": "legal_documents",
 			"in": "body",
@@ -18979,6 +19062,69 @@
 		"rowFilter.items.unit_name": {
 			"in": "query",
 			"name": "unit_name",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.created_at": {
+			"in": "query",
+			"name": "created_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.created_by": {
+			"in": "query",
+			"name": "created_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.cross_border": {
+			"in": "query",
+			"name": "cross_border",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.cross_border_filed_on": {
+			"description": "the date the cross-border dossier was filed; set exactly when cross_border is dossier_filed",
+			"in": "query",
+			"name": "cross_border_filed_on",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.dpo": {
+			"in": "query",
+			"name": "dpo",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.dpo_role": {
+			"description": "the role appointed as data-protection officer, such as owner (a role, never a name); set exactly when dpo is appointed",
+			"in": "query",
+			"name": "dpo_role",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.hosting_plan": {
+			"description": "pro: the database runs on the Supabase Pro plan; g4_recorded: the owner recorded gate G4 for the plan in use",
+			"in": "query",
+			"name": "hosting_plan",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.tenant_id": {
+			"in": "query",
+			"name": "tenant_id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.updated_at": {
+			"in": "query",
+			"name": "updated_at",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.legal_decisions.updated_by": {
+			"in": "query",
+			"name": "updated_by",
 			"required": false,
 			"type": "string"
 		},
@@ -40321,6 +40467,190 @@
 					}
 				},
 				"tags": ["items"]
+			}
+		},
+		"/legal_decisions": {
+			"delete": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.cross_border"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.cross_border_filed_on"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.dpo"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.dpo_role"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.hosting_plan"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.created_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.updated_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.updated_at"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the tenant's legal decisions the publication gate reads (#282, ADR-019, ADR-021): the cross-border decision (gate G3), the data-protection-officer decision and the hosting plan (gate G4); no identifier is stored: a filing is its date, an officer is a role",
+				"tags": ["legal_decisions"]
+			},
+			"get": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.cross_border"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.cross_border_filed_on"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.dpo"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.dpo_role"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.hosting_plan"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.created_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.updated_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.updated_at"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/order"
+					},
+					{
+						"$ref": "#/parameters/range"
+					},
+					{
+						"$ref": "#/parameters/rangeUnit"
+					},
+					{
+						"$ref": "#/parameters/offset"
+					},
+					{
+						"$ref": "#/parameters/limit"
+					},
+					{
+						"$ref": "#/parameters/preferCount"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"items": {
+								"$ref": "#/definitions/legal_decisions"
+							},
+							"type": "array"
+						}
+					},
+					"206": {
+						"description": "Partial Content"
+					}
+				},
+				"summary": "the tenant's legal decisions the publication gate reads (#282, ADR-019, ADR-021): the cross-border decision (gate G3), the data-protection-officer decision and the hosting plan (gate G4); no identifier is stored: a filing is its date, an officer is a role",
+				"tags": ["legal_decisions"]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.tenant_id"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.cross_border"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.cross_border_filed_on"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.dpo"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.dpo_role"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.hosting_plan"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.created_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.created_at"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.updated_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.legal_decisions.updated_at"
+					},
+					{
+						"$ref": "#/parameters/body.legal_decisions"
+					},
+					{
+						"$ref": "#/parameters/preferReturn"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"summary": "the tenant's legal decisions the publication gate reads (#282, ADR-019, ADR-021): the cross-border decision (gate G3), the data-protection-officer decision and the hosting plan (gate G4); no identifier is stored: a filing is its date, an officer is a role",
+				"tags": ["legal_decisions"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"$ref": "#/parameters/body.legal_decisions"
+					},
+					{
+						"$ref": "#/parameters/select"
+					},
+					{
+						"$ref": "#/parameters/preferPost"
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created"
+					}
+				},
+				"summary": "the tenant's legal decisions the publication gate reads (#282, ADR-019, ADR-021): the cross-border decision (gate G3), the data-protection-officer decision and the hosting plan (gate G4); no identifier is stored: a filing is its date, an officer is a role",
+				"tags": ["legal_decisions"]
 			}
 		},
 		"/legal_documents": {
