@@ -144,7 +144,7 @@ A date the guard refuses, and every date after it, is handed off: the run closes
 
 ### Edge Function `sync-incremental`
 
-`supabase/functions/sync-incremental` (`index.ts`, `handler.ts`, `postgres-socket.ts` and the generated `deno.json`) is thin: it accepts `POST` with `{"ticket": "<uuid>"}`, claims the ticket in the database (`app.claim_incremental_sync_ticket`), answers 401 for an unknown, used or expired ticket, and runs `runIncrementalStore` for the ticket's store. A scheduled call is answered `202 {"accepted": true}` immediately and the run continues under `EdgeRuntime.waitUntil`; `{"ticket": "…", "wait": true}` runs first and answers with the run's report instead. The report and every log line carry counts only: the account by its position in `POS_ACCOUNTS_JSON` ("account 2"), the store by its position in the account ("store 1"), no store name, account key, external id or amount.
+`supabase/functions/sync-incremental` (`index.ts`, `handler.ts`, `postgres-socket.ts` and the generated `deno.json`) is thin: it accepts `POST` with `{"ticket": "<uuid>"}`, claims the ticket in the database (`app.claim_incremental_sync_ticket`), answers 401 for an unknown, used or expired ticket, and runs `runIncrementalStore` for the ticket's store. A scheduled call is answered `202 {"accepted": true}` immediately and the run continues under `EdgeRuntime.waitUntil`; `{"ticket": "…", "wait": true}` runs first and answers with the run's report instead. Every answer of the function, with its status and body, is in [api.md, section 5](api.md#5-edge-function-endpoints). The report and every log line carry counts only: the account by its position in `POS_ACCOUNTS_JSON` ("account 2"), the store by its position in the account ("store 1"), no store name, account key, external id or amount.
 
 | Environment | Source |
 |---|---|
@@ -242,6 +242,8 @@ node apps/jobs/bin/fnb.mjs <command> [options]
 
 Configuration comes from the environment and, when present, the repository's `.env` (the environment wins). Exit codes: 0 success, 1 failure or a red doctor check, 2 usage error. With `CI` or `GITHUB_ACTIONS` set, output names no shop: accounts, stores and tenants are numbered or called "the tenant", and only counts are printed; error messages never repeat an account key or a tenant slug. An account listed in `POS_ACCOUNTS_JSON` is called by its 1-based position there in every command, so "account 2" in the sync step and in the status step is the same entry, the one `--account-number 2` picks. An onboarded account missing from the variable (the demo tenant's seeded accounts, for example) is never given such a number: `status` and `doctor` call it "other 1", "other 2", … in tenant and key order, and the stores of `status` carry the label of their account. With `GITHUB_ACTIONS` set, every run first prints `::add-mask::` for each credential and for each account key, with `%`, CR and LF encoded as `%25`, `%0D` and `%0A` the way the runner decodes workflow commands.
 
+Every command of `fnb --help` on 2026-12-03 is in this table; the notes below cover the sync commands, and the other commands are explained in the document each row links.
+
 | Command | Options |
 |---|---|
 | `fnb tenant create` | `--name <name> --slug <slug> [--currency VND] [--locale vi-VN] [--timezone Asia/Ho_Chi_Minh] [--legal-form household_business\|micro_enterprise\|small_enterprise\|enterprise\|unknown]` |
@@ -260,6 +262,34 @@ Configuration comes from the environment and, when present, the repository's `.e
 | `fnb loyalty codes export` | `--tenant <slug> --state used|quarantined --out <path outside the repository>`; refused in CI |
 | `fnb loyalty callback-path issue` | `--tenant <slug> [--label <key>]`; refused in CI |
 | `fnb loyalty callback-path revoke` | `--tenant <slug> --label <key>` |
+| `fnb loyalty nightly` | (--tenant <slug> \| --all-tenants) [--as-of <ISO instant>]; database only, calls no POS ([loyalty](loyalty/)) |
+| `fnb loyalty reconcile` | --tenant <slug> --from YYYY-MM-DD --to YYYY-MM-DD; idempotent, counts only |
+| `fnb loyalty fast-lane` | [--limit <n>]; off unless LOYALTY_FAST_LANE=on, calls the POS |
+| `fnb loyalty sale` | --tenant <slug> --amount <dong> [--store <external id>] [--phone <phone>] [--discount-name <entry name>] [--voucher-code <code>] [--discount-amount <dong>] [--setup]; a synthetic tenant only ([development.md](development.md)) |
+| `fnb digest` | [--tenant <slug>] [--due \| --date YYYY-MM-DD] [--revise] [--dry-run] [--check-ngay] [--show-text] [--resend] [--at <ISO instant>] ([notifications.md](notifications.md)) |
+| `fnb notify tick` | [--tenant <slug>] [--at <ISO instant>] [--dry-run] [--budget-seconds <n>] [--skip-if-scheduler-healthy] |
+| `fnb notify status` | [--tenant <slug>] [--days 14] [--at <ISO instant>] |
+| `fnb notify test` | --tenant <slug> [--destination <n>] |
+| `fnb notify link` | --tenant <slug> --kind zalo_bot\|telegram\|email\|webhook [--member <login e-mail>] [--label <text>] [--secret <NOTIFY_NAME>] [--provider brevo\|resend] [--from-email <address> --from-name <text>] [--url https://…] [--timezone <IANA>] [--store <external id>]… [--wait <seconds>] [--print-fallback-entry] |
+| `fnb notify unlink` | --tenant <slug> (--destination <n> \| --member <login e-mail> --all) |
+| `fnb notify job-failed` | --workflow <name> --conclusion <c> [--run-id <id>] [--attempt <n>] [--started-at <ISO instant>] [--tenant <slug>] |
+| `fnb notify fallback-entry` | --tenant <slug> --destination <n> |
+| `fnb notify check` | [--tenant <slug>]; exit 1 when the pipeline has stalled |
+| `fnb notify setup` | [--app-url https://<host>/] |
+| `fnb notify resend` | --tenant <slug> --message <id> |
+| `fnb datapack` | --tenant <slug> [--store <S1\|id>]... [--member <login e-mail>] [--as-of YYYY-MM-DD] [--horizon 30d\|90d\|180d\|12m] [--language vi\|en] [--focus <text>] [--note-file <path>] [--out <file>] [--bundle <file>] [--json]; or --check <file> [--against <file>] [--json]; or --tenant <slug> --list-stores ([strategy.md](strategy.md)) |
+| `fnb publish-plan` | [--check] --plan <plan.md> --pack <pack.json> [--via skill\|routine] [--json] ([strategy.md](strategy.md)) |
+| `fnb zalo config set` | --tenant <slug> (--file <brand.json> \| --brand <key> --name <name> --store <external id>… --app-id <id> --app-secret-name ZALO_APP_SECRET_<BRAND> [--app-status active\|disabled] [--oa-id <id> --oa-secret-name ZALO_OA_SECRET_<BRAND> --oa-tier <tier> --oa-expires-on <YYYY-MM-DD> --oa-verified --webhook-mode observe\|enforce]) ([operations.md, 4.17](operations.md#417-mini-app-deploys)) |
+| `fnb zalo config show` | --tenant <slug> |
+| `fnb zalo bind` | --tenant <slug> --member <login e-mail> --brand <key>; refused in CI |
+| `fnb zalo oa authorize` | --tenant <slug> --brand <key> [--redirect-uri <zalo-oauth URL>]; refused in CI |
+| `fnb zalo oa refresh` | [--tenant <slug>] [--brand <key>] |
+| `fnb zalo zmp rotate` | [--tenant <slug>] [--brand <key>] [--force] |
+| `fnb zalo zmp seed` | --tenant <slug> --brand <key>, with ZALO_ZMP_REFRESH_TOKEN set for the one run |
+| `fnb zalo status` | [--tenant <slug>] |
+| `fnb zalo oa-menu set` | --tenant <slug> --brand <key> [--file <menu.json>] [--form-image-url <https URL>] ([operations.md, 4.22](operations.md#422-the-oa-chat-menu-the-welcome-and-the-no-app-enrolment)) |
+| `fnb zalo oa-menu apply` | --tenant <slug> [--brand <key>] [--dry-run] |
+| `fnb photos prune` | [--tenant <slug>] [--dry-run]; removes only the operations photos past the tenant's retention |
 | `fnb --help`, `fnb <command> --help`, `fnb help <command>` | |
 
 Notes per command:

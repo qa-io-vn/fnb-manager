@@ -16,7 +16,10 @@ Nothing sensitive is committed. Credentials live in three places only: the owner
 | `BACKUP_AGE_RECIPIENT` | backup | the `age` public key; the private key stays offline with the owner |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | backup | an S3-compatible private bucket (Cloudflare R2 or similar) for encrypted dumps |
 | `NOTIFY_EMAIL_API_KEY` | digests, failure alerts | HTTPS email provider key (Edge Functions cannot send SMTP) |
-| `ZALO_BOT_TOKEN` | digests, alerts | Zalo Bot API token |
+| `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_FROM_NAME` | digests, alerts, the database-free fallback (`notify.yml`, `sync.yml`, `notify-on-failure.yml`) | the sender address and name of e-mail destinations that do not set their own; the address must be verified with the e-mail provider |
+| `NOTIFY_TELEGRAM_BOT_TOKEN` | digests, alerts, the fallback (`notify.yml`, `sync.yml`) | the Telegram bot token of destinations of kind `telegram` ([notifications.md](notifications.md)) |
+| `NOTIFY_WEBHOOK_SECRET` | digests, alerts (`notify.yml`, `sync.yml`) | the signing secret of the owner's webhook destination; the receiver checks the signature |
+| `NOTIFY_ZALO_BOT_TOKEN` (or `NOTIFY_ZALO_BOT_TOKEN_<NAME>`, as a destination's `secret_name` says) | digests, alerts, the fallback | the Zalo Bot API token; every channel secret follows the same rule, `NOTIFY_<KIND>_…` with an optional suffix of up to 20 capitals or digits (`packages/notify/src/channels/secrets.ts`) |
 
 ## GitHub Actions variables (public by design)
 
@@ -131,4 +134,4 @@ Copy `.env.example` and fill in the local Supabase keys printed by `pnpm db:star
 
 ## Rotation
 
-Rotate the POS passwords, the Supabase secret key and the Zalo secrets at launch and whenever a person with access leaves. Renew the nightly dispatcher's `github_dispatch_token` before it expires (at most a year; a calendar reminder two weeks ahead) with `vault.update_secret`, then delete the old token on GitHub; an expired one shows as `token_refused` in `app.github_dispatches` while GitHub's fallback schedules run the nights. The runbook lists the order (rotate at the provider, update the secret, re-run the affected workflow, confirm the next scheduled run is green).
+Rotate the POS passwords, the Supabase secret key and the Zalo secrets at launch and whenever a person with access leaves. Renew the nightly dispatcher's `github_dispatch_token` before it expires (at most a year; a calendar reminder two weeks ahead) with `vault.update_secret`, then delete the old token on GitHub; an expired one shows as `token_refused` in `app.github_dispatches` while GitHub's fallback schedules run the nights. The runbook, [operations.md, section 4.8](operations.md#48-rotating-supabase-keys-and-provider-tokens), lists the order (rotate at the provider, update the secret, re-run the affected workflow, confirm the next scheduled run is green).
