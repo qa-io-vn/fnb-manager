@@ -289,6 +289,11 @@ Every command of `fnb --help` on 2026-12-03 is in this table; the notes below co
 | `fnb zalo status` | [--tenant <slug>] |
 | `fnb zalo oa-menu set` | --tenant <slug> --brand <key> [--file <menu.json>] [--form-image-url <https URL>] ([operations.md, 4.22](operations.md#422-the-oa-chat-menu-the-welcome-and-the-no-app-enrolment)) |
 | `fnb zalo oa-menu apply` | --tenant <slug> [--brand <key>] [--dry-run] |
+| `fnb shop check` | --shop <folder> [--shop <folder> …] ([shops.md](shops.md)) |
+| `fnb shop up` | --shop <folder> [--apply] [--only <step>[,…]]; refused when the connected database is not the shop's system |
+| `fnb system identify` | --system <id>; written once, another id refused |
+| `fnb system capabilities` | [--system <id>] [--expect <version>] [--strict] |
+| `fnb system check-secrets` | [--system <id>] |
 | `fnb photos prune` | [--tenant <slug>] [--dry-run]; removes only the operations photos past the tenant's retention |
 | `fnb --help`, `fnb <command> --help`, `fnb help <command>` | |
 

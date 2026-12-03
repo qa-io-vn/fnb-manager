@@ -16,6 +16,7 @@ import { onboardCommand } from "./onboard.js";
 import { photosPruneCommand } from "./photos.js";
 import { publishPlanCommand } from "./publish-plan.js";
 import { shopCommands } from "./shop.js";
+import { shopUpCommand } from "./shop-up.js";
 import type { CommandSpec } from "./spec.js";
 import { statusCommand } from "./status.js";
 import { syncCommands } from "./sync.js";
@@ -43,6 +44,7 @@ export const COMMANDS: readonly CommandSpec[] = [
 	publishPlanCommand,
 	...zaloCommands,
 	...shopCommands,
+	shopUpCommand,
 	...systemCommands,
 	photosPruneCommand,
 	...loyaltyCommands,

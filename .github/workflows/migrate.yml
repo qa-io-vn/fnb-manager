@@ -125,9 +125,17 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: pnpm exec supabase db push --remote="$SUPABASE_DB_URL" --yes
-      - name: The system answers as this leg's system, at the code's schema (skew check)
+      # The system id is written once (app.set_system_id): the first migrate of a system names it after its leg, and a
+      # leg whose environment points at another, already named system fails here instead of migrating on.
+      - name: Name the system after this leg, once (fnb system identify)
         if: steps.config.outputs.configured == 'true'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SYSTEM: ${{ matrix.id }}
-        run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM"
+        run: node apps/jobs/bin/fnb.mjs system identify --system "$SYSTEM"
+      - name: The system answers as this leg's system, at the code's schema (skew check, strict after a migrate)
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SYSTEM: ${{ matrix.id }}
+        run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM" --strict

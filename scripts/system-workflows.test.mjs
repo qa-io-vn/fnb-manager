@@ -209,6 +209,23 @@ test("the sync leg refuses a system without iPOS before any other step", () => {
 	);
 });
 
+test("the migrate leg names its system once, then checks the capabilities strictly", () => {
+	const text = read("migrate.yml");
+	const apply = text.indexOf(
+		'run: pnpm exec supabase db push --remote="$SUPABASE_DB_URL" --yes',
+	);
+	const identify = text.indexOf(
+		'run: node apps/jobs/bin/fnb.mjs system identify --system "$SYSTEM"',
+	);
+	const strict = text.indexOf(
+		'run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM" --strict',
+	);
+	assert.ok(
+		apply > -1 && identify > apply && strict > identify,
+		"migrate: apply, identify, capabilities --strict",
+	);
+});
+
 test("every leg with a database reads the system's capabilities as its leg; the Zalo legs check the secrets by presence only", () => {
 	for (const file of [
 		"backup.yml",

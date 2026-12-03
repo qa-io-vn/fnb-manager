@@ -209,3 +209,73 @@ describe("the skew verdict", () => {
 		});
 	});
 });
+
+describe("fnb system identify", () => {
+	const database = (system: string | null, present = true) =>
+		({
+			sql: fakeSql([
+				(query) =>
+					query.includes("to_regprocedure") ? [{ present }] : undefined,
+				(query) =>
+					query.includes("public.app_capabilities()")
+						? [
+								{
+									capabilities: {
+										schema_version: null,
+										features: [],
+										system: { id: system },
+									},
+								},
+							]
+						: undefined,
+				(query) =>
+					query.includes("app.set_system_id")
+						? [{ set_system_id: "p2" }]
+						: undefined,
+			]),
+		}) as { sql: ReturnType<typeof fakeSql> };
+	const wrote = (db: { sql: ReturnType<typeof fakeSql> }) =>
+		db.sql.queries.some((query) => query.includes("app.set_system_id"));
+
+	it("writes the id on a system without one", async () => {
+		const db = database(null);
+		const run = await runFakeCli(["system", "identify", "--system", "p2"], db);
+		expect(run.code).toBe(0);
+		expect(run.stdout).toContain("system p2: identified");
+		expect(wrote(db)).toBe(true);
+	});
+
+	it("changes nothing visible on the same id", async () => {
+		const run = await runFakeCli(
+			["system", "identify", "--system", "p2"],
+			database("p2"),
+		);
+		expect(run.code).toBe(0);
+		expect(run.stdout).toContain("already identified");
+	});
+
+	it("refuses another id without trying to write it", async () => {
+		const db = database("p1");
+		const run = await runFakeCli(["system", "identify", "--system", "p2"], db);
+		expect(run.code).toBe(1);
+		expect(run.stderr).toContain(
+			"this database is system p1 and cannot become p2",
+		);
+		expect(wrote(db)).toBe(false);
+	});
+
+	it("refuses a database without app_capabilities(), and a missing or malformed --system", async () => {
+		const run = await runFakeCli(
+			["system", "identify", "--system", "p1"],
+			database(null, false),
+		);
+		expect(run.code).toBe(1);
+		expect(run.stderr).toContain("apply the migrations first");
+		for (const argv of [
+			["system", "identify"],
+			["system", "identify", "--system", "p0"],
+		]) {
+			expect((await runFakeCli(argv, database(null))).code).toBe(2);
+		}
+	});
+});

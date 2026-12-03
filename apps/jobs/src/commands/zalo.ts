@@ -95,7 +95,7 @@ function readBrandConfig(
 	return config;
 }
 
-async function configSet(
+export async function configSet(
 	context: CommandContext,
 	values: OptionValues,
 ): Promise<number> {

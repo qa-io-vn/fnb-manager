@@ -252,6 +252,52 @@ async function capabilitiesCommand(
 	return verdict.failed ? 1 : 0;
 }
 
+/**
+ * Writes the system id once (app.set_system_id): the same id again changes
+ * nothing, another id is refused by the database (exit 1).
+ */
+async function identify(
+	context: CommandContext,
+	values: OptionValues,
+): Promise<number> {
+	const system = systemOption(values);
+	if (system === null) throw new UsageError("--system is required");
+	const before = await readCapabilities(context);
+	if (before === null) {
+		context.output.error(
+			"this database has no app_capabilities() yet: apply the migrations first",
+		);
+		return 1;
+	}
+	if (before.systemId !== null && before.systemId !== system) {
+		context.output.error(
+			`this database is system ${before.systemId} and cannot become ${system}: its environment points at another system`,
+		);
+		return 1;
+	}
+	const { sql } = context.services.db();
+	await sql`select app.set_system_id(${system})`;
+	context.output.line(
+		before.systemId === system
+			? `system ${system}: already identified, nothing changed`
+			: `system ${system}: identified (written once, never changed)`,
+	);
+	return 0;
+}
+
+export const systemIdentifyCommand: CommandSpec = {
+	path: ["system", "identify"],
+	summary:
+		"Write this database's system id once (p1, p2 …), so a leg or fnb shop up can tell which system it reaches",
+	usage: "fnb system identify --system <id>",
+	options: { ...HELP_OPTION, system: { type: "string" } },
+	details: [
+		"Needs DATABASE_URL (or SUPABASE_DB_URL) of the system, after the migrations. The migrate leg runs it with its own id.",
+		"The id is written once: the same id again changes nothing; another id is refused (exit 1), since it means the environment points at another system.",
+	],
+	run: identify,
+};
+
 export const systemCheckSecretsCommand: CommandSpec = {
 	path: ["system", "check-secrets"],
 	summary:
@@ -285,6 +331,7 @@ export const systemCapabilitiesCommand: CommandSpec = {
 };
 
 export const systemCommands: readonly CommandSpec[] = [
+	systemIdentifyCommand,
 	systemCheckSecretsCommand,
 	systemCapabilitiesCommand,
 ];
