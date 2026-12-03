@@ -23,7 +23,11 @@ import {
 
 let world: DemoWorld | null = null;
 
+/** The browser's demo data. A Zalo build never reads it, and leaves it out of its first-load script (G-107). */
 export function demoWorld(): DemoWorld {
+	if (import.meta.env.VITE_ZALO_RUNTIME === "zalo") {
+		throw new Error("a Zalo build holds no demo data");
+	}
 	if (world === null) {
 		world = createDemoWorld(
 			demoSettingsFrom(

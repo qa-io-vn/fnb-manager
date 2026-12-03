@@ -105,6 +105,14 @@ jobs:
             number=$((number + 1))
             echo "Mini App $number of $COUNT: $kind, $STAGE build"
             dir="apps/zalo-$kind"
+            # The publication gate (#282): a Testing build of the customer app is the one submitted for review and
+            # publication, so it is refused while the brand's launch check is red; the check prints kinds and counts only
+            if [ "$STAGE" = "testing" ] && [ "$kind" = "customer" ]; then
+              if ! node apps/jobs/bin/fnb.mjs loyalty launch-check --brand "$brand"; then
+                echo "Mini App $number of $COUNT: the launch check is red, so this Testing build of the customer app was not deployed (fnb loyalty launch-check)." >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
+            fi
             node apps/jobs/bin/fnb.mjs zalo app-config --brand "$brand" --app "$kind" --out "$dir/app-config.json"
             VITE_ZALO_RUNTIME=zalo VITE_MINI_APP_STAGE="$STAGE" VITE_BRAND_KEY="$brand" pnpm --filter "@fnb/zalo-$kind" build
             # zmp-cli reads app-config.json from the app folder, and only the built one lists the assets (listCSS,
