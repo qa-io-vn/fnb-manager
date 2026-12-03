@@ -1,6 +1,7 @@
 import {
 	act,
 	cleanup,
+	createEvent,
 	fireEvent,
 	screen,
 	waitFor,
@@ -743,6 +744,48 @@ describe("the order of the list (keyboard, tap and drag)", () => {
 		fireEvent.pointerCancel(salt, { pointerId: 8 });
 		expect(namesIn("Cà phê")).toEqual(["Bạc xỉu", "Cà phê sữa", "Cà phê muối"]);
 		expect(reorders()).toHaveLength(1);
+	});
+
+	it("keeps up with a drag faster than the list is drawn: the moves and the drop between two draws", async () => {
+		renderEditor();
+		await ready();
+		const salt = handle("Cà phê muối");
+		const rows = within(groupCard("Cà phê")).getAllByTestId("menu-item-row");
+		rows.forEach((row, index) => {
+			row.getBoundingClientRect = () =>
+				({
+					top: index * 60,
+					height: 60,
+					bottom: index * 60 + 60,
+					left: 0,
+					right: 300,
+					width: 300,
+					x: 0,
+					y: index * 60,
+					toJSON: () => ({}),
+				}) as DOMRect;
+		});
+		// one act: React draws nothing until the pointer is up, as when a browser sends the events faster than it draws
+		act(() => {
+			const send = (event: Event) => salt.dispatchEvent(event);
+			const at = (clientY: number) => ({
+				pointerId: 9,
+				button: 0,
+				clientX: 10,
+				clientY,
+			});
+			send(createEvent.pointerDown(salt, at(150)));
+			send(createEvent.pointerMove(salt, at(138)));
+			send(createEvent.pointerMove(salt, at(4)));
+			send(createEvent.pointerUp(salt, at(4)));
+		});
+		await waitFor(() => expect(reorders()).toHaveLength(1));
+		expect(reorders()[0]?.args.p_order).toEqual([
+			I.saltCoffee,
+			I.milkCoffee,
+			I.bacXiu,
+		]);
+		expect(screen.queryByTestId("reorder-steps")).toBeNull();
 	});
 
 	it("reads the order again after a conflict and says it", async () => {
