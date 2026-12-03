@@ -17,8 +17,10 @@ on:
   schedule:
     # The fallback: 21:40 UTC (04:40 Asia/Ho_Chi_Minh), two hours after the database's dispatch at 19:40 UTC.
     - cron: "40 21 * * *"
-  # The release check (docs/test-plan.md section 13.5): a pull request to main runs the whole pack on GitHub, on the
-  # merge result, beside CI's full jobs, so nothing heavy runs on a PC before a release; main moves only when both pass.
+  # The release check (docs/test-plan.md section 13.5): when the repository variable RELEASE_CHECK is github, a pull
+  # request to main runs the whole pack on GitHub, on the merge result, beside CI's full jobs; main moves only when both
+  # pass. Unset or local (the default since 2026-12-03), the pack job skips on a pull request and the release check
+  # runs on the PC (node scripts/release-check.mjs). Nights and runs started by hand are unaffected.
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -71,9 +73,10 @@ jobs:
   pack:
     name: Regression pack
     # A scheduled run goes on unless the gate found tonight's run; when the gate cannot decide the pack runs anyway (a
-    # second pack costs only runner time, a lost night costs the morning report). Other events skip the gate.
+    # second pack costs only runner time, a lost night costs the morning report). Other events skip the gate. On a pull
+    # request the pack runs only when the release check runs on GitHub (RELEASE_CHECK); nights and manual runs always.
     needs: tonight
-    if: ${{ !cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run != 'false') }}
+    if: ${{ !cancelled() && (needs.tonight.result == 'skipped' || needs.tonight.outputs.run != 'false') && (github.event_name != 'pull_request' || vars.RELEASE_CHECK == 'github') }}
     runs-on: ubuntu-latest
     # 210 since 2026-12-01: the pack took 70 to 85 minutes and now also runs the counter's browser checks (e2e-counter)
     timeout-minutes: 210

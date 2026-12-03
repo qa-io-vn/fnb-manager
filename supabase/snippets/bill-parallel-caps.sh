@@ -2,10 +2,11 @@
 # Concurrency test of the staff-mode caps (pgTAP cannot run parallel sessions): commits a scratch tenant with a
 # staff member whose bill_staff_shift_cap is 3, fires 8 staff_submit_bill calls in parallel sessions, expects
 # exactly 3 bills, and deletes the scratch tenant. Local stack only; never the real tenant.
-#   bash supabase/snippets/bill-parallel-caps.sh [container]   (default supabase_db_FNB_Managment)
+#   bash supabase/snippets/bill-parallel-caps.sh [container]   (default supabase_db_<SUPABASE_PROJECT_ID>, else
+#   supabase_db_FNB_Managment; the release check's throwaway stack sets SUPABASE_PROJECT_ID=fnb_release_check)
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
-C="${1:-supabase_db_FNB_Managment}"
+C="${1:-supabase_db_${SUPABASE_PROJECT_ID:-FNB_Managment}}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STORE=ffffffff-ffff-4fff-8fff-000000029901
 USER_ID=eeeeeeee-eeee-4eee-8eee-000000029901

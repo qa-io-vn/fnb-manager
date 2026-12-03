@@ -27,6 +27,7 @@
 		"verify": "bash scripts/verify.sh",
 		"test:smoke": "node scripts/regression.mjs --smoke",
 		"test:regression": "node scripts/regression.mjs",
+		"test:release": "node scripts/release-check.mjs",
 		"test:acceptance": "node scripts/regression.mjs --acceptance",
 		"docs:openapi": "node scripts/export-openapi.mjs",
 		"docs:check-openapi": "node scripts/export-openapi.mjs --check",
