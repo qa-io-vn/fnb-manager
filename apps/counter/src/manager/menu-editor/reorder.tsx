@@ -189,13 +189,14 @@ export function useReorder({
 
 	const scrollNear = (handle: HTMLElement, y: number) => {
 		const scroller = handle.closest("main") ?? document.scrollingElement;
-		if (scroller === null) return;
+		// jsdom has no document.scrollingElement (undefined, not null) and no element scrollBy
+		if (!scroller) return;
 		const box =
 			scroller === document.scrollingElement
 				? { top: 0, bottom: window.innerHeight }
 				: scroller.getBoundingClientRect();
-		if (y < box.top + EDGE_PX) scroller.scrollBy(0, -SCROLL_STEP);
-		else if (y > box.bottom - EDGE_PX) scroller.scrollBy(0, SCROLL_STEP);
+		if (y < box.top + EDGE_PX) scroller.scrollBy?.(0, -SCROLL_STEP);
+		else if (y > box.bottom - EDGE_PX) scroller.scrollBy?.(0, SCROLL_STEP);
 	};
 
 	return {
