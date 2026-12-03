@@ -13,8 +13,10 @@ Nothing sensitive is committed. Credentials live in three places only: the owner
 | `SUPABASE_DB_URL` | sync (`sync.yml`), Mini App deploys (`deploy-mini-apps.yml`), `fnb` in CI | the **session-pooler** connection string with TLS required (`postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres?sslmode=require`); GitHub runners have no IPv6 and the direct database host is IPv6-only on the Free plan. `fnb` asks for TLS on any host that is not local even without the suffix. The user and the password inside it are masked at job start |
 | `POS_ACCOUNTS_JSON` | sync, onboarding; the same value is an Edge Function secret | JSON array of POS accounts: `[{"key":"account-1","connector":"ipos-fabi","email":"…","password":"…"}]` (optionally `"appAccessToken"`; `{"key":"account-2","connector":"mock","seed":1}` for a synthetic account); every credential field and every key is masked at job start. Use neutral keys that name no shop: the key is stored in `pos_accounts.account_key` and typed in commands, and CI output refers to accounts only by their position in this array |
 | `IPOS_APP_KEY` | sync, onboarding; the same value is an Edge Function secret | the constant application key the iPOS CMS sends in its `access_token` header; obtained from the owner's CMS session, not committed. An account entry may carry its own `appAccessToken` instead |
-| `BACKUP_AGE_RECIPIENT` | backup | the `age` public key; the private key stays offline with the owner |
-| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | backup | an S3-compatible private bucket (Cloudflare R2 or similar) for encrypted dumps |
+| `BACKUP_AGE_RECIPIENT` | backup (with `SUPABASE_DB_URL` for the dump) | the `age` public key; the private key stays offline with the owner |
+| `BACKUP_REPO` | backup | `owner/name` of a **private** repository of the organisation that holds only the encrypted dumps (branch `backups`); never this repository, which the workflow refuses, as it refuses a public or archived one |
+| `BACKUP_REPO_TOKEN` | backup | a fine-grained personal access token for that repository only, with Contents read and write (and Metadata read); git receives it as an HTTP header, never in a URL or the log |
+| `BACKUP_KEEP` (a variable, not a secret) | backup | how many weekly backups stay, 1 to 52; empty means 8 |
 | `NOTIFY_EMAIL_API_KEY` | digests, failure alerts | HTTPS email provider key (Edge Functions cannot send SMTP) |
 | `ZALO_BOT_TOKEN` | digests, alerts | Zalo Bot API token |
 

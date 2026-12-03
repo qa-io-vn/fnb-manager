@@ -66,7 +66,7 @@ flowchart LR
     pos["POS vendor API<br/>iPOS Fabi CMS"]
     providers["Notification providers<br/>Zalo Bot, Brevo e-mail"]
     smtp["SMTP provider<br/>login and reset e-mails"]
-    bucket["Private object storage<br/>encrypted weekly dumps"]
+    bucket["Private backup repository<br/>encrypted weekly dumps"]
     assistant["Owner's own assistant<br/>reads the data pack"]
     zalo["Zalo platform<br/>Mini Apps, Official Account, ZBS"]
 
@@ -104,7 +104,7 @@ Dashed elements are planned. Solid elements exist in the code; the cloud project
 | Supabase | Postgres, Auth, Data API, Edge Functions, `pg_cron`, `pg_net` | verified locally on the Docker stack; the cloud project waits for owner |
 | Notification providers | Digests and alerts over HTTPS: Zalo Bot API and Brevo e-mail API; Telegram, Resend and signed webhooks next | Zalo Bot verified locally against a mock of its API (12a); Brevo in build (12b); the others planned (12c); no real provider account exists yet (waits for owner) |
 | SMTP provider | Supabase Auth invitations and password-reset e-mails | waits for owner ([go-live.md](go-live.md) step 1) |
-| Private object storage | Weekly `age`-encrypted dumps from `backup.yml` | built; waits for owner |
+| Private backup repository | Weekly `age`-encrypted dumps from `backup.yml` on its branch `backups` (#352) | built; waits for owner |
 | Owner's own assistant | The owner downloads the data pack and runs the strategy step there; the plan comes back by `fnb publish-plan` or by pasting it in the app (ADR-003) | designed (phase 11; detailed design pending) |
 | Zalo platform | Mini App identity, Official Account webhooks and messages, ZBS templates | planned (Tracks B and C, section 11) |
 
@@ -716,7 +716,7 @@ Credentials live in three places only: the owner's local `.env`, GitHub Actions 
 | `SUPABASE_SECRET_KEY` | yes | documented secret; no workflow reads it | injected | `fnb tenant add-member` only (Auth admin API) |
 | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID` | yes, for the owner's own CLI steps | secrets | not applicable | `backup.yml`, `deploy-functions.yml` (`migrate.yml` uses `SUPABASE_DB_URL` since 2026-11-22) |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | yes | variables, public by design | not applicable | the web build and the Zalo builds of the Mini Apps (as `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`) |
-| `BACKUP_AGE_RECIPIENT`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | no | secrets; the `age` private key stays offline with the owner | not applicable | `backup.yml` |
+| `BACKUP_AGE_RECIPIENT`, `BACKUP_REPO`, `BACKUP_REPO_TOKEN` (and the variable `BACKUP_KEEP`) | no | secrets; the `age` private key stays offline with the owner | not applicable | `backup.yml` |
 | `NOTIFY_ZALO_BOT_TOKEN`, `NOTIFY_EMAIL_API_KEY`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_FROM_NAME`, `NOTIFY_TELEGRAM_BOT_TOKEN`, `NOTIFY_WEBHOOK_SECRET` | optional | secrets read by `sync.yml` and `notify.yml` | function secrets once the `notify` function exists (12c) | the notification dispatchers; rows store only the name |
 | `FNB_INCREMENTAL_WALL_MS`, `FNB_INCREMENTAL_CPU_MS` | no | no | optional function secrets | the incremental guard |
 | Zalo secrets per brand (`ZALO_APP_SECRET_<BRAND>`, `ZALO_OA_SECRET_<BRAND>`) | no | no | function secrets, named in `zalo_apps.secret_name` and `oas.secret_name` | the Zalo functions of phase 13 (#205, #207) |
@@ -821,7 +821,7 @@ Versions are the ranges in the `package.json` files; `pnpm-lock.yaml` fixes the 
 | Performance audit | Lighthouse, not a dependency | 13.5.0 through `pnpm dlx` | [apps/web/README.md](../apps/web/README.md) |
 | Secret scan | gitleaks Docker image | v8.30.1 | `ci.yml` |
 | CI actions | `actions/checkout`, `actions/setup-node`, `pnpm/action-setup`, `actions/configure-pages`, `actions/upload-pages-artifact`, `actions/deploy-pages`, `denoland/setup-deno` | v5, v5, v4, v6, v5, v5, v2 (major tags) | `.github/workflows/` |
-| Backups | `supabase db dump`, `age`, the AWS CLI for the S3-compatible upload | runner packages | `backup.yml` |
+| Backups | `supabase db dump`, `age`, git with a token limited to the private backup repository (`scripts/backup-repo.mjs`) | runner packages | `backup.yml` |
 | Hosting | GitHub Pages; Supabase Free during build and pilot | not applicable | ADR-001, ADR-023 |
 
 ## 10. Architecture decisions

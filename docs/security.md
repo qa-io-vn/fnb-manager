@@ -19,7 +19,7 @@ What protects the data today:
 What is not in place yet (section 12 lists every open item):
 
 - The cloud project does not exist, so none of its settings (enforced TLS, sign-ups off, SMTP, redirect list, password policy) and no live RLS run exist yet. They wait for the owner ([go-live.md](go-live.md)).
-- Backups are built but not running until the owner sets the bucket and key secrets.
+- Backups are built but not running until the owner creates the private backup repository and sets its secrets and the `age` recipient (#352).
 - The web app carries its Content Security Policy as a `meta` tag (since 2026-11-20, R-AS11), because GitHub Pages cannot send headers (ADR-023); a `meta` policy cannot set `frame-ancestors`, so framing stays unguarded on Pages.
 - Two workflows expose two cloud secrets to dependency install scripts; CI has no explicit token permissions; actions are pinned to major tags and nothing updates dependencies automatically.
 - Data-subject tooling, the breach runbook and the cross-border decision belong to Track C and are planned.
@@ -227,7 +227,7 @@ Each table lists the threats, the controls that exist with their status, and the
 | A credential, identifier or revenue figure is committed | CI runs gitleaks over the whole history with redacted output, and `scripts/check-public-safe.mjs` over every tracked and untracked file that is not ignored; the owner runs the same script, with the private identifier list, before every commit | built | none |
 | Shop identifiers slip past the generic rules | The private list `docs/private/identifiers.txt` (entries of at least four characters) is checked locally; CI cannot see it and relies on generic patterns (ADR-015) | built | Depends on running the scan locally before each commit |
 | Real data leaks through tests or fixtures | Fixtures are synthetic (ADR-009); live suites need `LIVE=1` and print counts only; recorded real responses are never committed | built | none |
-| Leaks through job logs, summaries or artifacts | Masking and numbering (section 4.4); the only uploaded artifact is the Pages site; backups go to a private bucket, encrypted, never to the repository | built | none |
+| Leaks through job logs, summaries or artifacts | Masking and numbering (section 4.4); the only uploaded artifact is the Pages site; backups go encrypted to a separate private repository (checked private before each push), never to this one | built | none |
 | Private notes are committed | `.gitignore` covers `docs/private/`, `.env` and `.env.*` (except `.env.example`), the local browser-automation folder and the Supabase temp folders | built | none |
 
 ### 4.9 The local staff-app loop (`pnpm zalo:dev`)
