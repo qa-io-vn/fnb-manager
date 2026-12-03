@@ -44,6 +44,8 @@ export function presentAppSecrets(env: Environment): Set<string> {
 }
 
 export interface SecretProblem {
+	/** missing: an active row's secret is absent; misplaced: a secret no row names; row: a malformed row. */
+	readonly kind: "missing" | "misplaced" | "row";
 	readonly secret: string;
 	readonly message: string;
 }
@@ -62,6 +64,7 @@ export function systemSecretProblems(
 	for (const row of rows) {
 		if (!APP_SECRET.test(row.secret_name)) {
 			problems.push({
+				kind: "row",
 				secret: "(row)",
 				message: `${row.brand_key}: its Zalo App row names a secret that is not ZALO_APP_SECRET_BRAND_<n>`,
 			});
@@ -69,6 +72,7 @@ export function systemSecretProblems(
 		}
 		if (row.status === "active" && !present.has(row.secret_name)) {
 			problems.push({
+				kind: "missing",
 				secret: row.secret_name,
 				message: `${row.brand_key}: the Zalo App is active in this system's rows, but ${row.secret_name} is missing from the leg's environment`,
 			});
@@ -77,6 +81,7 @@ export function systemSecretProblems(
 	for (const secret of [...present].sort()) {
 		if (!named.has(secret)) {
 			problems.push({
+				kind: "misplaced",
 				secret,
 				message: `${secret} is set, but no Zalo App row of this system names it: it belongs to another system's environment`,
 			});
@@ -102,14 +107,28 @@ async function checkSecrets(
 	const system = systemOption(values);
 	const rows = await zaloAppRows(context);
 	const present = presentAppSecrets(context.env);
-	const problems = systemSecretProblems(rows, present);
+	const requirePresent = values["require-present"] === true;
+	const all = systemSecretProblems(rows, present);
+	// A missing secret fails only with --require-present: a leg that reads no Zalo App secret (deploy-mini-apps)
+	// or reports a missing one itself (zalo-tokens' refresh) must not turn red for it. A misplaced secret always fails.
+	const problems = all.filter(
+		(problem) => requirePresent || problem.kind !== "missing",
+	);
+	const warnings = all.filter((problem) => !problems.includes(problem));
 	const label = system === null ? "this system" : `system ${system}`;
 	context.output.line(
 		`${label}: ${rows.length} Zalo App row(s) (${rows.map((row) => `${row.brand_key} ${row.status}`).join(", ") || "none"}); ${present.size} Zalo App secret(s) in the environment`,
 	);
+	for (const problem of warnings) {
+		context.output.line(`warning: ${problem.message}`);
+	}
 	for (const problem of problems) context.output.error(problem.message);
 	if (problems.length === 0) {
-		context.output.line(`${label}: every Zalo App secret is where it belongs`);
+		context.output.line(
+			warnings.length === 0
+				? `${label}: every Zalo App secret is where it belongs`
+				: `${label}: no Zalo App secret is out of place`,
+		);
 		return 0;
 	}
 	return 1;
@@ -302,11 +321,15 @@ export const systemCheckSecretsCommand: CommandSpec = {
 	path: ["system", "check-secrets"],
 	summary:
 		"Check that this system's environment holds the Zalo App secrets of its own brands, and no other",
-	usage: "fnb system check-secrets [--system <id>]",
-	options: { ...HELP_OPTION, system: { type: "string" } },
+	usage: "fnb system check-secrets [--system <id>] [--require-present]",
+	options: {
+		...HELP_OPTION,
+		system: { type: "string" },
+		"require-present": { type: "boolean" },
+	},
 	details: [
 		"Needs DATABASE_URL (or SUPABASE_DB_URL) of the system. Reads the Zalo App rows (brand key, secret name, status) and the secrets the leg can see: HAS_ZALO_APP_SECRET_BRAND_<n>=true|false (a workflow passes secrets.X != '', so no value reaches the step) or, locally, ZALO_APP_SECRET_BRAND_<n> itself.",
-		"Fails (exit 1) when an active row's secret is missing, and when a secret is set that no row of this system names (it belongs to another system: brand-3's secret in p1 fails). Prints brand keys and secret names, never a value.",
+		"Fails (exit 1) when a secret is set that no row of this system names (it belongs to another system: brand-3's secret in p1 fails). An active row whose secret is missing is a warning, and fails only with --require-present. Prints brand keys and secret names, never a value.",
 	],
 	run: checkSecrets,
 };

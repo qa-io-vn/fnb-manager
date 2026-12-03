@@ -432,5 +432,7 @@ describe("the staff home's loading and errors", () => {
 		await ready();
 		expect(screen.getByTestId("home-net-revenue")).toBeInTheDocument();
 		expect(loads).toBeGreaterThan(refusals.length);
-	});
+		// the test itself gets more than the wait above: with both at 5 seconds, a loaded runner hit the test timeout
+		// first (CI, 2026-12-03)
+	}, 20_000);
 });

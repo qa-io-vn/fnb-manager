@@ -293,7 +293,7 @@ Every command of `fnb --help` on 2026-12-03 is in this table; the notes below co
 | `fnb shop up` | --shop <folder> [--apply] [--only <step>[,…]]; refused when the connected database is not the shop's system |
 | `fnb system identify` | --system <id>; written once, another id refused |
 | `fnb system capabilities` | [--system <id>] [--expect <version>] [--strict] |
-| `fnb system check-secrets` | [--system <id>] |
+| `fnb system check-secrets` | [--system <id>] [--require-present] |
 | `fnb photos prune` | [--tenant <slug>] [--dry-run]; removes only the operations photos past the tenant's retention |
 | `fnb --help`, `fnb <command> --help`, `fnb help <command>` | |
 

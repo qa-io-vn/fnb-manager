@@ -63,16 +63,17 @@ describe("presence and absence (check-system-secrets)", () => {
 		const problems = systemSecretProblems(P1_ROWS, present(1, 2, 3));
 		expect(problems).toEqual([
 			{
+				kind: "misplaced",
 				secret: "ZALO_APP_SECRET_BRAND_3",
 				message: expect.stringContaining("belongs to another system"),
 			},
 		]);
 	});
 
-	it("fails when an active row's secret is missing", () => {
+	it("reports an active row's missing secret as kind missing", () => {
 		expect(
-			systemSecretProblems(P1_ROWS, present(1)).map((p) => p.secret),
-		).toEqual(["ZALO_APP_SECRET_BRAND_2"]);
+			systemSecretProblems(P1_ROWS, present(1)).map((p) => [p.kind, p.secret]),
+		).toEqual([["missing", "ZALO_APP_SECRET_BRAND_2"]]);
 	});
 
 	it("does not need the secret of a disabled row, and accepts it when present", () => {
@@ -148,6 +149,42 @@ describe("fnb system check-secrets", () => {
 			"ZALO_APP_SECRET_BRAND_3 is set, but no Zalo App row of this system names it",
 		);
 		expect(run.stdout + run.stderr).not.toContain(value);
+	});
+
+	// The first p1 run after the split (2026-12-03): brand-1's Zalo App row is active, but its secret lives as an
+	// Edge Function secret, not in the GitHub environment. Missing is a warning by default, a failure on request.
+	it("exits 0 with a warning when an active row's secret is missing, by default", async () => {
+		const run = await runFakeCli(
+			["system", "check-secrets", "--system", "p1"],
+			database([P1_ROWS[0] as ZaloAppRow]),
+		);
+		expect(run.code).toBe(0);
+		expect(run.stdout).toContain(
+			"warning: brand-1: the Zalo App is active in this system's rows, but ZALO_APP_SECRET_BRAND_1 is missing",
+		);
+		expect(run.stdout).toContain(
+			"system p1: no Zalo App secret is out of place",
+		);
+	});
+
+	it("exits 1 on a missing secret with --require-present", async () => {
+		const run = await runFakeCli(
+			["system", "check-secrets", "--system", "p1", "--require-present"],
+			database([P1_ROWS[0] as ZaloAppRow]),
+		);
+		expect(run.code).toBe(1);
+		expect(run.stderr).toContain("ZALO_APP_SECRET_BRAND_1 is missing");
+	});
+
+	it("still exits 1 on a misplaced secret while another is missing (S12 is never a warning)", async () => {
+		const run = await runFakeCli(
+			["system", "check-secrets", "--system", "p1"],
+			database([P1_ROWS[0] as ZaloAppRow]),
+			{ env: { HAS_ZALO_APP_SECRET_BRAND_3: "true" } },
+		);
+		expect(run.code).toBe(1);
+		expect(run.stderr).toContain("ZALO_APP_SECRET_BRAND_3 is set");
+		expect(run.stdout).toContain("warning: brand-1");
 	});
 
 	it("refuses a malformed --system", async () => {
