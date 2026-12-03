@@ -131,7 +131,7 @@ select is((select count(*)::integer from po where o is not null), 3, 'three gues
 select is((select string_agg(pg_temp.act(o, 'cancel', 'suspected_prank') ->> 'customer_blocked', ',' order by n) from po), 'false,false,true',
   'the counter cancels each as a suspected prank: the third blocks');
 select is((select count(*)::integer from app.web_abuse_marks m where m.kind = 'phone'), 3, 'three phone marks, one per order');
-select is((select count(*)::integer from app.web_abuse_marks m where m.kind = 'phone' and m.key_hash = sha256(convert_to('+84912000111', 'UTF8'))), 0,
+select is((select count(*)::integer from app.web_abuse_marks m where m.kind = 'phone' and m.key_hash = sha256(convert_to('+84' || '912000111', 'UTF8'))), 0,
   'W14: the mark is a keyed hash, not a plain hash of the phone');
 select is((select (b.blocked_until = (select t0 + interval '1 minute' + interval '30 days' from fx)) from app.web_blocks b where b.kind = 'phone'), true, 'the phone is blocked for 30 days');
 select is(pg_temp.outcome(pg_temp.place((select u from pr where n = 4), pg_temp.req('delivery', '0912000111'), interval '1 hour')), 'blocked',

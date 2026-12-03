@@ -4059,6 +4059,46 @@ returns jsonb
 
 The internal functions are for the server only (no API role): `app.store_connection_json(stores)`, `app.owner_store_connections(uuid)`, `app.owner_store_or_refuse(uuid)` (the owner-scope guard), `app.owner_set_store_incremental_sync(uuid, boolean)` and `app.owner_request_store_resync(uuid, date)`. The table `public.store_resync_requests` (RLS: the store's owners read; no API role writes) holds the requests.
 
+### 3.40 Web ordering: guests of an ordering website (ADR-086)
+
+Built in migrations `web_guest_ordering`, `web_guest_sign_in` and `web_guest_privacy_and_cleanup` (20261204100000 to 20261204100200; pgTAP `376_web_guest_schema.sql`, `377_web_guest_sign_in.sql`, `378_web_guest_ordering.sql`, `379_web_guest_abuse_and_privacy.sql`, rows in `47`, `120`, `170`, `344`). A brand's ordering website signs a guest in through the Edge Function `web-order-session` (section 5): a table guest after a valid table token (the table gate), a delivery or takeaway guest on a page of the brand while the store takes orders (the delivery gate). The guest is a customer login of channel `web` (`app.customer_logins.channel`), bound to the brand's web origin (`app.web_order_origins`) and to a device key, never joined (no member, no wallet, no phone kept on the login).
+
+- **What a web guest may call:** the ordering functions only, the same as a Mini App customer: `customer_menu`, `customer_menu_version`, `customer_table`, `customer_call_staff`, `customer_check_cart`, `customer_place_order`, `customer_cancel_order`, `customer_order`, `customer_orders`, `customer_takeaway_slots`, `customer_set_language` and `customer_forget_my_contact`. They read `app.customer_ordering_session()`. Every member-only function (the wallet, stamps, rewards, offers, claims, feedback, the data export and the account deletion) keeps reading `app.customer_session()`, which admits only a Mini App login, so a web guest gets `42501` there (section 3.20). It reads no table directly: the row-level security of `orders` and the other tables does not name customers.
+- **Gates at every write:** `customer_place_order` refuses a web guest's order when its type is no longer among the origin's modes (`mode_not_offered`), when the matching gate is missing, 12 hours old or (a table order) of another table (`gate_expired`), when a delivery guest already has an open delivery (`too_many_open_orders`), and when its device or (a delivery) the receiver's phone is blocked (`blocked`). `customer_call_staff` answers `{state: "refused", refusal: "gate_expired"}` for a web guest without a fresh table gate.
+- **Per-table cap:** a web guest's table order paid at the counter is not held to the 3 open orders of one login; instead the table holds at most `store_ordering_settings.table_open_orders_max` (15 by default, 1 to 40) unpaid open orders from web guests at a time, counted under a lock per table; over it the refusal is `too_many_open_orders` with `table_open_orders_max`. A Mini App order is unchanged.
+- **Channel:** `orders.channel` is `zalo` or `web` for a customer order (`source` stays `app`), null for a counter order; it stays when a guest is purged.
+- **`customer_menu`** answers the store's `phone` (`store_customer_info.contact_phone`, null when unset) in `store`, for the web page's call button.
+- **`table_qr_links`** answers, besides the Mini App link of each table, `web_link` (`<the brand's active table origin>/#/s/<store code>?t=<token>`, the token in the fragment so it never reaches a server log or a Referer; null without such an origin), the store's `target` (`store_ordering_settings.table_qr_target`: `zalo`, `web` or `both`; `zalo` by default) and `web_missing` (`web_origin` when the brand has no active origin serving tables, else null).
+- **Pranks across sessions:** when the counter cancels a web guest's order as `suspected_prank`, the order marks the guest's device and, for a delivery, the receiver's phone (as an HMAC under the tenant's key, never the number). Three marks of one key within 7 days block it for 30 days (`app.web_blocks`), whatever session or device comes next. The per-login block of section 3.27 stays as it was for the Mini App.
+- **Housekeeping:** the pg_cron job `web-guests-expire` (hourly, minute 7) ends the sessions of guests whose newest gate is 24 hours old; `web-guests-purge` (daily, 03:23) deletes guests idle 30 days, Auth user and login (their orders stay as anonymous sales, their delivery contacts are blanked first), and minting rows, marks and ended blocks past their 30 or 31 days. Both are plain SQL, with no network request.
+- **`app_capabilities`** lists `web_ordering` in `features`.
+
+#### `public.customer_forget_my_contact`
+
+```sql
+public.customer_forget_my_contact()
+returns jsonb
+```
+
+- **Status:** built (migration `web_guest_privacy_and_cleanup`); for the ordering website's "Quên thông tin giao hàng" and the Mini App alike.
+- **Who may call:** a customer with an ordering session, a web guest or a Mini App login (`42501` otherwise).
+- **Notes:** blanks the address, the receiver's name and phone and the note of the caller's own delivery orders that are closed (completed, cancelled, failed) at once, and marks those of its open orders (`order_deliveries.forget_on_close`) so they are blanked when the order closes; the shipper keeps the contact until then. Answers `{blanked, waiting}`. Another login's orders are never touched.
+
+#### `public.manager_lift_web_block`
+
+```sql
+public.manager_lift_web_block(p_order_id uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `web_guest_privacy_and_cleanup`); the counter's button is not built yet.
+- **Who may call:** an owner, or a manager of the order's store (`42501` otherwise: staff, another store's manager, a customer).
+- **Notes:** lifts the open blocks of the keys (device, phone) the order was marked with and answers `{lifted}`, never the keys. A lifted key counts its marks afresh from the lift.
+
+`public.web_guest_sign_in(p_brand uuid, p_origin text, p_mode text, p_store_code text, p_table_token text, p_device_hash text, p_network_hash text, p_verified_user uuid, p_new_user_id uuid)` returns jsonb and is for the Edge Function only: the service role may execute it, so it is not part of this page's check. It checks the origin and its modes, the store and its order types (and, for a delivery, that the store takes orders now), the table token, the device block and the limits of `app.web_order_limits` (sessions per device an hour, new devices per network an hour, the store's soft ceiling an hour, which alerts once an hour and then tightens to a few new devices per busy network, and the project's new guests a day, kept under the Auth quota with alerts at 50% and 80%), and records the gate. It answers `{state: "create", app_metadata}` when a new guest is needed (the function creates the Auth user and calls again with `p_new_user_id`), `{state: "created" | "reused", user_id, tenant_id, brand_id, mode, table: {label, area}, gate_expires_at}`, or `{state: "refused", refusal}` with `mode_not_offered`, `store_unknown`, `not_accepting` (with `ordering`), `table_unknown`, `blocked`, `rate_limited` (with `retry_at`), `busy_try_later` or `over_capacity`. The two keys are 64 hexadecimal characters (`22023` otherwise); a table token comes with the table mode only. Misses of table tokens count per network in `app.code_attempts` (policy `web_order_session_table`, 40 in 15 minutes).
+
+The internal functions are for the server only (no API role): `app.customer_ordering_session()`, `app.customer_brand_stores(uuid)`, `app.customer_brand_store(uuid, text)`, `app.web_gate_hours()`, `app.web_guest_refusal(...)`, `app.web_phone_hash(uuid, text)`, `app.web_blocked(...)`, `app.web_key_uuid(bytea)`, `app.web_hash_arg(text)`, `app.web_guest_sign_in(..., timestamptz)`, `app.manager_lift_web_block(uuid, timestamptz)`, `app.customer_forget_my_contact(timestamptz)`, `app.table_web_link(uuid, text)`, `app.web_guests_expire(timestamptz, integer)` and `app.web_guests_purge(timestamptz, integer)`. The owner's screens for origins and limits are not built: an operator edits `app.web_order_origins` and `app.web_order_limits` as `postgres`.
+
 ## 4. Tables and views
 
 Every table in `public` has RLS enabled, and `anon` holds no privilege on any table or view. `authenticated` reads through the policies below, which [`schema.md`](schema.md#row-level-security) defines exactly. A future table created by a migration starts read-only for `authenticated` and invisible to `anon` (default privileges), but it still needs RLS and its policies: `supabase/tests/03_rls_enabled.sql` fails on a `public` table without RLS and pins the table count and the tables that carry write policies. "Data roles" are `owner`, `manager`, `staff` and `viewer`. "In scope" means a store within the member's store scope.
@@ -4224,7 +4264,7 @@ Built locally (migration `native_catalogue`, pgTAP `260` and `261`); empty until
 
 | Relation | Purpose | Who reads | Client writes | Read by a client today |
 |---|---|---|---|---|
-| `store_ordering_settings` | a store's till mode and ordering settings (with `company_invoice_days`, the company invoice window, 1–30, 7 by default; the takeaway slots of C17: `takeaway_slot_minutes`, 5/10/15/20/30/60, 15 by default, and `takeaway_slot_limit`, 1–100, 6 by default, beside `prep_minutes`) | owners, managers and viewers, stores in scope | owners and managers in scope, every column but `till_mode`, `payment_methods` and the pause | none |
+| `store_ordering_settings` | a store's till mode and ordering settings (with `table_open_orders_max`, the web guests' unpaid open orders per table, 1–40, 15 by default, and `table_qr_target`, `zalo`, `web` or `both`, ADR-086; `company_invoice_days`, the company invoice window, 1–30, 7 by default; the takeaway slots of C17: `takeaway_slot_minutes`, 5/10/15/20/30/60, 15 by default, and `takeaway_slot_limit`, 1–100, 6 by default, beside `prep_minutes`) | owners, managers and viewers, stores in scope | owners and managers in scope, every column but `till_mode`, `payment_methods` and the pause | none |
 | `ordering_closures` | business dates without orders | owners, managers and viewers, stores in scope | owners and managers in scope | none |
 | `menu_categories`, `menu_items`, `menu_item_sizes`, `menu_option_groups`, `menu_options`, `menu_item_option_groups` | a brand's menu with its prices, names and descriptions in Vietnamese and English, marks, `in_app` and `archived_at` (ADR-080) | owners, managers and viewers of the tenant | none since ADR-080: the editor functions of section 3.37 (`manager_save_menu_item`, `manager_save_menu_group`, `manager_reorder_menu`, `manager_archive_menu_item`, `manager_save_toppings`) and the one-time import | the counter's editor through `manager_menu` |
 | `menu_store_items` | per-store offered switch and sold-out time | owners, managers and viewers, stores in scope | owners and managers in scope (`offered`, `sold_out_until`); staff through `counter_set_sold_out` | none |
@@ -4233,7 +4273,7 @@ Built locally (migration `native_catalogue`, pgTAP `260` and `261`); empty until
 | `item_option_groups`, `item_option_group_options`, `item_option_group_targets` | the POS option groups, written by the master-data run | data roles of the tenant | none | none |
 | `store_tables` | a store's tables: label, area, order, active, QR version and issue time | owners, managers and viewers, stores in scope; the token hash `qr_token_sha256` by nobody | owners and managers in scope (`label`, `area`, `sort_order`, `active`) | none |
 | `table_calls` | "Gọi nhân viên" calls and who answered them | owners, managers and viewers, stores in scope | none (`customer_call_staff`, `counter_ack_call`) | none |
-| `orders`, `order_lines`, `order_events` | native orders, their lines with the prices they were sold at, and the append-only log of every step with its actor and amount | owners, managers and viewers, stores in scope | none (the customer and counter functions) | none |
+| `orders`, `order_lines`, `order_events` | native orders (a customer order with its `channel`, `zalo` or `web`, ADR-086), their lines with the prices they were sold at, and the append-only log of every step with its actor and amount | owners, managers and viewers, stores in scope | none (the customer and counter functions) | none |
 | `customer_order_blocks` | customers blocked from ordering after three suspected pranks | owners and managers, stores in scope | owners and managers in scope delete a block to lift it | none |
 | `order_payments`, `order_refunds` | every payment of an order (counter cash and card, online attempts) and every refund, with who recorded it | owners, managers and viewers, stores in scope | none (the counter and checkout functions) | none |
 | `stamp_card_settings` | a brand's stamp card: on or off, stamps per reward (2–30, 9 by default), the reward's name | owners, managers and viewers of the tenant | owners and managers of the whole brand (`enabled`, `stamps_per_reward`, `reward_name`) | none |
@@ -4589,6 +4629,38 @@ Built (native-till.md section 12; Deno 12 tests in `handler.test.ts` against a f
 | 502 / 503 | `unexpected_answer` / `backend_unavailable` | the database answered something unknown, or did not answer |
 
 Every answer carries `x-request-id`; an error body also `request_id`. Log lines name the outcome only (`submitted booking`, `refused: time_outside_hours`, `refused: invalid_field phone`, `dropped: honeypot or too fast`), never a name, a phone, an address or the key.
+
+### `web-order-session`
+
+Built (ADR-086; Deno 25 tests in `handler.test.ts` against a fake database and a fake Auth; pgTAP `377_web_guest_sign_in.sql` for the database's side). The ordering website signs a guest in here, without a login of its own, and gets a Supabase session of a web guest of the brand (section 3.40).
+
+- **URL:** `<SUPABASE_URL>/functions/v1/web-order-session`. **Method:** `POST` with `Content-Type: application/json`; `OPTIONS` answers the preflight of an allowed origin only.
+- **Authorization:** none at the gateway (`verify_jwt = false`). The origin decides the brand. A page that already holds a guest session sends its access token as `Authorization: Bearer <token>` with its device id, so the same guest is re-used; the function verifies the token with Auth, and the database re-uses the guest only when it is a guest of this brand on this device. Any other token (the project key, a Mini App customer's, an expired one) is ignored.
+- **Configuration:** `WEB_ORDER_ORIGINS`, the exact https origins of the ordering pages with their brands, `https://order.example.com=<brand uuid>,…` (a loopback origin only with `ZALO_LOCAL_DEV=1`), which must agree with `app.web_order_origins`; `WEB_ORDER_KEY`, a random secret (at least 32 characters) for the device id and the two keys; `WEB_ORDER_PROXY_HOPS`, the number of trusted proxies in front of the function (0 to 5; 0 or unset reads the connection's address), from whose end of `x-forwarded-for` the address is taken; the service key as for every function.
+- **Body** (at most 1,024 bytes; exactly these fields, any other one is `invalid_request`):
+
+| Field | Rule |
+|---|---|
+| `mode` | `table`, `delivery` or `takeaway` |
+| `store` | the store's customer code, 1–40 of `A-Z a-z 0-9 _ -` |
+| `table_token` | with `table` only, and required there: the token of the table card, 16–64 of `A-Z a-z 0-9 _ -` |
+| `device` | optional: the device id this function gave the page earlier (kept in local storage), at most 100 characters; an id that does not verify for this brand is replaced by a new one |
+| `elapsed_ms` | optional: whole milliseconds since the page opened, 0 to 86,400,000 |
+
+- **Keys:** the device id is `<uuid>.<HMAC-SHA-256 under WEB_ORDER_KEY of the uuid and the brand>`; the database gets HMACs of the device uuid and of the caller's /24 (IPv4) or /64 (IPv6) network, never the address, the user agent or the device id.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"state": "created" \| "reused", "session": {"access_token", "refresh_token", "expires_at"}, "device", "mode", "table": {"label", "area"} \| null, "gate_expires_at"}` | a new guest, or the guest of the token on this device; the page keeps `device` and sets the session in supabase-js |
+| 400 | `invalid_request`, `invalid_json`, `invalid_body` | an unknown field, a field out of its rule, a body that is not a JSON object |
+| 403 | `origin_not_allowed` | an origin not in `WEB_ORDER_ORIGINS`, or none; no CORS header |
+| 405 / 413 / 415 | `method_not_allowed` / `body_too_large` / `unsupported_media_type` | |
+| 422 | `{"state": "refused", "refusal": "<code>"}` | `mode_not_offered`, `store_unknown`, `table_unknown`, `blocked`, `not_accepting` (with `ordering`, the store's ordering state) |
+| 429 | `{"state": "refused", "refusal": "rate_limited" \| "busy_try_later" \| "over_capacity"}` with `Retry-After` (seconds) | a limit of the device, the network, the store or the project |
+| 500 | `not_configured` | `WEB_ORDER_KEY` or the service key missing, or `WEB_ORDER_PROXY_HOPS` not 0 to 5 |
+| 502 / 503 | `unexpected_answer` / `backend_unavailable` | the database answered something unknown, or Auth or the database did not answer |
+
+When the database asks for a new guest, the function creates an Auth user `guest-<uuid>@guest.invalid` (a reserved domain that can receive nothing) with `app_metadata` `{kind: "customer", channel: "web", tenant_id, brand_id, customer_id: null}` and binds it; if the binding is refused or fails, the user is deleted again. Every answer carries `x-request-id`. Log lines name the outcome only (`created table`, `reused delivery`, `refused: rate_limited`, `device id not verified: a new one is issued`), never a token, an address, a device id, a store code or a table token.
 
 ### `notify`
 

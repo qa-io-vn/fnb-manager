@@ -133,7 +133,7 @@ function harness(): Harness {
 				},
 				async userEmail(userId) {
 					state.calls.push({ name: "userEmail", args: userId });
-					return userId === OLD_USER ? "guest-old@guest.invalid" : undefined;
+					return userId === OLD_USER ? "guest-old@example.com" : undefined;
 				},
 				async mintSession(email) {
 					state.calls.push({ name: "mintSession", args: email });
@@ -596,7 +596,7 @@ Deno.test("re-use: a guest token on a known device is verified with Auth and pas
 	);
 	assertEquals(
 		h.named("mintSession")[0]?.args,
-		"guest-old@guest.invalid",
+		"guest-old@example.com",
 		"a session for it",
 	);
 	assertEquals(h.named("createLogin").length, 0, "no new user");

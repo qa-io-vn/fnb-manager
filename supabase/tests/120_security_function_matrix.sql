@@ -53,7 +53,7 @@ cross join lateral (
 ) as u (id, customer_of);
 -- a web guest of brand A (ADR-086): channel web, bound to brand A's web origin, never joined
 insert into auth.users (id, instance_id, aud, role, email, raw_app_meta_data)
-select web_guest_u, '00000000-0000-0000-0000-000000000000'::uuid, 'authenticated', 'authenticated', 'security-matrix-web@guest.invalid',
+select web_guest_u, '00000000-0000-0000-0000-000000000000'::uuid, 'authenticated', 'authenticated', 'security-matrix-web@example.com',
   jsonb_build_object('kind', 'customer', 'channel', 'web', 'tenant_id', tenant_a, 'brand_id', brand_a, 'customer_id', null)
 from fx;
 
