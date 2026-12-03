@@ -192,7 +192,7 @@ After both streams, one final pass runs everything CI runs, updates the roadmap 
 - Test runs leave dead rows behind: after phase 7's verification the local database reached 338 MiB, and `vacuum (full, analyze)` on the fact tables brought it back to 285 MiB with the full history. At phase 10a's verification the fact tables alone left 308 MB, and the aggregate tables brought it to 288 MB. Repeat both after heavy local testing before measuring the size (`docs/operations.md`, section 4.9).
 - `@fnb/demo-analytics` takes about 212 s in CI, over the budget of about 150 s that #76 set; it runs in 120 s locally.
 - `supabase/tests/17_analytics_access.sql` test 20 fails on a long-lived local stack once the seeded demo rows are more than a week old, because its window follows `current_date`. A freshly reset stack, as in CI, passes.
-- With two stores the database grows by about 18 MiB a month, so the Free plan's 500 MB lasts roughly a year. Two indexes duplicate the leading column of unique indexes and could free about 7 MB.
+- With two stores the database grows by about 18 MiB a month, so the Free plan's 500 MB lasts roughly a year. The 29 plain indexes that duplicated the leading columns of a unique index (the two largest on `invoice_lines` and `invoice_payments`, about 7 MB on the cloud) are dropped by migration `drop_redundant_indexes` (#42), held by pgTAP `353_redundant_indexes`.
 - The web end-to-end job in CI runs on GitHub for the first time with this push.
 - `pnpm verify` (`scripts/verify.sh`) still Deno-checks only `sync-incremental` and runs no Mini App check, while CI checks every function and runs the `mini-apps` job; run those steps by hand before a push that touches them.
 

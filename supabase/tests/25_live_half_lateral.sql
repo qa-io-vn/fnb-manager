@@ -280,10 +280,10 @@ select ok(
 );
 select ok(
   (
-    select jsonb_path_exists(pg_temp.live_half_plan(f.both_stores, current_date - 1, current_date), '$.** ? (@."Index Name" == "invoice_lines_invoice_id_idx")')
+    select jsonb_path_exists(pg_temp.live_half_plan(f.both_stores, current_date - 1, current_date), '$.** ? (@."Index Name" == "invoice_lines_invoice_id_external_id_key")')
     from fixture f
   ),
-  'the store branch for two days reads the lines of each invoice through invoice_lines_invoice_id_idx'
+  'the store branch for two days reads the lines of each invoice through invoice_lines_invoice_id_external_id_key'
 );
 
 select * from finish();
