@@ -244,6 +244,17 @@ jobs:
             pnpm --filter @fnb/zalo-mini app-config --compare "$generated/brand-1.json" "$generated/brand-2.json"
             node packages/zalo-mini/scripts/check-budget.mjs --app "apps/zalo-$app" --dist dist/brand-1 --dist dist/brand-2
           done
+      # G-107: a Zalo-runtime build loads the real SDK (through the shim in packages/zalo-mini/src/sdk) where the builds above
+      # load the mocked one, so its first-load script is checked here too, with synthetic values and no real ids or keys
+      - name: Build the customer Mini App for the Zalo runtime, loyalty and ordering, within the first-load budget
+        run: |
+          config="$PWD/packages/zalo-mini/config/synthetic-brands.json"
+          generated="$PWD/apps/zalo-customer/node_modules/.cache/app-config/zalo-brand-1.json"
+          pnpm --filter @fnb/zalo-mini app-config --config "$config" --brand brand-1 --app customer --out "$generated"
+          for ordering in off on; do
+            MINI_APP_CONFIG="$generated" VITE_ZALO_RUNTIME=zalo VITE_BRAND_KEY=brand-1               VITE_SUPABASE_URL=https://example.invalid VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic               VITE_MINI_APP_STAGE=testing VITE_ORDERING="$ordering"               pnpm --filter @fnb/zalo-customer exec vite build --outDir "dist/zalo-$ordering" --emptyOutDir
+          done
+          node packages/zalo-mini/scripts/check-budget.mjs --app apps/zalo-customer --dist dist/zalo-off --dist dist/zalo-on
       - name: A Development build carries the probe screen that the Testing builds above refuse
         run: |
           VITE_MINI_APP_STAGE=development pnpm --filter @fnb/zalo-customer exec vite build --outDir dist/development --emptyOutDir

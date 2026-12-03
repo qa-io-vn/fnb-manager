@@ -87,6 +87,13 @@ export const MOCK_SDK_PATH = join(
 	"testing",
 	"mock-sdk.ts",
 );
+/** What a Zalo build loads for zmp-sdk: the APIs the Mini Apps import, not the SDK entry that holds every API (G-107). */
+export const ZALO_SDK_SHIM_PATH = join(
+	import.meta.dirname,
+	"..",
+	"sdk",
+	"zalo-sdk.ts",
+);
 export const SYNTHETIC_CONFIGURATION_PATH = join(
 	import.meta.dirname,
 	"..",
@@ -347,6 +354,17 @@ export function miniAppCopy(
 	return isEmptyCopy(carried) ? null : carried;
 }
 
+/** The module a build loads for a bare zmp-sdk import: the mocked SDK in a browser build, the shim in a Zalo build. */
+export function zmpSdkAlias(runtime: MiniAppRuntime): {
+	readonly find: RegExp;
+	readonly replacement: string;
+} {
+	return {
+		find: /^zmp-sdk$/,
+		replacement: runtime === "browser" ? MOCK_SDK_PATH : ZALO_SDK_SHIM_PATH,
+	};
+}
+
 export function forbiddenImport(source: string): string | null {
 	const bare = source.replace(/^\0/, "");
 	return (
@@ -579,10 +597,7 @@ export function miniApp(options: MiniAppPluginOptions): Plugin[] {
 					: settings.standInAccess
 						? { server: standInServerOptions(settings.standInAccess) }
 						: {}),
-				resolve:
-					settings.runtime === "browser"
-						? { alias: [{ find: /^zmp-sdk$/, replacement: MOCK_SDK_PATH }] }
-						: {},
+				resolve: { alias: [zmpSdkAlias(settings.runtime)] },
 				build: {
 					target: MINI_APP_BUILD_TARGET,
 					chunkSizeWarningLimit: CHUNK_WARNING_KB,
