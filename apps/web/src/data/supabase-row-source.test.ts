@@ -57,7 +57,7 @@ function signedIn(rest: ReturnType<typeof createFakeRest>) {
 
 describe("tenantShownName", () => {
 	it.each([
-		["no brand (a viewer)", [], "Hộ kinh doanh mẫu"],
+		["no brand", [], "Hộ kinh doanh mẫu"],
 		[
 			"one brand",
 			[{ brand_key: "brand-1", display_name: "Thương hiệu A" }],
@@ -132,6 +132,98 @@ describe("the row source's names", () => {
 		await expect(
 			createSupabaseRowSource(rest.client).tenants(),
 		).rejects.toThrow();
+	});
+
+	// E1 of the 2026-12-01 triage: a viewer reads no row of the table `brands` (brands_select_for_managers), so the
+	// tenant was named by tenants.name, the legal entity, which in the cloud holds a retired brand name.
+	describe("every member, a viewer too, reads the brands through tenant_brand_names", () => {
+		const viewerTables = () => ({ ...tenantTables(), brands: [] });
+		const answers = (rows: FakeRow[]) => ({
+			tenant_brand_names: () => ({ data: rows }),
+		});
+
+		it("names a viewer's tenant by its brand though the table answers it none", async () => {
+			const rest = createFakeRest(
+				viewerTables(),
+				answers([
+					{
+						tenant_id: TENANT,
+						brand_key: "brand-1",
+						display_name: "Thương hiệu A",
+					},
+				]),
+			);
+			signedIn(rest);
+			const [tenant] = await createSupabaseRowSource(rest.client).tenants();
+			expect(tenant?.name).toBe("Thương hiệu A");
+			expect(rest.requests.map((request) => request.path)).not.toContain(
+				"brands",
+			);
+		});
+
+		it("names the brands by key number and never another tenant's brand", async () => {
+			const rest = createFakeRest(
+				viewerTables(),
+				answers([
+					{ tenant_id: TENANT, brand_key: "brand-10", display_name: "Mười" },
+					{
+						tenant_id: "99999999-9999-4999-8999-999999999999",
+						brand_key: "brand-1",
+						display_name: "Thương hiệu khác",
+					},
+					{ tenant_id: TENANT, brand_key: "brand-2", display_name: "Hai" },
+				]),
+			);
+			signedIn(rest);
+			const tenants = await createSupabaseRowSource(rest.client).tenants();
+			expect(tenants.map((tenant) => tenant.name)).toEqual(["Hai · Mười"]);
+		});
+
+		it("shows tenants.name only for a tenant with no brand", async () => {
+			const rest = createFakeRest(viewerTables(), answers([]));
+			signedIn(rest);
+			const [tenant] = await createSupabaseRowSource(rest.client).tenants();
+			expect(tenant?.name).toBe("Hộ kinh doanh mẫu");
+		});
+
+		it("reads the table as before on a database without the function", async () => {
+			const rest = createFakeRest(tenantTables());
+			signedIn(rest);
+			const [tenant] = await createSupabaseRowSource(rest.client).tenants();
+			expect(tenant?.name).toBe("Thương hiệu A");
+			expect(rest.requests.map((request) => request.path)).toEqual([
+				"tenant_members",
+				"rpc/tenant_brand_names",
+				"brands",
+			]);
+		});
+
+		it.each([
+			["a server error", { status: 500, code: "XX000" }],
+			["a refusal", { status: 403, code: "42501" }],
+		])(
+			"fails the tenant list on %s of the function, rather than show tenants.name",
+			async (_case, error) => {
+				const rest = createFakeRest(tenantTables(), {
+					tenant_brand_names: () => ({ error }),
+				});
+				signedIn(rest);
+				await expect(
+					createSupabaseRowSource(rest.client).tenants(),
+				).rejects.toThrow();
+			},
+		);
+
+		it("fails the tenant list on an answer that is not a list of names", async () => {
+			const rest = createFakeRest(
+				tenantTables(),
+				answers([{ tenant_id: TENANT, brand_key: "brand-1" }]),
+			);
+			signedIn(rest);
+			await expect(
+				createSupabaseRowSource(rest.client).tenants(),
+			).rejects.toThrow();
+		});
 	});
 
 	it("lists the active stores by their shown names, with the POS name kept", async () => {

@@ -102,7 +102,7 @@ Dashed elements are planned. Solid elements exist in the code; the cloud project
 | GitHub Pages | The static bundle; a build without Supabase variables is a demo that never calls the network | built; serves the demo until the repository variables exist |
 | GitHub Actions | CI on every push and pull request; scheduled sync, digests, notification ticks, backups; migrations and deploys | CI built; the scheduled jobs, migrations and the Edge Function deploy skip with a note until their secrets exist (waits for owner); the Pages deploy builds the demo until the variables exist |
 | Supabase | Postgres, Auth, Data API, Edge Functions, `pg_cron`, `pg_net` | verified locally on the Docker stack; the cloud project waits for owner |
-| Notification providers | Digests and alerts over HTTPS: Zalo Bot API and Brevo e-mail API; Telegram, Resend and signed webhooks next | Zalo Bot verified locally against a mock of its API (12a); Brevo in build (12b); the others planned (12c); no real provider account exists yet (waits for owner) |
+| Notification providers | Digests and alerts over HTTPS: Zalo Bot API and Brevo e-mail API; Telegram, Resend and signed webhooks next | the channels of `packages/notify/src/channels` are built (Zalo Bot, Brevo, Telegram, Resend, signed webhook), each verified locally against a mock of its API; no real provider account exists yet (waits for owner) |
 | SMTP provider | Supabase Auth invitations and password-reset e-mails | waits for owner ([go-live.md](go-live.md) step 1) |
 | Private object storage | Weekly `age`-encrypted dumps from `backup.yml` | built; waits for owner |
 | Owner's own assistant | The owner downloads the data pack and runs the strategy step there; the plan comes back by `fnb publish-plan` or by pasting it in the app (ADR-003) | designed (phase 11; detailed design pending) |
@@ -551,7 +551,7 @@ Rules that fire today: `auth_failed`, `sync_failed`, `sync_stale`, `sync_dispatc
 
 ### 6.5 Data pack and plan publishing (phase 11)
 
-Status: phase 11a in build, 11b designed. The diagram follows the roadmap (phases 11a and 11b) and ADR-003 and ADR-013. The pack and plan formats, with the lint that every plan passes before it is stored, and how the browser and `fnb datapack` build a pack are in [strategy.md](strategy.md); the row-level exports of the same page are in [exports.md](exports.md).
+Status: built (phases 11a and 11b). A plan is stored only through `publish_strategy_plan` (the web's paste box and `fnb publish-plan`), after the lint, and a stored plan is never changed: a new text is a new plan. Kế hoạch is built. The diagram follows the roadmap (phases 11a and 11b) and ADR-003 and ADR-013. The pack and plan formats, with the lint that every plan passes before it is stored, and how the browser and `fnb datapack` build a pack are in [strategy.md](strategy.md); the row-level exports of the same page are in [exports.md](exports.md).
 
 ```mermaid
 sequenceDiagram

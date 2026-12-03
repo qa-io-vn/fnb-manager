@@ -9,6 +9,7 @@ import {
 	holdsRetiredName,
 	retiredNamePatterns,
 	SHOWN_NAMES_QUERY,
+	SHOWN_TEXT_SOURCES,
 	shownNameFindings,
 } from "./check-shown-names.mjs";
 
@@ -149,4 +150,60 @@ test("an argument is refused with the usage", () => {
 	});
 	assert.equal(run.status, 2);
 	assert.match(run.stderr, /Usage: node scripts\/check-shown-names\.mjs/);
+});
+
+// #350: the stored texts the apps show beyond the names (menus in both languages, offers, announcements, the Mini Apps'
+// and the OA's texts, legal pages, the receipt's seller) are read too, each named by its row id and column.
+test("the query also reads the stored texts the apps show, every listed column of every listed table", () => {
+	const tables = new Map(
+		SHOWN_TEXT_SOURCES.map(([, table, columns]) => [table, columns]),
+	);
+	assert.deepEqual(tables.get("menu_items"), [
+		"name",
+		"name_en",
+		"description",
+		"description_en",
+	]);
+	assert.ok(tables.get("menu_categories")?.includes("tagline_en"));
+	assert.ok(tables.get("announcements")?.includes("body"));
+	assert.ok(tables.get("mini_apps")?.includes("header_title_vi"));
+	assert.ok(tables.get("oa_menus")?.includes("welcome_text"));
+	for (const [kind, table, columns] of SHOWN_TEXT_SOURCES) {
+		assert.ok(
+			SHOWN_NAMES_QUERY.includes(`select '${kind}', t.slug, x.id::text`) &&
+				SHOWN_NAMES_QUERY.includes(`from public.${table} x`),
+			table,
+		);
+		for (const column of columns)
+			assert.ok(
+				SHOWN_NAMES_QUERY.includes(`('${column}', x.${column})`),
+				`${table}.${column}`,
+			);
+	}
+	assert.match(
+		SHOWN_NAMES_QUERY,
+		/i\.seller_name\s+from public\.store_customer_info i/,
+	);
+	assert.doesNotMatch(SHOWN_NAMES_QUERY, /\b(insert|update|delete)\b/i);
+});
+
+test("a menu item's English name holding a retired name is reported by kind, row and column, never by the text", () => {
+	const findings = shownNameFindings(
+		[
+			{
+				kind: "menu_item",
+				tenant: "tenant-a",
+				key: "0001.name_en",
+				name: "Qzxwvu Ployk latte",
+			},
+			{
+				kind: "menu_item",
+				tenant: "tenant-a",
+				key: "0001.name",
+				name: "Cà phê sữa",
+			},
+		],
+		PATTERNS,
+	);
+	assert.deepEqual(findings, ["menu_item tenant-a/0001.name_en"]);
 });

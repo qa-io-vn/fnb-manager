@@ -28,8 +28,8 @@ export type LineKind = "item" | "modifier" | "service" | "package" | "other";
 export interface TenantRow {
 	id: string;
 	/**
-	 * The name the app shows for the tenant: its brands' display names (ADR-081), else tenants.name when no brand is
-	 * readable (a viewer reads no brand).
+	 * The name the app shows for the tenant: its brands' display names (ADR-081), which every member reads
+	 * (tenant_brand_names); tenants.name only for a tenant with no named brand.
 	 */
 	name: string;
 	currencyCode: string;
