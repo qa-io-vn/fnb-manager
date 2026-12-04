@@ -356,13 +356,14 @@ describe("across shops", () => {
 });
 
 describe("config/systems.json", () => {
-	it("reads the tracked file: p1 only", () => {
+	it("reads the tracked file: p1 and p2", () => {
 		const text = readFileSync(
 			join(REPO_ROOT, "config", "systems.json"),
 			"utf8",
 		);
 		expect(parseSystems(text).systems).toEqual([
 			{ id: "p1", environment: "system-p1" },
+			{ id: "p2", environment: "system-p2" },
 		]);
 	});
 
