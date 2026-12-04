@@ -186,8 +186,11 @@ select is(pg_temp.as_role('service_role', 'select count(*)::text from app.order_
 
 -- 3. Nowhere else ----------------------------------------------------------------------------------------------------
 
+-- UUIDs are removed first: a random id (an inbox row's, its order's, its dedupe key's) holds the digits 0987 about
+-- once in a hundred runs, which is no leak
 create function pg_temp.leaks(p_text text) returns boolean language sql immutable as $$
-  select p_text ~ '(987654321|0987|Synthetic 77|Riêng Tư|căn 4401|Gọi trước)';
+  select regexp_replace(p_text, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '', 'gi')
+    ~ '(987654321|0987|Synthetic 77|Riêng Tư|căn 4401|Gọi trước)';
 $$;
 select is((select bool_or(pg_temp.leaks(to_jsonb(o)::text)) from public.orders o where o.tenant_id = (select tenant_a from fx)), false,
   'no order row holds the phone, the address, the receiver or the note');
