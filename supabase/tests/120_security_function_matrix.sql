@@ -37,7 +37,9 @@ select
   'eeeeeeee-eeee-4eee-8eee-000000012011'::uuid as customer_u,
   'eeeeeeee-eeee-4eee-8eee-000000012012'::uuid as customer_2_u,
   'eeeeeeee-eeee-4eee-8eee-000000012013'::uuid as visitor_u,
-  'eeeeeeee-eeee-4eee-8eee-000000012014'::uuid as customer_b_u;
+  'eeeeeeee-eeee-4eee-8eee-000000012014'::uuid as customer_b_u,
+  'eeeeeeee-eeee-4eee-8eee-000000012015'::uuid as web_guest_u,
+  '55555555-5555-4555-8555-000000012001'::uuid as web_origin_a;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_app_meta_data)
 select u.id, '00000000-0000-0000-0000-000000000000'::uuid, 'authenticated', 'authenticated', 'security-matrix-' || right(u.id::text, 4) || '@example.com',
@@ -49,6 +51,11 @@ cross join lateral (
     (fx.staff_u, null), (fx.publisher_u, null), (fx.owner_b_u, null), (fx.outsider_u, null), (fx.staff_a2_u, null),
     (fx.customer_u, fx.tenant_a), (fx.customer_2_u, fx.tenant_a), (fx.visitor_u, fx.tenant_a), (fx.customer_b_u, fx.tenant_b)
 ) as u (id, customer_of);
+-- a web guest of brand A (ADR-086): channel web, bound to brand A's web origin, never joined
+insert into auth.users (id, instance_id, aud, role, email, raw_app_meta_data)
+select web_guest_u, '00000000-0000-0000-0000-000000000000'::uuid, 'authenticated', 'authenticated', 'security-matrix-web@example.com',
+  jsonb_build_object('kind', 'customer', 'channel', 'web', 'tenant_id', tenant_a, 'brand_id', brand_a, 'customer_id', null)
+from fx;
 
 insert into public.tenants (id, slug, name)
 select tenant_a, 'security-matrix-pgtap-a', 'Security matrix pgTAP A' from fx
@@ -112,6 +119,10 @@ union all
 select tenant_a, app_a, 'syn-zalo-120-3', visitor_u, null from fx
 union all
 select tenant_b, app_b, 'syn-zalo-120-4', customer_b_u, (select id from ids where name = 'c_b') from fx;
+insert into app.web_order_origins (id, tenant_id, brand_id, origin, modes)
+select web_origin_a, tenant_a, brand_a, 'https://order.matrix-120.example', array['table', 'delivery'] from fx;
+insert into app.customer_logins (tenant_id, channel, web_origin_id, user_id, device_key_hash, gate_table_at, gate_delivery_at)
+select tenant_a, 'web', web_origin_a, web_guest_u, decode(repeat('ab', 32), 'hex'), now() - interval '1 hour', now() - interval '1 hour' from fx;
 
 insert into public.invoices (tenant_id, store_id, pos_account_id, external_id, receipt_no, sold_at, business_date, gross_amount, net_amount, paid_amount, customer_phone)
 select fx.tenant_a, v.store, fx.account_a, v.ext, v.ext, now() - interval '3 hours', app.store_business_date(v.store, now() - interval '3 hours'), 60000, 60000, 60000, v.phone
@@ -180,7 +191,11 @@ from fx cross join lateral (
   values ('customer', fx.customer_u, fx.tenant_a, (select id from ids where name = 'c_a1')),
          ('visitor', fx.visitor_u, fx.tenant_a, null::uuid),
          ('customer_b', fx.customer_b_u, fx.tenant_b, (select id from ids where name = 'c_b'))
-) as c (name, id, tenant, customer);
+) as c (name, id, tenant, customer)
+union all
+select 'web_guest', 'authenticated', jsonb_build_object('sub', fx.web_guest_u, 'role', 'authenticated',
+  'app_metadata', jsonb_build_object('kind', 'customer', 'channel', 'web', 'tenant_id', fx.tenant_a, 'brand_id', fx.brand_a, 'customer_id', null))
+from fx;
 
 -- Placeholders that statements name as {name}; replaced with literals before the role switch.
 create temp table ph (name text primary key, value text not null);
@@ -270,7 +285,7 @@ create temp table matrix (
 --   data roles of A at A1: owner, owner_a1, manager, manager_a1, viewer, staff
 --   members of A: those, staff_a2 and publisher
 insert into matrix (fn, label, statement, expect) values
--- 3.20 and 3.22: the customer functions. Only a customer session; a visitor only for customer_home.
+-- 3.20 and 3.22: the customer functions. Only a customer session; a visitor only for customer_home; a web guest (ADR-086) only for the ordering functions.
 ('customer_home', 'customer_home',
   $$select (public.customer_home() ? 'programme')::text$$,
   '{"*": "DENY", "customer": "^ok:true$", "visitor": "^ok:true$", "customer_b": "^ok:true$"}'),
@@ -517,10 +532,10 @@ insert into matrix (fn, label, statement, expect) values
 -- counter for owners, managers and staff of the store; the till mode and the import for owners with every store.
 ('customer_menu', 'customer_menu at A1',
   $$select (public.customer_menu('sa-1') ? 'categories')::text$$,
-  '{"*": "DENY", "customer": "^ok:true$", "visitor": "^ok:true$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:true$", "visitor": "^ok:true$", "web_guest": "^ok:true$", "customer_b": "BAD"}'),
 ('customer_menu_version', 'customer_menu_version at A1',
   $$select (public.customer_menu_version('sa-1') ? 'menu_version')::text$$,
-  '{"*": "DENY", "customer": "^ok:true$", "visitor": "^ok:true$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:true$", "visitor": "^ok:true$", "web_guest": "^ok:true$", "customer_b": "BAD"}'),
 ('counter_menu', 'counter_menu at A1',
   $$select jsonb_array_length(public.counter_menu('{store_a1}') -> 'items')$$,
   '{"*": "DENY", "owner": "^ok:0$", "owner_a1": "^ok:0$", "manager": "^ok:0$", "manager_a1": "^ok:0$", "staff": "^ok:0$"}'),
@@ -558,13 +573,13 @@ insert into matrix (fn, label, statement, expect) values
 ('import_menu_from_pos', 'import_menu_from_pos of brand B from B1',
   $$select public.import_menu_from_pos('{brand_b}', '{store_b1}') ->> 'state'$$,
   '{"*": "DENY", "owner_b": "^ok:imported$"}'),
--- ADR-060 step 2: tables, their QR codes and staff calls.
+-- ADR-060 step 2: tables, their QR codes and staff calls (a web guest without a table gate at A1 has no token tried: ADR-086).
 ('customer_table', 'customer_table with an unknown token at A1',
   $$select public.customer_table('sa-1', 'AAAAAAAAAAAAAAAAAAAAAA') ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:gate_expired$", "customer_b": "BAD"}'),
 ('customer_call_staff', 'customer_call_staff with an unknown token at A1',
   $$select public.customer_call_staff('sa-1', 'AAAAAAAAAAAAAAAAAAAAAA') ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:gate_expired$", "customer_b": "BAD"}'),
 ('table_qr_links', 'table_qr_links of A1',
   $$select jsonb_array_length(public.table_qr_links('{store_a1}') -> 'tables')$$,
   '{"*": "DENY", "owner": "^ok:0$", "owner_a1": "^ok:0$", "manager": "^ok:0$", "manager_a1": "^ok:0$"}'),
@@ -581,27 +596,27 @@ insert into matrix (fn, label, statement, expect) values
 -- brand's store is 22023, another login's order unknown_order); the counter functions are for staff of the store.
 ('customer_place_order', 'customer_place_order at A1 of a store that takes no order',
   $$select public.customer_place_order(jsonb_build_object('request_id', gen_random_uuid(), 'store', 'sa-1', 'type', 'table', 'table_token', 'AAAAAAAAAAAAAAAAAAAAAA', 'payment', 'counter', 'lines', jsonb_build_array(jsonb_build_object('size', gen_random_uuid(), 'qty', 1)), 'expected_total', 1)) ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:ordering_off$", "visitor": "^ok:ordering_off$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:ordering_off$", "visitor": "^ok:ordering_off$", "web_guest": "^ok:ordering_off$", "customer_b": "BAD"}'),
 ('customer_check_cart', 'customer_check_cart at A1',
   $$select public.customer_check_cart(jsonb_build_object('store', 'sa-1', 'type', 'table', 'lines', jsonb_build_array(jsonb_build_object('size', gen_random_uuid(), 'qty', 1)))) ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:item_unavailable$", "visitor": "^ok:item_unavailable$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:item_unavailable$", "visitor": "^ok:item_unavailable$", "web_guest": "^ok:item_unavailable$", "customer_b": "BAD"}'),
 ('customer_cancel_order', 'customer_cancel_order of an unknown order',
   $$select public.customer_cancel_order('aaaaaaaa-aaaa-4aaa-8aaa-000000012096') ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:unknown_order$", "visitor": "^ok:unknown_order$", "customer_b": "^ok:unknown_order$"}'),
+  '{"*": "DENY", "customer": "^ok:unknown_order$", "visitor": "^ok:unknown_order$", "web_guest": "^ok:unknown_order$", "customer_b": "^ok:unknown_order$"}'),
 ('customer_order', 'customer_order of an unknown order',
   $$select public.customer_order('aaaaaaaa-aaaa-4aaa-8aaa-000000012096') ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:unknown_order$", "visitor": "^ok:unknown_order$", "customer_b": "^ok:unknown_order$"}'),
+  '{"*": "DENY", "customer": "^ok:unknown_order$", "visitor": "^ok:unknown_order$", "web_guest": "^ok:unknown_order$", "customer_b": "^ok:unknown_order$"}'),
 -- C17 takeaway slots (ADR-072): a customer session of the store's brand reads them (A1 takes no order: refused
 -- ordering_off); another brand's customer cannot name the store; moving an order is for its own customer only.
 ('customer_takeaway_slots', 'customer_takeaway_slots at A1 of a store that takes no order',
   $$select public.customer_takeaway_slots('sa-1') ->> 'refusal'$$,
-  '{"*": "DENY", "customer": "^ok:ordering_off$", "visitor": "^ok:ordering_off$", "customer_b": "BAD"}'),
+  '{"*": "DENY", "customer": "^ok:ordering_off$", "visitor": "^ok:ordering_off$", "web_guest": "^ok:ordering_off$", "customer_b": "BAD"}'),
 ('customer_change_pickup', 'customer_change_pickup of an unknown order',
   $$select public.customer_change_pickup('aaaaaaaa-aaaa-4aaa-8aaa-000000012096', now() + interval '1 hour') ->> 'refusal'$$,
   '{"*": "DENY", "customer": "^ok:unknown_order$", "visitor": "^ok:unknown_order$", "customer_b": "^ok:unknown_order$"}'),
 ('customer_orders', 'customer_orders of the session only',
   $$select jsonb_array_length(public.customer_orders(null) -> 'orders')$$,
-  '{"*": "DENY", "customer": "^ok:0$", "visitor": "^ok:0$", "customer_b": "^ok:0$"}'),
+  '{"*": "DENY", "customer": "^ok:0$", "visitor": "^ok:0$", "web_guest": "^ok:0$", "customer_b": "^ok:0$"}'),
 -- ADR-061 step 5: the stamp card of the customer's Zalo account, read only through this RPC by a customer session.
 ('customer_stamp_card', 'customer_stamp_card of the session only',
   $$select public.customer_stamp_card() ->> 'stamps'$$,
@@ -1018,7 +1033,18 @@ insert into matrix (fn, label, statement, expect) values
   '{"*": "DENY", "owner": "^ok:saved$", "manager": "^ok:saved$"}'),
 ('customer_set_language', 'customer_set_language to English',
   $$select public.customer_set_language('en') ->> 'language'$$,
-  '{"*": "DENY", "customer": "^ok:en$", "visitor": "^ok:en$", "customer_b": "^ok:en$"}');
+  '{"*": "DENY", "customer": "^ok:en$", "visitor": "^ok:en$", "web_guest": "^ok:en$", "customer_b": "^ok:en$"}'),
+-- web ordering (ADR-086): a customer of either channel forgets its own delivery contacts; only the minting function
+-- (service role) mints a web guest; an owner or a manager of the order's store lifts a web block
+('customer_forget_my_contact', 'customer_forget_my_contact of the session only',
+  $$select public.customer_forget_my_contact() ->> 'blanked'$$,
+  '{"*": "DENY", "customer": "^ok:0$", "visitor": "^ok:0$", "web_guest": "^ok:0$", "customer_b": "^ok:0$"}'),
+('web_guest_sign_in', 'web_guest_sign_in at A1, which takes no web delivery',
+  $$select public.web_guest_sign_in('{brand_a}', 'https://order.matrix-120.example', 'delivery', 'sa-1', null, repeat('a', 64), repeat('b', 64), null, null) ->> 'refusal'$$,
+  '{"*": "DENY", "service": "^ok:mode_not_offered$"}'),
+('manager_lift_web_block', 'manager_lift_web_block of an unknown order',
+  $$select public.manager_lift_web_block('aaaaaaaa-aaaa-4aaa-8aaa-000000012097') ->> 'lifted'$$,
+  '{"*": "DENY"}');
 
 insert into ph select 'customer_2_u', customer_2_u::text from fx;
 

@@ -364,7 +364,7 @@ select is(
   (select string_agg(n.nspname || '.' || p.proname, ', ' order by n.nspname, p.proname)
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('app', 'public') and p.prosrc ~ 'app\.store_name\('),
-  'app.checkout_attempt_json, app.checkout_job_work, app.claim_next_message, app.customer_app_stores, app.customer_counter_claims, app.customer_export_data, '
+  'app.checkout_attempt_json, app.checkout_job_work, app.claim_next_message, app.customer_brand_stores, app.customer_counter_claims, app.customer_export_data, '
   'app.customer_message_parameters, app.customer_orders, app.customer_pending_bills, app.customer_stamp_card, app.customer_vouchers, app.customer_wallet, '
   'app.einvoice_job_item, app.einvoice_job_work, app.manager_offer_json, app.manager_offers, app.manager_store_info, app.owner_store_connections, app.staff_member_lookup, '
   'app.staff_my_loyalty_requests, app.staff_verify_redemption, app.store_connection_json, app.store_names_json, app.zalo_member_profile, public.shown_name',
@@ -375,7 +375,7 @@ select is(
    where n.nspname in ('app', 'public') and p.prosrc ~ '(\ms|\mst|v_store)\.name\M' and p.prosrc ~ 'public\.stores'
      and p.proname not in ('store_profiles', 'pack_fence', 'loyalty_rail_flags', 'customer_home', 'customer_member_code', 'customer_menu', 'customer_redeem',
        'zalo_member_profile', 'manager_store_info', 'counter_save_till_bill', 'manager_save_menu_item')),
-  '', 'no other function reads a store''s iPOS name (the web''s reports keep it on purpose; the others read customer_app_stores, storage objects or both names)');
+  '', 'no other function reads a store''s iPOS name (the web''s reports keep it on purpose; the others read customer_brand_stores, storage objects or both names)');
 
 select * from finish();
 rollback;

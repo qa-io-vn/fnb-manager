@@ -513,3 +513,11 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/web-requests/deno.json"
 entrypoint = "./functions/web-requests/index.ts"
+
+# The ordering website's sign-in (ADR-086): public, no login; CORS and the brand come from WEB_ORDER_ORIGINS, the device
+# id and the device and network keys from WEB_ORDER_KEY, the trusted proxy hops from WEB_ORDER_PROXY_HOPS (0 to 5).
+[functions.web-order-session]
+enabled = true
+verify_jwt = false
+import_map = "./functions/web-order-session/deno.json"
+entrypoint = "./functions/web-order-session/index.ts"
