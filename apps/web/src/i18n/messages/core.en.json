@@ -186,5 +186,21 @@
 	"stale.banner": "Data has not been updated since {time}.",
 	"stale.bannerOn": "Data has not been updated since {time} on {date}.",
 	"stale.never": "Data has never been synced.",
-	"stale.unreachable": "The server cannot be reached. Figures may be out of date."
+	"stale.unreachable": "The server cannot be reached. Figures may be out of date.",
+	"shell.shop": "Shop",
+	"shell.shop.open": "Change shop",
+	"shell.system.signIn": "Sign in to {system}",
+	"shell.system.noAccess": "No access",
+	"shell.system.signOut": "Sign out of {system}",
+	"shell.system.signOutAll": "Sign out of all",
+	"shell.system.loading": "Loading…",
+	"shell.system.failed": "This system could not be read.",
+	"shell.system.close": "Close",
+	"shell.system.linkRefused": "This link names a system that is not listed, so it was ignored.",
+	"shell.role.owner": "Owner",
+	"shell.role.manager": "Manager",
+	"shell.role.staff": "Staff",
+	"shell.role.viewer": "Viewer",
+	"auth.login.system": "Signing in to {system} ({host}).",
+	"auth.login.otherSystems": "Other systems"
 }

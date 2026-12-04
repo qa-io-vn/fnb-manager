@@ -2,14 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
+import { buildSystems } from "./systems-env.mjs";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 const html = readFileSync(join(appRoot, "dist", "index.html"), "utf8");
-const env = loadEnv("production", appRoot, "VITE_");
-const url = env.VITE_SUPABASE_URL?.trim() ?? "";
-const key = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
-const live = url !== "" && key !== "";
-const expectedOrigins = live ? [new URL(url).origin] : [];
+const systems = buildSystems(loadEnv("production", appRoot, "VITE_"));
+const live = systems.length > 0;
+const expectedOrigins = [
+	...new Set(systems.map((system) => new URL(system.url).origin)),
+];
 
 const failures = [];
 const metas = [
@@ -71,5 +72,5 @@ if (failures.length > 0) {
 	process.exit(1);
 }
 console.log(
-	`policy check passed: one Content-Security-Policy meta tag, no inline script or style, connect-src 'self'${live ? " and the project's API origin" : " only (demo)"}`,
+	`policy check passed: one Content-Security-Policy meta tag, no inline script or style, connect-src 'self'${live ? ` and the ${expectedOrigins.length} listed system origin(s)` : " only (demo)"}`,
 );

@@ -5,8 +5,61 @@ import { Button } from "../components/ui/button";
 import { TextField } from "../components/ui/field";
 import { TextLink } from "../components/ui/text-link";
 import { useT } from "../i18n";
+import { readStoredJson, writeStoredJson } from "../lib/storage";
+import { type SystemEntry, systemHost, systemShortName } from "../lib/systems";
 import { AuthLayout } from "./auth-layout";
-import { returnStateOf, useSession } from "./session";
+import { returnStateOf, useOptionalSystems, useSession } from "./session";
+
+const LAST_LOGIN_PREFIX = "fnb.last-login.";
+
+function lastLogin(system: SystemEntry | null): string {
+	if (system === null) return "";
+	return (
+		readStoredJson(`${LAST_LOGIN_PREFIX}${system.id}`, (value) =>
+			typeof value === "string" ? value : undefined,
+		) ?? ""
+	);
+}
+
+/** With several systems the form names the one it signs into, and offers the others (design 1.5). */
+function SystemChoice({ active }: { active: SystemEntry }) {
+	const t = useT();
+	const systems = useOptionalSystems();
+	const others = (systems?.systems ?? []).filter(
+		(system) => system.id !== active.id,
+	);
+	return (
+		<>
+			<p
+				className="mb-4 rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm"
+				data-testid="login-system"
+				data-system={active.id}
+			>
+				{t("auth.login.system", {
+					system: systemShortName(active),
+					host: systemHost(active),
+				})}
+			</p>
+			{others.length > 0 ? (
+				<nav
+					aria-label={t("auth.login.otherSystems")}
+					className="mt-4 flex flex-wrap gap-2 text-sm"
+				>
+					{others.map((system) => (
+						<Button
+							key={system.id}
+							tone="secondary"
+							size="compact"
+							onClick={() => systems?.activate(system.id)}
+						>
+							{t("shell.system.signIn", { system: systemShortName(system) })}
+						</Button>
+					))}
+				</nav>
+			) : null}
+		</>
+	);
+}
 
 export function LoginPage() {
 	const t = useT();
@@ -14,9 +67,12 @@ export function LoginPage() {
 	const returnTo = returnStateOf(useLocation().state);
 	const { mode, isConfigured, enterDemo } = useAppMode();
 	const { client, clientFailed, status } = useSession();
+	const systems = useOptionalSystems();
+	const multi =
+		systems !== null && systems.systems.length > 1 ? systems.active : null;
 	const emailId = useId();
 	const passwordId = useId();
-	const [email, setEmail] = useState("");
+	const [email, setEmail] = useState(() => lastLogin(multi));
 	const [password, setPassword] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [failed, setFailed] = useState(false);
@@ -42,6 +98,7 @@ export function LoginPage() {
 			setFailed(true);
 			return;
 		}
+		if (multi) writeStoredJson(`${LAST_LOGIN_PREFIX}${multi.id}`, email.trim());
 		navigate(returnTo.from, { replace: true });
 	};
 
@@ -61,6 +118,7 @@ export function LoginPage() {
 					{t("auth.login.expired")}
 				</p>
 			) : null}
+			{multi ? <SystemChoice active={multi} /> : null}
 			<p className="mb-4 text-sm text-ink-muted">{t("auth.login.intro")}</p>
 			<form
 				onSubmit={(event) => void submit(event)}

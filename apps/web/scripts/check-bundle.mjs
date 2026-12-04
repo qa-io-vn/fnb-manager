@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
+import { buildSystems, isPublishableKey } from "./systems-env.mjs";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 const distRoot = join(appRoot, "dist");
@@ -60,7 +61,13 @@ function filesUnder(directory) {
 
 function allowedExactValues() {
 	const env = loadEnv("production", appRoot, "VITE_");
-	return [env.VITE_SUPABASE_PUBLISHABLE_KEY, env.VITE_SUPABASE_URL]
+	// every listed system's URL, default tenant and key; a key only when it is publishable, so a secret stays a finding
+	const listed = buildSystems(env).flatMap((system) => [
+		system.url,
+		isPublishableKey(system.publishableKey) ? system.publishableKey : "",
+		system.defaultTenantId ?? "",
+	]);
+	return [env.VITE_SUPABASE_PUBLISHABLE_KEY, env.VITE_SUPABASE_URL, ...listed]
 		.map((value) => value?.trim() ?? "")
 		.filter((value) => value.length > 0)
 		.sort((left, right) => right.length - left.length);

@@ -6,7 +6,7 @@ import {
 	useMemo,
 	useState,
 } from "react";
-import { supabaseConfig } from "../lib/env";
+import { configuredSystems } from "../lib/env";
 import { readStoredJson, removeStored, writeStoredJson } from "../lib/storage";
 
 const DEMO_SESSION_KEY = "fnb.demo-session";
@@ -31,7 +31,7 @@ function demoRequestedForSession(): boolean {
 
 export function AppModeProvider({
 	children,
-	isConfigured = supabaseConfig !== null,
+	isConfigured = configuredSystems.length > 0,
 }: {
 	children: ReactNode;
 	isConfigured?: boolean;

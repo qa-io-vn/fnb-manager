@@ -85,6 +85,8 @@ function renderWith(rowSource: RowSource, text: string) {
 				initial={{
 					language: "vi",
 					languageChosen: true,
+					activeSystemId: null,
+					scopes: {},
 					tenantId: TENANT.id,
 					storeIds: null,
 					period: defaultPeriod("2026-12-01"),

@@ -1,4 +1,3 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import {
 	createHashRouter,
@@ -10,7 +9,6 @@ import {
 	useNavigate,
 } from "react-router-dom";
 import { AppModeProvider } from "./app-mode/app-mode";
-import { LoginPage } from "./auth/login-page";
 import { NewPasswordPage } from "./auth/new-password-page";
 import { ProtectedShell } from "./auth/protected-shell";
 import {
@@ -21,10 +19,10 @@ import { SessionProvider, useSession } from "./auth/session";
 import { AnalyticsSourceProvider } from "./data/analytics-source-context";
 import { RowSourceProvider } from "./data/row-source-context";
 import { I18nProvider, type Language } from "./i18n";
-import { configuredClientLoader } from "./lib/supabase";
 import { TodayPage } from "./pages/today/today-page";
 import { ReportRouteLoading } from "./reports/route-loading";
 import { NewVersionPrompt } from "./shell/new-version-prompt";
+import { SystemLinkNotice } from "./shell/system-link-notice";
 import { CsvDialectProvider } from "./state/csv-dialect";
 import { PreferencesProvider, usePreferences } from "./state/preferences";
 
@@ -46,7 +44,13 @@ export const routes: RouteObject[] = [
 	{
 		element: <RecoveryRedirect />,
 		children: [
-			{ path: "dang-nhap", element: <LoginPage /> },
+			{
+				path: "dang-nhap",
+				lazy: () =>
+					import("./auth/login-page").then((module) => ({
+						Component: module.LoginPage,
+					})),
+			},
 			{ path: "quen-mat-khau", element: <ResetRequestPage /> },
 			{ path: NEW_PASSWORD_ROUTE.slice(1), element: <NewPasswordPage /> },
 			{
@@ -338,10 +342,6 @@ export const routes: RouteObject[] = [
 function LocalisedApp() {
 	const { preferences, update } = usePreferences();
 	const [router] = useState(() => createHashRouter(routes));
-	const [queryClient] = useState(
-		() => new QueryClient({ defaultOptions: { queries: { retry: 1 } } }),
-	);
-	const [loadClient] = useState(configuredClientLoader);
 	const setLanguage = useCallback(
 		(language: Language) => update({ language }),
 		[update],
@@ -351,20 +351,19 @@ function LocalisedApp() {
 			language={preferences.language}
 			onLanguageChange={setLanguage}
 		>
-			<QueryClientProvider client={queryClient}>
-				<AppModeProvider>
-					<SessionProvider loadClient={loadClient}>
-						<RowSourceProvider>
-							<AnalyticsSourceProvider>
-								<CsvDialectProvider dialect={preferences.csvDialect}>
-									<RouterProvider router={router} />
-								</CsvDialectProvider>
-							</AnalyticsSourceProvider>
-						</RowSourceProvider>
-					</SessionProvider>
-					<NewVersionPrompt />
-				</AppModeProvider>
-			</QueryClientProvider>
+			<AppModeProvider>
+				<SessionProvider>
+					<SystemLinkNotice />
+					<RowSourceProvider>
+						<AnalyticsSourceProvider>
+							<CsvDialectProvider dialect={preferences.csvDialect}>
+								<RouterProvider router={router} />
+							</CsvDialectProvider>
+						</AnalyticsSourceProvider>
+					</RowSourceProvider>
+				</SessionProvider>
+				<NewVersionPrompt />
+			</AppModeProvider>
 		</I18nProvider>
 	);
 }

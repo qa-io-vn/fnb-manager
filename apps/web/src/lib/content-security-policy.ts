@@ -1,5 +1,7 @@
 export interface ContentSecurityPolicyOptions {
 	readonly supabaseUrl?: string | undefined;
+	/** every listed system's origin (VITE_SYSTEMS, validated by the build); used instead of supabaseUrl when given */
+	readonly systemOrigins?: readonly string[] | undefined;
 	readonly dev?: {
 		readonly inlineScriptHashes: readonly string[];
 	};
@@ -26,7 +28,12 @@ export function apiOrigin(supabaseUrl: string | undefined): string | null {
 export function contentSecurityPolicy(
 	options: ContentSecurityPolicyOptions = {},
 ): string {
-	const origin = apiOrigin(options.supabaseUrl);
+	const single = apiOrigin(options.supabaseUrl);
+	const origins = options.systemOrigins
+		? [...new Set(options.systemOrigins.map((url) => apiOrigin(url) ?? ""))]
+		: single === null
+			? []
+			: [single];
 	const dev = options.dev;
 	const scriptSources = [
 		"'self'",
@@ -34,7 +41,7 @@ export function contentSecurityPolicy(
 	];
 	const connectSources = [
 		"'self'",
-		...(origin === null ? [] : [origin]),
+		...origins.filter((origin) => origin !== ""),
 		...(dev ? ["ws://127.0.0.1:*", "ws://localhost:*"] : []),
 	];
 	const styleSources = dev ? ["'self'", "'unsafe-inline'"] : ["'self'"];
