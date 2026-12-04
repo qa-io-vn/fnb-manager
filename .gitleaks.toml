@@ -51,3 +51,10 @@ regexes = [
 	'''^key-12345678$''',
 	'''^synthetic-key-120$''',
 ]
+
+[[allowlists]]
+description = "The synthetic Supabase keys of the web app's system list tests (the shop switcher), which the parser must refuse as secret keys"
+targetRules = ["generic-api-key"]
+regexes = [
+	'''AbCdEfGh12345678''',
+]
