@@ -22,17 +22,37 @@ import {
 
 const SESSION_URL = `http://127.0.0.1:${E2E_SESSION_PORT}`;
 
+/**
+ * The review's screens at 390 px, as a phone shows them: viewport shots from the top (a full-page shot draws the sticky
+ * header where the page was scrolled to, not at the top). A long screen gets its middle and bottom too.
+ */
 async function shot(
 	page: import("@playwright/test").Page,
 	name: string,
 	project: string,
+	long = false,
 ) {
 	if (project !== "phone-390-chromium") return;
 	mkdirSync(REVIEW_DIR, { recursive: true });
-	await page.screenshot({
-		path: join(REVIEW_DIR, `${name}.png`),
-		fullPage: true,
-	});
+	const positions = long
+		? (["top", "middle", "bottom"] as const)
+		: (["top"] as const);
+	for (const position of positions) {
+		await page.evaluate((where) => {
+			const end = document.documentElement.scrollHeight - window.innerHeight;
+			window.scrollTo(
+				0,
+				where === "top" ? 0 : where === "middle" ? end / 2 : end,
+			);
+		}, position);
+		await page.evaluate(
+			() =>
+				new Promise((resolve) => requestAnimationFrame(() => resolve(null))),
+		);
+		const file = long ? `${name}-${position}.png` : `${name}.png`;
+		await page.screenshot({ path: join(REVIEW_DIR, file) });
+	}
+	await page.evaluate(() => window.scrollTo(0, 0));
 }
 
 test("a guest orders a delivery: landing → menu → basket → details → confirm → status", async ({
@@ -78,7 +98,7 @@ test("a guest orders a delivery: landing → menu → basket → details → con
 		"true",
 	);
 	await page.getByTestId("delivery-phone").fill("090 123 4567");
-	await shot(page, "4-details", info.project.name);
+	await shot(page, "4-details", info.project.name, true);
 	await toConfirm(page);
 	await expect(page.getByTestId("confirm-fee")).toHaveAttribute(
 		"data-fee",
@@ -91,7 +111,7 @@ test("a guest orders a delivery: landing → menu → basket → details → con
 	await expect(page.getByTestId("confirm-payment")).toContainText(
 		"Trả khi nhận hàng",
 	);
-	await shot(page, "5-confirm", info.project.name);
+	await shot(page, "5-confirm", info.project.name, true);
 
 	await page.getByTestId("confirm-submit").click();
 	await expect(page.getByTestId("order")).toBeVisible();
@@ -100,7 +120,7 @@ test("a guest orders a delivery: landing → menu → basket → details → con
 	await expect(page.getByTestId("sheet-phone-number")).toContainText("000 001");
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("order-cancel")).toBeVisible();
-	await shot(page, "6-status", info.project.name);
+	await shot(page, "6-status", info.project.name, true);
 
 	const sql = database();
 	try {

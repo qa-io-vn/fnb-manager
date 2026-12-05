@@ -19,6 +19,39 @@ async function noOverflow(page: Page, screen: string) {
 	);
 }
 
+test("the header stays at the top of the screen wherever the long details screen is scrolled", async ({
+	page,
+}) => {
+	const shop = seededShop();
+	await openShop(page, shop);
+	await addToBasket(page, "Cà phê sữa");
+	await page.getByTestId("cart-bar-count").click();
+	await page.getByTestId("cart-continue").click();
+	await expect(page.getByTestId("details")).toBeVisible();
+	await fillDetails(page, shop.nearZone.name);
+	for (const where of ["top", "middle", "bottom"] as const) {
+		await page.evaluate((position) => {
+			const end = document.documentElement.scrollHeight - window.innerHeight;
+			window.scrollTo(
+				0,
+				position === "top" ? 0 : position === "middle" ? end / 2 : end,
+			);
+		}, where);
+		const box = await page.getByTestId("site-header").boundingBox();
+		expect(box?.y, `header at the ${where}`).toBe(0);
+		// nothing of the page is drawn above it
+		expect(
+			await page.evaluate(
+				() =>
+					document
+						.elementFromPoint(20, 5)
+						?.closest("[data-testid=site-header]") !== null,
+			),
+			where,
+		).toBe(true);
+	}
+});
+
 test("landing, menu, basket, details and confirm fit the width", async ({
 	page,
 }) => {
