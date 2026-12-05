@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@import "@fnb/design-tokens/tokens.css";
+@import "@fnb/zalo-mini/styles.css";
+
+@source "../../../packages/zalo-mini/src/react/ui-kit";
+@source "../../../packages/ordering/src";
+@source "./";
+
+html,
+body,
+#root {
+	min-height: 100%;
+}
+
+body {
+	margin: 0;
+	background: var(--surface);
+	color: var(--ink);
+	overflow-x: hidden;
+	-webkit-tap-highlight-color: transparent;
+}
+
+button {
+	cursor: pointer;
+	touch-action: manipulation;
+}

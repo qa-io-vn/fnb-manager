@@ -1,0 +1,74 @@
+import {
+	deliveryReasonKey,
+	refusalBacksToCart,
+	refusalKey,
+} from "@fnb/ordering";
+import {
+	DELIVERY_FIELD_REFUSALS,
+	ORDERING_REASONS,
+} from "@fnb/zalo-mini/ordering";
+
+// The refusals a web guest can meet, as words and one next step (design proposal 2.3: "refusals are shown as words for
+// each refusal code, from the brand's copy"). The words are message keys, so the brand's copy pack (ADR-077) can say
+// them its own way; the ones only the web meets are `web.refusal.*`, the payment wording's `no_staff_online` is the
+// mode's copy key, and the rest are the ordering screens' own (`order.problem.*`, `order.reason.*`). A decision table
+// (refusalOutcome.test.ts) covers every code.
+
+export type RefusalAction =
+	/** show "Gọi quán" (the shop decides by phone) */
+	| "call_shop"
+	/** a limit: wait, or call the shop */
+	| "retry_later"
+	/** the gate is over: pass it again with the session as proof, then the guest taps again */
+	| "regate"
+	/** the basket must change (an item gone, below the zone's minimum) */
+	| "back_to_cart"
+	/** a delivery field is wrong */
+	| "edit_details"
+	/** the guest already has an open delivery: follow it */
+	| "view_orders"
+	/** the privacy notice changed or is missing: read the texts again */
+	| "reload_legal"
+	/** nothing to do but read it (the screen checks the basket again) */
+	| "none";
+
+export interface RefusalOutcome {
+	readonly key: string;
+	readonly action: RefusalAction;
+}
+
+/** The codes only the web's gate and placement answer, with their own words. */
+const WEB_CODES: Readonly<Record<string, RefusalAction>> = {
+	gate_expired: "regate",
+	busy_try_later: "retry_later",
+	rate_limited: "retry_later",
+	over_capacity: "retry_later",
+	mode_not_offered: "call_shop",
+	store_unknown: "none",
+	not_accepting: "call_shop",
+	blocked: "call_shop",
+	too_many_open_orders: "view_orders",
+	network: "none",
+	server: "retry_later",
+};
+
+/** The words and the next step of a refusal of the gate (minting) or of a placement, for a delivery. */
+export function refusalOutcome(code: string | null): RefusalOutcome {
+	if (code === null) return { key: refusalKey(null), action: "none" };
+	const web = WEB_CODES[code];
+	if (web !== undefined) return { key: `web.refusal.${code}`, action: web };
+	if (code === "no_staff_online")
+		return { key: "ordering.refusal.no_staff_online", action: "call_shop" };
+	// the store's state (closed, paused, last orders taken…) in delivery's words
+	if ((ORDERING_REASONS as readonly string[]).includes(code))
+		return { key: deliveryReasonKey(code), action: "call_shop" };
+	if (DELIVERY_FIELD_REFUSALS[code] !== undefined)
+		return { key: refusalKey(code), action: "edit_details" };
+	if (code === "below_minimum")
+		return { key: refusalKey(code), action: "back_to_cart" };
+	if (code === "privacy_notice_missing" || code === "policy_outdated")
+		return { key: refusalKey(code), action: "reload_legal" };
+	if (refusalBacksToCart(code))
+		return { key: refusalKey(code), action: "back_to_cart" };
+	return { key: refusalKey(code), action: "none" };
+}
