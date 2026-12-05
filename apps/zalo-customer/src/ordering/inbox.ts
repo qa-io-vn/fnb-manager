@@ -1,7 +1,7 @@
+import { failureKey } from "@fnb/ordering";
 import type { InboxItem } from "@fnb/zalo-mini/ordering";
 import { isoDateIn } from "../data/dates";
 import { ZALO_CARD_PATH } from "../loyalty-paths";
-import { failureKey } from "./delivery";
 
 // C12's words and places, apart from the screen so they are tested as plain functions (design spec C12): what an
 // item says (its title and line, with a price where the line names one), how long ago it came, and where tapping it

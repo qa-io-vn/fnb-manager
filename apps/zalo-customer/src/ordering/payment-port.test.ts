@@ -1,16 +1,16 @@
 import {
-	type CheckoutParams,
-	type TransferQr,
-	vietQrPayload,
-} from "@fnb/zalo-mini/ordering";
-import { describe, expect, it, vi } from "vitest";
-import {
 	hintOfResultCode,
 	sdkCheckoutPort,
 	standInCheckoutPort,
 	ZALO_TOO_OLD,
 	type ZaloCheckoutSdk,
-} from "./payment-port";
+} from "@fnb/ordering";
+import {
+	type CheckoutParams,
+	type TransferQr,
+	vietQrPayload,
+} from "@fnb/zalo-mini/ordering";
+import { describe, expect, it, vi } from "vitest";
 
 // Test design (ISTQB) for the seam between the payment step and Zalo's Checkout SDK:
 // - the real port over a fake SDK: createOrder gets the server's parameters exactly (nothing added, nothing priced),

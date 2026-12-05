@@ -4,3 +4,4 @@
 @import "@fnb/zalo-mini/styles.css";
 
 @source "../../../packages/zalo-mini/src";
+@source "../../../packages/ordering/src";

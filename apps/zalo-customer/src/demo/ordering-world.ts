@@ -1,3 +1,4 @@
+import { hasForbiddenCharacter } from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
 import { REFUSAL_INVALID } from "@fnb/zalo-mini/loyalty";
 import {
@@ -22,7 +23,6 @@ import {
 	vietQrPayload,
 } from "@fnb/zalo-mini/ordering";
 import { isoDateIn } from "../data/dates";
-import { hasForbiddenCharacter } from "../ordering/cart";
 import { DEMO_POLICY_VERSION } from "./fixtures";
 import {
 	createInboxWorld,

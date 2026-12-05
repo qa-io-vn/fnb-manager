@@ -9,8 +9,8 @@ import {
 	type OrderingState,
 	type PaymentMethod,
 } from "@fnb/zalo-mini/ordering";
-import { deliveryReasonKey } from "./order-view";
-import type { Fulfilment } from "./takeaway";
+import { deliveryReasonKey } from "../../order-view";
+import type { Fulfilment } from "../takeaway/takeaway";
 
 // Delivery (ADR-078, the owner's rules for C05): how a zone's fee, its free-from hint, its minimum and its minutes read,
 // which zone is chosen, which ordering state a fulfilment follows, and the words of a refusal or a failed delivery.

@@ -6,8 +6,9 @@ import {
 
 // The seam between the payment step and Zalo's Checkout SDK (online-ordering.md 2.5, 6.2). Everything that comes back
 // through it is a hint for the screen, never a decision: the app learns that an order is paid only by reading the
-// order the server holds. Inside Zalo the real SDK answers (zalo-checkout.ts, loaded only in the Zalo runtime); in the
-// browser a stand-in shows a small sheet and, with the demo world, asks the demo till to act as the gateway.
+// order the server holds. Inside Zalo the real SDK answers (the Mini App's zalo-checkout.ts behind the Platform port,
+// loaded only in the Zalo runtime); in the browser a stand-in shows a small sheet and, with the demo world, asks the
+// demo till to act as the gateway; on the web (ADR-086) noCheckoutPort answers, and only the counter is taken.
 
 /** Zalo's error code when the Zalo app is too old for a Checkout API. */
 export const ZALO_TOO_OLD = -1404;
@@ -28,7 +29,8 @@ export type TransferOpen =
 	| { readonly kind: "unavailable" };
 
 export interface CheckoutPort {
-	readonly kind: "zalo" | "stand-in";
+	/** Zalo's SDK, the browser's stand-in, or none (a platform that takes only the counter: the web) */
+	readonly kind: "zalo" | "stand-in" | "none";
 	/** CheckoutSDK.createOrder with the server's signed parameters, exactly as received */
 	openWallet(orderId: string, params: CheckoutParams): Promise<WalletOpen>;
 	/** waits until Zalo's sheet for that order is done or closed, then asks checkTransaction */
@@ -40,7 +42,7 @@ export interface CheckoutPort {
 	openTransfer(orderId: string, qr: TransferQr): Promise<TransferOpen>;
 }
 
-/** The part of zmp-sdk the real port uses, behind an interface so its logic is tested without Zalo. */
+/** The part of Zalo's SDK the real port uses, behind an interface so its logic is tested without Zalo. */
 export interface ZaloCheckoutSdk {
 	createOrder(params: CheckoutParams): Promise<{ readonly orderId: unknown }>;
 	checkTransaction(
@@ -89,6 +91,19 @@ function aborted(signal: AbortSignal): Promise<void> {
 		if (signal.aborted) resolve();
 		else signal.addEventListener("abort", () => resolve(), { once: true });
 	});
+}
+
+/**
+ * The port of a platform without a wallet or a QR popup (the web, ADR-086): every way in answers unavailable, so only
+ * the counter can be chosen and a QR, if ever shown, is the app's own.
+ */
+export function noCheckoutPort(): CheckoutPort {
+	return {
+		kind: "none",
+		openWallet: async () => ({ kind: "unavailable" }),
+		walletResult: async () => "unknown",
+		openTransfer: async () => ({ kind: "unavailable" }),
+	};
 }
 
 /** The port over Zalo's SDK, loaded when first used. */
@@ -167,15 +182,6 @@ export function sdkCheckoutPort(
 			}
 		},
 	};
-}
-
-/** The real port: zmp-sdk, loaded only inside the Zalo runtime (a browser build never resolves it). */
-export function zaloCheckoutPort(): CheckoutPort {
-	return sdkCheckoutPort(async () => {
-		if (import.meta.env.VITE_ZALO_RUNTIME !== "zalo")
-			throw new Error("the Checkout SDK runs inside Zalo only");
-		return (await import("./zalo-checkout")).zaloCheckoutSdk;
-	});
 }
 
 export interface StandInSheet {

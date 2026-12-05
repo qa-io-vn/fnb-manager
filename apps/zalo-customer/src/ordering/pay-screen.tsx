@@ -1,3 +1,13 @@
+import {
+	isStandInPort,
+	type PayView,
+	payStepView,
+	pickupPassed,
+	pickupWords,
+	type SdkHint,
+	type StartPhase,
+	serverPayment,
+} from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
 import {
 	isOnlineMethod,
@@ -17,16 +27,7 @@ import { Loading } from "../ui";
 import { CounterSwitch } from "./counter-switch";
 import { useOrdering } from "./ordering-data";
 import { clock, FlowBack, Panel, Problem } from "./parts";
-import { isStandInPort } from "./payment-port";
-import {
-	type PayView,
-	payStepView,
-	type SdkHint,
-	type StartPhase,
-	serverPayment,
-} from "./payment-step";
 import { StandInCheckoutSheet } from "./stand-in-sheet";
-import { pickupPassed, pickupWords } from "./takeaway";
 import { TransferPanel } from "./transfer-panel";
 
 // The payment step of an online order (C05 → pay; native-till.md 6, online-ordering.md 6.2). It opens (or resumes) an

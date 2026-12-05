@@ -1,4 +1,11 @@
 import {
+	feeWords,
+	fieldProblemKey,
+	freeFromHint,
+	minimumOf,
+	zoneFee,
+} from "@fnb/ordering";
+import {
 	DELIVERY_ADDRESS_MAX,
 	DELIVERY_NOTE_MAX,
 	type DeliveryField,
@@ -10,13 +17,6 @@ import {
 import { kitButton, PriceText, useI18n } from "@fnb/zalo-mini/react";
 import { type ReactNode, useId } from "react";
 import { CheckControl } from "../ui";
-import {
-	feeWords,
-	fieldProblemKey,
-	freeFromHint,
-	minimumOf,
-	zoneFee,
-} from "./delivery";
 import type { DeliveryDetails } from "./delivery-memory";
 import { PRICE_MARK, splitAtPrice } from "./inbox";
 import { kicker, Panel } from "./parts";

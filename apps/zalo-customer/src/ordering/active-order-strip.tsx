@@ -1,8 +1,7 @@
+import { cartCount, openOrderLines, openOrders } from "@fnb/ordering";
 import { useI18n } from "@fnb/zalo-mini/react";
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { cartCount } from "./cart";
-import { openOrderLines, openOrders } from "./order-view";
 import { useOrdering } from "./ordering-data";
 
 // The active-order strip above the tabs (design spec 6.1): while an order is open it reads "Đơn #012 · Đang pha ·

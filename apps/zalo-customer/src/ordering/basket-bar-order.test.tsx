@@ -1,10 +1,10 @@
+import { openOrderLines } from "@fnb/ordering";
 import type { OrderSummary } from "@fnb/zalo-mini/ordering";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEMO_ITEMS } from "../demo/ordering-fixtures";
 import { renderOrderingApp } from "../test/render-ordering";
 import { orderingCatalogs } from "./i18n/catalog";
-import { openOrderLines } from "./order-view";
 
 // Deep dive C12 (design spec 6.1 item 1): with an order open, the strip above the tabs hides on the menu while the
 // basket bar shows, and the basket bar carries the order on its left, opening C06. Adding the first item used to show

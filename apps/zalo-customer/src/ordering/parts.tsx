@@ -1,7 +1,6 @@
 import { kitButton, useI18n } from "@fnb/zalo-mini/react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { shownTime } from "../data/dates";
 
 // Small pieces the ordering screens share (design spec 3.3, 6.0): icons, the kicker, the card, the alert and the back
 // row of a flow screen. Prices are never written here: PriceText writes every one.
@@ -200,10 +199,8 @@ export function FlowBack({ to }: { readonly to?: string }) {
 	);
 }
 
-/** A time of day in the shop's time zone, "14:05". */
-export function clock(iso: string): string {
-	return shownTime(Date.parse(iso)).slice(0, 5);
-}
+/** A time of day in the shop's time zone, "14:05" (@fnb/ordering's time.ts). */
+export { clock } from "@fnb/ordering";
 
 export const WifiIcon = () => (
 	<Icon path="M2.5 9a14 14 0 0 1 19 0M6 12.7a9 9 0 0 1 12 0M9.3 16.2a4 4 0 0 1 5.4 0M12 19.5h.01" />

@@ -1,10 +1,10 @@
+import { EMPTY_CART } from "@fnb/ordering";
 import type { OrderSummary } from "@fnb/zalo-mini/ordering";
 import { I18nProvider } from "@fnb/zalo-mini/react";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActiveOrderStrip } from "./active-order-strip";
-import { EMPTY_CART } from "./cart";
 import { orderingCatalogs } from "./i18n/catalog";
 import type { OrderingValue } from "./ordering-data";
 

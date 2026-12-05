@@ -1,9 +1,9 @@
+import { fallbackLang } from "@fnb/ordering";
 import { pickText } from "@fnb/zalo-mini/ordering";
 import { PriceText, useI18n } from "@fnb/zalo-mini/react";
 import { useNavigate } from "react-router-dom";
 import { Failed, Loading } from "../ui";
 import { StarNoteLine, StarToggle, useFavourites } from "./favourites";
-import { fallbackLang } from "./menu-text";
 import { useOrdering } from "./ordering-data";
 import { FlowBack, Panel } from "./parts";
 

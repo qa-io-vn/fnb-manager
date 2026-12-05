@@ -1,11 +1,11 @@
-import { createRestClient, type DataEndpoint } from "@fnb/zalo-mini";
-import type { CustomerSession } from "@fnb/zalo-mini/loyalty";
 import {
-	createPaymentClient,
-	createRestOrderingClient,
-	type OrderingClient,
-	type PaymentClient,
-} from "@fnb/zalo-mini/ordering";
+	type CheckoutPort,
+	type OrderingSource,
+	restOrderingSource,
+	standInCheckoutPort,
+} from "@fnb/ordering";
+import { createRestClient, type DataEndpoint } from "@fnb/zalo-mini";
+import { createPaymentClient } from "@fnb/zalo-mini/ordering";
 import { demoWorld } from "../data/source";
 import { DEMO_POLICY_VERSION } from "../demo/fixtures";
 import {
@@ -15,21 +15,10 @@ import {
 } from "../demo/ordering-world";
 import { DEMO_TILL_GLOBAL } from "../demo/till-global";
 import type { DemoWorld } from "../demo/world";
-import {
-	type CheckoutPort,
-	standInCheckoutPort,
-	zaloCheckoutPort,
-} from "./payment-port";
+import { zaloCheckoutPort } from "./zalo-platform";
 
-export type OrderingSourceFactory = (
-	endpoint: DataEndpoint,
-	session: CustomerSession,
-) => OrderingClient;
-
-export type PaymentSourceFactory = (
-	endpoint: DataEndpoint,
-	session: CustomerSession,
-) => PaymentClient;
+/** Where the ordering functions answer for a data endpoint: @fnb/ordering's OrderingSource. */
+export type OrderingSourceFactory = (endpoint: DataEndpoint) => OrderingSource;
 
 const attached = new WeakMap<DemoWorld, OrderingWorld>();
 
@@ -83,41 +72,44 @@ export function demoTill(): DemoTill {
 	return demoOrderingWorld().till;
 }
 
-/** The native till's functions: the demo world with the stand-in data, else the Data API with the session. */
-export const orderingClientFor: OrderingSourceFactory = (endpoint, session) => {
-	if (endpoint.kind === "stand-in") {
-		const world = demoWorld();
-		demoOrderingWorld(world);
-		return createRestOrderingClient(world.rest(session.accessToken));
-	}
-	return createRestOrderingClient(
-		createRestClient({
-			url: endpoint.url,
-			publishableKey: endpoint.publishableKey,
-			accessToken: session.accessToken,
-		}),
-	);
-};
-
 /**
- * The Edge Function checkout-order with the session: the demo world's stand-in at the wire level with the stand-in
+ * The native till's functions for a session (@fnb/ordering's DataAuth): the demo world with the stand-in data, else the
+ * Data API. The Edge Function checkout-order likewise: the demo world's stand-in at the wire level with the stand-in
  * data (the same client and readers run as in production), else the function under the Supabase API.
  */
-export const paymentClientFor: PaymentSourceFactory = (endpoint, session) => {
+export const zaloOrderingSource: OrderingSourceFactory = (endpoint) => {
 	if (endpoint.kind === "stand-in") {
-		const world = demoWorld();
-		demoOrderingWorld(world);
-		return createPaymentClient({
-			url: STAND_IN_FUNCTIONS,
-			publishableKey: "stand-in",
-			accessToken: session.accessToken,
-			fetch: (input, init) => world.functionFetch(input, init),
+		const standIn = () => {
+			const world = demoWorld();
+			demoOrderingWorld(world);
+			return world;
+		};
+		return restOrderingSource({
+			rest: (accessToken) => standIn().rest(accessToken),
+			payments: (accessToken) => {
+				const world = standIn();
+				return createPaymentClient({
+					url: STAND_IN_FUNCTIONS,
+					publishableKey: "stand-in",
+					accessToken,
+					fetch: (input, init) => world.functionFetch(input, init),
+				});
+			},
 		});
 	}
-	return createPaymentClient({
-		url: endpoint.url,
-		publishableKey: endpoint.publishableKey,
-		accessToken: session.accessToken,
+	return restOrderingSource({
+		rest: (accessToken) =>
+			createRestClient({
+				url: endpoint.url,
+				publishableKey: endpoint.publishableKey,
+				accessToken,
+			}),
+		payments: (accessToken) =>
+			createPaymentClient({
+				url: endpoint.url,
+				publishableKey: endpoint.publishableKey,
+				accessToken,
+			}),
 	});
 };
 

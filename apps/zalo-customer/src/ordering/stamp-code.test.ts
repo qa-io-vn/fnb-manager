@@ -1,7 +1,7 @@
+import { readyLine } from "@fnb/ordering";
 import type { Order } from "@fnb/zalo-mini/ordering";
 import { describe, expect, it } from "vitest";
 import { exportText, plainValue } from "./data-export";
-import { readyLine } from "./order-view";
 import { cancellableRequest } from "./requests-screen";
 import { codePhase, countdown, minutesUntil } from "./stamp-code";
 

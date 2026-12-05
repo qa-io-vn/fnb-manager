@@ -6,8 +6,7 @@ import type {
 	PaymentMethod,
 	TakeawaySlot,
 } from "@fnb/zalo-mini/ordering";
-import { addDays, isoDateIn, shownDate, weekdayOf } from "../data/dates";
-import { clock } from "./parts";
+import { addDays, clock, isoDateIn, shownDate, weekdayOf } from "../../time";
 
 // Takeaway with a chosen pick-up time (C17, ADR-072): which way of receiving the order the app offers, whether a closed
 // store still books the next morning, and how the server's slots are shown. The server decides every time (its clock,

@@ -1,3 +1,19 @@
+import type { ReorderReport } from "@fnb/ordering";
+import {
+	type CartLine,
+	cartLineDetails,
+	cartLineName,
+	cartSubtotal,
+	choiceNeeded,
+	deliveryReasonKey,
+	fallbackLang,
+	lineTotal,
+	orderingFor,
+	orderingOpen,
+	pickupWords,
+	requestLines,
+	unavailableLines,
+} from "@fnb/ordering";
 import {
 	type CartCheck,
 	MAX_LINE_QUANTITY,
@@ -15,22 +31,9 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
 import { useOnline } from "../data/offline";
-import {
-	type CartLine,
-	cartLineDetails,
-	cartLineName,
-	cartSubtotal,
-	choiceNeeded,
-	lineTotal,
-	requestLines,
-	unavailableLines,
-} from "./cart";
-import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { splitAtPrice } from "./inbox";
-import { fallbackLang } from "./menu-text";
 import { type CartOffer, offerRefusalText, offerRequest } from "./offers";
-import { deliveryReasonKey } from "./order-view";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import {
 	BagIcon,
@@ -43,10 +46,8 @@ import {
 	ScooterIcon,
 	TableIcon,
 } from "./parts";
-import type { ReorderReport } from "./reorder";
 import { ReorderReportNotice } from "./reorder-report";
 import { useTableScan } from "./states";
-import { orderingOpen, pickupWords } from "./takeaway";
 
 // C04 Giỏ của bạn and C10 Giỏ trống (design spec 6.2). The basket shows the lines with the menu's prices, flags a line
 // whose item just sold out (the version poll, criterion 2) and refuses to go on until it is removed, flags a line that

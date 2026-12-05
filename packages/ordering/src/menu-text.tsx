@@ -1,4 +1,5 @@
 import type { Language, Translate } from "@fnb/zalo-mini";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	MENU_MARK_COPY_KEYS,
 	MENU_MARK_SYMBOLS,
@@ -6,7 +7,7 @@ import {
 	menuMarks,
 	pickText,
 } from "@fnb/zalo-mini/ordering";
-import { StatusPill, useI18n } from "@fnb/zalo-mini/react";
+import { StatusPill } from "@fnb/zalo-mini/ui-kit";
 
 // The bilingual menu in the customer's screens (ADR-080, screen 29): every menu text is picked in the customer's
 // language with pickText and pickOptionalText (language-contract.ts), each field falling back to Vietnamese on its own.

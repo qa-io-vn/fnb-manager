@@ -1,3 +1,25 @@
+import {
+	belowMinimum,
+	chosenZone,
+	deliveryAvailable,
+	deliveryEtaLine,
+	deliveryHoldKey,
+	deliveryOpen,
+	deliveryReasonKey,
+	failureKey,
+	feeWords,
+	fieldProblemKey,
+	freeFromHint,
+	isTerminal,
+	latestOnly,
+	minimumOf,
+	orderingFor,
+	orderStage,
+	refusalField,
+	refusalLifted,
+	timelineSteps,
+	zoneFee,
+} from "@fnb/ordering";
 import { createTranslator } from "@fnb/zalo-mini/i18n/translate";
 import type {
 	DeliveryZone,
@@ -8,23 +30,6 @@ import type {
 } from "@fnb/zalo-mini/ordering";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nativeStorage } from "zmp-sdk";
-import {
-	belowMinimum,
-	chosenZone,
-	deliveryAvailable,
-	deliveryHoldKey,
-	deliveryOpen,
-	failureKey,
-	feeWords,
-	fieldProblemKey,
-	freeFromHint,
-	latestOnly,
-	minimumOf,
-	orderingFor,
-	refusalField,
-	refusalLifted,
-	zoneFee,
-} from "./delivery";
 import {
 	DELIVERY_MEMORY_KEY,
 	deliveryRemembered,
@@ -38,13 +43,6 @@ import {
 } from "./delivery-memory";
 import { orderingCatalogs } from "./i18n/catalog";
 import { inboxText, PRICE_MARK } from "./inbox";
-import {
-	deliveryEtaLine,
-	deliveryReasonKey,
-	isTerminal,
-	orderStage,
-	timelineSteps,
-} from "./order-view";
 import { fulfilmentOf } from "./ordering-data";
 
 // the country code apart, so no full phone number sits in the repository (the public-safe scan)

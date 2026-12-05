@@ -1,3 +1,4 @@
+import { openOrders } from "@fnb/ordering";
 import type { DeletionRequest } from "@fnb/zalo-mini/loyalty";
 import type { DataExport } from "@fnb/zalo-mini/ordering";
 import { kitButton, Popup, useI18n } from "@fnb/zalo-mini/react";
@@ -9,7 +10,6 @@ import { useLegalPopup } from "../legal/legal-popups";
 import { DeletionState } from "../settings/settings-screen";
 import { CheckControl } from "../ui";
 import { ExportView, exportText } from "./data-export";
-import { openOrders } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import {
 	ChevronRight,

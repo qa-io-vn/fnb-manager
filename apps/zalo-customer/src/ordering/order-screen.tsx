@@ -1,3 +1,18 @@
+import {
+	callWaiting,
+	canCancel,
+	deliveryEtaLine,
+	etaMinutes,
+	failureKey,
+	fallbackLang,
+	isLate,
+	isTerminal,
+	orderStage,
+	pickupWords,
+	readyLine,
+	takeawayAtCounter,
+	timelineSteps,
+} from "@fnb/ordering";
 import type { Language } from "@fnb/zalo-mini";
 import { RestError } from "@fnb/zalo-mini";
 import { formatPhone } from "@fnb/zalo-mini/format";
@@ -21,22 +36,8 @@ import { useCustomerData } from "../data/customer-data";
 import { useNow } from "../data/use-now";
 import { Failed, Loading } from "../ui";
 import { CallShopButton } from "./call-shop";
-import { failureKey } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import { InvoiceEntryCard } from "./invoice-entry";
-import { fallbackLang } from "./menu-text";
-import {
-	callWaiting,
-	canCancel,
-	deliveryEtaLine,
-	etaMinutes,
-	isLate,
-	isTerminal,
-	orderStage,
-	readyLine,
-	takeawayAtCounter,
-	timelineSteps,
-} from "./order-view";
 import { useOrdering } from "./ordering-data";
 import {
 	BellIcon,
@@ -47,7 +48,6 @@ import {
 	Panel,
 	Problem,
 } from "./parts";
-import { pickupWords } from "./takeaway";
 import { StampsCard } from "./till-stamps";
 
 // C06 Đơn của bạn (design spec 6.2; the ready moment of design v2): the order's state from the server, asked every 3 seconds while the screen is on

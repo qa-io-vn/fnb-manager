@@ -1,4 +1,35 @@
-import type { DataEndpoint } from "@fnb/zalo-mini";
+import {
+	type AddOutcome,
+	addToCart,
+	againstMenu,
+	applyReorder,
+	type Cart,
+	type CheckoutPort,
+	type DataAuth,
+	type DeliveryDetails,
+	deliveryAvailable,
+	deliveryMemory,
+	detailsOfAnotherLogin,
+	EMPTY_CART,
+	EMPTY_DELIVERY,
+	type Fulfilment,
+	type NewLine,
+	type PickupChoice,
+	type PriceChange,
+	type ReorderMode,
+	type ReorderPlan,
+	type ReorderReport,
+	removeLine,
+	replaceLine,
+	requestLines,
+	sessionLogin,
+	setQuantity,
+	type TableLink,
+	tableLinkFromEvent,
+	tableLinkFromText,
+	takeawayOffered,
+	usePlatform,
+} from "@fnb/ordering";
 import {
 	MENU_POLL_MS,
 	type Menu,
@@ -22,56 +53,9 @@ import {
 import { type Load, useCustomerData } from "../data/customer-data";
 import { useOnline } from "../data/offline";
 import { useStoreLink } from "../data/store-link";
-import {
-	type AddOutcome,
-	addToCart,
-	againstMenu,
-	type Cart,
-	EMPTY_CART,
-	type NewLine,
-	type PriceChange,
-	removeLine,
-	replaceLine,
-	requestLines,
-	setQuantity,
-} from "./cart";
-import { deliveryAvailable } from "./delivery";
-import {
-	type DeliveryDetails,
-	deliveryRemembered,
-	detailsOfAnotherLogin,
-	EMPTY_DELIVERY,
-	forgetDelivery,
-	rememberedDelivery,
-	rememberedLogin,
-	sessionLogin,
-} from "./delivery-memory";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import type { CartOffer } from "./offers";
-import type { CheckoutPort } from "./payment-port";
-import {
-	applyReorder,
-	type ReorderMode,
-	type ReorderPlan,
-	type ReorderReport,
-} from "./reorder";
-import {
-	checkoutPortFor,
-	type OrderingSourceFactory,
-	orderingClientFor,
-	type PaymentSourceFactory,
-	paymentClientFor,
-} from "./source";
-import {
-	type TableLink,
-	tableLinkFromEvent,
-	tableLinkFromText,
-} from "./table-link";
-import {
-	type Fulfilment,
-	type PickupChoice,
-	takeawayOffered,
-} from "./takeaway";
+import { type OrderingSourceFactory, zaloOrderingSource } from "./source";
 
 // The ordering state of the app (design spec 6.1, C01 to C07): the store it orders from, the table the server named
 // for the scanned QR, the menu and its version poll, the basket in memory, the request being placed (one request_id
@@ -233,31 +217,40 @@ function union(
 
 export function OrderingProvider({
 	children,
-	sourceFor = orderingClientFor,
-	paymentsFor = paymentClientFor,
-	checkoutFor = checkoutPortFor,
+	sourceFor = zaloOrderingSource,
 }: {
 	readonly children: ReactNode;
+	/** the ordering functions for the data endpoint (@fnb/ordering's OrderingSource) */
 	readonly sourceFor?: OrderingSourceFactory;
-	readonly paymentsFor?: PaymentSourceFactory;
-	readonly checkoutFor?: (endpoint: DataEndpoint) => CheckoutPort;
 }) {
 	const { session, home, recover } = useCustomerData();
 	const { language } = useI18n();
 	const endpoint = useDataEndpoint();
 	const { currentStore, opening } = useStoreLink();
 	const online = useOnline();
+	const platform = usePlatform();
+	const source = useMemo(() => sourceFor(endpoint), [endpoint, sourceFor]);
+	// the Mini App's customer session (signed in with Zalo) is the DataAuth of every ordering call
+	const auth = useMemo<DataAuth | null>(
+		() =>
+			session === null
+				? null
+				: { channel: "zalo", accessToken: session.accessToken },
+		[session],
+	);
 	const client = useMemo(
-		() => (session === null ? null : sourceFor(endpoint, session)),
-		[session, endpoint, sourceFor],
+		() => (auth === null ? null : source.clientFor(auth)),
+		[auth, source],
 	);
 	const payments = useMemo(
-		() => (session === null ? null : paymentsFor(endpoint, session)),
-		[session, endpoint, paymentsFor],
+		() => (auth === null ? null : source.paymentsFor(auth)),
+		[auth, source],
 	);
-	const checkout = useMemo(
-		() => checkoutFor(endpoint),
-		[endpoint, checkoutFor],
+	const checkout = platform.payment.checkout;
+	// the delivery details kept on the device, through the Platform's storage port only
+	const memory = useMemo(
+		() => deliveryMemory(platform.storage),
+		[platform.storage],
 	);
 
 	const [table, setTable] = useState<TableContext | null>(null);
@@ -273,19 +266,22 @@ export function OrderingProvider({
 	);
 	const [pickup, setPickup] = useState<PickupChoice | null>(null);
 	const [deliveryDraft, setDeliveryDraft] = useState<DeliveryDetails>(() =>
-		rememberedDelivery(),
+		memory.rememberedDelivery(),
 	);
-	const [deliverySave, setSave] = useState(() => deliveryRemembered());
-	const setDeliverySave = useCallback((save: boolean) => {
-		setSave(save);
-		// unticked: the details kept on the phone go at once (this order's form keeps what was typed)
-		if (!save) forgetDelivery();
-	}, []);
+	const [deliverySave, setSave] = useState(() => memory.remembered());
+	const setDeliverySave = useCallback(
+		(save: boolean) => {
+			setSave(save);
+			// unticked: the details kept on the phone go at once (this order's form keeps what was typed)
+			if (!save) memory.forget();
+		},
+		[memory],
+	);
 	const forgetDeliveryDetails = useCallback(() => {
-		forgetDelivery();
+		memory.forget();
 		setSave(false);
 		setDeliveryDraft(EMPTY_DELIVERY);
-	}, []);
+	}, [memory]);
 	// the details belong to the login that kept them: another login on this phone (the old one deleted, or another
 	// person's) starts empty, and so does a login that changes while the app runs
 	const login = session === null ? null : sessionLogin(session.accessToken);
@@ -294,9 +290,9 @@ export function OrderingProvider({
 		if (login === null) return;
 		const before = lastLogin.current;
 		lastLogin.current = login;
-		if (detailsOfAnotherLogin(before, login, rememberedLogin()))
+		if (detailsOfAnotherLogin(before, login, memory.rememberedLogin()))
 			forgetDeliveryDetails();
-	}, [login, forgetDeliveryDetails]);
+	}, [login, forgetDeliveryDetails, memory]);
 	// a new table link (opened or scanned) starts on the table again
 	useEffect(() => {
 		if (tableLink !== null) setChosenFulfilment(null);

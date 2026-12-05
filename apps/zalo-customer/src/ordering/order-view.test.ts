@@ -1,21 +1,23 @@
-import type { Order, OrderingState } from "@fnb/zalo-mini/ordering";
-import { describe, expect, it } from "vitest";
 import {
 	CALL_WAIT_MS,
 	callWaiting,
 	canCancel,
 	closedKind,
 	etaMinutes,
+	fold,
 	isLate,
 	isTerminal,
+	matchesQuery,
 	orderStage,
 	refusalBacksToCart,
 	refusalKey,
+	tableLinkFrom,
+	tableLinkFromEvent,
 	takeawayAtCounter,
 	timelineSteps,
-} from "./order-view";
-import { fold, matchesQuery } from "./search";
-import { tableLinkFrom, tableLinkFromEvent } from "./table-link";
+} from "@fnb/ordering";
+import type { Order, OrderingState } from "@fnb/zalo-mini/ordering";
+import { describe, expect, it } from "vitest";
 
 // Test design (ISTQB) for the order view, the search and the table link:
 // - state transitions of an order (awaiting_payment, accepted unpaid at the counter, accepted paid, preparing,

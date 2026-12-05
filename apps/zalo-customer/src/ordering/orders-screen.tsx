@@ -1,3 +1,14 @@
+import {
+	cartCount,
+	planReorder,
+	type ReorderMode,
+	type ReorderPlan,
+	type ReorderReport,
+	readyLine,
+	reportIsEmpty,
+	reportOf,
+	sameStore,
+} from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
 import type {
 	Menu,
@@ -21,19 +32,8 @@ import { isoDateIn, shownDate } from "../data/dates";
 import { useOnline } from "../data/offline";
 import { useNow } from "../data/use-now";
 import { Failed, Loading } from "../ui";
-import { cartCount } from "./cart";
-import { readyLine } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import { ChevronRight, clock, Problem } from "./parts";
-import {
-	planReorder,
-	type ReorderMode,
-	type ReorderPlan,
-	type ReorderReport,
-	reportIsEmpty,
-	reportOf,
-	sameStore,
-} from "./reorder";
 import { ReorderReportNotice } from "./reorder-report";
 import { OrderingOfflineState } from "./states";
 

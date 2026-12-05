@@ -1,3 +1,27 @@
+import {
+	asksToContactShop,
+	chosenZone,
+	deliveryAvailable,
+	deliveryHoldKey,
+	deliveryReasonKey,
+	type Fulfilment,
+	fallbackLang,
+	latestOnly,
+	orderingFor,
+	orderingOpen,
+	type PickupChoice,
+	paysAtCounter,
+	refusalBacksToCart,
+	refusalField,
+	refusalKey,
+	refusalLifted,
+	relativeDay,
+	removedRefusalKey,
+	requestLines,
+	slotRefusal,
+	takeawayMethods,
+	vietnameseWeekday,
+} from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
 import {
 	type CartCheck,
@@ -28,29 +52,11 @@ import { useOnline } from "../data/offline";
 import { useLegalPopup } from "../legal/legal-popups";
 import { Loading } from "../ui";
 import { CallShopButton } from "./call-shop";
-import { requestLines } from "./cart";
-import {
-	asksToContactShop,
-	chosenZone,
-	deliveryAvailable,
-	deliveryHoldKey,
-	latestOnly,
-	orderingFor,
-	refusalField,
-	refusalLifted,
-} from "./delivery";
 import { DeliveryForm, WithPrice } from "./delivery-form";
 import { rememberDelivery } from "./delivery-memory";
 import { methodSelectable, ONLINE_PAYMENT_ENABLED } from "./flag";
 import { PRICE_MARK, splitAtPrice } from "./inbox";
-import { fallbackLang } from "./menu-text";
 import { offerRefusalText, offerRequest } from "./offers";
-import {
-	deliveryReasonKey,
-	refusalBacksToCart,
-	refusalKey,
-	removedRefusalKey,
-} from "./order-view";
 import { basketSignature, useMenuPoll, useOrdering } from "./ordering-data";
 import {
 	ClockIcon,
@@ -63,16 +69,6 @@ import {
 	ScooterIcon,
 } from "./parts";
 import type { PickupLocationState } from "./pickup-screen";
-import {
-	type Fulfilment,
-	orderingOpen,
-	type PickupChoice,
-	paysAtCounter,
-	relativeDay,
-	slotRefusal,
-	takeawayMethods,
-	vietnameseWeekday,
-} from "./takeaway";
 
 // C05 Xác nhận đơn (design spec 6.2). The server prices the basket first (customer_check_cart) and the button shows
 // its total; "Đặt món" sends customer_place_order with a request_id made once for this basket and this way to pay (not

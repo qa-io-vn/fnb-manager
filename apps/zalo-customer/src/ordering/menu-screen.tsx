@@ -1,4 +1,22 @@
 import {
+	cartCount,
+	cartOption,
+	cartSubtotal,
+	closedKind,
+	defaultChoice,
+	english,
+	fallbackLang,
+	groupsOf,
+	MenuMarks,
+	openOrderLines,
+	openOrders,
+	orderingFor,
+	orderingOpen,
+	preOrderOpen,
+	searchMenu,
+	selectionProblem,
+} from "@fnb/ordering";
+import {
 	type Menu,
 	type MenuItem,
 	type OrderSummary,
@@ -16,29 +34,15 @@ import { useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useOnline } from "../data/offline";
 import { Failed } from "../ui";
-import {
-	cartCount,
-	cartOption,
-	cartSubtotal,
-	defaultChoice,
-	english,
-	groupsOf,
-	selectionProblem,
-} from "./cart";
-import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { fallbackLang, MenuMarks } from "./menu-text";
-import { closedKind, openOrderLines, openOrders } from "./order-view";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import { kicker, MenuIcon, PlusIcon, SearchIcon } from "./parts";
-import { searchMenu } from "./search";
 import {
 	ClosedState,
 	OrderingHeld,
 	OrderingOfflineState,
 	TableContextNote,
 } from "./states";
-import { orderingOpen, preOrderOpen } from "./takeaway";
 
 // C02 Thực đơn (design spec 6.2): search with or without marks, a sticky row of sections, the items with their
 // lowest price, an add button when the shop takes orders, and the basket bar. Sold-out items are not listed (the

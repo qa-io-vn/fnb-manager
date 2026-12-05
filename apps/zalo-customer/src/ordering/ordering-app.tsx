@@ -1,5 +1,10 @@
-import type { MiniAppRoute, MiniAppTab } from "@fnb/zalo-mini/react";
-import { type ReactNode, useEffect } from "react";
+import { PlatformProvider, tableLinkFromEvent } from "@fnb/ordering";
+import {
+	type MiniAppRoute,
+	type MiniAppTab,
+	useDataEndpoint,
+} from "@fnb/zalo-mini/react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { CustomerDataProvider, useCustomerData } from "../data/customer-data";
 import { LanguageSync } from "../data/language-sync";
 import { OfflineNotice } from "../data/offline";
@@ -17,8 +22,9 @@ import { ActiveOrderStrip } from "./active-order-strip";
 import { OrderingHomeScreen } from "./home-screen";
 import { OrderingProvider, useOrdering } from "./ordering-data";
 import { MenuIcon, StarIcon } from "./parts";
-import { tableLinkFromEvent } from "./table-link";
+import { checkoutPortFor } from "./source";
 import { rememberStoreWifi } from "./wifi-memory";
+import { zaloPlatform } from "./zalo-platform";
 
 // The shell of the ordering build (VITE_ORDERING=on; design spec 6.1): four tabs, Trang chủ · Thực đơn · Tích điểm ·
 // Tôi, the ordering routes (flow routes hide the tabs), the loyalty routes that stay reachable, the table link opening
@@ -235,18 +241,33 @@ function RememberStoreWifi() {
 	return null;
 }
 
+/**
+ * @fnb/ordering's Platform filled by the Mini App, at the root of the ordering shell: Zalo's SDK, with the Checkout port
+ * of the data (Zalo's inside Zalo, the stand-in in a browser).
+ */
+function ZaloPlatformProvider({ children }: { readonly children: ReactNode }) {
+	const endpoint = useDataEndpoint();
+	const platform = useMemo(
+		() => zaloPlatform(checkoutPortFor(endpoint)),
+		[endpoint],
+	);
+	return <PlatformProvider platform={platform}>{children}</PlatformProvider>;
+}
+
 export function OrderingGate({ children }: { readonly children: ReactNode }) {
 	return (
-		<CustomerDataProvider>
-			<LanguageSync />
-			<StoreLinkProvider pathFor={pathForLink}>
-				<OrderingProvider>
-					<RememberStoreWifi />
-					<OfflineNotice />
-					{children}
-				</OrderingProvider>
-			</StoreLinkProvider>
-		</CustomerDataProvider>
+		<ZaloPlatformProvider>
+			<CustomerDataProvider>
+				<LanguageSync />
+				<StoreLinkProvider pathFor={pathForLink}>
+					<OrderingProvider>
+						<RememberStoreWifi />
+						<OfflineNotice />
+						{children}
+					</OrderingProvider>
+				</StoreLinkProvider>
+			</CustomerDataProvider>
+		</ZaloPlatformProvider>
 	);
 }
 

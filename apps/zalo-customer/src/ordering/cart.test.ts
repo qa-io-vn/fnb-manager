@@ -1,5 +1,3 @@
-import type { Menu, MenuItem, OptionGroup } from "@fnb/zalo-mini/ordering";
-import { describe, expect, it } from "vitest";
 import {
 	addToCart,
 	againstMenu,
@@ -21,7 +19,9 @@ import {
 	setQuantity,
 	unavailableLines,
 	validQuantity,
-} from "./cart";
+} from "@fnb/ordering";
+import type { Menu, MenuItem, OptionGroup } from "@fnb/zalo-mini/ordering";
+import { describe, expect, it } from "vitest";
 
 // Test design (ISTQB) for the basket model (design spec C03, C04; the limits of app.order_lines_valid):
 // - boundary values of a line's quantity: 0 and 21 refused, 1 and 20 accepted (and a fraction, NaN refused);

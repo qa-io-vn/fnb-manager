@@ -1,6 +1,6 @@
+import type { StandInCheckoutPort } from "@fnb/ordering";
 import { kitButton, Popup, PriceText, useI18n } from "@fnb/zalo-mini/react";
 import { useSyncExternalStore } from "react";
-import type { StandInCheckoutPort } from "./payment-port";
 
 // The browser's stand-in of Zalo's checkout sheet: what createOrder opens outside Zalo. "Thanh toán thử" asks the
 // stand-in gateway to report the payment (the demo till) and "Hủy" leaves, as a customer closing Zalo's sheet does.

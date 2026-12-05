@@ -1,3 +1,23 @@
+import {
+	addToCart,
+	againstMenu,
+	basketLinesOf,
+	type Cart,
+	cartLineDetails,
+	cartLineName,
+	cartOption,
+	EMPTY_CART,
+	english,
+	fallbackLang,
+	lineName,
+	markText,
+	matchesQuery,
+	type NewLine,
+	planReorder,
+	removedRefusalKey,
+	requestLines,
+	searchMenu,
+} from "@fnb/ordering";
 import { createTranslator, type Language } from "@fnb/zalo-mini";
 import type {
 	ChosenOption,
@@ -10,24 +30,7 @@ import type {
 	PricedLine,
 } from "@fnb/zalo-mini/ordering";
 import { describe, expect, it } from "vitest";
-import {
-	addToCart,
-	againstMenu,
-	type Cart,
-	cartLineDetails,
-	cartLineName,
-	cartOption,
-	EMPTY_CART,
-	english,
-	type NewLine,
-	requestLines,
-} from "./cart";
 import { orderingCatalogs } from "./i18n/catalog";
-import { fallbackLang, markText } from "./menu-text";
-import { removedRefusalKey } from "./order-view";
-import { basketLinesOf } from "./payment-step";
-import { lineName, planReorder } from "./reorder";
-import { matchesQuery, searchMenu } from "./search";
 
 // Test design (ISTQB) for the bilingual menu's pure parts in the customer app (ADR-080, screens 28 and 29):
 // - equivalence partitions of a text's English field: present, null, undefined, empty, blank; and of the shown language

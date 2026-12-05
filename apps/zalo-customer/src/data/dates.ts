@@ -1,32 +1,20 @@
-import {
-	CLAIM_WINDOW_HOURS,
-	type IsoDate,
-	WEEKDAYS,
-	type Weekday,
-} from "@fnb/zalo-mini/loyalty";
+import { addDays, isoDateIn, SHOP_TIME_ZONE } from "@fnb/ordering";
+import { CLAIM_WINDOW_HOURS, type IsoDate } from "@fnb/zalo-mini/loyalty";
 
-export const SHOP_TIME_ZONE = "Asia/Ho_Chi_Minh";
+// The shop's calendar and clock live in @fnb/ordering (time.ts), shared with the ordering screens; the loyalty
+// programme's own date rules stay here.
+export {
+	addDays,
+	clock,
+	isoDateIn,
+	SHOP_TIME_ZONE,
+	shownDate,
+	shownInstant,
+	shownTime,
+	weekdayOf,
+} from "@fnb/ordering";
+
 const DAY_MS = 86_400_000;
-
-export function isoDateIn(
-	instant: number,
-	timeZone: string = SHOP_TIME_ZONE,
-): IsoDate {
-	const parts = new Intl.DateTimeFormat("en-CA", {
-		timeZone,
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-	}).formatToParts(new Date(instant));
-	const part = (type: string) =>
-		parts.find((entry) => entry.type === type)?.value ?? "";
-	return `${part("year")}-${part("month")}-${part("day")}`;
-}
-
-export function addDays(date: IsoDate, days: number): IsoDate {
-	const at = Date.parse(`${date}T00:00:00Z`) + days * DAY_MS;
-	return new Date(at).toISOString().slice(0, 10);
-}
 
 /**
  * A date plus calendar months, clamped to the last day of a shorter month the
@@ -89,11 +77,6 @@ export function daysBetween(from: IsoDate, to: IsoDate): number {
 	);
 }
 
-export function weekdayOf(date: IsoDate): Weekday {
-	const index = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
-	return WEEKDAYS[index] ?? "mon";
-}
-
 export function claimDates(
 	now: number,
 	windowHours: number = CLAIM_WINDOW_HOURS,
@@ -104,37 +87,4 @@ export function claimDates(
 		daysBetween(isoDateIn(now - windowHours * 3_600_000), today),
 	);
 	return Array.from({ length: days + 1 }, (_, index) => addDays(today, -index));
-}
-
-export function shownDate(date: IsoDate): string {
-	const [year, month, day] = date.split("-");
-	return `${day}/${month}/${year}`;
-}
-
-export function shownTime(
-	instant: number,
-	timeZone: string = SHOP_TIME_ZONE,
-): string {
-	return new Intl.DateTimeFormat("en-GB", {
-		timeZone,
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-		hourCycle: "h23",
-	}).format(new Date(instant));
-}
-
-export function shownInstant(
-	iso: string,
-	timeZone: string = SHOP_TIME_ZONE,
-): string {
-	const instant = Date.parse(iso);
-	if (Number.isNaN(instant)) return "";
-	const time = new Intl.DateTimeFormat("en-GB", {
-		timeZone,
-		hour: "2-digit",
-		minute: "2-digit",
-		hourCycle: "h23",
-	}).format(new Date(instant));
-	return `${time} ${shownDate(isoDateIn(instant, timeZone))}`;
 }

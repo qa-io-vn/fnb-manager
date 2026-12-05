@@ -1,3 +1,4 @@
+import { closedKind, deliveryReasonKey } from "@fnb/ordering";
 import type { Menu, OrderingState } from "@fnb/zalo-mini/ordering";
 import { kitButton, useI18n } from "@fnb/zalo-mini/react";
 import { useState } from "react";
@@ -7,7 +8,6 @@ import { addDays, isoDateIn, shownDate, weekdayOf } from "../data/dates";
 import { useOfflineScreen } from "../data/offline";
 import { spansText } from "../home/model";
 import { CopyAction } from "./copy-action";
-import { closedKind, deliveryReasonKey } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import {
 	CalendarIcon,

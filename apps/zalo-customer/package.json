@@ -18,6 +18,7 @@
 	},
 	"dependencies": {
 		"@fnb/design-tokens": "workspace:^",
+		"@fnb/ordering": "workspace:^",
 		"@fnb/zalo-mini": "workspace:^",
 		"@tailwindcss/vite": "^4.3.5",
 		"react": "^19.3.1",

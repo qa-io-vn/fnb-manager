@@ -6,6 +6,13 @@
 // pnpm zalo:dev --live on a synthetic tenant and moves the order from the database as the counter would, so the
 // screen follows every state. Synthetic tenants only (zalo-it-ordering-<hex>), removed afterwards; no iPOS, no Zalo.
 import { randomUUID } from "node:crypto";
+import {
+	applyReorder,
+	EMPTY_CART,
+	planReorder,
+	requestLines,
+	sameStore,
+} from "@fnb/ordering";
 import { readCustomerHome } from "@fnb/zalo-mini/loyalty";
 import {
 	readCallAnswer,
@@ -26,8 +33,6 @@ import {
 	readTakeawaySlots,
 } from "@fnb/zalo-mini/ordering";
 import { expect, test } from "@playwright/test";
-import { EMPTY_CART, requestLines } from "../src/ordering/cart";
-import { applyReorder, planReorder, sameStore } from "../src/ordering/reorder";
 import { watchCustomerPage } from "./customer-checks";
 import {
 	LocalLoop,

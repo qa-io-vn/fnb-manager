@@ -1,4 +1,19 @@
 import {
+	cartOption,
+	characterCount,
+	cleanNote,
+	defaultChoice,
+	english,
+	fallbackLang,
+	groupsOf,
+	lineUnit,
+	MenuMarks,
+	noteProblem,
+	orderingFor,
+	orderingOpen,
+	selectionProblem,
+} from "@fnb/ordering";
+import {
 	LINE_NOTE_MAX,
 	MAX_LINE_QUANTITY,
 	type Menu,
@@ -17,24 +32,10 @@ import {
 import { useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Failed, Loading } from "../ui";
-import {
-	cartOption,
-	characterCount,
-	cleanNote,
-	defaultChoice,
-	english,
-	groupsOf,
-	lineUnit,
-	noteProblem,
-	selectionProblem,
-} from "./cart";
-import { orderingFor } from "./delivery";
 import { StarNoteLine, StarToggle, useFavourites } from "./favourites";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { fallbackLang, MenuMarks } from "./menu-text";
 import { useMenuPoll, useOrdering } from "./ordering-data";
 import { FlowBack, MenuIcon, Problem } from "./parts";
-import { orderingOpen } from "./takeaway";
 
 // C03 Chi tiết món (design spec 6.2): the size with its price, each option group with its limits, a note of at most
 // 100 characters and the quantity, then "Thêm vào giỏ · {price}". The price on the button is the menu's, shown to

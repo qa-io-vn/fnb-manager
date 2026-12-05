@@ -1,3 +1,4 @@
+import { closedKind, orderingFor, preOrderOpen } from "@fnb/ordering";
 import { kitButton, PinBadge, StatusPill, useI18n } from "@fnb/zalo-mini/react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
@@ -6,7 +7,6 @@ import { useOnline } from "../data/offline";
 import { LegalButtons } from "../legal/legal-popups";
 import { ZALO_CARD_PATH } from "../loyalty-paths";
 import { Failed } from "../ui";
-import { orderingFor } from "./delivery";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import {
 	deliveryTileLine,
@@ -18,12 +18,10 @@ import {
 } from "./home-tiles";
 import { PageActions } from "./inbox-bell";
 import { pinText } from "./me";
-import { closedKind } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import { ChevronRight, ScooterIcon } from "./parts";
 import { useStampCard } from "./stamp-card";
 import { ClosedState, OrderingOfflineState, useTableScan } from "./states";
-import { preOrderOpen } from "./takeaway";
 
 // C01 Trang chủ of the ordering build (design v2): the greeting card (the hello line, the brand's answer line, which a
 // copy pack words, the table the server named for the scanned QR as a pin badge, and the line under it, which promises

@@ -275,6 +275,9 @@ importers:
       '@fnb/design-tokens':
         specifier: workspace:^
         version: link:../../packages/design-tokens
+      '@fnb/ordering':
+        specifier: workspace:^
+        version: link:../../packages/ordering
       '@fnb/zalo-mini':
         specifier: workspace:^
         version: link:../../packages/zalo-mini
@@ -602,6 +605,37 @@ importers:
       '@types/node':
         specifier: ^25.0.0
         version: 25.9.9
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@25.9.9)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@1.8.0))(vite@8.3.6(@types/node@25.9.9)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/ordering:
+    dependencies:
+      '@fnb/zalo-mini':
+        specifier: workspace:^
+        version: link:../zalo-mini
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+    devDependencies:
+      '@testing-library/jest-dom':
+        specifier: ^7.0.1
+        version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.0)
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/node':
+        specifier: ^25.0.0
+        version: 25.9.9
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      jsdom:
+        specifier: ^31.0.0
+        version: 31.0.0(@noble/hashes@1.8.0)
+      vite:
+        specifier: ^8.3.6
+        version: 8.3.6(@types/node@25.9.9)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
       vitest:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@25.9.9)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@1.8.0))(vite@8.3.6(@types/node@25.9.9)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))

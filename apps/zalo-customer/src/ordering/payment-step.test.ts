@@ -1,11 +1,3 @@
-import type {
-	Order,
-	OrderPayment,
-	PaymentMethod,
-	PricedLine,
-} from "@fnb/zalo-mini/ordering";
-import { describe, expect, it } from "vitest";
-import { methodSelectable } from "./flag";
 import {
 	basketLinesOf,
 	canRetry,
@@ -18,7 +10,15 @@ import {
 	type ServerPayment,
 	type StartPhase,
 	serverPayment,
-} from "./payment-step";
+} from "@fnb/ordering";
+import type {
+	Order,
+	OrderPayment,
+	PaymentMethod,
+	PricedLine,
+} from "@fnb/zalo-mini/ordering";
+import { describe, expect, it } from "vitest";
+import { methodSelectable } from "./flag";
 
 // Test design (ISTQB) for the state of an online payment on the customer's screens (native-till.md 5.1, 6;
 // online-ordering.md 6.2, 6.6):

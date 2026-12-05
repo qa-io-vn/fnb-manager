@@ -1,11 +1,3 @@
-import { createTranslator } from "@fnb/zalo-mini";
-import type {
-	Order,
-	OrderingState,
-	TakeawaySlot,
-} from "@fnb/zalo-mini/ordering";
-import { describe, expect, it } from "vitest";
-import { orderingCatalogs } from "./i18n/catalog";
 import {
 	choiceStillFree,
 	dateLine,
@@ -25,7 +17,15 @@ import {
 	takeawayMethods,
 	takeawayOffered,
 	vietnameseWeekday,
-} from "./takeaway";
+} from "@fnb/ordering";
+import { createTranslator } from "@fnb/zalo-mini";
+import type {
+	Order,
+	OrderingState,
+	TakeawaySlot,
+} from "@fnb/zalo-mini/ordering";
+import { describe, expect, it } from "vitest";
+import { orderingCatalogs } from "./i18n/catalog";
 
 // C17's display rules (missing-screens 5.6; ADR-072): the server decides every slot on its own clock; the app only
 // arranges the answer. Techniques:

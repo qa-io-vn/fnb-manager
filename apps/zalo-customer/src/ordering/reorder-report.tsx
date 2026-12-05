@@ -1,7 +1,7 @@
+import type { ReorderReport } from "@fnb/ordering";
 import { MAX_CART_LINES, MAX_LINE_QUANTITY } from "@fnb/zalo-mini/ordering";
 import { useI18n } from "@fnb/zalo-mini/react";
 import { useEffect, useRef } from "react";
-import type { ReorderReport } from "./reorder";
 
 // What "Đặt lại" could not do as the order had it (design spec C14 `orders-reorder-partial`): the lines left out, the
 // lines that did not fit, the quantities brought to the limit, the notes not copied and the choices still to make,

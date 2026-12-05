@@ -1,0 +1,26 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
+	"root": false,
+	"extends": "//",
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
+	},
+	"linter": {
+		"rules": {
+			"style": {
+				"noRestrictedGlobals": {
+					"level": "error",
+					"options": {
+						"deniedGlobals": {
+							"localStorage": "The ordering package keeps nothing on the device itself: use the Platform storage port (usePlatform().storage).",
+							"sessionStorage": "The ordering package keeps nothing on the device itself: use the Platform storage port (usePlatform().storage).",
+							"indexedDB": "The ordering package keeps nothing on the device itself: use the Platform storage port (usePlatform().storage)."
+						}
+					}
+				}
+			}
+		}
+	}
+}

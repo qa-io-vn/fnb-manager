@@ -1,8 +1,8 @@
+import type { ZaloCheckoutSdk } from "@fnb/ordering";
 import type { CheckoutParams } from "@fnb/zalo-mini/ordering";
 import { CheckoutSDK, EventName, events, Payment } from "zmp-sdk";
-import type { ZaloCheckoutSdk } from "./payment-port";
 
-// Zalo's Checkout SDK (zmp-sdk 2.53.3), loaded only inside the Zalo runtime (payment-port.ts imports it lazily behind
+// Zalo's Checkout SDK (zmp-sdk 2.53.3), loaded only inside the Zalo runtime (zalo-platform.ts imports it lazily behind
 // VITE_ZALO_RUNTIME). The parameters go to createOrder exactly as the server signed them: the MAC is the server's, the
 // app holds no key and changes nothing.
 

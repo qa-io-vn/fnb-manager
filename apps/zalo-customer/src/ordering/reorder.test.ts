@@ -1,3 +1,18 @@
+import {
+	addToCart,
+	applyReorder,
+	type Cart,
+	cartCount,
+	choiceNeeded,
+	EMPTY_CART,
+	lineName,
+	type NewLine,
+	planReorder,
+	reportIsEmpty,
+	reportOf,
+	requestLines,
+	sameStore,
+} from "@fnb/ordering";
 import type {
 	Menu,
 	MenuItem,
@@ -7,23 +22,6 @@ import type {
 	PricedLine,
 } from "@fnb/zalo-mini/ordering";
 import { describe, expect, it } from "vitest";
-import {
-	addToCart,
-	type Cart,
-	cartCount,
-	choiceNeeded,
-	EMPTY_CART,
-	type NewLine,
-	requestLines,
-} from "./cart";
-import {
-	applyReorder,
-	lineName,
-	planReorder,
-	reportIsEmpty,
-	reportOf,
-	sameStore,
-} from "./reorder";
 
 // Test design (ISTQB) for "Đặt lại" (design spec C14, GA-073): the basket an earlier order makes again.
 // - decision table of a line against the current menu: item listed and on sale → added; item gone (not listed, or no
