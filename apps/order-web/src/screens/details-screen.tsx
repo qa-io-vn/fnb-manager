@@ -14,7 +14,7 @@ import {
 	deliveryProblems,
 	firstProblemField,
 } from "@fnb/zalo-mini/ordering";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useGuest } from "../session/guest-provider";
 
@@ -47,6 +47,7 @@ export function DetailsScreen() {
 		setDeliverySave,
 	} = useOrdering();
 	useMenuPoll();
+	const titleId = useId();
 	const [tried, setTried] = useState(false);
 	const [left, setLeft] = useState<ReadonlySet<DeliveryField>>(() => new Set());
 	const refused =
@@ -105,7 +106,7 @@ export function DetailsScreen() {
 	return (
 		<Screen testId="details">
 			<FlowBack to="/gio-hang" />
-			<h1 className="text-[20px] font-semibold text-ink">
+			<h1 id={titleId} className="text-[20px] font-semibold text-ink">
 				{t("web.details.title")}
 			</h1>
 			<DeliveryForm
@@ -123,6 +124,7 @@ export function DetailsScreen() {
 				onPrivacy={() => open("privacy_notice")}
 				save={deliverySave}
 				onSave={setDeliverySave}
+				labelledBy={titleId}
 			/>
 			{legal.status === "loading" ? (
 				<p role="status" className="text-[13px] text-ink-muted">

@@ -233,6 +233,11 @@ export interface DeliveryFormProps {
 	/** "Lưu thông tin giao cho lần sau": unticked by default; unticking forgets what the phone kept */
 	readonly save: boolean;
 	readonly onSave: (save: boolean) => void;
+	/**
+	 * The id of a heading of the screen that already names the form (the web's details screen is titled "Thông tin giao
+	 * hàng"): the form is labelled by it and shows no kicker of its own. Left out, the form shows its kicker as before.
+	 */
+	readonly labelledBy?: string;
 }
 
 export function DeliveryForm({
@@ -250,6 +255,7 @@ export function DeliveryForm({
 	onPrivacy,
 	save,
 	onSave,
+	labelledBy,
 }: DeliveryFormProps) {
 	const { t } = useI18n();
 	const headingId = useId();
@@ -275,12 +281,14 @@ export function DeliveryForm({
 	return (
 		<section
 			className="flex flex-col gap-2"
-			aria-labelledby={headingId}
+			aria-labelledby={labelledBy ?? headingId}
 			data-testid="checkout-delivery"
 		>
-			<h2 id={headingId} className={kicker}>
-				{t("checkout.deliveryInfo")}
-			</h2>
+			{labelledBy === undefined ? (
+				<h2 id={headingId} className={kicker}>
+					{t("checkout.deliveryInfo")}
+				</h2>
+			) : null}
 			<Panel>
 				{zones.length === 1 && zone !== null ? (
 					<div

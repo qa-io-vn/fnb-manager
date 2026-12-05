@@ -197,3 +197,28 @@ describe("the fields of C05's delivery block", () => {
 		expect(onSave).toHaveBeenLastCalledWith(false);
 	});
 });
+
+describe("the form's own heading", () => {
+	it("shows its kicker and is labelled by it, as C05 has it", () => {
+		form();
+		const section = screen.getByTestId("checkout-delivery");
+		const heading = screen.getByRole("heading", {
+			name: "Thông tin giao hàng",
+		});
+		expect(section).toHaveAttribute("aria-labelledby", heading.id);
+	});
+	it("under a screen title that names it, shows no kicker and is labelled by the title", () => {
+		render(<h1 id="details-title">Thông tin giao hàng</h1>);
+		form({ labelledBy: "details-title" });
+		expect(
+			screen.getAllByRole("heading", { name: "Thông tin giao hàng" }),
+		).toHaveLength(1);
+		expect(screen.getByTestId("checkout-delivery")).toHaveAttribute(
+			"aria-labelledby",
+			"details-title",
+		);
+		expect(screen.getByRole("region", { name: "Thông tin giao hàng" })).toBe(
+			screen.getByTestId("checkout-delivery"),
+		);
+	});
+});
