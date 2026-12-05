@@ -38,6 +38,7 @@ import { BellIcon, CheckIcon, kicker, Notice, Panel, Problem } from "../parts";
 import { clock } from "../time";
 import { Failed, Loading } from "../ui";
 import { useNow } from "../use-now";
+import { usePageVisible } from "../use-visible";
 
 // C06 Đơn của bạn (design spec 6.2; the ready moment of design v2): the order's state from the server, asked every 3 seconds while the screen is on
 // show and the order is not finished, the timeline with the time of each step, the lines and the total, "Gọi nhân
@@ -102,11 +103,17 @@ function useOrder(id: string | undefined): {
 		reload();
 	}, [reload]);
 	const finished = load.status === "ready" && isTerminal(load.order);
+	// the poll pauses while the page is hidden (2.5) and reads the order at once when it is shown again
+	const visible = usePageVisible();
+	const wasVisible = useRef(visible);
 	useEffect(() => {
-		if (load.status !== "ready" || finished) return;
+		const shownAgain = visible && !wasVisible.current;
+		wasVisible.current = visible;
+		if (load.status !== "ready" || finished || !visible) return;
+		if (shownAgain) reload();
 		const timer = setInterval(reload, ORDER_POLL_MS);
 		return () => clearInterval(timer);
-	}, [load.status, finished, reload]);
+	}, [load.status, finished, reload, visible]);
 	const replace = useCallback(
 		(order: Order) => setLoad({ status: "ready", order }),
 		[],

@@ -81,3 +81,4 @@ export {
 	secondaryButton,
 } from "./ui";
 export * from "./use-now";
+export * from "./use-visible";

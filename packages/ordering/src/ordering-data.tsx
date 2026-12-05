@@ -62,6 +62,7 @@ import {
 	type ReorderReport,
 } from "./reorder";
 import type { DataAuth } from "./source";
+import { usePageVisible } from "./use-visible";
 
 // The ordering state of the app (design spec 6.1, C01 to C07): the store it orders from, the table the server named
 // for the scanned QR, the menu and its version poll, the basket in memory, the request being placed (one request_id
@@ -437,8 +438,17 @@ export function OrderingProvider({
 	// the cheap version poll, every 3 s while a screen asks for it: a sold-out item leaves at once and a new version
 	// reads the menu again (criterion 2: within 5 seconds)
 	const [pollers, setPollers] = useState(0);
+	// and only while the page is on show (2.5: polls pause when hidden)
+	const visible = usePageVisible();
 	useEffect(() => {
-		if (pollers === 0 || client === null || store === null || !online) return;
+		if (
+			pollers === 0 ||
+			client === null ||
+			store === null ||
+			!online ||
+			!visible
+		)
+			return;
 		let live = true;
 		const timer = setInterval(() => {
 			client.menuVersion(store).then(
@@ -466,7 +476,7 @@ export function OrderingProvider({
 			live = false;
 			clearInterval(timer);
 		};
-	}, [pollers, client, store, online, reloadMenu]);
+	}, [pollers, client, store, online, visible, reloadMenu]);
 	const polls = useMemo<PollRegistry>(
 		() => ({
 			start: () => setPollers((count) => count + 1),

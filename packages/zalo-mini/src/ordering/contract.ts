@@ -302,6 +302,11 @@ export interface MenuStore {
 	readonly name: string;
 	readonly address: string | null;
 	readonly openingHours: OpeningHours;
+	/**
+	 * the store's public phone (store_customer_info.contact_phone, E.164) for "Gọi quán", answered since ADR-086 (2A):
+	 * present only when the store set one, so a web guest, who may not read customer_home, can still call the shop
+	 */
+	readonly phone?: string;
 }
 
 /**
@@ -1034,6 +1039,13 @@ function readMenuDelivery(
 	};
 }
 
+/** The store's phone in customer_menu when it is a phone in E.164; absent otherwise (unset, or a server before 2A). */
+function menuStorePhone(value: unknown): { readonly phone?: string } {
+	return typeof value === "string" && /^\+[1-9]\d{7,14}$/.test(value)
+		? { phone: value }
+		: {};
+}
+
 export function readMenu(value: unknown): Menu {
 	const row = record(value, "menu");
 	const store = record(row.store, "store");
@@ -1044,6 +1056,7 @@ export function readMenu(value: unknown): Menu {
 			name: text(store.name, "store name"),
 			address: optionalText(store.address, "store address"),
 			openingHours: readOpeningHours(store.opening_hours),
+			...menuStorePhone(store.phone),
 		},
 		orderType:
 			row.order_type === null || row.order_type === undefined
