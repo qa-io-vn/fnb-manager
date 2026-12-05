@@ -1,0 +1,65 @@
+name: Build an ordering site (manual)
+
+# One brand's ordering site (apps/order-web; design proposal "multi-system and web ordering" 2.3, ADR-086), built on
+# request only: no push, no schedule, no deploy. It builds the brand's site with its customer app config (and its
+# webOrdering file when the repository has one) against the project in the repository's variables, scans the build for
+# secrets, and uploads it as an artifact. Publishing it at the brand's own origin (order.<shop domain>, a Pages site of
+# its own with its DNS) is a separate, owner-approved step: the web-order-session function must name that origin in
+# WEB_ORDER_ORIGINS first.
+
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: "Brand key (as in the Mini App configuration)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: order-web-${{ inputs.brand }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check the brand key
+        env:
+          BRAND: ${{ inputs.brand }}
+        run: |
+          if ! printf '%s' "$BRAND" | grep -Eq '^[a-z0-9][a-z0-9-]{0,39}$'; then
+            echo "not a brand key: $BRAND" >&2
+            exit 1
+          fi
+      - name: The brand's customer app config
+        env:
+          BRAND: ${{ inputs.brand }}
+        run: node apps/jobs/bin/fnb.mjs zalo app-config --brand "$BRAND" --app customer --out "$RUNNER_TEMP/app-config.json"
+      - name: Build the site
+        env:
+          BRAND: ${{ inputs.brand }}
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          ordering="config/web-ordering/$BRAND.json"
+          if [ -f "$ordering" ]; then
+            node apps/order-web/scripts/build-brand.mjs --brand "$BRAND" --config "$RUNNER_TEMP/app-config.json" --web-ordering "$ordering" --out "$RUNNER_TEMP/site"
+          else
+            node apps/order-web/scripts/build-brand.mjs --brand "$BRAND" --config "$RUNNER_TEMP/app-config.json" --out "$RUNNER_TEMP/site"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: order-web-${{ inputs.brand }}
+          path: ${{ runner.temp }}/site
+          retention-days: 7

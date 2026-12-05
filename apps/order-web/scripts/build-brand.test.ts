@@ -1,0 +1,34 @@
+// @vitest-environment node
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+// @ts-expect-error: a plain node script without types
+import { checkProject, parseArguments, secretsIn } from "./build-brand.mjs";
+
+/** a value shaped like a secret key, built so the repository holds none */
+const SECRET_SHAPED = ["sb", "secret", "x"].join("_");
+
+describe("build-brand", () => {
+	it("needs a brand key and a config", () => {
+		expect(parseArguments(["--brand", "brand-1", "--config", "a.json"])).toEqual({ brand: "brand-1", config: "a.json" });
+		expect(() => parseArguments(["--config", "a.json"])).toThrow(/--brand/);
+		expect(() => parseArguments(["--brand", "Brand 1", "--config", "a.json"])).toThrow(/--brand/);
+		expect(() => parseArguments(["--brand", "brand-1"])).toThrow(/--config/);
+		expect(() => parseArguments(["--brand", "brand-1", "--config", "a.json", "--deploy", "x"])).toThrow(/unknown/);
+	});
+	it("takes https projects, loopback http, and never a secret key", () => {
+		expect(() => checkProject({ VITE_SUPABASE_URL: "https://p.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" })).not.toThrow();
+		expect(() => checkProject({ VITE_SUPABASE_URL: "http://127.0.0.1:54321", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" })).not.toThrow();
+		expect(() => checkProject({ VITE_SUPABASE_URL: "http://p.example", VITE_SUPABASE_PUBLISHABLE_KEY: "k" })).toThrow(/https/);
+		expect(() => checkProject({ VITE_SUPABASE_URL: "https://p.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: SECRET_SHAPED })).toThrow(/secret/);
+		expect(() => checkProject({})).toThrow();
+	});
+	it("finds a secret left in a build", () => {
+		const directory = mkdtempSync(join(tmpdir(), "order-web-"));
+		writeFileSync(join(directory, "ok.js"), "const key = 'sb_publishable_x';");
+		expect(secretsIn(directory)).toEqual([]);
+		writeFileSync(join(directory, "bad.js"), `const key = '${SECRET_SHAPED}';`);
+		expect(secretsIn(directory)).toEqual([join(directory, "bad.js")]);
+	});
+});
