@@ -141,9 +141,21 @@ describe("the preview", () => {
 	it("reads the same lines as the customer's app does in the neutral catalogue (the preview does not drift)", () => {
 		// the ordering screens' lines live in @fnb/ordering since phase 2C; the Mini App merges them with its own
 		const read = (...parts: string[]) =>
-			JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "..", ...parts), "utf8")) as Record<string, string>;
+			JSON.parse(
+				readFileSync(
+					join(import.meta.dirname, "..", "..", "..", "..", ...parts),
+					"utf8",
+				),
+			) as Record<string, string>;
 		const customerCatalog = (language: string) => ({
-			...read("apps", "zalo-customer", "src", "ordering", "i18n", `${language}.json`),
+			...read(
+				"apps",
+				"zalo-customer",
+				"src",
+				"ordering",
+				"i18n",
+				`${language}.json`,
+			),
 			...read("packages", "ordering", "src", "i18n", `${language}.json`),
 		});
 		const customer = customerCatalog("vi");
