@@ -1,6 +1,7 @@
 import type {
 	OnlinePaymentMethod,
 	Order,
+	PaymentMethod,
 	PlaceRequest,
 } from "@fnb/zalo-mini/ordering";
 import { english, type NewLine } from "./cart";
@@ -227,4 +228,16 @@ export function countdown(until: string, now: number): string {
 	const minutes = Math.floor(left / 60);
 	const seconds = left % 60;
 	return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/**
+ * Whether a way to pay can be chosen: the counter always (the server refuses it where the store does not take it), an
+ * online method only with the host's online payments on (`online`) and when the store offers it.
+ */
+export function methodSelectable(
+	method: PaymentMethod,
+	offered: readonly PaymentMethod[],
+	online: boolean,
+): boolean {
+	return method === "counter" || (online && offered.includes(method));
 }

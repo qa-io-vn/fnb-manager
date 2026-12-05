@@ -1,5 +1,3 @@
-import type { PaymentMethod } from "@fnb/zalo-mini/ordering";
-
 /**
  * Ordering with prices (VITE_ORDERING=on, set by the build; ADR-058, ADR-062): only in builds for testers until the
  * Checkout SDK is integrated, because Zalo's review asks for it as soon as an app shows prices and takes orders. Off,
@@ -16,14 +14,5 @@ export const ORDERING_ENABLED = import.meta.env.VITE_ORDERING === "on";
 export const ONLINE_PAYMENT_ENABLED =
 	ORDERING_ENABLED && import.meta.env.VITE_ONLINE_PAYMENT === "on";
 
-/**
- * Whether a way to pay can be chosen: the counter always (the server refuses it where the store does not take it), an
- * online method only with the build flag (`online`, ONLINE_PAYMENT_ENABLED) and when the store offers it.
- */
-export function methodSelectable(
-	method: PaymentMethod,
-	offered: readonly PaymentMethod[],
-	online: boolean,
-): boolean {
-	return method === "counter" || (online && offered.includes(method));
-}
+/** Whether a way to pay can be chosen (@fnb/ordering's payment-step.ts). */
+export { methodSelectable } from "@fnb/ordering";

@@ -1,3 +1,4 @@
+import type { Load } from "@fnb/ordering";
 import type { CustomerSessionState, JoinResult } from "@fnb/zalo-mini";
 import type {
 	CustomerHome,
@@ -26,14 +27,7 @@ import {
 	loyaltyClientFor,
 } from "./source";
 
-export type Load<T> =
-	| { readonly status: "loading" }
-	| { readonly status: "ready"; readonly data: T }
-	| {
-			readonly status: "failed";
-			readonly failure: Failure;
-			readonly detail?: string;
-	  };
+export type { Load } from "@fnb/ordering";
 
 export interface CustomerDataValue {
 	readonly sessionState: CustomerSessionState;

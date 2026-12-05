@@ -94,19 +94,9 @@ export function waysText(
 	return last(words.slice(0, -1).join(", "), words[words.length - 1] ?? "");
 }
 
-/** A phone as people read it: a Vietnamese number as 0912 345 678, any other as the server keeps it. */
-export function shownPhone(e164: string): string {
-	const national = /^\+84(\d{9,10})$/.exec(e164)?.[1];
-	if (national === undefined) return e164;
-	const digits = `0${national}`;
-	return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
-}
+import type { OpenState } from "@fnb/ordering";
 
-export type OpenState =
-	| { readonly kind: "open"; readonly hours: string }
-	| { readonly kind: "closed"; readonly hours: string }
-	| { readonly kind: "closed_today" }
-	| { readonly kind: "unknown" };
+export { type OpenState, shownPhone } from "@fnb/ordering";
 
 function minutesNow(now: number): number {
 	const parts = new Intl.DateTimeFormat("en-GB", {

@@ -4,7 +4,13 @@ import {
 	type SetFavouriteAnswer,
 } from "@fnb/zalo-mini/ordering";
 import { useI18n } from "@fnb/zalo-mini/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { useOrdering } from "./ordering-data";
 import { StarIcon } from "./parts";
 
@@ -199,4 +205,22 @@ export function StarNoteLine({ note }: { readonly note: StarNote | null }) {
 			{t(note.key, note.params)}
 		</p>
 	);
+}
+
+/** The item screen's star and its note (@fnb/ordering's favourites slot): the member's favourites, read once. */
+export function useItemFavourite(
+	itemId: string,
+	name: string,
+): { readonly star: ReactNode; readonly note: ReactNode } {
+	const favourites = useFavourites();
+	return {
+		star: (
+			<StarToggle
+				name={name}
+				on={favourites.starred.has(itemId)}
+				onToggle={() => favourites.toggle(itemId)}
+			/>
+		),
+		note: <StarNoteLine note={favourites.note} />,
+	};
 }

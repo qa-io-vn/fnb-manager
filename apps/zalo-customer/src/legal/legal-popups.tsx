@@ -1,118 +1,33 @@
 import config from "virtual:mini-app-config";
-import type {
-	LegalDocument,
-	LegalDocumentKind,
-	Translate,
-} from "@fnb/zalo-mini";
-import type { CustomerLegal } from "@fnb/zalo-mini/loyalty";
-import { Popup, useI18n } from "@fnb/zalo-mini/react";
+import {
+	LEGAL_LABEL_KEYS,
+	LegalPopupView,
+	type LegalState,
+	legalTitle as legalTitleOf,
+} from "@fnb/ordering";
+import type { LegalDocumentKind, Translate } from "@fnb/zalo-mini";
+import { useI18n } from "@fnb/zalo-mini/react";
 import { useCallback, useState } from "react";
 import { useCustomerData } from "../data/customer-data";
-import { isoDateIn, shownDate } from "../data/dates";
-import { quietButton, secondaryButton } from "../ui";
-import { MarkdownText } from "./markdown";
+import { quietButton } from "../ui";
 
-export const LEGAL_TITLE_KEYS: Readonly<Record<LegalDocumentKind, string>> = {
-	privacy_notice: "legal.privacyTitle",
-	mini_app_terms: "legal.termsTitle",
-};
+// The legal popups of this build: @fnb/ordering's (legal/legal.tsx) with the build's app name and this app's customer
+// data.
 
-export const LEGAL_LABEL_KEYS: Readonly<Record<LegalDocumentKind, string>> = {
-	privacy_notice: "legal.privacy",
-	mini_app_terms: "legal.terms",
-};
-
-export function pickDocument(
-	documents: readonly LegalDocument[],
-	kind: LegalDocumentKind,
-	language: "vi" | "en",
-): LegalDocument | null {
-	const ofKind = documents.filter((document) => document.kind === kind);
-	return (
-		ofKind.find((document) => document.language === language) ??
-		ofKind.find((document) => document.language === "vi") ??
-		ofKind[0] ??
-		null
-	);
-}
+export {
+	LEGAL_LABEL_KEYS,
+	LEGAL_TITLE_KEYS,
+	LegalContent,
+	type LegalState,
+	pickDocument,
+} from "@fnb/ordering";
 
 export function legalTitle(
 	t: Translate,
 	kind: LegalDocumentKind,
 	appName: string = config.app.title,
 ): string {
-	return t(LEGAL_TITLE_KEYS[kind], { app: appName });
-}
-
-function LegalBody({
-	legal,
-	kind,
-}: {
-	readonly legal: CustomerLegal;
-	readonly kind: LegalDocumentKind;
-}) {
-	const { t, language } = useI18n();
-	const document = pickDocument(legal.documents, kind, language);
-	if (document === null) {
-		// the shop has not published this text: said as such, with no retry (deep dive B20)
-		return (
-			<p className="text-body text-ink" data-testid="legal-unpublished">
-				{t("legal.notPublished")}
-			</p>
-		);
-	}
-	return (
-		<div className="flex flex-col gap-3" data-testid="legal-document">
-			{legal.entityName === null ? null : (
-				<p className="text-body text-ink" data-testid="legal-entity">
-					{t("legal.entity", { entity: legal.entityName })}
-				</p>
-			)}
-			<p className="text-sm text-ink-muted" data-testid="legal-version">
-				{t("legal.version", {
-					version: document.version,
-					date: shownDate(isoDateIn(Date.parse(document.publishedAt))),
-				})}
-			</p>
-			<MarkdownText markdown={document.bodyMarkdown} />
-		</div>
-	);
-}
-
-/** Where the texts are: still loading, read (each one published or not), or not read, which alone offers a retry. */
-export type LegalState =
-	| { readonly status: "loading" }
-	| { readonly status: "ready"; readonly legal: CustomerLegal }
-	| { readonly status: "failed" };
-
-export function LegalContent({
-	state,
-	kind,
-	onRetry,
-}: {
-	readonly state: LegalState;
-	readonly kind: LegalDocumentKind;
-	readonly onRetry: () => void;
-}) {
-	const { t } = useI18n();
-	if (state.status === "ready")
-		return <LegalBody legal={state.legal} kind={kind} />;
-	if (state.status === "loading")
-		return (
-			<p role="status" className="text-body text-ink">
-				{t("customer.loading")}
-			</p>
-		);
-	return (
-		<div className="flex flex-col gap-3">
-			<p role="alert" className="text-body text-ink">
-				{t("legal.unavailable")}
-			</p>
-			<button type="button" className={secondaryButton} onClick={onRetry}>
-				{t("customer.retry")}
-			</button>
-		</div>
-	);
+	return legalTitleOf(t, kind, appName);
 }
 
 export function LegalPopup({
@@ -122,9 +37,7 @@ export function LegalPopup({
 	readonly kind: LegalDocumentKind;
 	readonly onClose: () => void;
 }) {
-	const { t } = useI18n();
 	const { home, reloadHome, sessionState, retrySession } = useCustomerData();
-	// the texts come with the home, which a failed sign-in cannot load: its retry signs in again, as the home's own does
 	const onRetry = sessionState.status === "failed" ? retrySession : reloadHome;
 	const state: LegalState =
 		home.status === "ready"
@@ -133,13 +46,13 @@ export function LegalPopup({
 				? { status: "loading" }
 				: { status: "failed" };
 	return (
-		<Popup
-			title={legalTitle(t, kind)}
+		<LegalPopupView
+			kind={kind}
+			appName={config.app.title}
+			state={state}
+			onRetry={onRetry}
 			onClose={onClose}
-			testId={`legal-${kind}`}
-		>
-			<LegalContent state={state} kind={kind} onRetry={onRetry} />
-		</Popup>
+		/>
 	);
 }
 

@@ -1,3 +1,4 @@
+import type { CachedWifi, OfflineWifi } from "@fnb/ordering";
 import type { CustomerStore } from "@fnb/zalo-mini/loyalty";
 import { nativeStorage } from "zmp-sdk";
 
@@ -19,24 +20,7 @@ export const STORE_CODE_MAX = 64;
  */
 export const STORE_NAME_MAX = 200;
 
-export interface CachedWifi {
-	/** the code of the store whose Wi-Fi this is */
-	readonly store: string;
-	/** that store's name as the app shows it, for the card's title when the app does not know its own store */
-	readonly storeName: string;
-	readonly name: string;
-	/** null: an open network */
-	readonly password: string | null;
-}
-
-/** What C16 shows: the kept Wi-Fi, and whether its card names the store it belongs to. */
-export interface OfflineWifi extends CachedWifi {
-	/**
-	 * The card says whose Wi-Fi it is ("Wi-Fi quán {storeName}"): the app does not know which store it orders from (opened
-	 * offline without a link), so the kept entry may be another store's, from an earlier visit through its table.
-	 */
-	readonly named: boolean;
-}
+export type { CachedWifi, OfflineWifi } from "@fnb/ordering";
 
 const CONTROL = /\p{Cc}/u;
 

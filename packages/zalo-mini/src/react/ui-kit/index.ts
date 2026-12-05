@@ -1,3 +1,12 @@
+// Zalo-free pieces of the shell the ordering screens draw (@fnb/ordering): the popup and the floating bottom bar.
+export { FloatingBar, type FloatingBarProps } from "../bottom-bars";
+export {
+	Popup,
+	type PopupProps,
+	RESULT_MODAL_MS,
+	ResultModal,
+	type ResultModalProps,
+} from "../popup";
 export {
 	type AnswerGround,
 	AnswerTile,

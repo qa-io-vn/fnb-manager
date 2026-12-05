@@ -3,6 +3,12 @@
 // (platform/); the mode modules (modes/); the mode-agnostic ordering logic (the rest).
 
 export * from "./cart";
+export * from "./cart-offer";
+export * from "./failure";
+export * from "./host/host";
+export * from "./legal/legal";
+export * from "./legal/markdown";
+export * from "./legal/use-legal-popup";
 export * from "./menu-text";
 export * from "./modes/delivery/index";
 export {
@@ -20,6 +26,7 @@ export {
 } from "./modes/mode";
 export * from "./modes/table/index";
 export * from "./modes/takeaway/index";
+export * from "./offline";
 export * from "./order-view";
 export * from "./payment-port";
 export * from "./payment-step";
@@ -33,6 +40,7 @@ export {
 	type ScanResult,
 	type ShareInput,
 } from "./platform/platform";
+export * from "./price-mark";
 export * from "./reorder";
 export * from "./search";
 export {
@@ -41,4 +49,27 @@ export {
 	type RestOrderingSourceOptions,
 	restOrderingSource,
 } from "./source";
+export * from "./store-info";
 export * from "./time";
+export {
+	BackButton,
+	Badge,
+	Card,
+	CheckControl,
+	dangerButton,
+	Failed,
+	failureKey as loadFailureKey,
+	fieldClass,
+	HomeSkeleton,
+	IconBadge,
+	Loading,
+	NoStores,
+	primaryButton,
+	quietButton,
+	rowButton,
+	Screen,
+	SectionTitle,
+	Spinner,
+	secondaryButton,
+} from "./ui";
+export * from "./use-now";

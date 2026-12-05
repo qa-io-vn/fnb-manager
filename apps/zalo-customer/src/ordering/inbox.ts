@@ -8,7 +8,9 @@ import { ZALO_CARD_PATH } from "../loyalty-paths";
 // leads. Prices are never written into a message: the line carries a marker that the screen replaces with PriceText.
 
 /** Where a price goes in a line; the screen splits the line on it and draws a PriceText. */
-export const PRICE_MARK = "⁣¤⁣";
+import { PRICE_MARK } from "@fnb/ordering";
+
+export { PRICE_MARK, splitAtPrice } from "@fnb/ordering";
 
 type Translate = (
 	key: string,
@@ -231,11 +233,4 @@ export function inboxText(item: InboxItem, t: Translate): InboxText {
 				price: null,
 			};
 	}
-}
-
-/** A line cut at the price marker: the text before it, and after it when the line names a price. */
-export function splitAtPrice(line: string): readonly [string, string | null] {
-	const at = line.indexOf(PRICE_MARK);
-	if (at < 0) return [line, null];
-	return [line.slice(0, at), line.slice(at + PRICE_MARK.length)];
 }

@@ -28,6 +28,7 @@ import {
 	tableLinkFromEvent,
 	tableLinkFromText,
 	takeawayOffered,
+	useOrderingHost,
 	usePlatform,
 } from "@fnb/ordering";
 import {
@@ -39,7 +40,7 @@ import {
 	type PlaceAnswer,
 	type PlaceRequest,
 } from "@fnb/zalo-mini/ordering";
-import { useDataEndpoint, useI18n } from "@fnb/zalo-mini/react";
+import { useI18n } from "@fnb/zalo-mini/react";
 import {
 	createContext,
 	type ReactNode,
@@ -50,12 +51,9 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { type Load, useCustomerData } from "../data/customer-data";
+import type { Load } from "../data/customer-data";
 import { useOnline } from "../data/offline";
-import { useStoreLink } from "../data/store-link";
-import { ONLINE_PAYMENT_ENABLED } from "./flag";
 import type { CartOffer } from "./offers";
-import { type OrderingSourceFactory, zaloOrderingSource } from "./source";
 
 // The ordering state of the app (design spec 6.1, C01 to C07): the store it orders from, the table the server named
 // for the scanned QR, the menu and its version poll, the basket in memory, the request being placed (one request_id
@@ -217,26 +215,22 @@ function union(
 
 export function OrderingProvider({
 	children,
-	sourceFor = zaloOrderingSource,
 }: {
 	readonly children: ReactNode;
-	/** the ordering functions for the data endpoint (@fnb/ordering's OrderingSource) */
-	readonly sourceFor?: OrderingSourceFactory;
 }) {
-	const { session, home, recover } = useCustomerData();
+	const host = useOrderingHost();
+	const { session, home, recover } = host.customer;
+	const { currentStore, opening } = host.storeLink;
+	const { source } = host;
+	const { channel, onlinePayments } = host.config;
 	const { language } = useI18n();
-	const endpoint = useDataEndpoint();
-	const { currentStore, opening } = useStoreLink();
 	const online = useOnline();
 	const platform = usePlatform();
-	const source = useMemo(() => sourceFor(endpoint), [endpoint, sourceFor]);
-	// the Mini App's customer session (signed in with Zalo) is the DataAuth of every ordering call
+	// the host's customer session (the Mini App's Zalo login, a web guest) is the DataAuth of every ordering call
 	const auth = useMemo<DataAuth | null>(
 		() =>
-			session === null
-				? null
-				: { channel: "zalo", accessToken: session.accessToken },
-		[session],
+			session === null ? null : { channel, accessToken: session.accessToken },
+		[session, channel],
 	);
 	const client = useMemo(
 		() => (auth === null ? null : source.clientFor(auth)),
@@ -539,7 +533,7 @@ export function OrderingProvider({
 	const unavailable = useMemo(() => union(polled, gone), [polled, gone]);
 	const takeaway =
 		menu.status === "ready" &&
-		takeawayOffered(menu.data.ordering, ONLINE_PAYMENT_ENABLED);
+		takeawayOffered(menu.data.ordering, onlinePayments);
 	const delivery = menu.status === "ready" && deliveryAvailable(menu.data);
 	const atTable = table !== null && table.state !== "refused";
 	const fulfilment = fulfilmentOf(chosenFulfilment, {

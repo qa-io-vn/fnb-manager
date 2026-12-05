@@ -26,9 +26,9 @@ export function hoursOn(store: CustomerStore, date: IsoDate): HoursOnDay {
 	return spans.length === 0 ? { kind: "closed" } : { kind: "open", spans };
 }
 
-export function spansText(spans: readonly OpeningSpan[]): string {
-	return spans.map(([open, close]) => `${open}–${close}`).join(", ");
-}
+import { storeByCode } from "@fnb/ordering";
+
+export { spansText, storeByCode } from "@fnb/ordering";
 
 export interface WeekRow {
 	readonly weekday: Weekday;
@@ -95,18 +95,6 @@ export function joinableHome(
 	today: IsoDate,
 ): JoinableHome | null {
 	return joinBlock(home, today) === null ? (home as JoinableHome) : null;
-}
-
-export function storeByCode<T extends { readonly code: string }>(
-	stores: readonly T[],
-	code: string | null | undefined,
-): T | null {
-	if (code === null || code === undefined || code === "") return null;
-	const exact = stores.find((store) => store.code === code);
-	if (exact !== undefined) return exact;
-	const wanted = code.toLowerCase();
-	const matches = stores.filter((store) => store.code.toLowerCase() === wanted);
-	return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 
 export function storeOrOnly<T extends { readonly code: string }>(

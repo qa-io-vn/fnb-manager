@@ -24,6 +24,7 @@ import { OrderingProvider, useOrdering } from "./ordering-data";
 import { MenuIcon, StarIcon } from "./parts";
 import { checkoutPortFor } from "./source";
 import { rememberStoreWifi } from "./wifi-memory";
+import { ZaloOrderingHost } from "./zalo-host";
 import { zaloPlatform } from "./zalo-platform";
 
 // The shell of the ordering build (VITE_ORDERING=on; design spec 6.1): four tabs, Trang chủ · Thực đơn · Tích điểm ·
@@ -260,11 +261,13 @@ export function OrderingGate({ children }: { readonly children: ReactNode }) {
 			<CustomerDataProvider>
 				<LanguageSync />
 				<StoreLinkProvider pathFor={pathForLink}>
-					<OrderingProvider>
-						<RememberStoreWifi />
-						<OfflineNotice />
-						{children}
-					</OrderingProvider>
+					<ZaloOrderingHost>
+						<OrderingProvider>
+							<RememberStoreWifi />
+							<OfflineNotice />
+							{children}
+						</OrderingProvider>
+					</ZaloOrderingHost>
 				</StoreLinkProvider>
 			</CustomerDataProvider>
 		</ZaloPlatformProvider>

@@ -3,7 +3,6 @@ import type {
 	ClaimAnswer,
 	Offers,
 	OfferWindow,
-	PlaceRequest,
 	StampRewardOffer,
 	Voucher,
 	VoucherDetail,
@@ -20,24 +19,9 @@ type Translate = (
 	params?: Readonly<Record<string, string | number>>,
 ) => string;
 
-/** The offer the basket carries ("Dùng ngay"): one of the customer's vouchers, or the stamp card's reward. */
-export type CartOffer =
-	| {
-			readonly kind: "voucher";
-			readonly voucherId: string;
-			readonly name: string;
-	  }
-	| { readonly kind: "reward"; readonly name: string };
+import type { CartOffer } from "@fnb/ordering";
 
-/** The request's part for the basket's offer: `voucher` or `use_reward`, never both (the server refuses both). */
-export function offerRequest(
-	offer: CartOffer | null,
-): Pick<PlaceRequest, "voucher" | "use_reward"> {
-	if (offer === null) return {};
-	return offer.kind === "voucher"
-		? { voucher: offer.voucherId }
-		: { use_reward: true };
-}
+export { type CartOffer, offerRequest } from "@fnb/ordering";
 
 /** The design's kinds of card: the stamp card's reward, a weekly window, once per customer, any other voucher. */
 export type OfferCardKind = "reward" | "window" | "once" | "voucher";

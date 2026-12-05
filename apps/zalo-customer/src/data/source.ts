@@ -4,14 +4,11 @@ import {
 	createZaloCustomerSessionClient,
 	type DataEndpoint,
 	type NativeStorage,
-	RestError,
-	refusalCode,
 } from "@fnb/zalo-mini";
 import {
 	type CustomerSession,
 	createRestLoyaltyClient,
 	type LoyaltyClient,
-	REFUSAL_NOT_MEMBER,
 } from "@fnb/zalo-mini/loyalty";
 import { getAccessToken } from "zmp-sdk";
 import {
@@ -75,22 +72,8 @@ export const loyaltyClientFor: LoyaltySourceFactory = (endpoint, session) =>
 				}),
 	);
 
-export type Failure = "network" | "session" | "not-member" | "unknown";
-
-/** A short technical code for a Development build's error line: the status and code of a data error, never data. */
-export function failureDetailOf(error: unknown): string {
-	if (error instanceof RestError) {
-		return `data ${error.status}${error.code === null ? "" : ` ${error.code.slice(0, 40)}`}`;
-	}
-	if (error instanceof Error) return `app ${error.name.slice(0, 40)}`;
-	return "app error";
-}
-
-export function failureOf(error: unknown): Failure {
-	if (!(error instanceof RestError)) return "unknown";
-	if (error.status === 0) return "network";
-	if (error.status === 401) return "session";
-	if (refusalCode(error) === REFUSAL_NOT_MEMBER) return "not-member";
-	if (error.status === 403) return "session";
-	return "unknown";
-}
+export {
+	type Failure,
+	failureDetailOf,
+	failureOf,
+} from "@fnb/ordering";
