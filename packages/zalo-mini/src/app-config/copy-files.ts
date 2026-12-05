@@ -132,12 +132,48 @@ function readCatalog(path: string): Catalog {
 }
 
 /**
+ * The catalogue folders a workspace package the app depends on declares for the screens it brings (its package.json's
+ * `fnb.catalogs`, such as @fnb/ordering's "src/i18n"), relative to the app's root. A package names them itself: a
+ * folder of messages that only a host app would load (the Mini App has its own) is simply not declared.
+ */
+function packageCatalogFolders(appRoot: string): string[] {
+	const manifest = join(appRoot, "package.json");
+	if (!existsSync(manifest)) return [];
+	const { dependencies = {} } = JSON.parse(readFileSync(manifest, "utf8")) as {
+		readonly dependencies?: Readonly<Record<string, string>>;
+	};
+	const found: string[] = [];
+	for (const [name, version] of Object.entries(dependencies)) {
+		if (!version.startsWith("workspace:")) continue;
+		const linked = join(appRoot, "node_modules", ...name.split("/"));
+		if (!existsSync(linked)) continue;
+		const root = realpathSync(linked);
+		const declared = (
+			JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+				readonly fnb?: { readonly catalogs?: readonly string[] };
+			}
+		).fnb?.catalogs;
+		for (const folder of declared ?? []) {
+			const path = join(root, folder);
+			if (
+				LANGUAGES.every((language) =>
+					existsSync(join(path, `${language}.json`)),
+				)
+			)
+				found.push(relative(appRoot, path).split(sep).join("/"));
+		}
+	}
+	return found;
+}
+
+/**
  * The catalogue folders of an app, relative to its root with forward slashes and in a fixed order: every folder named
- * `i18n` under `src` that holds `vi.json` and `en.json`. Both Mini Apps keep their messages this way, and a unit test
- * of each app holds the convention to what the app really loads.
+ * `i18n` under `src` that holds `vi.json` and `en.json`, and the ones the workspace packages it depends on declare
+ * (`fnb.catalogs`, such as @fnb/ordering's screens). Both Mini Apps keep their messages this way, and a unit test of
+ * each app holds the convention to what the app really loads.
  */
 export function catalogFolders(appRoot: string): string[] {
-	const found: string[] = [];
+	const found: string[] = packageCatalogFolders(appRoot);
 	const walk = (folder: string) => {
 		for (const entry of readdirSync(folder, { withFileTypes: true })) {
 			if (!entry.isDirectory() || entry.name === "node_modules") continue;

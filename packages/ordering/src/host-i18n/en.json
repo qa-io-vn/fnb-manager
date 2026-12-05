@@ -1,0 +1,12 @@
+{
+	"customer.back": "Back",
+	"customer.error.network": "No connection. Check the network and try again.",
+	"customer.loading": "Loading…",
+	"customer.noStores": "No store takes members yet. Please come back later.",
+	"customer.offline": "You are offline. What you see may be out of date; the app reloads when the connection is back.",
+	"customer.retry": "Try again",
+	"legal.entity": "Responsible business: {entity}",
+	"legal.notPublished": "The shop has not published this text yet.",
+	"legal.unavailable": "The text could not be loaded. Try again later.",
+	"legal.version": "Version {version}, published on {date}"
+}

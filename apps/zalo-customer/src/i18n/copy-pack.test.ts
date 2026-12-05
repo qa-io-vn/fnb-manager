@@ -24,6 +24,8 @@ import { catalogs } from "./catalog";
 //   texts out, and a build of a brand without a pack carries none (regression).
 const appRoot = join(import.meta.dirname, "..", "..");
 const ORDERING = "src/ordering/i18n";
+// the ordering screens' messages, which @fnb/ordering declares (its package.json's fnb.catalogs)
+const SCREENS = "../../packages/ordering/src/i18n";
 
 // the Development-only probe keeps its own few messages in its module (src/probe/messages.ts): no brand rewords it
 const OWN_MESSAGES = ["probe"];
@@ -41,14 +43,19 @@ function sources(folder: string): string[] {
 
 describe("the catalogues a copy pack is checked against", () => {
 	it("are the ones the app loads: the first-load catalogue, and the ordering one with the flag", () => {
-		expect(catalogFolders(appRoot)).toEqual(["src/i18n", ORDERING]);
+		expect(catalogFolders(appRoot)).toEqual([SCREENS, "src/i18n", ORDERING]);
 		expect(loadAppCatalogs(appRoot)).toEqual(orderingCatalogs);
-		expect(loadAppCatalogs(appRoot, { without: [ORDERING] })).toEqual(catalogs);
+		expect(loadAppCatalogs(appRoot, { without: [ORDERING, SCREENS] })).toEqual(
+			catalogs,
+		);
 	});
 
 	it("hold every message key the source names, in both languages", () => {
 		const named = new Map<string, string>();
-		for (const file of sources(join(appRoot, "src"))) {
+		for (const file of [
+			...sources(join(appRoot, "src")),
+			...sources(join(appRoot, SCREENS, "..")),
+		]) {
 			const text = readFileSync(file, "utf8");
 			for (const match of text.matchAll(
 				/(?:\bt\(\s*|labelKey:\s*|LabelKey:\s*)"([A-Za-z][\w.-]*)"/g,
@@ -92,7 +99,7 @@ describe("the synthetic brand-3's copy pack in this app", () => {
 
 	it("is embedded whole with ordering and without the ordering texts otherwise", () => {
 		const whole = miniAppCopy(config, appRoot);
-		const loyalty = miniAppCopy(config, appRoot, [ORDERING]);
+		const loyalty = miniAppCopy(config, appRoot, [ORDERING, SCREENS]);
 		if (whole === null || loyalty === null) throw new Error("no pack");
 		expect(Object.keys(whole.vi).length).toBeGreaterThan(
 			Object.keys(loyalty.vi).length,

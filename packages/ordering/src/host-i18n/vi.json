@@ -1,0 +1,12 @@
+{
+	"customer.back": "Quay lại",
+	"customer.error.network": "Mất kết nối mạng. Kiểm tra mạng rồi thử lại.",
+	"customer.loading": "Đang tải…",
+	"customer.noStores": "Chưa có cửa hàng nào nhận thành viên. Hãy quay lại sau.",
+	"customer.offline": "Bạn đang ngoại tuyến. Thông tin trên màn hình có thể chưa mới; ứng dụng tự tải lại khi có mạng.",
+	"customer.retry": "Thử lại",
+	"legal.entity": "Đơn vị chịu trách nhiệm: {entity}",
+	"legal.notPublished": "Quán chưa công bố văn bản này.",
+	"legal.unavailable": "Chưa tải được văn bản. Hãy thử lại sau.",
+	"legal.version": "Phiên bản {version}, công bố ngày {date}"
+}

@@ -1,3 +1,4 @@
+import { orderingHostCatalogs } from "@fnb/ordering/i18n";
 import { catalogParity } from "@fnb/zalo-mini";
 import { describe, expect, it } from "vitest";
 import { looksLikePrice } from "../../home/model";
@@ -39,6 +40,15 @@ describe("the ordering catalogues", () => {
 				(key) => key in appCatalogs.vi,
 			),
 		).toEqual([]);
+		// the app's messages the ordering screens use, as @fnb/ordering keeps them for a web host: the same words
+		for (const language of ["vi", "en"] as const) {
+			for (const [key, message] of Object.entries(
+				orderingHostCatalogs[language],
+			)) {
+				const app: Readonly<Record<string, string>> = appCatalogs[language];
+				expect(app[key], key).toBe(message);
+			}
+		}
 	});
 
 	// C10: the shop's voice ("em", "các em", "giúp em") belongs to a brand's private copy pack; the tracked catalogues

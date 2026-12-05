@@ -50,7 +50,10 @@ export default defineConfig({
 				"inbox-marketing-card",
 			],
 			// the ordering screens' messages: a build without the flag leaves the brand's words for them out of its copy pack
-			orderingCatalogs: ["src/ordering/i18n"],
+			orderingCatalogs: [
+				"src/ordering/i18n",
+				"../../packages/ordering/src/i18n",
+			],
 			appRoot,
 		}),
 	],
