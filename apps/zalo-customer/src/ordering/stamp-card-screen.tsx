@@ -1,3 +1,4 @@
+import { ChevronRight, kicker, OrderingOfflineState } from "@fnb/ordering";
 import type { NativeStampCard } from "@fnb/zalo-mini/ordering";
 import { kitButton, useI18n } from "@fnb/zalo-mini/react";
 import { useNavigate } from "react-router-dom";
@@ -7,9 +8,7 @@ import { useOnline } from "../data/offline";
 import { programmeKey } from "../home/programme";
 import { CARD_PATH, ZALO_CODE_PATH } from "../loyalty-paths";
 import { Failed, Loading } from "../ui";
-import { ChevronRight, kicker } from "./parts";
 import { StampSlots, useStampCard } from "./stamp-card";
-import { OrderingOfflineState } from "./states";
 
 // C07 (design spec 6.2; native-till.md 10): the stamp card of the customer's Zalo account, no phone needed: one stamp
 // per drink of a completed order, a gift for every full card. The slots are drawn and stated in words; a gift is used

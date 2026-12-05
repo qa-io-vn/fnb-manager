@@ -1,4 +1,16 @@
-import { openOrders } from "@fnb/ordering";
+import {
+	ChevronRight,
+	clock,
+	FlowBack,
+	kicker,
+	Notice,
+	openOrders,
+	Panel,
+	Problem,
+	ShieldIcon,
+	TrashIcon,
+	useOrdering,
+} from "@fnb/ordering";
 import type { DeletionRequest } from "@fnb/zalo-mini/loyalty";
 import type { DataExport } from "@fnb/zalo-mini/ordering";
 import { kitButton, Popup, useI18n } from "@fnb/zalo-mini/react";
@@ -10,18 +22,6 @@ import { useLegalPopup } from "../legal/legal-popups";
 import { DeletionState } from "../settings/settings-screen";
 import { CheckControl } from "../ui";
 import { ExportView, exportText } from "./data-export";
-import { useOrdering } from "./ordering-data";
-import {
-	ChevronRight,
-	clock,
-	FlowBack,
-	kicker,
-	Notice,
-	Panel,
-	Problem,
-	ShieldIcon,
-	TrashIcon,
-} from "./parts";
 import { SavedCompaniesPanel } from "./saved-companies";
 import { useStampCard } from "./stamp-card";
 import { forgetStampCode } from "./stamp-code";

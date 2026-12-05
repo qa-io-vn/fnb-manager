@@ -1,9 +1,16 @@
+import {
+	clock,
+	FlowBack,
+	kicker,
+	Notice,
+	Panel,
+	Problem,
+	useOrdering,
+} from "@fnb/ordering";
 import type { AttachedOrder, StampCode } from "@fnb/zalo-mini/ordering";
 import { kitButton, StatusPill, useI18n } from "@fnb/zalo-mini/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { qrPath } from "../wallet/qr-path";
-import { useOrdering } from "./ordering-data";
-import { clock, FlowBack, kicker, Notice, Panel, Problem } from "./parts";
 import { StampSlots, useStampCard } from "./stamp-card";
 import { codePhase, countdown, minutesUntil, useStampCode } from "./stamp-code";
 

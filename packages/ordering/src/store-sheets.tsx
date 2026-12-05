@@ -1,7 +1,8 @@
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import type { CustomerStore } from "@fnb/zalo-mini/loyalty";
-import { Popup, useI18n } from "@fnb/zalo-mini/react";
+import { Popup } from "@fnb/zalo-mini/ui-kit";
 import { CopyAction } from "./copy-action";
-import { type OpenState, shownPhone } from "./me";
+import { type OpenState, shownPhone } from "./store-info";
 
 // C08's three sheets (design spec C08, ADR-076): the address, the phone and the Wi-Fi of the store, each with a copy
 // action. Nothing here leaves the app: opening a map or a call is an outbound action the Mini App rules hold back, so

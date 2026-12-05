@@ -1,18 +1,4 @@
-import {
-	cartOption,
-	characterCount,
-	cleanNote,
-	defaultChoice,
-	english,
-	fallbackLang,
-	groupsOf,
-	lineUnit,
-	MenuMarks,
-	noteProblem,
-	orderingFor,
-	orderingOpen,
-	selectionProblem,
-} from "@fnb/ordering";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	LINE_NOTE_MAX,
 	MAX_LINE_QUANTITY,
@@ -27,15 +13,27 @@ import {
 	PriceText,
 	Stepper,
 	StickyActionBar,
-	useI18n,
-} from "@fnb/zalo-mini/react";
-import { useId, useMemo, useRef, useState } from "react";
+} from "@fnb/zalo-mini/ui-kit";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+	cartOption,
+	characterCount,
+	cleanNote,
+	defaultChoice,
+	english,
+	groupsOf,
+	lineUnit,
+	noteProblem,
+	selectionProblem,
+} from "../cart";
+import { useOrderingConfig, useOrderingSlots } from "../host/host";
+import { fallbackLang, MenuMarks } from "../menu-text";
+import { orderingFor } from "../modes/delivery/delivery";
+import { orderingOpen } from "../modes/takeaway/takeaway";
+import { useMenuPoll, useOrdering } from "../ordering-data";
+import { FlowBack, MenuIcon, Problem } from "../parts";
 import { Failed, Loading } from "../ui";
-import { StarNoteLine, StarToggle, useFavourites } from "./favourites";
-import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { useMenuPoll, useOrdering } from "./ordering-data";
-import { FlowBack, MenuIcon, Problem } from "./parts";
 
 // C03 Chi tiết món (design spec 6.2): the size with its price, each option group with its limits, a note of at most
 // 100 characters and the quantity, then "Thêm vào giỏ · {price}". The price on the button is the menu's, shown to
@@ -44,6 +42,11 @@ import { FlowBack, MenuIcon, Problem } from "./parts";
 
 export interface ItemLocationState {
 	readonly lineKey?: string;
+}
+
+/** Without the favourites slot (a web guest): no star, no note. */
+function noFavourite(): { readonly star: ReactNode; readonly note: ReactNode } {
+	return { star: null, note: null };
 }
 
 function ItemView({
@@ -56,6 +59,7 @@ function ItemView({
 	const { t, language } = useI18n();
 	const navigate = useNavigate();
 	const location = useLocation();
+	const { onlinePayments } = useOrderingConfig();
 	const { add, replace, cart, fulfilment } = useOrdering();
 	const name = pickText(item.name, item.nameEn, language);
 	const description = pickOptionalText(
@@ -63,7 +67,9 @@ function ItemView({
 		item.descriptionEn,
 		language,
 	);
-	const favourites = useFavourites();
+	const useItemFavourite =
+		useOrderingSlots().favourites?.useItemFavourite ?? noFavourite;
+	const favourite = useItemFavourite(item.id, name);
 	const lineKey = (location.state as ItemLocationState | null)?.lineKey;
 	const editing = cart.lines.find((line) => line.key === lineKey) ?? null;
 	const groups = useMemo(() => groupsOf(item, menu.optionGroups), [item, menu]);
@@ -104,7 +110,7 @@ function ItemView({
 	const open = orderingOpen(
 		orderingFor(menu, fulfilment),
 		fulfilment,
-		ONLINE_PAYMENT_ENABLED,
+		onlinePayments,
 	);
 
 	const submit = () => {
@@ -174,14 +180,10 @@ function ItemView({
 					</div>
 					<div className="flex shrink-0 items-center gap-1">
 						<PriceText amount={unit} size="lead" testId="item-price" />
-						<StarToggle
-							name={name}
-							on={favourites.starred.has(item.id)}
-							onToggle={() => favourites.toggle(item.id)}
-						/>
+						{favourite.star}
 					</div>
 				</div>
-				<StarNoteLine note={favourites.note} />
+				{favourite.note}
 				{description === null ? null : (
 					<p
 						className="text-[13px] text-ink-muted"

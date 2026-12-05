@@ -1,19 +1,4 @@
-import type { ReorderReport } from "@fnb/ordering";
-import {
-	type CartLine,
-	cartLineDetails,
-	cartLineName,
-	cartSubtotal,
-	choiceNeeded,
-	deliveryReasonKey,
-	fallbackLang,
-	lineTotal,
-	orderingFor,
-	orderingOpen,
-	pickupWords,
-	requestLines,
-	unavailableLines,
-} from "@fnb/ordering";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	type CartCheck,
 	MAX_LINE_QUANTITY,
@@ -25,16 +10,32 @@ import {
 	PriceText,
 	Stepper,
 	StickyActionBar,
-	useI18n,
-} from "@fnb/zalo-mini/react";
+} from "@fnb/zalo-mini/ui-kit";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useCustomerData } from "../data/customer-data";
-import { useOnline } from "../data/offline";
-import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { splitAtPrice } from "./inbox";
-import { type CartOffer, offerRefusalText, offerRequest } from "./offers";
-import { useMenuPoll, useOrdering } from "./ordering-data";
+import {
+	type CartLine,
+	cartLineDetails,
+	cartLineName,
+	cartSubtotal,
+	choiceNeeded,
+	lineTotal,
+	requestLines,
+	unavailableLines,
+} from "../cart";
+import { type CartOffer, offerRequest } from "../cart-offer";
+import {
+	useOfferRefusalText,
+	useOrderingConfig,
+	useOrderingCustomer,
+	useOrderingSlots,
+} from "../host/host";
+import { fallbackLang } from "../menu-text";
+import { orderingFor } from "../modes/delivery/delivery";
+import { orderingOpen, pickupWords } from "../modes/takeaway/takeaway";
+import { useOnline } from "../offline";
+import { deliveryReasonKey } from "../order-view";
+import { useMenuPoll, useOrdering } from "../ordering-data";
 import {
 	BagIcon,
 	FlowBack,
@@ -45,9 +46,11 @@ import {
 	Problem,
 	ScooterIcon,
 	TableIcon,
-} from "./parts";
-import { ReorderReportNotice } from "./reorder-report";
-import { useTableScan } from "./states";
+} from "../parts";
+import { splitAtPrice } from "../price-mark";
+import type { ReorderReport } from "../reorder";
+import { ReorderReportNotice } from "../reorder-report";
+import { useTableScan } from "../states";
 
 // C04 Giỏ của bạn and C10 Giỏ trống (design spec 6.2). The basket shows the lines with the menu's prices, flags a line
 // whose item just sold out (the version poll, criterion 2) and refuses to go on until it is removed, flags a line that
@@ -73,7 +76,7 @@ type OfferCheck =
 
 function useOfferCheck(offer: CartOffer | null): OfferCheck {
 	const { client, store, cart, fulfilment, table } = useOrdering();
-	const { recover } = useCustomerData();
+	const { recover } = useOrderingCustomer();
 	const [check, setCheck] = useState<OfferCheck>({ status: "idle" });
 	const tableToken = table?.state === "ok" ? table.token : null;
 	useEffect(() => {
@@ -143,6 +146,7 @@ function OfferLine({
 	readonly onRemove: () => void;
 }) {
 	const { t } = useI18n();
+	const refusalText = useOfferRefusalText();
 	const label =
 		offer.kind === "voucher"
 			? t("cart.offer", { name: offer.name })
@@ -191,7 +195,7 @@ function OfferLine({
 				<div className="flex justify-end">{remove}</div>
 			</div>
 		);
-	const refusal = offerRefusalText(
+	const refusal = refusalText(
 		outcome.refusal ?? "other",
 		check.check.voucherDetail,
 		t,
@@ -531,6 +535,9 @@ function LineCard({
 
 export function CartScreen() {
 	const { t, language } = useI18n();
+	// C13's "Dùng ưu đãi", only where the host has offers (a member's)
+	const offersSlot = useOrderingSlots().offers;
+	const { onlinePayments } = useOrderingConfig();
 	const navigate = useNavigate();
 	const online = useOnline();
 	const {
@@ -588,8 +595,7 @@ export function CartScreen() {
 	const ordering =
 		menu.status === "ready" ? orderingFor(menu.data, fulfilment) : null;
 	const held =
-		ordering !== null &&
-		!orderingOpen(ordering, fulfilment, ONLINE_PAYMENT_ENABLED);
+		ordering !== null && !orderingOpen(ordering, fulfilment, onlinePayments);
 	const reason = !online
 		? t("cart.offline")
 		: soldOut.length > 0
@@ -667,14 +673,16 @@ export function CartScreen() {
 						/>
 					</div>
 					{offer === null ? (
-						<button
-							type="button"
-							className={`${kitButton.quiet} self-start`}
-							onClick={() => navigate("/uu-dai")}
-							data-testid="cart-offer-pick"
-						>
-							{t("cart.offerPick")}
-						</button>
+						offersSlot === undefined ? null : (
+							<button
+								type="button"
+								className={`${kitButton.quiet} self-start`}
+								onClick={() => navigate(offersSlot.pickPath)}
+								data-testid="cart-offer-pick"
+							>
+								{t("cart.offerPick")}
+							</button>
+						)
 					) : (
 						<OfferLine
 							offer={offer}

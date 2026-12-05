@@ -1,4 +1,4 @@
-import { EMPTY_CART } from "@fnb/ordering";
+import type { OrderingValue } from "@fnb/ordering";
 import type { OrderSummary } from "@fnb/zalo-mini/ordering";
 import { I18nProvider } from "@fnb/zalo-mini/react";
 import { render, screen } from "@testing-library/react";
@@ -6,7 +6,6 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActiveOrderStrip } from "./active-order-strip";
 import { orderingCatalogs } from "./i18n/catalog";
-import type { OrderingValue } from "./ordering-data";
 
 // Deep dive C12: the strip above the tabs reads the open order in the basket bar's words. Decision table of the
 // order's number (present, none) and status (awaiting payment, preparing, accepted unpaid, a delivery accepted) against
@@ -15,17 +14,21 @@ import type { OrderingValue } from "./ordering-data";
 
 const ordering = vi.hoisted(() => ({ orders: [] as OrderSummary[] }));
 
-vi.mock("./ordering-data", () => ({
-	useOrdering: (): Partial<OrderingValue> => ({
-		orders: {
-			status: "ready",
-			data: { orders: ordering.orders, nextBefore: null },
-		},
-		reloadOrders: () => undefined,
-		cart: EMPTY_CART,
-		store: "mau-1",
-	}),
-}));
+vi.mock("@fnb/ordering", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@fnb/ordering")>();
+	return {
+		...actual,
+		useOrdering: (): Partial<OrderingValue> => ({
+			orders: {
+				status: "ready",
+				data: { orders: ordering.orders, nextBefore: null },
+			},
+			reloadOrders: () => undefined,
+			cart: actual.EMPTY_CART,
+			store: "mau-1",
+		}),
+	};
+});
 
 afterEach(() => {
 	ordering.orders = [];

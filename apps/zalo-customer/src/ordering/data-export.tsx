@@ -1,8 +1,8 @@
+import { clock, Panel } from "@fnb/ordering";
 import type { DataExport, JsonValue } from "@fnb/zalo-mini/ordering";
 import { useI18n } from "@fnb/zalo-mini/react";
 import type { ReactNode } from "react";
 import { isoDateIn, shownDate } from "../data/dates";
-import { clock, Panel } from "./parts";
 
 // C19 "Tải bản sao dữ liệu" (native-till.md 16.6): the copy of everything held about the login, shown in the app as it
 // came, section by section. A Mini App cannot freely write a file (zmp-sdk's downloadFile needs a permission granted

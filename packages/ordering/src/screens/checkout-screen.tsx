@@ -1,28 +1,5 @@
-import {
-	asksToContactShop,
-	chosenZone,
-	deliveryAvailable,
-	deliveryHoldKey,
-	deliveryReasonKey,
-	type Fulfilment,
-	fallbackLang,
-	latestOnly,
-	orderingFor,
-	orderingOpen,
-	type PickupChoice,
-	paysAtCounter,
-	refusalBacksToCart,
-	refusalField,
-	refusalKey,
-	refusalLifted,
-	relativeDay,
-	removedRefusalKey,
-	requestLines,
-	slotRefusal,
-	takeawayMethods,
-	vietnameseWeekday,
-} from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	type CartCheck,
 	type DeliveryField,
@@ -38,36 +15,63 @@ import {
 	type PlaceAnswer,
 	type VoucherDetail,
 } from "@fnb/zalo-mini/ordering";
-import {
-	kitButton,
-	PriceText,
-	StickyActionBar,
-	useI18n,
-} from "@fnb/zalo-mini/react";
+import { kitButton, PriceText, StickyActionBar } from "@fnb/zalo-mini/ui-kit";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useCustomerData } from "../data/customer-data";
-import { isoDateIn, shownDate } from "../data/dates";
-import { useOnline } from "../data/offline";
-import { useLegalPopup } from "../legal/legal-popups";
-import { Loading } from "../ui";
-import { CallShopButton } from "./call-shop";
-import { DeliveryForm, WithPrice } from "./delivery-form";
-import { rememberDelivery } from "./delivery-memory";
-import { methodSelectable, ONLINE_PAYMENT_ENABLED } from "./flag";
-import { PRICE_MARK, splitAtPrice } from "./inbox";
-import { offerRefusalText, offerRequest } from "./offers";
-import { basketSignature, useMenuPoll, useOrdering } from "./ordering-data";
+import { CallShopButton } from "../call-shop";
+import { requestLines } from "../cart";
+import { offerRequest } from "../cart-offer";
+import {
+	useOfferRefusalText,
+	useOrderingConfig,
+	useOrderingCustomer,
+} from "../host/host";
+import { useLegalPopup } from "../legal/use-legal-popup";
+import { fallbackLang } from "../menu-text";
+import {
+	asksToContactShop,
+	chosenZone,
+	deliveryAvailable,
+	deliveryHoldKey,
+	latestOnly,
+	orderingFor,
+	refusalField,
+	refusalLifted,
+} from "../modes/delivery/delivery";
+import { DeliveryForm, WithPrice } from "../modes/delivery/delivery-form";
+import { deliveryMemory } from "../modes/delivery/memory";
+import {
+	type Fulfilment,
+	orderingOpen,
+	type PickupChoice,
+	paysAtCounter,
+	relativeDay,
+	slotRefusal,
+	takeawayMethods,
+	vietnameseWeekday,
+} from "../modes/takeaway/takeaway";
+import { useOnline } from "../offline";
+import {
+	deliveryReasonKey,
+	refusalBacksToCart,
+	refusalKey,
+	removedRefusalKey,
+} from "../order-view";
+import { basketSignature, useMenuPoll, useOrdering } from "../ordering-data";
 import {
 	ClockIcon,
-	clock,
 	FlowBack,
 	kicker,
 	Notice,
 	Panel,
 	Problem,
 	ScooterIcon,
-} from "./parts";
+} from "../parts";
+import { methodSelectable } from "../payment-step";
+import { usePlatform } from "../platform/context";
+import { PRICE_MARK, splitAtPrice } from "../price-mark";
+import { clock, isoDateIn, shownDate } from "../time";
+import { Loading } from "../ui";
 import type { PickupLocationState } from "./pickup-screen";
 
 // C05 Xác nhận đơn (design spec 6.2). The server prices the basket first (customer_check_cart) and the button shows
@@ -182,7 +186,8 @@ function OfferProblem({
 	readonly onRemove: () => void;
 }) {
 	const { t } = useI18n();
-	const words = offerRefusalText(refusal, detail, t);
+	const refusalText = useOfferRefusalText();
+	const words = refusalText(refusal, detail, t);
 	const [before, after] = splitAtPrice(words.text);
 	return (
 		<Problem testId="checkout-problem" data={{ problem: refusal }}>
@@ -215,9 +220,11 @@ function lostAnswer(error: unknown): boolean {
 
 export function CheckoutScreen() {
 	const { t, language } = useI18n();
+	const { onlinePayments } = useOrderingConfig();
+	const { storage } = usePlatform();
 	const navigate = useNavigate();
 	const online = useOnline();
-	const { recover, home, session, reloadHome } = useCustomerData();
+	const { recover, home, session, reloadHome } = useOrderingCustomer();
 	const {
 		client,
 		cart,
@@ -443,7 +450,7 @@ export function CheckoutScreen() {
 	);
 	const firstTakeaway =
 		takeawayMethods(offered, atCounter).find((way) =>
-			methodSelectable(way, offered, ONLINE_PAYMENT_ENABLED),
+			methodSelectable(way, offered, onlinePayments),
 		) ?? null;
 	// a way that stops being offered falls back to the counter (to the first online way for a takeaway); a delivery is
 	// paid to the shipper, which the server records as the counter's
@@ -452,10 +459,10 @@ export function CheckoutScreen() {
 		: forTakeaway
 			? !atCounter &&
 				chosen !== "counter" &&
-				methodSelectable(chosen, offered, ONLINE_PAYMENT_ENABLED)
+				methodSelectable(chosen, offered, onlinePayments)
 				? chosen
 				: firstTakeaway
-			: methodSelectable(chosen, offered, ONLINE_PAYMENT_ENABLED)
+			: methodSelectable(chosen, offered, onlinePayments)
 				? chosen
 				: "counter";
 	// delivery's own ordering state: the check's for a delivery basket, else the menu's
@@ -487,7 +494,7 @@ export function CheckoutScreen() {
 	const orderable =
 		ordering === null ||
 		(forTakeaway
-			? orderingOpen(ordering, "takeaway", ONLINE_PAYMENT_ENABLED) &&
+			? orderingOpen(ordering, "takeaway", onlinePayments) &&
 				(ordering.accepting || pickup?.kind === "slot")
 			: forDelivery
 				? deliveryAccepting
@@ -587,7 +594,7 @@ export function CheckoutScreen() {
 					// the details start the next delivery filled in (kept on this phone only)
 					// only when the customer ticked "Lưu thông tin giao cho lần sau", for this login
 					if (delivery !== null && deliverySave)
-						rememberDelivery(
+						deliveryMemory(storage).remember(
 							{
 								zone: delivery.zone,
 								address: delivery.address ?? "",
@@ -994,11 +1001,7 @@ export function CheckoutScreen() {
 							{t("checkout.payment")}
 						</legend>
 						{ways.map(({ method: way, title, sub }) => {
-							const ready = methodSelectable(
-								way,
-								offered,
-								ONLINE_PAYMENT_ENABLED,
-							);
+							const ready = methodSelectable(way, offered, onlinePayments);
 							const selected = way === method;
 							const id = `${paymentId}-${way}`;
 							return (

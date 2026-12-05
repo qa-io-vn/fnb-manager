@@ -10,6 +10,7 @@ import {
 	feeWords,
 	fieldProblemKey,
 	freeFromHint,
+	fulfilmentOf,
 	isTerminal,
 	latestOnly,
 	minimumOf,
@@ -43,7 +44,6 @@ import {
 } from "./delivery-memory";
 import { orderingCatalogs } from "./i18n/catalog";
 import { inboxText, PRICE_MARK } from "./inbox";
-import { fulfilmentOf } from "./ordering-data";
 
 // the country code apart, so no full phone number sits in the repository (the public-safe scan)
 const VN = "+84";

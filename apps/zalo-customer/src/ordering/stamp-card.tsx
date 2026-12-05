@@ -1,8 +1,7 @@
+import { StarIcon, useOrdering } from "@fnb/ordering";
 import type { NativeStampCard } from "@fnb/zalo-mini/ordering";
 import { useCallback, useEffect, useState } from "react";
 import { useCustomerData } from "../data/customer-data";
-import { useOrdering } from "./ordering-data";
-import { StarIcon } from "./parts";
 
 // The stamp card of the Zalo account (customer_stamp_card), read by the home strip, C07 and C20, and its slots.
 

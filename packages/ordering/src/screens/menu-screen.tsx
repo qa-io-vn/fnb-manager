@@ -1,21 +1,4 @@
-import {
-	cartCount,
-	cartOption,
-	cartSubtotal,
-	closedKind,
-	defaultChoice,
-	english,
-	fallbackLang,
-	groupsOf,
-	MenuMarks,
-	openOrderLines,
-	openOrders,
-	orderingFor,
-	orderingOpen,
-	preOrderOpen,
-	searchMenu,
-	selectionProblem,
-} from "@fnb/ordering";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	type Menu,
 	type MenuItem,
@@ -28,21 +11,34 @@ import {
 	FloatingBar,
 	PriceText,
 	Toast,
-	useI18n,
-} from "@fnb/zalo-mini/react";
+} from "@fnb/zalo-mini/ui-kit";
 import { useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useOnline } from "../data/offline";
-import { Failed } from "../ui";
-import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { useMenuPoll, useOrdering } from "./ordering-data";
-import { kicker, MenuIcon, PlusIcon, SearchIcon } from "./parts";
+import {
+	cartCount,
+	cartOption,
+	cartSubtotal,
+	defaultChoice,
+	english,
+	groupsOf,
+	selectionProblem,
+} from "../cart";
+import { useOrderingConfig } from "../host/host";
+import { fallbackLang, MenuMarks } from "../menu-text";
+import { orderingFor } from "../modes/delivery/delivery";
+import { orderingOpen, preOrderOpen } from "../modes/takeaway/takeaway";
+import { useOnline } from "../offline";
+import { closedKind, openOrderLines, openOrders } from "../order-view";
+import { useMenuPoll, useOrdering } from "../ordering-data";
+import { kicker, MenuIcon, PlusIcon, SearchIcon } from "../parts";
+import { searchMenu } from "../search";
 import {
 	ClosedState,
 	OrderingHeld,
 	OrderingOfflineState,
 	TableContextNote,
-} from "./states";
+} from "../states";
+import { Failed } from "../ui";
 
 // C02 Thực đơn (design spec 6.2): search with or without marks, a sticky row of sections, the items with their
 // lowest price, an add button when the shop takes orders, and the basket bar. Sold-out items are not listed (the
@@ -191,6 +187,7 @@ function OpenOrderLink({ order: latest }: { readonly order: OrderSummary }) {
 
 function ReadyMenu({ menu }: { readonly menu: Menu }) {
 	const { t, language } = useI18n();
+	const { onlinePayments } = useOrderingConfig();
 	const navigate = useNavigate();
 	const { add, cart, store, unavailable, fulfilment, setFulfilment, orders } =
 		useOrdering();
@@ -219,8 +216,8 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 	const ordering = orderingFor(menu, fulfilment);
 	const kind = closedKind(ordering);
 	// a closed store that books the next morning takes a takeaway's items (C15 with D7, C17)
-	const preOrder = preOrderOpen(menu.ordering, ONLINE_PAYMENT_ENABLED);
-	const canAdd = orderingOpen(ordering, fulfilment, ONLINE_PAYMENT_ENABLED);
+	const preOrder = preOrderOpen(menu.ordering, onlinePayments);
+	const canAdd = orderingOpen(ordering, fulfilment, onlinePayments);
 	const inCart = cart.store === store ? cartCount(cart) : 0;
 
 	const onAdd = (item: MenuItem) => {

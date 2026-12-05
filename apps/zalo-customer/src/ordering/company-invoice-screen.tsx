@@ -1,3 +1,15 @@
+import {
+	CheckIcon,
+	clock,
+	FlowBack,
+	ListIcon,
+	Notice,
+	newRequestId,
+	Panel,
+	Problem,
+	ShieldIcon,
+	useOrdering,
+} from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
 import {
 	COMPANY_FIELDS,
@@ -34,17 +46,6 @@ import {
 	requestSteps,
 	slowRequest,
 } from "./company-invoice";
-import { newRequestId, useOrdering } from "./ordering-data";
-import {
-	CheckIcon,
-	clock,
-	FlowBack,
-	ListIcon,
-	Notice,
-	Panel,
-	Problem,
-	ShieldIcon,
-} from "./parts";
 
 // C18 Xin hóa đơn có mã số thuế công ty (missing-screens README 5.7; native-till.md 17.5; ADR-070), reached from an
 // order of the history (C06 under C14) or the order a payment just paid, once customer_invoice_status allows it:

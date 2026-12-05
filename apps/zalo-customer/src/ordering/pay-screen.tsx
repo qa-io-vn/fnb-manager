@@ -1,12 +1,17 @@
 import {
+	clock,
+	FlowBack,
 	isStandInPort,
+	Panel,
 	type PayView,
+	Problem,
 	payStepView,
 	pickupPassed,
 	pickupWords,
 	type SdkHint,
 	type StartPhase,
 	serverPayment,
+	useOrdering,
 } from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
 import {
@@ -25,8 +30,6 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useNow } from "../data/use-now";
 import { Loading } from "../ui";
 import { CounterSwitch } from "./counter-switch";
-import { useOrdering } from "./ordering-data";
-import { clock, FlowBack, Panel, Problem } from "./parts";
 import { StandInCheckoutSheet } from "./stand-in-sheet";
 import { TransferPanel } from "./transfer-panel";
 

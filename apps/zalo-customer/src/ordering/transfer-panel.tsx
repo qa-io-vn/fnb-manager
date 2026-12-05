@@ -1,10 +1,9 @@
-import { countdown } from "@fnb/ordering";
+import { countdown, Panel } from "@fnb/ordering";
 import type { PaymentMode, TransferQr } from "@fnb/zalo-mini/ordering";
 import { kitButton, PriceText, useI18n } from "@fnb/zalo-mini/react";
 import { useState } from "react";
 import { useNow } from "../data/use-now";
 import { QrCode } from "../wallet/qr";
-import { Panel } from "./parts";
 
 // The in-app VietQR of a bank transfer (shown outside Zalo, or when Zalo's QR popup is not there or was closed): the
 // code, the amount, the bank, the account and its name, and the reference with copy buttons, and the time the code

@@ -1,3 +1,24 @@
+import {
+	AddressSheet,
+	BellIcon,
+	BuildingIcon,
+	CalendarIcon,
+	ChatIcon,
+	ChevronRight,
+	GearIcon,
+	GiftIcon,
+	InfoIcon,
+	ListIcon,
+	PersonIcon,
+	PhoneIcon,
+	PhoneSheet,
+	ScanIcon,
+	ShieldIcon,
+	StarIcon,
+	useOrdering,
+	WifiIcon,
+	WifiSheet,
+} from "@fnb/ordering";
 import type { LoyaltyClient } from "@fnb/zalo-mini/loyalty";
 import { useI18n } from "@fnb/zalo-mini/react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
@@ -10,25 +31,6 @@ import { CODE_PATH } from "../loyalty-paths";
 import { FindUsCard } from "./find-us-card";
 import { useInboxUnread } from "./inbox-bell";
 import { initialOf, openState, sinceText, storeRows } from "./me";
-import { useOrdering } from "./ordering-data";
-import {
-	BellIcon,
-	BuildingIcon,
-	CalendarIcon,
-	ChatIcon,
-	ChevronRight,
-	GearIcon,
-	GiftIcon,
-	InfoIcon,
-	ListIcon,
-	PersonIcon,
-	PhoneIcon,
-	ScanIcon,
-	ShieldIcon,
-	StarIcon,
-	WifiIcon,
-} from "./parts";
-import { AddressSheet, PhoneSheet, WifiSheet } from "./store-sheets";
 
 // C08 Tôi of the ordering build (design v2 and ADR-076): the customer's card, the "find us" card of the store, then
 // three groups of rows. "Của bạn": the order history (C14), the favourites, the bookings. "Quán": the Wi-Fi, the

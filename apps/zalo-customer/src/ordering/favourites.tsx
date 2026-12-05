@@ -1,3 +1,4 @@
+import { StarIcon, useOrdering } from "@fnb/ordering";
 import {
 	FAVOURITES_MAX,
 	type Favourites,
@@ -11,8 +12,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useOrdering } from "./ordering-data";
-import { StarIcon } from "./parts";
 
 // The customer's favourites (C19 and the star on C03; ADR-076). The star answers at once: the item is shown starred
 // or not as soon as it is pressed, the server is asked, and the star goes back when the server refuses or cannot be

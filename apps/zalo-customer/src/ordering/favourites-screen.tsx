@@ -1,11 +1,9 @@
-import { fallbackLang } from "@fnb/ordering";
+import { FlowBack, fallbackLang, Panel, useOrdering } from "@fnb/ordering";
 import { pickText } from "@fnb/zalo-mini/ordering";
 import { PriceText, useI18n } from "@fnb/zalo-mini/react";
 import { useNavigate } from "react-router-dom";
 import { Failed, Loading } from "../ui";
 import { StarNoteLine, StarToggle, useFavourites } from "./favourites";
-import { useOrdering } from "./ordering-data";
-import { FlowBack, Panel } from "./parts";
 
 // C19 Món yêu thích `/mon-yeu-thich` (ADR-076): the items the customer starred, the most recent first, each with its
 // star (a pressed button) and, when the store's menu has it, its lowest price from that menu and a way to the item.

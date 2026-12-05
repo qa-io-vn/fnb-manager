@@ -1,4 +1,5 @@
-import { kitButton, useI18n } from "@fnb/zalo-mini/react";
+import { useI18n } from "@fnb/zalo-mini/i18n";
+import { kitButton } from "@fnb/zalo-mini/ui-kit";
 import { useState } from "react";
 
 // The copy action of C08's sheets and of the offline state's Wi-Fi card (C16), in a module of its own so the offline

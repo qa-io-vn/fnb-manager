@@ -8,6 +8,7 @@ import {
 	useContext,
 } from "react";
 import type { Failure, Load } from "../failure";
+import { refusalKey } from "../order-view";
 import type { OrderingSource } from "../source";
 import type { OfflineWifi } from "../store-info";
 
@@ -122,4 +123,17 @@ export function useOrderingConfig(): OrderingConfig {
 
 export function useOrderingSlots(): OrderingSlots {
 	return useOrderingHost().slots;
+}
+
+type RefusalText = NonNullable<OrderingSlots["offers"]>["refusalText"];
+
+/** Without the offers slot the basket carries no offer; a refusal still reads as the server's reason. */
+const plainRefusalText: RefusalText = (refusal, _detail, t) => ({
+	text: t(refusalKey(refusal)),
+	price: null,
+});
+
+/** The words of an offer the server refused: the host's (its offers' windows and minimums), else the plain reason. */
+export function useOfferRefusalText(): RefusalText {
+	return useOrderingSlots().offers?.refusalText ?? plainRefusalText;
 }

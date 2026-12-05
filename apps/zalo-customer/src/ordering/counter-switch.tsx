@@ -2,14 +2,14 @@ import {
 	basketLinesOf,
 	canSwitchToCounter,
 	counterRequest,
+	Problem,
+	useOrdering,
 } from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
 import type { Order } from "@fnb/zalo-mini/ordering";
 import { kitButton, useI18n } from "@fnb/zalo-mini/react";
 import { useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useOrdering } from "./ordering-data";
-import { Problem } from "./parts";
 
 // "Trả tại quầy" of an online order that was not paid (C11, and the transfer screen): the unpaid order is cancelled
 // (customer_cancel_order; an expired one already is) and the same lines are placed again to pay at the counter, with a

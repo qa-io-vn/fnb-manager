@@ -1,18 +1,15 @@
-import { closedKind, deliveryReasonKey } from "@fnb/ordering";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import type { Menu, OrderingState } from "@fnb/zalo-mini/ordering";
-import { kitButton, useI18n } from "@fnb/zalo-mini/react";
+import { kitButton } from "@fnb/zalo-mini/ui-kit";
 import { useState } from "react";
-import { deviceScan } from "../counter/scan";
-import { useCustomerData } from "../data/customer-data";
-import { addDays, isoDateIn, shownDate, weekdayOf } from "../data/dates";
-import { useOfflineScreen } from "../data/offline";
-import { spansText } from "../home/model";
 import { CopyAction } from "./copy-action";
+import { useOrderingCustomer, useOrderingSlots } from "./host/host";
+import { useOfflineScreen } from "./offline";
+import { closedKind, deliveryReasonKey } from "./order-view";
 import { useOrdering } from "./ordering-data";
 import {
 	CalendarIcon,
 	ClockIcon,
-	clock,
 	Notice,
 	Problem,
 	ScanIcon,
@@ -20,7 +17,9 @@ import {
 	WifiIcon,
 	WifiOffIcon,
 } from "./parts";
-import { type OfflineWifi, wifiFor } from "./wifi-memory";
+import { usePlatform } from "./platform/context";
+import { type OfflineWifi, spansText } from "./store-info";
+import { addDays, clock, isoDateIn, shownDate, weekdayOf } from "./time";
 
 // The states the ordering screens share: the shop closed (C15), offline without anything to show (C16), the table
 // context and its problems, and the scan of a table's code.
@@ -228,26 +227,34 @@ export function OrderingOfflineState({
 	readonly onRetry: () => void;
 }) {
 	const { cart, store } = useOrdering();
-	const { sessionState, retrySession } = useCustomerData();
+	const { sessionState, retrySession } = useOrderingCustomer();
+	const { offlineWifi } = useOrderingSlots();
 	return (
 		<OfflineState
 			hasCart={cart.lines.length > 0}
 			onRetry={sessionState.status === "failed" ? retrySession : onRetry}
-			wifi={wifiFor(store)}
+			wifi={offlineWifi?.(store) ?? null}
 		/>
 	);
 }
 
-/** Scans a table's code with Zalo's camera (a stand-in in the browser) and sets the table the server names. */
+/** Scans a table's code with the device's camera (the Platform's; a stand-in in the browser) and sets the table the server names. */
 export function useTableScan(): {
 	readonly scan: () => void;
 	readonly problem: string | null;
 } {
 	const { scanTable } = useOrdering();
+	const platform = usePlatform();
 	const [problem, setProblem] = useState<string | null>(null);
 	const scan = () => {
 		setProblem(null);
-		void deviceScan()().then((result) => {
+		// a device without a camera reads as a scan that failed
+		const scanQr = platform.scanQr;
+		if (scanQr === null) {
+			setProblem("ordering.scanFailed");
+			return;
+		}
+		void scanQr().then((result) => {
 			if (result.kind === "content") {
 				if (!scanTable(result.content)) setProblem("ordering.scanNotTable");
 			} else if (result.kind === "refused") {

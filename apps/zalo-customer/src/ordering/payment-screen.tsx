@@ -1,8 +1,13 @@
 import {
 	canRetry,
+	clock,
+	FlowBack,
+	Panel,
+	Problem,
 	type ResultHint,
 	type ResultState,
 	resultState,
+	useOrdering,
 } from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
 import {
@@ -19,8 +24,6 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Loading } from "../ui";
 import { CounterSwitch } from "./counter-switch";
 import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { useOrdering } from "./ordering-data";
-import { clock, FlowBack, Panel, Problem } from "./parts";
 
 // C11 Thanh toán chưa hoàn tất (design spec 6.2; online-ordering.md 6.6): the result of an online payment that did not
 // complete, read from the order the server holds and asked again every 3 seconds while it waits: failed, no method

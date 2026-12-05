@@ -1,8 +1,8 @@
+import { DeliveryForm, type DeliveryFormProps } from "@fnb/ordering";
 import type { DeliveryZone } from "@fnb/zalo-mini/ordering";
 import { I18nProvider } from "@fnb/zalo-mini/react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { DeliveryForm, type DeliveryFormProps } from "./delivery-form";
 import { EMPTY_DELIVERY } from "./delivery-memory";
 import { orderingCatalogs } from "./i18n/catalog";
 

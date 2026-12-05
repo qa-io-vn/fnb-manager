@@ -1,10 +1,15 @@
+import {
+	FlowBack,
+	Panel,
+	Problem,
+	TrashIcon,
+	useOrdering,
+} from "@fnb/ordering";
 import type { SavedCompany } from "@fnb/zalo-mini/ordering";
 import { kitButton, Popup, useI18n } from "@fnb/zalo-mini/react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCustomerData } from "../data/customer-data";
-import { useOrdering } from "./ordering-data";
-import { FlowBack, Panel, Problem, TrashIcon } from "./parts";
 
 // The companies the customer saved for a company invoice (C18 "Lưu công ty này cho lần sau"), on "Dữ liệu của bạn"
 // (C19) and behind Tôi → Hóa đơn công ty: each can be forgotten (customer_delete_saved_company); a request already

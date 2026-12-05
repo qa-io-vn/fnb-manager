@@ -1,4 +1,13 @@
 import {
+	clock,
+	FlowBack,
+	Notice,
+	newRequestId,
+	Panel,
+	Problem,
+	useOrdering,
+} from "@fnb/ordering";
+import {
 	cleanFeedback,
 	FEEDBACK_DAILY_MAX,
 	FEEDBACK_RATING_MAX,
@@ -18,8 +27,6 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useCustomerData } from "../data/customer-data";
 import { isoDateIn, shownDate } from "../data/dates";
 import { CheckControl, Failed, Loading } from "../ui";
-import { newRequestId, useOrdering } from "./ordering-data";
-import { clock, FlowBack, Notice, Panel, Problem } from "./parts";
 
 // C18 Góp ý `/gop-y` (ADR-076): a text of 1 to 500 characters for the store, an optional rating of 1 to 5 and an
 // optional link to the customer's latest order there; at most 3 in 24 hours. One request id is kept per text, so a

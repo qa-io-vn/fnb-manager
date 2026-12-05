@@ -1,4 +1,11 @@
 import {
+	CupIcon,
+	GiftIcon,
+	kicker,
+	StarIcon,
+	useOrdering,
+} from "@fnb/ordering";
+import {
 	normalizePromoCode,
 	type Offers,
 	PROMO_CODE_INPUT_MAX,
@@ -25,8 +32,6 @@ import {
 	type OfferCard,
 	offerCards,
 } from "./offers";
-import { useOrdering } from "./ordering-data";
-import { CupIcon, GiftIcon, kicker, StarIcon } from "./parts";
 
 // C13 Ưu đãi của tôi `/uu-dai` (design spec C13, GA-067 to GA-070; ADR-074): the code card ("Nhập mã ưu đãi" with
 // "Áp dụng", enabled from 4 characters, and its result line under the field), then the offers as cards in the design's

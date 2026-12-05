@@ -1,6 +1,6 @@
+import { kicker, Panel, StarIcon } from "@fnb/ordering";
 import type { Order } from "@fnb/zalo-mini/ordering";
 import { useI18n } from "@fnb/zalo-mini/react";
-import { kicker, Panel, StarIcon } from "./parts";
 
 // The order's stamps where the shop's till is iPOS (ADR-079, the owner's Design 1 screen 15): one card, the phone
 // programme ("Thẻ tích dấu"). The shop rings the order up on iPOS and types its bill; the stamps come once the order

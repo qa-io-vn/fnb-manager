@@ -1,10 +1,4 @@
-import {
-	feeWords,
-	fieldProblemKey,
-	freeFromHint,
-	minimumOf,
-	zoneFee,
-} from "@fnb/ordering";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	DELIVERY_ADDRESS_MAX,
 	DELIVERY_NOTE_MAX,
@@ -14,12 +8,19 @@ import {
 	oneLine,
 	RECEIVER_NAME_MAX,
 } from "@fnb/zalo-mini/ordering";
-import { kitButton, PriceText, useI18n } from "@fnb/zalo-mini/react";
+import { kitButton, PriceText } from "@fnb/zalo-mini/ui-kit";
 import { type ReactNode, useId } from "react";
-import { CheckControl } from "../ui";
-import type { DeliveryDetails } from "./delivery-memory";
-import { PRICE_MARK, splitAtPrice } from "./inbox";
-import { kicker, Panel } from "./parts";
+import { kicker, Panel } from "../../parts";
+import { PRICE_MARK, splitAtPrice } from "../../price-mark";
+import { CheckControl } from "../../ui";
+import {
+	feeWords,
+	fieldProblemKey,
+	freeFromHint,
+	minimumOf,
+	zoneFee,
+} from "./delivery";
+import type { DeliveryDetails } from "./memory";
 
 // C05's "THÔNG TIN GIAO HÀNG" (ADR-078; the owner's rules for delivery): the zone (a fixed line when the store has
 // one, else a choice of its zones, each with its fee or "Miễn phí giao", "Miễn phí giao từ …" while it costs

@@ -1,5 +1,5 @@
+import { orderStore } from "@fnb/ordering";
 import { describe, expect, it } from "vitest";
-import { orderStore } from "./call-shop";
 
 // Unit tests of the store whose number C06's "Gọi cho quán" offers for a delivery (C11), by the name the order history
 // gives the order's store (customer_order names no store):

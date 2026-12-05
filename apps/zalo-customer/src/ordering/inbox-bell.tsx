@@ -1,8 +1,7 @@
+import { BellIcon, useOrdering } from "@fnb/ordering";
 import { useI18n } from "@fnb/zalo-mini/react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useOrdering } from "./ordering-data";
-import { BellIcon } from "./parts";
 
 // C01's PageActions (design spec 3.3 and C01): a row under the native header with the bell, 44 × 44, which opens C12;
 // its badge counts the unread items (customer_inbox_unread), read when the screen shows, every minute while it stays,

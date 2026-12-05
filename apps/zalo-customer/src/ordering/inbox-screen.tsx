@@ -1,3 +1,13 @@
+import {
+	BellIcon,
+	CupIcon,
+	GiftIcon,
+	OrderingOfflineState,
+	ReceiptIcon,
+	ScooterIcon,
+	StarIcon,
+	useOrdering,
+} from "@fnb/ordering";
 import type {
 	InboxFilter,
 	InboxItem,
@@ -28,16 +38,6 @@ import { useNow } from "../data/use-now";
 import { useLegalPopup } from "../legal/legal-popups";
 import { Failed, failureKey, Loading } from "../ui";
 import { inboxAgo, inboxPath, inboxText, splitAtPrice } from "./inbox";
-import { useOrdering } from "./ordering-data";
-import {
-	BellIcon,
-	CupIcon,
-	GiftIcon,
-	ReceiptIcon,
-	ScooterIcon,
-	StarIcon,
-} from "./parts";
-import { OrderingOfflineState } from "./states";
 
 // C12 Thông báo (design spec C12, GA-063 to GA-066; ADR-073): the customer's own notifications, newest first, 20 a
 // page, filtered by Tất cả · Đơn hàng · Ưu đãi; each row has its unread dot (8 px and the spoken "chưa đọc") and opens

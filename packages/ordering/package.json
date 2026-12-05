@@ -9,6 +9,10 @@
 		".": {
 			"types": "./src/index.ts",
 			"import": "./src/index.ts"
+		},
+		"./screens/*": {
+			"types": "./src/screens/*.tsx",
+			"import": "./src/screens/*.tsx"
 		}
 	},
 	"files": [

@@ -1,21 +1,7 @@
-import {
-	callWaiting,
-	canCancel,
-	deliveryEtaLine,
-	etaMinutes,
-	failureKey,
-	fallbackLang,
-	isLate,
-	isTerminal,
-	orderStage,
-	pickupWords,
-	readyLine,
-	takeawayAtCounter,
-	timelineSteps,
-} from "@fnb/ordering";
 import type { Language } from "@fnb/zalo-mini";
 import { RestError } from "@fnb/zalo-mini";
 import { formatPhone } from "@fnb/zalo-mini/format";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	chosenOptionText,
 	lineItemName,
@@ -23,32 +9,35 @@ import {
 	ORDER_POLL_MS,
 	type Order,
 } from "@fnb/zalo-mini/ordering";
-import {
-	AnswerTile,
-	kitButton,
-	Popup,
-	PriceText,
-	useI18n,
-} from "@fnb/zalo-mini/react";
+import { AnswerTile, kitButton, Popup, PriceText } from "@fnb/zalo-mini/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useCustomerData } from "../data/customer-data";
-import { useNow } from "../data/use-now";
-import { Failed, Loading } from "../ui";
-import { CallShopButton } from "./call-shop";
-import { ONLINE_PAYMENT_ENABLED } from "./flag";
-import { InvoiceEntryCard } from "./invoice-entry";
-import { useOrdering } from "./ordering-data";
+import { CallShopButton } from "../call-shop";
 import {
-	BellIcon,
-	CheckIcon,
-	clock,
-	kicker,
-	Notice,
-	Panel,
-	Problem,
-} from "./parts";
-import { StampsCard } from "./till-stamps";
+	useOrderingConfig,
+	useOrderingCustomer,
+	useOrderingSlots,
+} from "../host/host";
+import { fallbackLang } from "../menu-text";
+import { failureKey } from "../modes/delivery/delivery";
+import { pickupWords } from "../modes/takeaway/takeaway";
+import {
+	callWaiting,
+	canCancel,
+	deliveryEtaLine,
+	etaMinutes,
+	isLate,
+	isTerminal,
+	orderStage,
+	readyLine,
+	takeawayAtCounter,
+	timelineSteps,
+} from "../order-view";
+import { useOrdering } from "../ordering-data";
+import { BellIcon, CheckIcon, kicker, Notice, Panel, Problem } from "../parts";
+import { clock } from "../time";
+import { Failed, Loading } from "../ui";
+import { useNow } from "../use-now";
 
 // C06 Đơn của bạn (design spec 6.2; the ready moment of design v2): the order's state from the server, asked every 3 seconds while the screen is on
 // show and the order is not finished, the timeline with the time of each step, the lines and the total, "Gọi nhân
@@ -79,7 +68,7 @@ function useOrder(id: string | undefined): {
 	readonly replace: (order: Order) => void;
 } {
 	const { client } = useOrdering();
-	const { recover } = useCustomerData();
+	const { recover } = useOrderingCustomer();
 	const [load, setLoad] = useState<OrderLoad>({ status: "loading" });
 	const generation = useRef(0);
 	const reload = useCallback(() => {
@@ -774,6 +763,10 @@ function CancelControl({
 
 export function OrderScreen() {
 	const { t } = useI18n();
+	const { onlinePayments } = useOrderingConfig();
+	const { orderCards } = useOrderingSlots();
+	const Stamps = orderCards?.Stamps;
+	const InvoiceEntry = orderCards?.InvoiceEntry;
 	const navigate = useNavigate();
 	const { id } = useParams();
 	const { load, reload, replace } = useOrder(id);
@@ -811,7 +804,7 @@ export function OrderScreen() {
 			) : (
 				<StatusCard order={order} now={now} />
 			)}
-			{order.status === "awaiting_payment" && ONLINE_PAYMENT_ENABLED ? (
+			{order.status === "awaiting_payment" && onlinePayments ? (
 				<button
 					type="button"
 					className={`${kitButton.primary} w-full`}
@@ -826,10 +819,10 @@ export function OrderScreen() {
 			) : null}
 			<CancelControl order={order} onCancelled={replace} />
 			<Steps order={order} />
-			<StampsCard order={order} />
+			{Stamps === undefined ? null : <Stamps order={order} />}
 			<DeliveryCard order={order} />
 			<Lines order={order} />
-			<InvoiceEntryCard order={order} />
+			{InvoiceEntry === undefined ? null : <InvoiceEntry order={order} />}
 			<Actions order={order} now={now} />
 		</section>
 	);

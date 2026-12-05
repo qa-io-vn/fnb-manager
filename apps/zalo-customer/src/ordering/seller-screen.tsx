@@ -1,10 +1,9 @@
+import { FlowBack, Panel, useOrdering } from "@fnb/ordering";
 import { useI18n } from "@fnb/zalo-mini/react";
 import { useCustomerData } from "../data/customer-data";
 import { storeByCode } from "../home/model";
 import { Failed, Loading } from "../ui";
 import { sellerOf, sellingWays, shownPhone, waysText } from "./me";
-import { useOrdering } from "./ordering-data";
-import { FlowBack, Panel } from "./parts";
 
 // Thông tin người bán `/thong-tin-nguoi-ban` (the Mini App agreement 5.5 with ordering; ADR-076): who sells, as the
 // store's owners and managers wrote it (the seller's name, else the tenant's; the registration or tax number; the

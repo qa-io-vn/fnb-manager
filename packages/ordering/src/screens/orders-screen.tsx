@@ -1,15 +1,5 @@
-import {
-	cartCount,
-	planReorder,
-	type ReorderMode,
-	type ReorderPlan,
-	type ReorderReport,
-	readyLine,
-	reportIsEmpty,
-	reportOf,
-	sameStore,
-} from "@fnb/ordering";
 import { RestError } from "@fnb/zalo-mini";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import type {
 	Menu,
 	Order,
@@ -23,19 +13,29 @@ import {
 	PriceText,
 	StatusPill,
 	type StatusPillTone,
-	useI18n,
-} from "@fnb/zalo-mini/react";
+} from "@fnb/zalo-mini/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useCustomerData } from "../data/customer-data";
-import { isoDateIn, shownDate } from "../data/dates";
-import { useOnline } from "../data/offline";
-import { useNow } from "../data/use-now";
+import { cartCount } from "../cart";
+import { useOrderingCustomer } from "../host/host";
+import { useOnline } from "../offline";
+import { readyLine } from "../order-view";
+import { useOrdering } from "../ordering-data";
+import { ChevronRight, Problem } from "../parts";
+import {
+	planReorder,
+	type ReorderMode,
+	type ReorderPlan,
+	type ReorderReport,
+	reportIsEmpty,
+	reportOf,
+	sameStore,
+} from "../reorder";
+import { ReorderReportNotice } from "../reorder-report";
+import { OrderingOfflineState } from "../states";
+import { clock, isoDateIn, shownDate } from "../time";
 import { Failed, Loading } from "../ui";
-import { useOrdering } from "./ordering-data";
-import { ChevronRight, clock, Problem } from "./parts";
-import { ReorderReportNotice } from "./reorder-report";
-import { OrderingOfflineState } from "./states";
+import { useNow } from "../use-now";
 
 // C14 Đơn đã đặt (design spec 6.2), reached from Tôi → Lịch sử đơn: the customer's orders, newest first, 20 a page,
 // filtered by how they were served; each card opens C06 and offers "Đặt lại" (GA-073): the order's lines are read
@@ -213,7 +213,7 @@ export function OrdersScreen() {
 	const navigate = useNavigate();
 	const ordering = useOrdering();
 	const { client, orders, reloadOrders, store, cart } = ordering;
-	const { recover } = useCustomerData();
+	const { recover } = useOrderingCustomer();
 	const [filter, setFilter] = useState<Filter>("all");
 	const [more, setMore] = useState<readonly OrderSummary[]>([]);
 	const [next, setNext] = useState<string | null | undefined>(undefined);

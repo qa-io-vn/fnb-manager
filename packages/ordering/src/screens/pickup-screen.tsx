@@ -1,3 +1,9 @@
+import { useI18n } from "@fnb/zalo-mini/i18n";
+import type { TakeawaySlot, TakeawaySlots } from "@fnb/zalo-mini/ordering";
+import { kitButton, StickyActionBar } from "@fnb/zalo-mini/ui-kit";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useOrderingCustomer } from "../host/host";
 import {
 	choiceStillFree,
 	dateLine,
@@ -7,21 +13,16 @@ import {
 	type PickupChoice,
 	paysAtCounter,
 	pickupWords,
-	refusalKey,
 	relativeDay,
 	shownSlots,
-} from "@fnb/ordering";
-import type { TakeawaySlot, TakeawaySlots } from "@fnb/zalo-mini/ordering";
-import { kitButton, StickyActionBar, useI18n } from "@fnb/zalo-mini/react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { useCustomerData } from "../data/customer-data";
-import { isoDateIn, weekdayOf } from "../data/dates";
-import { useNow } from "../data/use-now";
-import { spansText } from "../home/model";
+} from "../modes/takeaway/takeaway";
+import { refusalKey } from "../order-view";
+import { useOrdering } from "../ordering-data";
+import { ClockIcon, FlowBack, Notice, Panel, Problem } from "../parts";
+import { spansText } from "../store-info";
+import { clock, isoDateIn, weekdayOf } from "../time";
 import { Loading } from "../ui";
-import { useOrdering } from "./ordering-data";
-import { ClockIcon, clock, FlowBack, Notice, Panel, Problem } from "./parts";
+import { useNow } from "../use-now";
 
 // C17 Chọn giờ lấy món (missing-screens 5.6; ADR-072). The server answers the slots of the one day a customer may book,
 // on its own clock: today from now plus the preparation time while the store is open, else from its next opening (the
@@ -109,7 +110,7 @@ export function PickupScreen() {
 	const navigate = useNavigate();
 	const location = useLocation();
 	const { id = "" } = useParams();
-	const { recover } = useCustomerData();
+	const { recover } = useOrderingCustomer();
 	const { client, store, menu, pickup, setPickup } = useOrdering();
 	const now = useNow(15_000);
 	const given = (location.state as PickupLocationState | null) ?? {};

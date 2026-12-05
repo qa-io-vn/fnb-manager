@@ -1,3 +1,12 @@
+import {
+	clock,
+	FlowBack,
+	Notice,
+	newRequestId,
+	Panel,
+	Problem,
+	useOrdering,
+} from "@fnb/ordering";
 import type {
 	AcceptProposalAnswer,
 	CustomerRequest,
@@ -13,8 +22,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type Load, useCustomerData } from "../data/customer-data";
 import { isoDateIn, shownDate } from "../data/dates";
 import { Failed, Loading } from "../ui";
-import { newRequestId, useOrdering } from "./ordering-data";
-import { clock, FlowBack, Notice, Panel, Problem } from "./parts";
 
 // The customer's own requests (bookings, holds, workshops; native-till.md 12, 16.8 and 18.2), reached from Tôi: each
 // with its time and its state; when the store proposed another time, that time and the store's message, with

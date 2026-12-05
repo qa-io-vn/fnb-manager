@@ -1,9 +1,10 @@
-import { kitButton, useI18n } from "@fnb/zalo-mini/react";
+import { useI18n } from "@fnb/zalo-mini/i18n";
+import { kitButton } from "@fnb/zalo-mini/ui-kit";
 import { useState } from "react";
-import { useCustomerData } from "../data/customer-data";
-import { storeByCode } from "../home/model";
+import { useOrderingCustomer } from "./host/host";
 import { useOrdering } from "./ordering-data";
 import { PhoneIcon } from "./parts";
+import { storeByCode } from "./store-info";
 import { PhoneSheet } from "./store-sheets";
 
 // "Gọi cho quán" where a delivery needs the shop (C11): on C06 for a delivery and under C05's delivery refusals that
@@ -13,7 +14,7 @@ import { PhoneSheet } from "./store-sheets";
 
 /** The phone of the store orders go to (the linked store, else the brand's first), or null where none was set. */
 export function useShopPhone(): string | null {
-	const { home } = useCustomerData();
+	const { home } = useOrderingCustomer();
 	const { store: storeCode } = useOrdering();
 	const stores = home.status === "ready" ? home.data.stores : [];
 	const store = storeByCode(stores, storeCode) ?? stores[0] ?? null;
@@ -38,7 +39,7 @@ export function orderStore<T extends { readonly name: string }>(
 
 /** The phone of the store an order belongs to (orderStore, from the customer's orders as last read), or null. */
 export function useOrderShopPhone(orderId: string | null): string | null {
-	const { home } = useCustomerData();
+	const { home } = useOrderingCustomer();
 	const { orders } = useOrdering();
 	if (orderId === null) return null;
 	const stores = home.status === "ready" ? home.data.stores : [];

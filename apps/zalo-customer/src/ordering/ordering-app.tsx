@@ -1,4 +1,11 @@
-import { PlatformProvider, tableLinkFromEvent } from "@fnb/ordering";
+import {
+	MenuIcon,
+	OrderingProvider,
+	PlatformProvider,
+	StarIcon,
+	tableLinkFromEvent,
+	useOrdering,
+} from "@fnb/ordering";
 import {
 	type MiniAppRoute,
 	type MiniAppTab,
@@ -20,8 +27,6 @@ import {
 } from "../loyalty-paths";
 import { ActiveOrderStrip } from "./active-order-strip";
 import { OrderingHomeScreen } from "./home-screen";
-import { OrderingProvider, useOrdering } from "./ordering-data";
-import { MenuIcon, StarIcon } from "./parts";
 import { checkoutPortFor } from "./source";
 import { rememberStoreWifi } from "./wifi-memory";
 import { ZaloOrderingHost } from "./zalo-host";
@@ -34,31 +39,31 @@ import { zaloPlatform } from "./zalo-platform";
 // loyalty-paths.ts); the Zalo account's stamp card and its code have paths of their own.
 
 const MenuScreen = lazyScreen(
-	() => import("./menu-screen"),
+	() => import("@fnb/ordering/screens/menu-screen"),
 	(m) => m.MenuScreen,
 );
 const ItemScreen = lazyScreen(
-	() => import("./item-screen"),
+	() => import("@fnb/ordering/screens/item-screen"),
 	(m) => m.ItemScreen,
 );
 const CartScreen = lazyScreen(
-	() => import("./cart-screen"),
+	() => import("@fnb/ordering/screens/cart-screen"),
 	(m) => m.CartScreen,
 );
 const CheckoutScreen = lazyScreen(
-	() => import("./checkout-screen"),
+	() => import("@fnb/ordering/screens/checkout-screen"),
 	(m) => m.CheckoutScreen,
 );
 const PickupScreen = lazyScreen(
-	() => import("./pickup-screen"),
+	() => import("@fnb/ordering/screens/pickup-screen"),
 	(m) => m.PickupScreen,
 );
 const OrderScreen = lazyScreen(
-	() => import("./order-screen"),
+	() => import("@fnb/ordering/screens/order-screen"),
 	(m) => m.OrderScreen,
 );
 const OrdersScreen = lazyScreen(
-	() => import("./orders-screen"),
+	() => import("@fnb/ordering/screens/orders-screen"),
 	(m) => m.OrdersScreen,
 );
 const PaymentScreen = lazyScreen(

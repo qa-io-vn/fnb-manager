@@ -1,36 +1,4 @@
-import {
-	type AddOutcome,
-	addToCart,
-	againstMenu,
-	applyReorder,
-	type Cart,
-	type CheckoutPort,
-	type DataAuth,
-	type DeliveryDetails,
-	deliveryAvailable,
-	deliveryMemory,
-	detailsOfAnotherLogin,
-	EMPTY_CART,
-	EMPTY_DELIVERY,
-	type Fulfilment,
-	type NewLine,
-	type PickupChoice,
-	type PriceChange,
-	type ReorderMode,
-	type ReorderPlan,
-	type ReorderReport,
-	removeLine,
-	replaceLine,
-	requestLines,
-	sessionLogin,
-	setQuantity,
-	type TableLink,
-	tableLinkFromEvent,
-	tableLinkFromText,
-	takeawayOffered,
-	useOrderingHost,
-	usePlatform,
-} from "@fnb/ordering";
+import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	MENU_POLL_MS,
 	type Menu,
@@ -40,7 +8,6 @@ import {
 	type PlaceAnswer,
 	type PlaceRequest,
 } from "@fnb/zalo-mini/ordering";
-import { useI18n } from "@fnb/zalo-mini/react";
 import {
 	createContext,
 	type ReactNode,
@@ -51,9 +18,50 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { Load } from "../data/customer-data";
-import { useOnline } from "../data/offline";
-import type { CartOffer } from "./offers";
+import {
+	type AddOutcome,
+	addToCart,
+	againstMenu,
+	type Cart,
+	EMPTY_CART,
+	type NewLine,
+	type PriceChange,
+	removeLine,
+	replaceLine,
+	requestLines,
+	setQuantity,
+} from "./cart";
+import type { CartOffer } from "./cart-offer";
+import type { Load } from "./failure";
+import { useOrderingHost } from "./host/host";
+import { deliveryAvailable } from "./modes/delivery/delivery";
+import {
+	type DeliveryDetails,
+	deliveryMemory,
+	detailsOfAnotherLogin,
+	EMPTY_DELIVERY,
+	sessionLogin,
+} from "./modes/delivery/memory";
+import {
+	type TableLink,
+	tableLinkFromEvent,
+	tableLinkFromText,
+} from "./modes/table/table-link";
+import {
+	type Fulfilment,
+	type PickupChoice,
+	takeawayOffered,
+} from "./modes/takeaway/takeaway";
+import { useOnline } from "./offline";
+import type { CheckoutPort } from "./payment-port";
+import { usePlatform } from "./platform/context";
+import {
+	applyReorder,
+	type ReorderMode,
+	type ReorderPlan,
+	type ReorderReport,
+} from "./reorder";
+import type { DataAuth } from "./source";
 
 // The ordering state of the app (design spec 6.1, C01 to C07): the store it orders from, the table the server named
 // for the scanned QR, the menu and its version poll, the basket in memory, the request being placed (one request_id

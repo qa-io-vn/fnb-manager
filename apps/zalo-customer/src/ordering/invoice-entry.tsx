@@ -1,11 +1,10 @@
+import { Notice, Panel, useOrdering } from "@fnb/ordering";
 import type { InvoiceStatus, Order } from "@fnb/zalo-mini/ordering";
 import { kitButton, useI18n } from "@fnb/zalo-mini/react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { shownDate } from "../data/dates";
 import { invoiceEntry, statusKey } from "./company-invoice";
-import { useOrdering } from "./ordering-data";
-import { Notice, Panel } from "./parts";
 
 // The way into C18 from an order (C06, reached from the history C14 or after a payment): only once the order is paid,
 // and only what customer_invoice_status allows: "Xin hóa đơn công ty" inside the window, the request already made, or

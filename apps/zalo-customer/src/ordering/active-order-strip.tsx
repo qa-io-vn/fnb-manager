@@ -1,8 +1,12 @@
-import { cartCount, openOrderLines, openOrders } from "@fnb/ordering";
+import {
+	cartCount,
+	openOrderLines,
+	openOrders,
+	useOrdering,
+} from "@fnb/ordering";
 import { useI18n } from "@fnb/zalo-mini/react";
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useOrdering } from "./ordering-data";
 
 // The active-order strip above the tabs (design spec 6.1): while an order is open it reads "Đơn #012 · Đang pha ·
 // Xem" on every tab route and opens C06, in the basket bar's words (an unpaid order without a number reads "Đơn đang

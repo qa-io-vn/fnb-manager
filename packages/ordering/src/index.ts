@@ -2,14 +2,17 @@
 // the customer Mini App. The seams a host app fills: OrderingSource with its DataAuth (source.ts) and the Platform port
 // (platform/); the mode modules (modes/); the mode-agnostic ordering logic (the rest).
 
+export * from "./call-shop";
 export * from "./cart";
 export * from "./cart-offer";
+export * from "./copy-action";
 export * from "./failure";
 export * from "./host/host";
 export * from "./legal/legal";
 export * from "./legal/markdown";
 export * from "./legal/use-legal-popup";
 export * from "./menu-text";
+export * from "./modes/delivery/delivery-form";
 export * from "./modes/delivery/index";
 export {
 	type ConfirmField,
@@ -28,6 +31,8 @@ export * from "./modes/table/index";
 export * from "./modes/takeaway/index";
 export * from "./offline";
 export * from "./order-view";
+export * from "./ordering-data";
+export * from "./parts";
 export * from "./payment-port";
 export * from "./payment-step";
 export { PlatformProvider, usePlatform } from "./platform/context";
@@ -42,6 +47,7 @@ export {
 } from "./platform/platform";
 export * from "./price-mark";
 export * from "./reorder";
+export * from "./reorder-report";
 export * from "./search";
 export {
 	type DataAuth,
@@ -49,7 +55,9 @@ export {
 	type RestOrderingSourceOptions,
 	restOrderingSource,
 } from "./source";
+export * from "./states";
 export * from "./store-info";
+export * from "./store-sheets";
 export * from "./time";
 export {
 	BackButton,
