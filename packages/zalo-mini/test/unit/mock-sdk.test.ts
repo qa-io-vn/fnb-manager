@@ -11,8 +11,10 @@ import {
 	mockSdkCalls,
 	nativeStorage,
 	openOutApp,
+	openShareSheet,
 	openWebview,
 	resetMockSdk,
+	vibrate,
 } from "../../src/testing/mock-sdk";
 
 describe("mocked Zalo SDK", () => {
@@ -33,6 +35,19 @@ describe("mocked Zalo SDK", () => {
 		expect(
 			(window as unknown as Record<string, unknown>)[MOCK_CALLS_GLOBAL],
 		).toEqual(mockSdkCalls());
+	});
+
+	it("records the share sheet (closed without sharing) and the vibration", async () => {
+		const shared = await openShareSheet({
+			type: "text",
+			data: { text: "https://example.com/" },
+		});
+		await vibrate({ type: "oneShot", milliseconds: 30 });
+		expect(shared.status).toBe(0);
+		expect(mockSdkCalls().map((call) => call.api)).toEqual([
+			"openShareSheet",
+			"vibrate",
+		]);
 	});
 
 	it("answers getAccessToken and getPhoneNumber with synthetic tokens", async () => {

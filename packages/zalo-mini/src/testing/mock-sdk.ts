@@ -242,6 +242,19 @@ export const openProfile: typeof Sdk.openProfile = async (args) => {
 	record("openProfile", args);
 };
 
+/** Zalo's share sheet: recorded, and answered as if the customer closed it without sharing. */
+export const openShareSheet: typeof Sdk.openShareSheet = async (args) => {
+	record("openShareSheet", args);
+	return { status: 0, shareType: 0 } as Awaited<
+		ReturnType<typeof Sdk.openShareSheet>
+	>;
+};
+
+/** The phone's vibration: recorded only. */
+export const vibrate: typeof Sdk.vibrate = async (args) => {
+	record("vibrate", args);
+};
+
 export const EventName = {
 	AppPaused: "h5.event.paused",
 	AppResumed: "h5.event.resumed",
