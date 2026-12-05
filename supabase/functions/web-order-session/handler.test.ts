@@ -873,3 +873,43 @@ Deno.test("no log line carries a token, an address, a device id, a store code or
 		);
 	}
 });
+
+Deno.test("a limit's retry-after is exposed to the ordering page (and every answer to it carries the exposure)", async () => {
+	for (const answer of [
+		{ state: "refused", refusal: "busy_try_later" },
+		{
+			state: "refused",
+			refusal: "rate_limited",
+			retry_at: "2026-12-04T02:00:00Z",
+		},
+		{ state: "refused", refusal: "over_capacity" },
+	]) {
+		const h = harness();
+		h.answers = [answer];
+		const response = await h.send(delivery);
+		assertEquals(response.status, 429, `${answer.refusal} status`);
+		assertEquals(
+			response.headers.get("access-control-allow-origin"),
+			SITE,
+			`${answer.refusal} origin`,
+		);
+		assertEquals(
+			response.headers.get("access-control-expose-headers"),
+			"retry-after",
+			`${answer.refusal} exposed`,
+		);
+		assert(
+			response.headers.get("retry-after") !== null,
+			`${answer.refusal} has retry-after`,
+		);
+	}
+	const refused = harness();
+	const foreign = await refused.send(delivery, {
+		origin: "https://evil.example.com",
+	});
+	assertEquals(
+		foreign.headers.get("access-control-expose-headers"),
+		null,
+		"nothing exposed to another origin",
+	);
+});

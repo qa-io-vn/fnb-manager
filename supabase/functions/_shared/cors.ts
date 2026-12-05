@@ -63,10 +63,15 @@ export function preflightResponse(
 	return new Response(null, { status: 204, headers });
 }
 
+/**
+ * The answer with CORS for an allowed origin. `exposeHeaders` names the response headers the page may read beyond the
+ * CORS-safelisted ones (web-order-session's retry-after); they are exposed only to an allowed origin.
+ */
 export function withCors(
 	request: Request,
 	response: Response,
 	origins: readonly string[] = ZALO_ORIGINS,
+	exposeHeaders: readonly string[] = [],
 ): Response {
 	const headers = new Headers(response.headers);
 	for (const name of CORS_RESPONSE_HEADERS) {
@@ -76,6 +81,8 @@ export function withCors(
 	const origin = allowedOrigin(request, origins);
 	if (origin !== null) {
 		headers.set("access-control-allow-origin", origin);
+		if (exposeHeaders.length > 0)
+			headers.set("access-control-expose-headers", exposeHeaders.join(", "));
 	}
 	return new Response(response.body, {
 		status: response.status,

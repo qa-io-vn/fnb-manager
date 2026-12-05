@@ -22,6 +22,7 @@
 	"web.landing.viewMenu": "See the menu",
 	"web.landing.myOrders": "Your orders",
 	"web.landing.retry": "Try again",
+	"web.landing.retryIn": "Try again in {minutes} min",
 	"web.privacy.line": "No account needed. The shop keeps only your order and a session code on this device.",
 	"web.privacy.open": "Read the policy",
 	"web.privacy.version": "Privacy notice, version {version}",

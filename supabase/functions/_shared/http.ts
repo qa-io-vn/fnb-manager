@@ -242,6 +242,8 @@ export type FunctionHandler = (
 export interface ServeOptions {
 	readonly name: string;
 	readonly origins?: readonly string[];
+	/** response headers an allowed origin's page may read (Access-Control-Expose-Headers) */
+	readonly exposeHeaders?: readonly string[];
 	readonly log?: (line: string) => void;
 	readonly requestId?: () => string;
 }
@@ -342,5 +344,10 @@ export async function serveFunction(
 	} catch (error) {
 		response = errorResponse(error, context);
 	}
-	return withCors(request, withRequestId(response, context.requestId), origins);
+	return withCors(
+		request,
+		withRequestId(response, context.requestId),
+		origins,
+		options.exposeHeaders ?? [],
+	);
 }

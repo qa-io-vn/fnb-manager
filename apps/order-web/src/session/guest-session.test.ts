@@ -331,6 +331,33 @@ describe("mintGuestSession", () => {
 		expect(init.headers).not.toHaveProperty("authorization");
 		expect(result).toEqual({ kind: "failed", reason: "server" });
 	});
+	it.each([
+		["the exposed retry-after", { "retry-after": "120" }, 120],
+		["no retry-after the page may read", {}, 60],
+	])("a limit waits %s", async (_name, headers, seconds) => {
+		const send = vi.fn(
+			async () =>
+				new Response(
+					JSON.stringify({ state: "refused", refusal: "rate_limited" }),
+					{
+						status: 429,
+						headers,
+					},
+				),
+		);
+		expect(
+			await mintGuestSession(
+				"u",
+				{ store: "s1", device: null, elapsedMs: 0, proof: null },
+				() => NOW,
+				send as unknown as typeof fetch,
+			),
+		).toEqual({
+			kind: "later",
+			refusal: "rate_limited",
+			retryAfterSeconds: seconds,
+		});
+	});
 	it("a network error is a network failure", async () => {
 		const send = vi.fn(async () => {
 			throw new TypeError("offline");

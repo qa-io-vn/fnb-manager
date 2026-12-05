@@ -22,6 +22,7 @@
 	"web.landing.viewMenu": "Xem thực đơn",
 	"web.landing.myOrders": "Đơn của bạn",
 	"web.landing.retry": "Thử lại",
+	"web.landing.retryIn": "Thử lại sau {minutes} phút",
 	"web.privacy.line": "Đặt món không cần tài khoản. Quán chỉ lưu đơn của bạn và một mã phiên trên máy này.",
 	"web.privacy.open": "Xem chính sách",
 	"web.privacy.version": "Chính sách bảo mật, phiên bản {version}",

@@ -9,6 +9,7 @@ import {
 	Spinner,
 	secondaryButton,
 	useLegalPopup,
+	useNow,
 	useOrdering,
 } from "@fnb/ordering";
 import { formatVnd } from "@fnb/zalo-mini/format";
@@ -32,6 +33,44 @@ export function storeToOpen(
 ): string | null {
 	if (param !== undefined) return STORE_CODE_PATTERN.test(param) ? param : null;
 	return stores.length === 1 ? (stores[0]?.code ?? null) : null;
+}
+
+/**
+ * The whole minutes left before a limit lets the guest try again (the function's retry-after), at least 1; null once
+ * it has passed or when there is no wait.
+ */
+export function minutesToWait(
+	retryAt: number | null,
+	now: number,
+): number | null {
+	if (retryAt === null || retryAt <= now) return null;
+	return Math.max(1, Math.ceil((retryAt - now) / 60_000));
+}
+
+function RetryButton({
+	retryAt,
+	onRetry,
+}: {
+	readonly retryAt: number | null;
+	readonly onRetry: () => void;
+}) {
+	const { t } = useI18n();
+	const now = useNow(1000);
+	const wait = minutesToWait(retryAt, now);
+	return (
+		<button
+			type="button"
+			className={secondaryButton}
+			disabled={wait !== null}
+			onClick={onRetry}
+			data-testid="landing-retry"
+			data-wait={wait ?? 0}
+		>
+			{wait === null
+				? t("web.landing.retry")
+				: t("web.landing.retryIn", { minutes: wait })}
+		</button>
+	);
 }
 
 function GateState() {
@@ -69,14 +108,10 @@ function GateState() {
 						{t(outcome.key)}
 					</p>
 					{state.status === "refused" ? null : (
-						<button
-							type="button"
-							className={secondaryButton}
-							onClick={guest.retry}
-							data-testid="landing-retry"
-						>
-							{t("web.landing.retry")}
-						</button>
+						<RetryButton
+							retryAt={state.status === "later" ? state.retryAt : null}
+							onRetry={guest.retry}
+						/>
 					)}
 				</div>
 			);

@@ -562,6 +562,8 @@ export function handleWebOrderSession(
 		{
 			name: FUNCTION_NAME,
 			origins: [...originBrands(environment).keys()],
+			// the page reads how long a limit lasts (429 rate_limited, busy_try_later, over_capacity)
+			exposeHeaders: ["retry-after"],
 			...(dependencies.log === undefined ? {} : { log: dependencies.log }),
 			...(dependencies.requestId === undefined
 				? {}

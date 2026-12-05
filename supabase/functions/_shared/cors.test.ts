@@ -226,3 +226,47 @@ Deno.test("allowedOrigin and corsHeaders take another list for a caller that nee
 		"default list",
 	);
 });
+
+Deno.test("withCors exposes the named headers to an allowed origin only, and none by default", () => {
+	const answer = () =>
+		new Response("{}", {
+			status: 429,
+			headers: {
+				"retry-after": "60",
+				"access-control-expose-headers": "x-planted",
+			},
+		});
+	const allowed = withCors(
+		request("POST", ZALO_ORIGINS[0] ?? ""),
+		answer(),
+		ZALO_ORIGINS,
+		["retry-after"],
+	);
+	assertEquals(
+		allowed.headers.get("access-control-expose-headers"),
+		"retry-after",
+		"exposed to an allowed origin",
+	);
+	assertEquals(
+		allowed.headers.get("retry-after"),
+		"60",
+		"the header itself is kept",
+	);
+	const foreign = withCors(
+		request("POST", "https://example.com"),
+		answer(),
+		ZALO_ORIGINS,
+		["retry-after"],
+	);
+	assertEquals(
+		foreign.headers.get("access-control-expose-headers"),
+		null,
+		"nothing exposed to another origin",
+	);
+	const plain = withCors(request("POST", ZALO_ORIGINS[0] ?? ""), answer());
+	assertEquals(
+		plain.headers.get("access-control-expose-headers"),
+		null,
+		"nothing exposed by default (a planted value is dropped)",
+	);
+});

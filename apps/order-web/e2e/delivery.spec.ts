@@ -267,6 +267,9 @@ test("the gate is busy: the words of busy_try_later and a retry", async ({
 				"access-control-allow-headers":
 					"authorization, apikey, content-type, x-client-info",
 				"access-control-allow-methods": "POST, OPTIONS",
+				"access-control-expose-headers": "retry-after",
+				// a wait of one second: the button waits for it, then lets the guest try again
+				"retry-after": "1",
 			},
 			body: JSON.stringify({ state: "refused", refusal: "busy_try_later" }),
 		}),
@@ -279,9 +282,16 @@ test("the gate is busy: the words of busy_try_later and a retry", async ({
 	await expect(page.getByTestId("landing-refused")).toContainText(
 		"Quán đang đông đơn qua web",
 	);
-	await expect(page.getByTestId("landing-retry")).toBeVisible();
+	await expect(page.getByTestId("landing-retry")).toBeDisabled();
+	await expect(page.getByTestId("landing-retry")).toHaveText(
+		"Thử lại sau 1 phút",
+	);
 	expect(await brandKeys(page)).toEqual([]);
 	await page.unroute(busy);
+	// the page read the exposed retry-after (without it, it would wait 60 s)
+	await expect(page.getByTestId("landing-retry")).toBeEnabled({
+		timeout: 5000,
+	});
 	await page.getByTestId("landing-retry").click();
 	await expect(page.getByTestId("landing-store")).toBeVisible();
 });
