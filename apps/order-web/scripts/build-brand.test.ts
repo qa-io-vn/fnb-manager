@@ -11,17 +11,50 @@ const SECRET_SHAPED = ["sb", "secret", "x"].join("_");
 
 describe("build-brand", () => {
 	it("needs a brand key and a config", () => {
-		expect(parseArguments(["--brand", "brand-1", "--config", "a.json"])).toEqual({ brand: "brand-1", config: "a.json" });
+		expect(
+			parseArguments(["--brand", "brand-1", "--config", "a.json"]),
+		).toEqual({ brand: "brand-1", config: "a.json" });
 		expect(() => parseArguments(["--config", "a.json"])).toThrow(/--brand/);
-		expect(() => parseArguments(["--brand", "Brand 1", "--config", "a.json"])).toThrow(/--brand/);
+		expect(() =>
+			parseArguments(["--brand", "Brand 1", "--config", "a.json"]),
+		).toThrow(/--brand/);
 		expect(() => parseArguments(["--brand", "brand-1"])).toThrow(/--config/);
-		expect(() => parseArguments(["--brand", "brand-1", "--config", "a.json", "--deploy", "x"])).toThrow(/unknown/);
+		expect(() =>
+			parseArguments([
+				"--brand",
+				"brand-1",
+				"--config",
+				"a.json",
+				"--deploy",
+				"x",
+			]),
+		).toThrow(/unknown/);
 	});
 	it("takes https projects, loopback http, and never a secret key", () => {
-		expect(() => checkProject({ VITE_SUPABASE_URL: "https://p.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" })).not.toThrow();
-		expect(() => checkProject({ VITE_SUPABASE_URL: "http://127.0.0.1:54321", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" })).not.toThrow();
-		expect(() => checkProject({ VITE_SUPABASE_URL: "http://p.example", VITE_SUPABASE_PUBLISHABLE_KEY: "k" })).toThrow(/https/);
-		expect(() => checkProject({ VITE_SUPABASE_URL: "https://p.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: SECRET_SHAPED })).toThrow(/secret/);
+		expect(() =>
+			checkProject({
+				VITE_SUPABASE_URL: "https://p.supabase.co",
+				VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x",
+			}),
+		).not.toThrow();
+		expect(() =>
+			checkProject({
+				VITE_SUPABASE_URL: "http://127.0.0.1:54321",
+				VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x",
+			}),
+		).not.toThrow();
+		expect(() =>
+			checkProject({
+				VITE_SUPABASE_URL: "http://p.example",
+				VITE_SUPABASE_PUBLISHABLE_KEY: "k",
+			}),
+		).toThrow(/https/);
+		expect(() =>
+			checkProject({
+				VITE_SUPABASE_URL: "https://p.supabase.co",
+				VITE_SUPABASE_PUBLISHABLE_KEY: SECRET_SHAPED,
+			}),
+		).toThrow(/secret/);
 		expect(() => checkProject({})).toThrow();
 	});
 	it("finds a secret left in a build", () => {

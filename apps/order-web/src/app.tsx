@@ -14,7 +14,7 @@ import { type OrderWebEnvironment, orderWebEnvironment } from "./env";
 import { DetailsScreen } from "./screens/details-screen";
 import { LandingScreen } from "./screens/landing-screen";
 import { GuestProvider, useGuest } from "./session/guest-provider";
-import { DeliveryOnly, Footer, Header, TabKeeper } from "./shell";
+import { DeliveryOnly, Footer, Header, Reconnect, TabKeeper } from "./shell";
 import { browserStorages, prefixedStorage } from "./storage";
 import { TabStorageProvider } from "./tab-storage";
 import {
@@ -135,6 +135,7 @@ function Ordering({
 	return (
 		<OrderingProvider key={generation}>
 			<LearnStoreFromMenu />
+			<Reconnect />
 			<DeliveryOnly />
 			<TabKeeper />
 			<div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col">

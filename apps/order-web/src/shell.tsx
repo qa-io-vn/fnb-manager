@@ -8,9 +8,11 @@ import {
 import { useI18n } from "@fnb/zalo-mini/i18n";
 import type { Language } from "@fnb/zalo-mini/i18n/translate";
 import { useEffect, useId, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { readBasket, saveBasket } from "./basket";
 import { useGuest } from "./session/guest-provider";
+import { readStoredSession, SESSION_KEY } from "./session/guest-session";
+import { browserStorages, prefixedStorage } from "./storage";
 import { useTabStorage } from "./tab-storage";
 
 // The site's frame (design proposal 2.3): a plain header (the shop's name and the language), the footer with
@@ -18,6 +20,10 @@ import { useTabStorage } from "./tab-storage";
 // and the basket and the delivery being filled kept in the tab.
 
 export const DRAFT_KEY = "draft";
+
+function localStorageOfBrand(brand: string) {
+	return prefixedStorage(brand, browserStorages().local);
+}
 
 export function Header({
 	language,
@@ -133,6 +139,34 @@ export function Footer() {
 	);
 }
 
+/**
+ * Opens the guest's session on any screen the page is loaded at (a reload on the basket or confirm): the store of the
+ * kept session, else the build's only store. The landing connects by itself, from its address.
+ */
+export function Reconnect() {
+	const guest = useGuest();
+	const { pathname } = useLocation();
+	const { connect, store, state } = guest;
+	useEffect(() => {
+		if (
+			store !== null ||
+			state.status !== "idle" ||
+			pathname.startsWith("/giao-hang")
+		)
+			return;
+		const kept = readStoredSession(
+			localStorageOfBrand(config.brand).getItem(SESSION_KEY),
+		);
+		const code =
+			kept?.store ??
+			(config.webOrdering.stores.length === 1
+				? (config.webOrdering.stores[0]?.code ?? null)
+				: null);
+		if (code !== null) connect(code);
+	}, [store, state.status, pathname, connect]);
+	return null;
+}
+
 /** Delivery is the only way this build orders: the ordering data is set to it whenever the store offers it. */
 export function DeliveryOnly() {
 	const { fulfilment, delivery, setFulfilment } = useOrdering();
@@ -191,8 +225,15 @@ export function TabKeeper() {
 		if (store !== null && restoredFor.current === store) saveBasket(tab, cart);
 	}, [cart, store, tab]);
 	useEffect(() => {
-		if (store !== null && restoredFor.current === store)
-			tab.setItem(DRAFT_KEY, JSON.stringify(deliveryDraft));
+		if (store === null || restoredFor.current !== store) return;
+		// nothing typed yet keeps nothing
+		if (
+			Object.values(deliveryDraft).every(
+				(value) => value === null || value === "",
+			)
+		)
+			tab.removeItem(DRAFT_KEY);
+		else tab.setItem(DRAFT_KEY, JSON.stringify(deliveryDraft));
 	}, [deliveryDraft, store, tab]);
 	return null;
 }

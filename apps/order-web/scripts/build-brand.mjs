@@ -8,13 +8,25 @@
 //   node scripts/build-brand.mjs --brand brand-1 --config <app-config.json> [--web-ordering <file.json>] [--out <dir>]
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BRAND_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const SECRET_PATTERNS = [/sb_secret_/, /service_role/, /SUPABASE_SECRET/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
+const SECRET_PATTERNS = [
+	/sb_secret_/,
+	/service_role/,
+	/SUPABASE_SECRET/,
+	/-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+];
 
 export function parseArguments(argv) {
 	const options = {};
@@ -23,13 +35,17 @@ export function parseArguments(argv) {
 		const value = argv[index + 1];
 		if (!["--brand", "--config", "--web-ordering", "--out"].includes(name))
 			throw new Error(`unknown argument ${name}`);
-		if (value === undefined || value.startsWith("--")) throw new Error(`${name} needs a value`);
+		if (value === undefined || value.startsWith("--"))
+			throw new Error(`${name} needs a value`);
 		options[name.slice(2)] = value;
 		index += 1;
 	}
 	if (options.brand === undefined || !BRAND_PATTERN.test(options.brand))
-		throw new Error("--brand must be a brand key (lower-case letters, digits and dashes)");
-	if (options.config === undefined) throw new Error("--config names the brand's customer app-config.json");
+		throw new Error(
+			"--brand must be a brand key (lower-case letters, digits and dashes)",
+		);
+	if (options.config === undefined)
+		throw new Error("--config names the brand's customer app-config.json");
 	return options;
 }
 
@@ -37,12 +53,20 @@ export function parseArguments(argv) {
 export function checkProject(env) {
 	const url = (env.VITE_SUPABASE_URL ?? "").trim();
 	const key = (env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
-	if (url === "" || key === "") throw new Error("VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY are needed");
+	if (url === "" || key === "")
+		throw new Error(
+			"VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY are needed",
+		);
 	const parsed = new URL(url);
-	const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
-	if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback))
+	const loopback =
+		parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+	if (
+		parsed.protocol !== "https:" &&
+		!(parsed.protocol === "http:" && loopback)
+	)
 		throw new Error("VITE_SUPABASE_URL must be https");
-	if (/^sb_secret_|service_role/.test(key)) throw new Error("the publishable key looks like a secret key");
+	if (/^sb_secret_|service_role/.test(key))
+		throw new Error("the publishable key looks like a secret key");
 }
 
 /** Files of the build holding something that looks secret. */
@@ -53,7 +77,8 @@ export function secretsIn(directory) {
 		if (statSync(path).isDirectory()) found.push(...secretsIn(path));
 		else if (/\.(js|html|css|json)$/.test(name)) {
 			const text = readFileSync(path, "utf8");
-			if (SECRET_PATTERNS.some((pattern) => pattern.test(text))) found.push(path);
+			if (SECRET_PATTERNS.some((pattern) => pattern.test(text)))
+				found.push(path);
 		}
 	}
 	return found;
@@ -66,28 +91,44 @@ function main() {
 	if (!existsSync(configPath)) throw new Error(`${configPath} does not exist`);
 	const config = JSON.parse(readFileSync(configPath, "utf8"));
 	if (options["web-ordering"] !== undefined)
-		config.webOrdering = JSON.parse(readFileSync(resolve(options["web-ordering"]), "utf8"));
+		config.webOrdering = JSON.parse(
+			readFileSync(resolve(options["web-ordering"]), "utf8"),
+		);
 	const cache = join(appRoot, "node_modules", ".cache", "order-web");
 	mkdirSync(cache, { recursive: true });
 	const merged = join(cache, `${options.brand}.json`);
 	writeFileSync(merged, JSON.stringify(config, null, "\t"));
 	const out = resolve(options.out ?? join(appRoot, "dist", options.brand));
-	const result = spawnSync("npx", ["vite", "build", "--outDir", out, "--emptyOutDir"], {
-		cwd: appRoot,
-		stdio: "inherit",
-		shell: process.platform === "win32",
-		env: { ...process.env, ORDER_WEB_APP_CONFIG: merged, VITE_BRAND_KEY: options.brand, ORDER_WEB_NEUTRAL_BRAND: "" },
-	});
+	const result = spawnSync(
+		"npx",
+		["vite", "build", "--outDir", out, "--emptyOutDir"],
+		{
+			cwd: appRoot,
+			stdio: "inherit",
+			shell: process.platform === "win32",
+			env: {
+				...process.env,
+				ORDER_WEB_APP_CONFIG: merged,
+				VITE_BRAND_KEY: options.brand,
+				ORDER_WEB_NEUTRAL_BRAND: "",
+			},
+		},
+	);
 	if (result.status !== 0) process.exit(result.status ?? 1);
 	const leaks = secretsIn(out);
 	if (leaks.length > 0) {
-		console.error(`the build holds something that looks secret:\n${leaks.join("\n")}`);
+		console.error(
+			`the build holds something that looks secret:\n${leaks.join("\n")}`,
+		);
 		process.exit(1);
 	}
 	console.log(`built ${options.brand} into ${out}`);
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+	process.argv[1] !== undefined &&
+	resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
 	try {
 		main();
 	} catch (error) {
