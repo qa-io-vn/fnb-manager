@@ -56078,6 +56078,50 @@
 				"tags": ["(rpc) customer_order"]
 			}
 		},
+		"/rpc/customer_ordering_legal": {
+			"get": {
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer apps (web guest or Mini App): app.customer_ordering_legal, the privacy notice and its version",
+				"tags": ["(rpc) customer_ordering_legal"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer apps (web guest or Mini App): app.customer_ordering_legal, the privacy notice and its version",
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer apps (web guest or Mini App): app.customer_ordering_legal, the privacy notice and its version",
+				"tags": ["(rpc) customer_ordering_legal"]
+			}
+		},
 		"/rpc/customer_orders": {
 			"get": {
 				"parameters": [

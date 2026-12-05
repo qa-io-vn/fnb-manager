@@ -562,7 +562,7 @@ select is(
         'public.customer_cancel_request', 'public.customer_change_pickup', 'public.customer_check_cart', 'public.customer_claim_code', 'public.customer_confirm_bill', 'public.customer_coupons', 'public.customer_delete_account',
         'public.customer_delete_saved_company', 'public.customer_dispute_bill', 'public.customer_export_data', 'public.customer_favourites', 'public.customer_forget_my_contact', 'public.customer_home',
         'public.customer_inbox', 'public.customer_inbox_read', 'public.customer_inbox_unread', 'public.customer_invoice_status',
-        'public.customer_member_code', 'public.customer_menu', 'public.customer_menu_version', 'public.customer_my_feedback', 'public.customer_offers', 'public.customer_order', 'public.customer_orders',
+        'public.customer_member_code', 'public.customer_menu', 'public.customer_menu_version', 'public.customer_my_feedback', 'public.customer_offers', 'public.customer_order', 'public.customer_ordering_legal', 'public.customer_orders',
         'public.customer_pending_bills', 'public.customer_place_order', 'public.customer_redeem', 'public.customer_request_deletion', 'public.customer_request_invoice',
         'public.customer_requests', 'public.customer_saved_companies', 'public.customer_send_feedback', 'public.customer_set_favourite', 'public.customer_set_language', 'public.customer_stamp_card', 'public.customer_stamp_code', 'public.customer_start_marketing',
         'public.customer_stop_marketing',
