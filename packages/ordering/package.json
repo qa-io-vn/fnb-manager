@@ -1,7 +1,7 @@
 {
 	"name": "@fnb/ordering",
 	"version": "0.1.0",
-	"description": "Customer ordering without a platform (phase 2C): the basket, the order's view, the menu's search and words, the mode modules (table, delivery, takeaway), the payment port and the seams a host app fills (Platform, OrderingSource with its DataAuth); shared by the customer Zalo Mini App and the later web ordering app",
+	"description": "Customer ordering without a platform (phase 2C): the basket, the order's view, the menu's search and words, the mode modules (table, delivery, takeaway), the payment port, the ordering data and screens with their messages, and the seams a host app fills (Platform, Host, OrderingSource with its DataAuth); shared by the customer Zalo Mini App and the later web ordering app",
 	"license": "MIT",
 	"type": "module",
 	"sideEffects": false,
