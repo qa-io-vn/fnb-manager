@@ -171,7 +171,7 @@ select ok((select c.relrowsecurity from pg_class c where c.oid = 'public.staff_r
 select policies_are('public', 'staff_roster', array['staff_roster_select_for_managers_or_self'], 'staff_roster has one policy, a read policy');
 select is(
   (select array_agg(t.tgname::text order by t.tgname) from pg_trigger t where t.tgrelid = 'public.staff_roster'::regclass and not t.tgisinternal),
-  array['staff_roster_drop_pairing_codes', 'staff_roster_keep_created_by', 'staff_roster_set_updated_at', 'staff_roster_set_updated_by', 'staff_roster_validate_store_ids'],
+  array['staff_roster_counter_pins', 'staff_roster_drop_pairing_codes', 'staff_roster_keep_created_by', 'staff_roster_set_updated_at', 'staff_roster_set_updated_by', 'staff_roster_validate_store_ids'],
   'staff_roster freezes created_by, stamps updated_at and updated_by, checks its stores and drops the pairing code of a deactivated row'
 );
 select is(

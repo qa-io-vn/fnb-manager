@@ -764,6 +764,30 @@ insert into matrix (fn, label, statement, expect) values
 ('counter_create_order', 'counter_create_order at A1, an ipos store',
   $$select public.counter_create_order('{store_a1}', jsonb_build_object('request_id', gen_random_uuid(), 'type', 'takeaway', 'lines', jsonb_build_array(jsonb_build_object('size', gen_random_uuid(), 'qty', 1)))) ->> 'refusal'$$,
   '{"*": "DENY", "owner": "^ok:not_native$", "owner_a1": "^ok:not_native$", "manager": "^ok:not_native$", "manager_a1": "^ok:not_native$", "staff": "^ok:not_native$"}'),
+-- ADR-087: the counter's email and PIN sign-in. Owners and managers of the tenant list the PINs; an unknown roster row
+-- is 42501 for all; one's own PIN is a member's (owner, manager, staff), set only by owners and managers (a malformed
+-- email 22023); the sign-in is the counter-session function's alone (an unknown email: refused).
+('manager_counter_pins', 'manager_counter_pins of tenant A',
+  $$select public.manager_counter_pins('{tenant_a}')::text$$,
+  '{"*": "DENY", "owner": "OK", "owner_a1": "OK", "manager": "OK", "manager_a1": "OK"}'),
+('manager_set_counter_pin', 'manager_set_counter_pin of an unknown roster row',
+  $$select public.manager_set_counter_pin('aaaaaaaa-aaaa-4aaa-8aaa-000000012095', 'pin-120@example.com', '1357')::text$$,
+  '{"*": "DENY"}'),
+('manager_remove_counter_pin', 'manager_remove_counter_pin of an unknown roster row',
+  $$select public.manager_remove_counter_pin('aaaaaaaa-aaaa-4aaa-8aaa-000000012095')::text$$,
+  '{"*": "DENY"}'),
+('counter_my_pin', 'counter_my_pin in tenant A',
+  $$select public.counter_my_pin('{tenant_a}')::text$$,
+  '{"*": "DENY", "owner": "EMPTY", "owner_a1": "EMPTY", "manager": "EMPTY", "manager_a1": "EMPTY", "staff": "EMPTY", "staff_a2": "EMPTY"}'),
+('counter_set_my_pin', 'counter_set_my_pin with a malformed email',
+  $$select public.counter_set_my_pin('{tenant_a}', 'not-an-email', '1357')::text$$,
+  '{"*": "DENY", "owner": "BAD", "owner_a1": "BAD", "manager": "BAD", "manager_a1": "BAD"}'),
+('counter_remove_my_pin', 'counter_remove_my_pin in tenant A',
+  $$select public.counter_remove_my_pin('{tenant_a}') ->> 'removed'$$,
+  '{"*": "DENY", "owner": "^ok:false$", "owner_a1": "^ok:false$", "manager": "^ok:false$", "manager_a1": "^ok:false$", "staff": "^ok:false$", "staff_a2": "^ok:false$"}'),
+('counter_pin_sign_in', 'counter_pin_sign_in of an unknown email',
+  $$select public.counter_pin_sign_in('brand-1', '{tenant_a}'::uuid, 'nobody-120@example.com', '1357', repeat('a', 64)) ->> 'status'$$,
+  '{"*": "DENY", "service": "^ok:refused$"}'),
 -- The counter web app (ADR-066): the brand's Zalo App and the blocked sign-ins are for the counter-session function
 -- only; owners and managers of the tenant read and answer the blocked sign-ins (an unknown request is 42501 for all).
 ('counter_session_app', 'counter_session_app',
