@@ -199,6 +199,7 @@ export function StatusChip({
 	label,
 	testId,
 	wordsFrom = "lg",
+	pressed,
 }: {
 	readonly icon?: ReactNode;
 	readonly children: ReactNode;
@@ -208,6 +209,8 @@ export function StatusChip({
 	readonly testId?: string;
 	/** from which screen width the words show beside the icon (a long one waits for the wide tablet); smaller screens read it aloud */
 	readonly wordsFrom?: "lg" | "xl";
+	/** a chip that switches something on and off says whether it is on */
+	readonly pressed?: boolean;
 }) {
 	const tones = {
 		neutral: "border-line bg-surface-raised text-ink",
@@ -252,6 +255,7 @@ export function StatusChip({
 			type="button"
 			onClick={onClick}
 			aria-label={label}
+			aria-pressed={pressed}
 			className={`${classes} focus-visible:outline-2 focus-visible:outline-focus`}
 			data-testid={testId}
 		>

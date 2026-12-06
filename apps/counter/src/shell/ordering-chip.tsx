@@ -6,7 +6,7 @@ import { useStore } from "../lib/store";
 import { clockOf } from "../lib/time";
 import { useBoard } from "../orders/board-context";
 import { useNow } from "../orders/order-bits";
-import { AlertIcon } from "../ui/icons";
+import { AlertIcon, GlobeIcon } from "../ui/icons";
 import { useToast } from "../ui/toast";
 import { StatusChip } from "./top-bar";
 
@@ -91,23 +91,21 @@ export function WebPauseChip() {
 			setBusy(false);
 		}
 	};
+	const words =
+		paused && until !== null
+			? t("webPause.until", { time: clockOf(until) })
+			: t("webPause.action");
 	return (
-		<button
-			type="button"
-			className={`inline-flex min-h-12 items-center gap-2 rounded-control border-outline px-3 font-bold focus-visible:outline-2 focus-visible:outline-focus ${
-				paused
-					? "border-transparent bg-warning-soft text-ink"
-					: "border-line bg-surface-raised text-ink"
-			}`}
-			disabled={busy}
-			onClick={() => void toggle()}
-			aria-pressed={paused}
-			data-testid="web-pause"
-			data-paused={paused ? "true" : "false"}
+		<StatusChip
+			tone={paused ? "warning" : "neutral"}
+			icon={<GlobeIcon size={18} />}
+			wordsFrom="xl"
+			onClick={() => (busy ? undefined : void toggle())}
+			label={words}
+			pressed={paused}
+			testId="web-pause"
 		>
-			{paused && until !== null
-				? t("webPause.until", { time: clockOf(until) })
-				: t("webPause.action")}
-		</button>
+			{words}
+		</StatusChip>
 	);
 }

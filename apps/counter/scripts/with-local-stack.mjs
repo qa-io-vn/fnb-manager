@@ -1,6 +1,7 @@
 // Runs a command with the local Supabase stack's addresses and keys in its environment (the counter's integration
 // and end-to-end tests): `node scripts/with-local-stack.mjs <command> [args…]`. It asks `supabase status` of the local
 // containers (never the cloud project, never the repository's .env) and refuses anything that is not a loopback stack.
+// SUPABASE_WORKDIR points it at another local stack's folder.
 import { execFileSync, spawn } from "node:child_process";
 
 const LOOPBACK =
@@ -10,7 +11,19 @@ const PNPM = process.platform === "win32" ? "npx.cmd" : "npx";
 function status() {
 	const output = execFileSync(
 		PNPM,
-		["-y", "pnpm@9.15.3", "exec", "supabase", "status", "-o", "env"],
+		[
+			"-y",
+			"pnpm@9.15.3",
+			"exec",
+			"supabase",
+			"status",
+			"-o",
+			"env",
+			// SUPABASE_WORKDIR names a second local stack (its own ports), as the order-web suites take it
+			...(process.env.SUPABASE_WORKDIR
+				? ["--workdir", process.env.SUPABASE_WORKDIR]
+				: []),
+		],
 		{
 			encoding: "utf8",
 			env: {
