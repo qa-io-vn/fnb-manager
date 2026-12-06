@@ -1,0 +1,42 @@
+{
+	"light": {
+		"surface": "#F7F1E3",
+		"surface_raised": "#FFFFFF",
+		"ink": "#14233C",
+		"ink_muted": "#4A5568",
+		"line": "#D9CFBB",
+		"accent": "#B4461A",
+		"accent_ink": "#FFFFFF",
+		"hero": "#14233C",
+		"hero_ink": "#F7F1E3",
+		"surface_sunken": "#EFE6D2",
+		"highlight": "#A33F17",
+		"tile": "#F7F1E3"
+	},
+	"dark": {
+		"surface": "#0E1A2E",
+		"surface_raised": "#16253F",
+		"ink": "#F7F1E3",
+		"ink_muted": "#B8C0CC",
+		"line": "#2A3A55",
+		"accent": "#F07A45",
+		"accent_ink": "#14233C",
+		"hero": "#0A1424",
+		"hero_ink": "#F7F1E3",
+		"surface_sunken": "#0A1424",
+		"highlight": "#F59A6E",
+		"tile": "#F7F1E3"
+	},
+	"shape": {
+		"card": 18,
+		"control": "pill",
+		"border": 1.5,
+		"outline": 3,
+		"shadow": false
+	},
+	"type": {
+		"display": "Synthetic Display",
+		"text": "Synthetic Text",
+		"body": 16
+	}
+}

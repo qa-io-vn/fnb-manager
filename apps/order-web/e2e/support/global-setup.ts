@@ -23,7 +23,7 @@ import {
 // of another origin that frames the site. Nothing here reaches the cloud, Zalo, iPOS or a payment provider. Without a
 // local stack, or on a stack without the web ordering back end, the suite is skipped (and says why).
 
-function denoPath(): string {
+export function denoPath(): string {
 	if (process.env.DENO !== undefined && process.env.DENO !== "")
 		return process.env.DENO;
 	const local = join(
@@ -35,7 +35,10 @@ function denoPath(): string {
 	return existsSync(local) ? local : "deno";
 }
 
-function runSessionFunction(environment: Readonly<Record<string, string>>): {
+export function runSessionFunction(
+	environment: Readonly<Record<string, string>>,
+	port: number = E2E_SESSION_PORT,
+): {
 	child: ChildProcess;
 	output: string[];
 } {
@@ -71,7 +74,7 @@ function runSessionFunction(environment: Readonly<Record<string, string>>): {
 					process.env.DENO_DIR ??
 					join(process.env.LOCALAPPDATA ?? "", "fnb-deno", "2.7.3"),
 				NO_COLOR: "1",
-				DENO_SERVE_ADDRESS: `tcp:127.0.0.1:${E2E_SESSION_PORT}`,
+				DENO_SERVE_ADDRESS: `tcp:127.0.0.1:${port}`,
 				...environment,
 			},
 			windowsHide: true,
@@ -82,7 +85,7 @@ function runSessionFunction(environment: Readonly<Record<string, string>>): {
 	return { child, output };
 }
 
-async function waitForFunction(
+export async function waitForFunction(
 	url: string,
 	running: { child: ChildProcess; output: string[] },
 ): Promise<void> {
@@ -110,16 +113,19 @@ async function waitForFunction(
 }
 
 /** A page of another origin that puts the site in a frame (the clickjacking case). */
-function serveFramer(): Promise<Server> {
+export function serveFramer(
+	page = `${SITE_ORIGIN}/#/giao-hang`,
+	port: number = E2E_FRAMER_PORT,
+): Promise<Server> {
 	const server = createServer((_request, response) => {
 		response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
 		response.end(
-			`<!doctype html><title>framer</title><iframe id="site" src="${SITE_ORIGIN}/#/giao-hang" width="390" height="700"></iframe>`,
+			`<!doctype html><title>framer</title><iframe id="site" src="${page}" width="390" height="700"></iframe>`,
 		);
 	});
 	return new Promise((resolve, reject) => {
 		server.on("error", reject);
-		server.listen(E2E_FRAMER_PORT, "127.0.0.1", () => resolve(server));
+		server.listen(port, "127.0.0.1", () => resolve(server));
 	});
 }
 

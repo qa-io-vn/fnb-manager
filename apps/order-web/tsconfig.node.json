@@ -17,6 +17,7 @@
 		"vite.config.ts",
 		"vitest.config.ts",
 		"playwright.config.ts",
+		"playwright.table.config.ts",
 		"vite",
 		"e2e"
 	]

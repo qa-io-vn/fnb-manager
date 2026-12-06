@@ -70,3 +70,27 @@ describe("loadOrderWebConfig with a webOrdering file", () => {
 		).toThrow(/does not exist/);
 	});
 });
+
+describe("loadOrderWebConfig with a brand kit", () => {
+	it("lays the synthetic kit over the brand: its palette, its art, its files", () => {
+		const loaded = loadOrderWebConfig(
+			{
+				VITE_BRAND_KEY: "brand-3",
+				ORDER_WEB_WEB_ORDERING: "e2e/fixtures/web-ordering.table.json",
+				ORDER_WEB_KIT: "e2e/fixtures/kit",
+			},
+			appRoot,
+		);
+		expect(loaded.themeCss).toContain("html:root[data-scheme=dark]");
+		expect(loaded.themeCss.toLowerCase()).toContain("#b4461a");
+		expect(loaded.config.art.mark).toEqual({
+			light: "./assets/kit/mark.svg",
+			dark: "./assets/kit/mark-nen-toi.svg",
+		});
+		expect(loaded.config.art.dishes.map((dish) => dish.key).sort()).toEqual([
+			"oc",
+			"so",
+		]);
+		expect(loaded.kitFiles.map((file) => file.name)).toContain("dia-oc.svg");
+	});
+});

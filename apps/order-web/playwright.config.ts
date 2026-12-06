@@ -12,6 +12,8 @@ const phone390 = { width: 390, height: 844 };
 
 export default defineConfig({
 	testDir: "e2e",
+	// the table mode's suite has its own build and config (playwright.table.config.ts)
+	testIgnore: "**/table/**",
 	outputDir: "test-results/playwright",
 	fullyParallel: false,
 	workers: 1,
