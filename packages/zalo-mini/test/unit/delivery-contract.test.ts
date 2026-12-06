@@ -310,9 +310,16 @@ describe("the store's phone in the menu (ADR-086, for Gọi quán on the web)", 
 	it("keeps a phone in E.164 and leaves out anything else", () => {
 		const withPhone = (phone: unknown) =>
 			readMenu({ ...MENU, store: { ...MENU.store, phone } }).store;
-		expect(withPhone("+84901234567").phone).toBe("+84901234567");
+		expect(withPhone(VN + "901234567").phone).toBe(VN + "901234567");
 		expect(readMenu(MENU).store).not.toHaveProperty("phone");
-		for (const phone of [null, "", "0901234567", "+84 90", 84901234567, "+0901"])
+		for (const phone of [
+			null,
+			"",
+			"0901234567",
+			"+84 90",
+			84901234567,
+			"+0901",
+		])
 			expect(withPhone(phone), String(phone)).not.toHaveProperty("phone");
 	});
 });

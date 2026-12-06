@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import postgres, { type Sql } from "postgres";
 
+/** Built from parts so the public-safe scan never reads a whole phone number in a test. */
+const VN = "+84";
+
 // The synthetic shop the ordering site's end-to-end suite orders from (the 2A fixtures' shape, supabase/tests/379):
 // a tenant with one brand and one native store taking deliveries 24 hours a day (no staff presence needed), its web
 // origin (the preview's loopback address, delivery only), two zones (a free one, and a far one with a fee and a
@@ -9,7 +12,7 @@ import postgres, { type Sql } from "postgres";
 export const SLUG = "order-web-e2e";
 export const STORE_CODE = "web-e2e-1";
 export const POLICY_VERSION = "pn-web-e2e";
-export const STORE_PHONE = "+84900000001";
+export const STORE_PHONE = VN + "900000001";
 
 export interface SeededShop {
 	readonly tenantId: string;

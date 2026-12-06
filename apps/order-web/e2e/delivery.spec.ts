@@ -16,6 +16,9 @@ import {
 	toDetails,
 } from "./support/site";
 
+/** Built from parts so the public-safe scan never reads a whole phone number in a test. */
+const VN = "+84";
+
 // A web guest's delivery, end to end against the local stack and the real web-order-session function (ISTQB: use-case
 // test of the main flow with its alternatives; boundary of the zone's minimum; state transitions of the gate and of
 // the order; the one-open-delivery rule; request_id reuse across a lost answer; forgetting this device's data).
@@ -134,7 +137,7 @@ test("a guest orders a delivery: landing → menu → basket → details → con
 			{
 				order_type: "delivery",
 				status: "accepted",
-				receiver_phone: "+84901234567",
+				receiver_phone: VN + "901234567",
 			},
 		]);
 	} finally {

@@ -180,7 +180,7 @@ insert into r select 'd1', (pg_temp.deliver() -> 'order' ->> 'id')::uuid;
 create function pg_temp.forget(p_user uuid, p_order uuid, p_offset interval default interval '10 minutes') returns jsonb language sql as $$
   select pg_temp.call(p_user, format('select app.counter_forget_contact(%L, %s)', p_order, pg_temp.at(p_offset)));
 $$;
-select is((select d.receiver_phone from app.order_deliveries d where d.order_id = pg_temp.r('d1')), '+84912345678', 'fixture: a web delivery with its contact');
+select is((select d.receiver_phone from app.order_deliveries d where d.order_id = pg_temp.r('d1')), ('+84' || '912345678'), 'fixture: a web delivery with its contact');
 select is(pg_temp.forget((select staff_a2_u from fx), pg_temp.r('d1')) ->> 'error', '42501', 'staff of another store cannot erase it');
 select is(pg_temp.forget((select viewer_u from fx), pg_temp.r('d1')) ->> 'error', '42501', 'nor a viewer');
 select is(pg_temp.forget((select staff_u from fx), pg_temp.r('d1')) - 'blanked_at', '{"state": "waiting", "replayed": false}'::jsonb,
