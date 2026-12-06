@@ -54,6 +54,11 @@ const RESOLVED_CONFIG = `\0${VIRTUAL_CONFIG}`;
 export const SYNTHETIC_BRAND = "brand-1";
 export const NEUTRAL_BRAND_FLAG = "ORDER_WEB_NEUTRAL_BRAND";
 export const WEB_ORDERING_FLAG = "ORDER_WEB_WEB_ORDERING";
+
+/** The catalog folder of the mode a build leaves out (its payment words): the copy pack is checked against the build's. */
+export function otherModeFolder(mode: "delivery" | "table"): string {
+	return mode === "table" ? "src/delivery/i18n" : "src/table/i18n";
+}
 const PACKAGES = join(import.meta.dirname, "..", "..", "..", "packages");
 const SYNTHETIC_CONFIGURATION = join(
 	PACKAGES,
@@ -177,7 +182,10 @@ export function loadOrderWebConfig(
 ): LoadedConfig {
 	const brand = env.VITE_BRAND_KEY?.trim() || SYNTHETIC_BRAND;
 	const neutral = neutralBrandOf(env);
-	const catalogs = loadAppCatalogs(appRoot);
+	const catalogsOf = (entry: WebOrdering["entry"]) =>
+		loadAppCatalogs(appRoot, {
+			without: [otherModeFolder(entry === "table" ? "table" : "delivery")],
+		});
 	const configured = env.ORDER_WEB_APP_CONFIG?.trim() ?? "";
 	if (configured !== "") {
 		const path = resolve(appRoot, configured);
@@ -189,12 +197,13 @@ export function loadOrderWebConfig(
 		const raw = withKit(readJson(path) as Record<string, unknown>, kit);
 		const config = readAppConfig(raw);
 		const theme = buildThemeOf(config);
+		const webOrdering = webOrderingOf(env, appRoot, raw.webOrdering);
 		return {
 			config: {
 				brand,
 				title: config.app.headerTitle,
-				copy: webCopyOf(config, catalogs),
-				webOrdering: webOrderingOf(env, appRoot, raw.webOrdering),
+				copy: webCopyOf(config, catalogsOf(webOrdering.entry)),
+				webOrdering,
 				art: kit?.art ?? NO_ART,
 				sharedMessages: sharedMessages(),
 			},
@@ -240,13 +249,14 @@ export function loadOrderWebConfig(
 			kit,
 		),
 	);
+	const webOrdering = webOrderingOf(env, appRoot, undefined);
 	const theme = buildThemeOf(config);
 	return {
 		config: {
 			brand,
 			title: config.app.headerTitle,
-			copy: webCopyOf(config, catalogs),
-			webOrdering: webOrderingOf(env, appRoot, undefined),
+			copy: webCopyOf(config, catalogsOf(webOrdering.entry)),
+			webOrdering,
 			art: kit?.art ?? NO_ART,
 			sharedMessages: sharedMessages(),
 		},

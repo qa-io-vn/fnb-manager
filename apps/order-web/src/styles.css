@@ -24,3 +24,27 @@ button {
 	cursor: pointer;
 	touch-action: manipulation;
 }
+
+/* the brand's display face (a brand kit's type.display, vite/brand-kit.ts), else the body's */
+@theme {
+	--font-display: var(--brand-display-font, var(--font-sans));
+}
+
+/* art drawn for each scheme (the brand kit's light and dark marks): the page's data-scheme, else the phone's */
+.scheme-dark-only {
+	display: none;
+}
+html[data-scheme="dark"] .scheme-dark-only {
+	display: inline-block;
+}
+html[data-scheme="dark"] .scheme-light-only {
+	display: none;
+}
+@media (prefers-color-scheme: dark) {
+	html:not([data-scheme="light"]) .scheme-dark-only {
+		display: inline-block;
+	}
+	html:not([data-scheme="light"]) .scheme-light-only {
+		display: none;
+	}
+}

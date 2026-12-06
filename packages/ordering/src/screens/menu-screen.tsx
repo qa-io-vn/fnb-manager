@@ -23,7 +23,7 @@ import {
 	groupsOf,
 	selectionProblem,
 } from "../cart";
-import { useOrderingConfig } from "../host/host";
+import { useOrderingConfig, useOrderingSlots } from "../host/host";
 import { fallbackLang, MenuMarks } from "../menu-text";
 import { orderingFor } from "../modes/delivery/delivery";
 import { orderingOpen, preOrderOpen } from "../modes/takeaway/takeaway";
@@ -75,6 +75,8 @@ function ItemRow({
 }) {
 	const { t, language } = useI18n();
 	const navigate = useNavigate();
+	const { itemArt } = useOrderingSlots();
+	const art = itemArt?.(item.name) ?? null;
 	const name = pickText(item.name, item.nameEn, language);
 	// in English the Vietnamese name stays beside the description, as the printed menu has it: the counter knows it so
 	const viName = language === "en" && name !== item.name ? item.name : null;
@@ -94,12 +96,23 @@ function ItemRow({
 				onClick={() => navigate(`/mon/${item.id}`)}
 				className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-control text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 			>
-				<span
-					aria-hidden="true"
-					className="flex size-14 shrink-0 items-center justify-center rounded-card-xl bg-surface-sunken text-ink-muted"
-				>
-					<MenuIcon />
-				</span>
+				{art === null ? (
+					<span
+						aria-hidden="true"
+						className="flex size-14 shrink-0 items-center justify-center rounded-card-xl bg-surface-sunken text-ink-muted"
+					>
+						<MenuIcon />
+					</span>
+				) : (
+					<img
+						src={art}
+						alt=""
+						width={56}
+						height={56}
+						className="size-14 shrink-0 rounded-full bg-surface-sunken object-contain"
+						data-testid="menu-item-art"
+					/>
+				)}
 				<span className="flex min-w-0 flex-col gap-0.5">
 					<span className="flex flex-wrap items-center gap-2">
 						<span

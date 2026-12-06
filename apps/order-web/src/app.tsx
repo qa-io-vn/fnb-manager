@@ -14,9 +14,19 @@ import { type OrderWebEnvironment, orderWebEnvironment } from "./env";
 import { DetailsScreen } from "./screens/details-screen";
 import { LandingScreen } from "./screens/landing-screen";
 import { GuestProvider, useGuest } from "./session/guest-provider";
-import { DeliveryOnly, Footer, Header, Reconnect, TabKeeper } from "./shell";
+import {
+	DeliveryOnly,
+	Footer,
+	Header,
+	Reconnect,
+	TabKeeper,
+	TableHeader,
+	TableOnly,
+	TableReconnect,
+} from "./shell";
 import { browserStorages, prefixedStorage } from "./storage";
 import { TabStorageProvider } from "./tab-storage";
+import { CallSheetProvider } from "./table/call-sheet";
 import {
 	LearnStoreFromMenu,
 	StoresProvider,
@@ -28,6 +38,17 @@ import {
 // #/giao-hang (the landing, #/giao-hang/<store> for a store's own link) → #/thuc-don (the menu) → #/mon/<id> (an item)
 // → #/gio-hang (the basket) → #/dat-mon (the delivery's details) → #/xac-nhan (confirm) → #/don/<id> (the order's
 // status) and #/don-hang (the guest's orders). The menu, item, basket and status screens are @fnb/ordering's.
+//
+// A table build (2D′, webOrdering.entry "table"): #/s/<store>?t=<token> (the card's scan landing) → #/thuc-don →
+// #/mon/<id> → #/gio-hang → #/dat-mon (confirm the round) → #/don/<id> (the round's status) and #/ban ("Bàn 5 đã
+// gọi"), with the call sheet over any of them. A build carries one mode's screens (the other's are left out).
+
+const TABLE = __ORDER_WEB_TABLE__;
+
+/** A screen of the mode this build leaves out (its chunk is not built: the constant folds at build time). */
+function Unbuilt() {
+	return null;
+}
 
 const MenuScreen = lazy(() =>
 	import("@fnb/ordering/screens/menu-screen").then((m) => ({
@@ -44,23 +65,60 @@ const CartScreen = lazy(() =>
 		default: m.CartScreen,
 	})),
 );
-const OrderScreen = lazy(() =>
-	import("@fnb/ordering/screens/order-screen").then((m) => ({
-		default: m.OrderScreen,
-	})),
-);
-const OrdersScreen = lazy(() =>
-	import("@fnb/ordering/screens/orders-screen").then((m) => ({
-		default: m.OrdersScreen,
-	})),
-);
-const ConfirmScreen = lazy(() =>
-	import("./screens/confirm-screen").then((m) => ({
-		default: m.ConfirmScreen,
-	})),
-);
+const OrderScreen = !__ORDER_WEB_TABLE__
+	? lazy(() =>
+			import("@fnb/ordering/screens/order-screen").then((m) => ({
+				default: m.OrderScreen,
+			})),
+		)
+	: Unbuilt;
+const OrdersScreen = !__ORDER_WEB_TABLE__
+	? lazy(() =>
+			import("@fnb/ordering/screens/orders-screen").then((m) => ({
+				default: m.OrdersScreen,
+			})),
+		)
+	: Unbuilt;
+const TableLandingScreen = __ORDER_WEB_TABLE__
+	? lazy(() =>
+			import("./screens/table-landing-screen").then((m) => ({
+				default: m.TableLandingScreen,
+			})),
+		)
+	: Unbuilt;
+const TableConfirmScreen = __ORDER_WEB_TABLE__
+	? lazy(() =>
+			import("./screens/table-confirm-screen").then((m) => ({
+				default: m.TableConfirmScreen,
+			})),
+		)
+	: Unbuilt;
+const RoundScreen = __ORDER_WEB_TABLE__
+	? lazy(() =>
+			import("./screens/round-screen").then((m) => ({
+				default: m.RoundScreen,
+			})),
+		)
+	: Unbuilt;
+const TabScreen = __ORDER_WEB_TABLE__
+	? lazy(() =>
+			import("./screens/tab-screen").then((m) => ({
+				default: m.TabScreen,
+			})),
+		)
+	: Unbuilt;
+const ConfirmScreen = !__ORDER_WEB_TABLE__
+	? lazy(() =>
+			import("./screens/confirm-screen").then((m) => ({
+				default: m.ConfirmScreen,
+			})),
+		)
+	: Unbuilt;
 
-const catalogs = siteCatalogs(config.sharedMessages);
+const catalogs = siteCatalogs(
+	config.sharedMessages,
+	TABLE ? "table" : "delivery",
+);
 
 function startLanguage(): Language {
 	return typeof navigator === "undefined"
@@ -123,6 +181,19 @@ export function FramedPage() {
 	);
 }
 
+/** Any other address of a table build: the kept table's landing, else "scan the QR on your table". */
+function TableHome() {
+	const { store } = useGuest();
+	if (store !== null) return <Navigate to={`/s/${store}`} replace />;
+	return (
+		<Static
+			titleKey={null}
+			bodyKey="table.landing.noCard"
+			testId="landing-no-store"
+		/>
+	);
+}
+
 /** The ordering below the guest: started afresh after each "Xoá dữ liệu trên máy này". */
 function Ordering({
 	language,
@@ -132,6 +203,36 @@ function Ordering({
 	readonly onLanguage: (language: Language) => void;
 }) {
 	const { generation } = useGuest();
+	if (TABLE)
+		return (
+			<OrderingProvider key={generation}>
+				<LearnStoreFromMenu />
+				<TableReconnect />
+				<TableOnly />
+				<TabKeeper />
+				<CallSheetProvider>
+					<div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col">
+						<TableHeader language={language} onLanguage={onLanguage} />
+						<OfflineNotice />
+						<main className="flex-1">
+							<Suspense fallback={<Loading />}>
+								<Routes>
+									<Route path="/s/:store" element={<TableLandingScreen />} />
+									<Route path="/thuc-don" element={<MenuScreen />} />
+									<Route path="/mon/:id" element={<ItemScreen />} />
+									<Route path="/gio-hang" element={<CartScreen />} />
+									<Route path="/dat-mon" element={<TableConfirmScreen />} />
+									<Route path="/don/:id" element={<RoundScreen />} />
+									<Route path="/ban" element={<TabScreen />} />
+									<Route path="*" element={<TableHome />} />
+								</Routes>
+							</Suspense>
+						</main>
+						<Footer />
+					</div>
+				</CallSheetProvider>
+			</OrderingProvider>
+		);
 	return (
 		<OrderingProvider key={generation}>
 			<LearnStoreFromMenu />
@@ -187,6 +288,7 @@ function Shop({
 			<TabStorageProvider storage={tab}>
 				<GuestProvider
 					brand={config.brand}
+					mode={TABLE ? "table" : "delivery"}
 					environment={environment}
 					storage={local}
 				>

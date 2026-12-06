@@ -47,7 +47,7 @@ export function minutesToWait(
 	return Math.max(1, Math.ceil((retryAt - now) / 60_000));
 }
 
-function RetryButton({
+export function RetryButton({
 	retryAt,
 	onRetry,
 }: {
@@ -175,7 +175,7 @@ function Zones() {
 	);
 }
 
-function PrivacyLine() {
+export function PrivacyLine() {
 	const { t } = useI18n();
 	const { legal } = useGuest();
 	const { open, popup } = useLegalPopup();
@@ -273,7 +273,7 @@ function ReadyLanding() {
 	);
 }
 
-function ForgottenNotice() {
+export function ForgottenNotice() {
 	const { t } = useI18n();
 	const { state } = useGuest();
 	if (state.status !== "forgotten") return null;

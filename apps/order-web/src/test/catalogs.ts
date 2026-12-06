@@ -4,3 +4,9 @@ import { siteCatalogs } from "../catalogs";
 
 /** The site's merged catalogs as a build has them. */
 export const testCatalogs = siteCatalogs({ vi: sharedVi, en: sharedEn });
+
+/** A table build's merged catalogs. */
+export const testTableCatalogs = siteCatalogs(
+	{ vi: sharedVi, en: sharedEn },
+	"table",
+);

@@ -56,6 +56,11 @@ export interface OrderingLegal {
 
 /** The member-only extras: a host leaves out what its customers do not have (a web guest has no membership). */
 export interface OrderingSlots {
+	/**
+	 * a brand's drawing of a dish by its (Vietnamese) name, as an address the page may load (its own origin); null or
+	 * absent keeps the platform's plain mark
+	 */
+	readonly itemArt?: (name: string) => string | null;
 	/** C13: the customer's offers; without it the basket shows no "Dùng ưu đãi" and carries no offer */
 	readonly offers?: {
 		/** the path of the offers screen ("Dùng ưu đãi") */

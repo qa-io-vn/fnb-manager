@@ -72,3 +72,58 @@ export function refusalOutcome(code: string | null): RefusalOutcome {
 		return { key: refusalKey(code), action: "back_to_cart" };
 	return { key: refusalKey(code), action: "none" };
 }
+
+/** What a table guest can do about a refusal: the delivery's next steps, at a table. */
+export type TableRefusalAction =
+	/** the gate is over or the card is unknown: scan the table's QR again (the kept token is never re-sent) */
+	| "rescan"
+	/** ask a member of staff (the call sheet stays on offer) */
+	| "call_staff"
+	/** a limit: wait, or ask a member of staff */
+	| "retry_later"
+	/** the basket must change */
+	| "back_to_cart"
+	/** the privacy notice changed or is missing */
+	| "reload_legal"
+	| "none";
+
+export interface TableRefusalOutcome {
+	readonly key: string;
+	readonly action: TableRefusalAction;
+}
+
+/** The codes a table guest meets with words of their own (the table's, `table.refusal.*`). */
+const TABLE_CODES: Readonly<Record<string, TableRefusalAction>> = {
+	gate_expired: "rescan",
+	table_unknown: "rescan",
+	busy_try_later: "retry_later",
+	rate_limited: "retry_later",
+	over_capacity: "retry_later",
+	server: "retry_later",
+	too_many_open_orders: "call_staff",
+	mode_not_offered: "call_staff",
+	not_accepting: "call_staff",
+	blocked: "call_staff",
+	store_unknown: "rescan",
+	network: "none",
+};
+
+/**
+ * The words and the next step of a refusal at a table (design proposal 2.3: `gate_expired` "Quét lại mã QR trên bàn",
+ * `busy_try_later` "… hoặc gọi nhân viên", `no_staff_online` the table's copy key), with the staff call still offered.
+ */
+export function tableRefusalOutcome(code: string | null): TableRefusalOutcome {
+	if (code === null) return { key: refusalKey(null), action: "none" };
+	const table = TABLE_CODES[code];
+	if (table !== undefined)
+		return { key: `table.refusal.${code}`, action: table };
+	if (code === "no_staff_online")
+		return { key: "ordering.refusal.no_staff_online", action: "call_staff" };
+	if ((ORDERING_REASONS as readonly string[]).includes(code))
+		return { key: `order.reason.${code}`, action: "call_staff" };
+	if (code === "privacy_notice_missing" || code === "policy_outdated")
+		return { key: refusalKey(code), action: "reload_legal" };
+	if (refusalBacksToCart(code))
+		return { key: refusalKey(code), action: "back_to_cart" };
+	return { key: refusalKey(code), action: "none" };
+}

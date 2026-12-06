@@ -1,8 +1,4 @@
 {
-	"ordering.payment.line": "Pay on delivery: cash or bank transfer",
-	"ordering.payment.status_unpaid": "Pay on delivery",
-	"ordering.payment.confirm_note": "The shop calls you back if the address needs checking.",
-	"ordering.refusal.no_staff_online": "The shop is not taking web deliveries right now, please call the shop",
 	"web.shop": "Shop",
 	"web.language": "Language",
 	"web.language.vi": "Tiếng Việt",

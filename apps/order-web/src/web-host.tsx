@@ -1,3 +1,4 @@
+import config from "virtual:order-web-config";
 import {
 	noCheckoutPort,
 	type OrderingCustomer,
@@ -20,6 +21,7 @@ import {
 	useMemo,
 	useState,
 } from "react";
+import { dishArt } from "./dish-art";
 import type { OrderWebEnvironment } from "./env";
 import { useGuest } from "./session/guest-provider";
 
@@ -117,6 +119,12 @@ export function LearnStoreFromMenu() {
 	return null;
 }
 
+/** The brand kit's dish drawings on the menu (vite/brand-kit.ts); the platform's mark without a kit. */
+const ITEM_ART =
+	config.art.dishes.length === 0
+		? {}
+		: { itemArt: (name: string) => dishArt(name, config.art.dishes) };
+
 export function WebOrderingHost({
 	environment,
 	appName,
@@ -184,6 +192,22 @@ export function WebOrderingHost({
 				return { status: "connecting" };
 		}
 	}, [guest.state.status, session]);
+	// a table guest's table, as the link a card opens (the ordering data asks customer_table for its name)
+	const tableToken =
+		guest.mode === "table" && guest.state.status === "ready"
+			? (guest.table?.token ?? null)
+			: null;
+	const opening = useMemo(
+		() =>
+			tableToken === null || guest.store === null
+				? null
+				: {
+						data: {
+							params: { src: "table", store: guest.store, t: tableToken },
+						},
+					},
+		[tableToken, guest.store],
+	);
 	const host = useMemo<OrderingHost>(
 		() => ({
 			customer: {
@@ -194,11 +218,11 @@ export function WebOrderingHost({
 				reloadHome: guest.reloadLegal,
 				retrySession: guest.retry,
 			},
-			storeLink: { currentStore: guest.store, opening: null },
+			storeLink: { currentStore: guest.store, opening },
 			source,
 			config: { channel: "web", onlinePayments: false },
 			legal: { appName },
-			slots: {},
+			slots: ITEM_ART,
 		}),
 		[
 			sessionState,
@@ -208,6 +232,7 @@ export function WebOrderingHost({
 			guest.reloadLegal,
 			guest.retry,
 			guest.store,
+			opening,
 			source,
 			appName,
 		],

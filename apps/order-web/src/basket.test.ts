@@ -144,3 +144,28 @@ describe("requestFor", () => {
 		);
 	});
 });
+
+describe("requestFor at a table", () => {
+	it("the same basket at the same table keeps its request_id; at another table it is a new round", () => {
+		const storage = prefixedStorage("brand-3", window.sessionStorage);
+		const build = (requestId: string) =>
+			({ request_id: requestId }) as unknown as PlaceRequest;
+		const at = (token: string) =>
+			JSON.stringify({
+				lines: [],
+				store: "s1",
+				type: "table",
+				payment: "counter",
+				table: token,
+			});
+		expect(
+			requestFor(storage, at("tok-5"), build, () => "id-1").request_id,
+		).toBe("id-1");
+		expect(
+			requestFor(storage, at("tok-5"), build, () => "id-2").request_id,
+		).toBe("id-1");
+		expect(
+			requestFor(storage, at("tok-6"), build, () => "id-3").request_id,
+		).toBe("id-3");
+	});
+});

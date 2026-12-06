@@ -1,8 +1,4 @@
 {
-	"ordering.payment.line": "Trả khi nhận hàng: tiền mặt hoặc chuyển khoản",
-	"ordering.payment.status_unpaid": "Trả khi nhận hàng",
-	"ordering.payment.confirm_note": "Quán sẽ gọi lại nếu cần xác nhận địa chỉ.",
-	"ordering.refusal.no_staff_online": "Quán chưa nhận đơn giao qua web lúc này, vui lòng gọi quán",
 	"web.shop": "Quán",
 	"web.language": "Ngôn ngữ",
 	"web.language.vi": "Tiếng Việt",
