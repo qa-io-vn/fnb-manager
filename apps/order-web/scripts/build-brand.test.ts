@@ -1,10 +1,16 @@
 // @vitest-environment node
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error: a plain node script without types
-import { checkProject, parseArguments, secretsIn } from "./build-brand.mjs";
+import {
+	checkProject,
+	parseArguments,
+	secretsIn,
+	viteBin,
+	viteBuild,
+} from "./build-brand.mjs";
 
 /** a value shaped like a secret key, built so the repository holds none */
 const SECRET_SHAPED = ["sb", "secret", "x"].join("_");
@@ -63,6 +69,33 @@ describe("build-brand", () => {
 		expect(secretsIn(directory)).toEqual([]);
 		writeFileSync(join(directory, "bad.js"), `const key = '${SECRET_SHAPED}';`);
 		expect(secretsIn(directory)).toEqual([join(directory, "bad.js")]);
+	});
+	it("finds the app's own vite", () => {
+		expect(existsSync(viteBin())).toBe(true);
+	});
+	it("hands an output path with spaces to vite as one argument", () => {
+		// a stand-in for vite that writes down the arguments it was given
+		const directory = mkdtempSync(join(tmpdir(), "order web build "));
+		const bin = join(directory, "fake vite.mjs");
+		const record = join(directory, "argv.json");
+		writeFileSync(
+			bin,
+			"import { writeFileSync } from 'node:fs';\n" +
+				"writeFileSync(process.env.FAKE_VITE_RECORD, JSON.stringify(process.argv.slice(2)));\n",
+		);
+		const out = join(directory, "dist with spaces", "brand-1 & co");
+		const result = viteBuild(
+			out,
+			{ ...process.env, FAKE_VITE_RECORD: record },
+			bin,
+		);
+		expect(result.status).toBe(0);
+		expect(JSON.parse(readFileSync(record, "utf8"))).toEqual([
+			"build",
+			"--outDir",
+			out,
+			"--emptyOutDir",
+		]);
 	});
 	it("takes a kit that exists and refuses one that does not", () => {
 		expect(

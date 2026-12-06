@@ -20,6 +20,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -96,6 +97,26 @@ export function secretsIn(directory) {
 	return found;
 }
 
+/** The app's own vite command line script (what `npx vite` runs), found from the app's dependencies. */
+export function viteBin() {
+	const require = createRequire(join(appRoot, "package.json"));
+	const manifest = require.resolve("vite/package.json");
+	const { bin } = JSON.parse(readFileSync(manifest, "utf8"));
+	return join(dirname(manifest), typeof bin === "string" ? bin : bin.vite);
+}
+
+/**
+ * `vite build --outDir <out> --emptyOutDir`, run by this node itself with no shell between: an output path with spaces
+ * (or any character a shell would read) reaches vite as one argument on every platform.
+ */
+export function viteBuild(out, env, bin = viteBin()) {
+	return spawnSync(
+		process.execPath,
+		[bin, "build", "--outDir", out, "--emptyOutDir"],
+		{ cwd: appRoot, stdio: "inherit", env },
+	);
+}
+
 function main() {
 	const options = parseArguments(process.argv.slice(2));
 	checkProject(process.env);
@@ -111,23 +132,14 @@ function main() {
 	const merged = join(cache, `${options.brand}.json`);
 	writeFileSync(merged, JSON.stringify(config, null, "\t"));
 	const out = resolve(options.out ?? join(appRoot, "dist", options.brand));
-	const result = spawnSync(
-		"npx",
-		["vite", "build", "--outDir", out, "--emptyOutDir"],
-		{
-			cwd: appRoot,
-			stdio: "inherit",
-			shell: process.platform === "win32",
-			env: {
-				...process.env,
-				ORDER_WEB_APP_CONFIG: merged,
-				VITE_BRAND_KEY: options.brand,
-				ORDER_WEB_NEUTRAL_BRAND: "",
-				ORDER_WEB_KIT: options.kit === undefined ? "" : resolve(options.kit),
-				ORDER_WEB_WEB_ORDERING: "",
-			},
-		},
-	);
+	const result = viteBuild(out, {
+		...process.env,
+		ORDER_WEB_APP_CONFIG: merged,
+		VITE_BRAND_KEY: options.brand,
+		ORDER_WEB_NEUTRAL_BRAND: "",
+		ORDER_WEB_KIT: options.kit === undefined ? "" : resolve(options.kit),
+		ORDER_WEB_WEB_ORDERING: "",
+	});
 	if (result.status !== 0) process.exit(result.status ?? 1);
 	const leaks = secretsIn(out);
 	if (leaks.length > 0) {
