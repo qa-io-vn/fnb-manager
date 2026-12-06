@@ -1,4 +1,5 @@
 import type { AuditEntry } from "../source";
+import type { CounterPin } from "./counter-pin";
 
 export const STAFF_ROLES = ["staff", "manager"] as const;
 
@@ -75,4 +76,21 @@ export interface StaffSettingsSource {
 		text: string | null,
 	): Promise<string | null>;
 	issuePairingCode(tenantId: string, rosterId: string): Promise<PairingCode>;
+	/** ADR-087: the counter's sign-in emails of the roster rows the caller manages, and the caller's own */
+	counterPins(tenantId: string): Promise<CounterPin[]>;
+	/** sets or resets a roster row's sign-in email and PIN; the PIN is sent once and never read back */
+	setCounterPin(
+		tenantId: string,
+		rosterId: string,
+		email: string,
+		pin: string,
+	): Promise<CounterPin>;
+	removeCounterPin(tenantId: string, rosterId: string): Promise<boolean>;
+	/** the caller's own sign-in email (an owner's or a manager's bootstrap), or null */
+	myCounterPin(tenantId: string): Promise<CounterPin | null>;
+	setMyCounterPin(
+		tenantId: string,
+		email: string,
+		pin: string,
+	): Promise<CounterPin>;
 }

@@ -11,6 +11,7 @@ import { AuditLine } from "../forms/audit-line";
 import type { SaveBarStatus } from "../forms/save-bar";
 import { UNAVAILABLE_CLASS } from "../forms/save-bar";
 import {
+	useCounterPins,
 	useMembership,
 	useStaffApps,
 	useStaffRoster,
@@ -25,6 +26,8 @@ import {
 	useSettingsMutation,
 	WRITE_ERROR_KEYS,
 } from "../use-settings-mutation";
+import type { CounterPin } from "./counter-pin";
+import { RosterCounterPin } from "./counter-pin-panel";
 import { PairingCodePanel } from "./pairing-code";
 import type { PairingCode, StaffApp, StaffChange, StaffMember } from "./source";
 import { BrandsFact } from "./staff-brands";
@@ -287,6 +290,8 @@ interface RowProps {
 	readonly onReactivate: () => void;
 	readonly onIssue: () => void;
 	readonly onClosePairing: () => void;
+	/** ADR-087: the row's counter sign-in email; undefined while the list loads or when it cannot be read */
+	readonly counterPin: CounterPin | null | undefined;
 }
 
 function StaffRow({
@@ -313,6 +318,7 @@ function StaffRow({
 	onReactivate,
 	onIssue,
 	onClosePairing,
+	counterPin,
 }: RowProps) {
 	const t = useT();
 	const access = staffRowAccess(membership, member.storeIds, member.role);
@@ -417,6 +423,14 @@ function StaffRow({
 					testId="staff-row-read-only"
 				/>
 			)}
+			{access.canWrite && !inactive && counterPin !== undefined ? (
+				<RosterCounterPin
+					rosterId={member.id}
+					name={name}
+					pin={counterPin}
+					busy={busy}
+				/>
+			) : null}
 			{confirming ? (
 				<ConfirmDeactivate
 					member={member}
@@ -478,6 +492,7 @@ export function StaffRoster() {
 	const profiles = useStoreProfiles();
 	const staffApps = useStaffApps();
 	const membership = useMembership();
+	const counterPins = useCounterPins();
 	const load = useSectionLoad([roster, profiles]);
 	const member = membership.status === "success" ? membership.data : undefined;
 	const choices = staffStoreChoices(member, profiles.data ?? []);
@@ -680,6 +695,13 @@ export function StaffRoster() {
 							editing={editor?.mode === "edit" && editor.id === row.id}
 							confirming={confirmingId === row.id}
 							pairing={pairing?.rosterId === row.id ? pairing : null}
+							counterPin={
+								counterPins.data === undefined
+									? undefined
+									: (counterPins.data.find(
+											(entry) => entry.rosterId === row.id,
+										) ?? null)
+							}
 							formStatus={formStatus}
 							onFormRetry={
 								formOwnsStatus && current?.canRetry === true ? retryForm : null

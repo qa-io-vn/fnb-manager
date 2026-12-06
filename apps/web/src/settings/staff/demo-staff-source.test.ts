@@ -214,3 +214,85 @@ describe("the demo's staff contact note", () => {
 		expect(await source.staffContact("demo")).toMatch(/^Gặp quản lý ca/);
 	});
 });
+
+describe("the demo counter PINs (ADR-087)", () => {
+	it("sets, lists, resets and removes a person's PIN, keeping only the email and when", async () => {
+		const source = createDemoStaffSource(new DemoSettingsStore());
+		const [first] = await source.roster(TENANT);
+		if (first === undefined) throw new Error("no roster");
+		expect(await source.counterPins(TENANT)).toEqual([]);
+		const set = await source.setCounterPin(
+			TENANT,
+			first.id,
+			" One@Example.com ",
+			"4807",
+		);
+		expect(set).toMatchObject({
+			rosterId: first.id,
+			own: false,
+			email: "one@example.com",
+		});
+		expect(JSON.stringify(await source.counterPins(TENANT))).not.toContain(
+			"4807",
+		);
+		await source.setCounterPin(TENANT, first.id, "one@example.com", "2580");
+		expect(await source.counterPins(TENANT)).toHaveLength(1);
+		expect(await source.removeCounterPin(TENANT, first.id)).toBe(true);
+		expect(await source.removeCounterPin(TENANT, first.id)).toBe(false);
+	});
+
+	it("refuses what the database refuses", async () => {
+		const source = createDemoStaffSource(new DemoSettingsStore());
+		const roster = await source.roster(TENANT);
+		const [first, second] = roster;
+		const inactive = roster.find((row) => row.status === "inactive");
+		if (first === undefined || second === undefined || inactive === undefined) {
+			throw new Error("no roster");
+		}
+		const reason = (promise: Promise<unknown>) =>
+			promise.then(
+				() => null,
+				(error: { reason?: string }) => error.reason ?? null,
+			);
+		expect(
+			await reason(
+				source.setCounterPin(TENANT, first.id, "a@example.com", "480"),
+			),
+		).toBe("invalid_pin");
+		expect(
+			await reason(
+				source.setCounterPin(TENANT, first.id, "a@example.com", "1234"),
+			),
+		).toBe("pin_too_simple");
+		expect(
+			await reason(source.setCounterPin(TENANT, first.id, "nope", "4807")),
+		).toBe("invalid_email");
+		expect(
+			await reason(
+				source.setCounterPin(TENANT, inactive.id, "c@example.com", "4807"),
+			),
+		).toBe("inactive");
+		await source.setCounterPin(TENANT, first.id, "a@example.com", "4807");
+		expect(
+			await reason(
+				source.setCounterPin(TENANT, second.id, "a@example.com", "4807"),
+			),
+		).toBe("email_taken");
+		expect(
+			await refusal(
+				source.setCounterPin(TENANT, second.id, "a@example.com", "4807"),
+			),
+		).toBe("invalid");
+	});
+
+	it("keeps the owner's own PIN apart from the roster's", async () => {
+		const source = createDemoStaffSource(new DemoSettingsStore());
+		expect(await source.myCounterPin(TENANT)).toBeNull();
+		await source.setMyCounterPin(TENANT, "owner@example.com", "52817");
+		expect(await source.myCounterPin(TENANT)).toMatchObject({
+			rosterId: null,
+			own: true,
+		});
+		expect(await source.counterPins(TENANT)).toHaveLength(1);
+	});
+});

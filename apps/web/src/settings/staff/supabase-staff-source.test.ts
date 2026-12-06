@@ -377,3 +377,110 @@ describe("the Supabase staff contact note", () => {
 		expect(await cleared.setStaffContact(TENANT, null)).toBeNull();
 	});
 });
+
+describe("the Supabase counter PINs (ADR-087)", () => {
+	const ROW = {
+		roster_id: ROSTER_ID,
+		own: false,
+		email: "one@example.com",
+		set_at: CHANGED_AT,
+	};
+
+	it("calls the PIN functions with their arguments and reads the email and when, never a PIN", async () => {
+		const { client, log } = fakeClient((recorded) => {
+			if (recorded.table === "rpc:manager_counter_pins")
+				return { data: [ROW], error: null };
+			if (recorded.table === "rpc:manager_remove_counter_pin")
+				return { data: { removed: true }, error: null };
+			if (recorded.table === "rpc:counter_my_pin")
+				return { data: null, error: null };
+			return {
+				data: {
+					...ROW,
+					roster_id:
+						recorded.table === "rpc:counter_set_my_pin" ? null : ROSTER_ID,
+					own: recorded.table === "rpc:counter_set_my_pin",
+				},
+				error: null,
+			};
+		});
+		const source = createSupabaseStaffSource(client);
+		expect(await source.counterPins(TENANT)).toEqual([
+			{
+				rosterId: ROSTER_ID,
+				own: false,
+				email: "one@example.com",
+				setAt: CHANGED_AT,
+			},
+		]);
+		expect(
+			await source.setCounterPin(TENANT, ROSTER_ID, "one@example.com", "4807"),
+		).toMatchObject({ rosterId: ROSTER_ID });
+		expect(await source.removeCounterPin(TENANT, ROSTER_ID)).toBe(true);
+		expect(await source.myCounterPin(TENANT)).toBeNull();
+		expect(
+			await source.setMyCounterPin(TENANT, "owner@example.com", "52817"),
+		).toMatchObject({ own: true, rosterId: null });
+		expect(
+			log.map((entry) => [entry.table, called(entry, "rpc")[0]?.[0]]),
+		).toEqual([
+			["rpc:manager_counter_pins", { p_tenant: TENANT }],
+			[
+				"rpc:manager_set_counter_pin",
+				{ p_roster_id: ROSTER_ID, p_email: "one@example.com", p_pin: "4807" },
+			],
+			["rpc:manager_remove_counter_pin", { p_roster_id: ROSTER_ID }],
+			["rpc:counter_my_pin", { p_tenant: TENANT }],
+			[
+				"rpc:counter_set_my_pin",
+				{ p_tenant: TENANT, p_email: "owner@example.com", p_pin: "52817" },
+			],
+		]);
+	});
+
+	it.each([
+		["22023", "email_taken", "invalid"],
+		["22023", "pin_too_simple", "invalid"],
+		["22023", "inactive", "invalid"],
+		["42501", "owner_only", "forbidden"],
+	])(
+		"turns a %s with the hint %s into a named refusal",
+		async (code, hint, writeCode) => {
+			const { client } = fakeClient(() => ({
+				data: null,
+				error: { code, message: "refused", hint },
+			}));
+			const error = await createSupabaseStaffSource(client)
+				.setCounterPin(TENANT, ROSTER_ID, "one@example.com", "4807")
+				.then(
+					() => null,
+					(caught: unknown) => caught,
+				);
+			expect(error).toBeInstanceOf(SettingsWriteError);
+			expect(writeCodeOf(error)).toBe(writeCode);
+			expect((error as SettingsWriteError).constraint).toBe(hint);
+		},
+	);
+
+	it("keeps an unnamed refusal as the write's own error, and a lost connection as network", async () => {
+		const plain = fakeClient(() => ({
+			data: null,
+			error: { code: "42501", message: "refused" },
+		}));
+		expect(
+			writeCodeOf(
+				await createSupabaseStaffSource(plain.client)
+					.counterPins(TENANT)
+					.catch((e: unknown) => e),
+			),
+		).toBe("forbidden");
+		const lost = fakeClient(() => new Error("offline"));
+		expect(
+			writeCodeOf(
+				await createSupabaseStaffSource(lost.client)
+					.counterPins(TENANT)
+					.catch((e: unknown) => e),
+			),
+		).toBe("network");
+	});
+});

@@ -31,6 +31,8 @@ export type SettingsRead =
 	| "staffRevenue"
 	| "staffApps"
 	| "staffContact"
+	| "counterPins"
+	| "myCounterPin"
 	| "checklistTemplates"
 	| "loyaltyProgrammes"
 	| "loyaltyStaffPhones"
@@ -261,6 +263,25 @@ export function useStaffRevenueVisibility() {
 export function useStaffApps() {
 	return useSettingsRead("staffApps", (_source, tenantId, _manual, staff) =>
 		staff.staffApps(tenantId),
+	);
+}
+
+/** ADR-087: the counter's sign-in emails (never a PIN). */
+export function useCounterPins(enabled = true) {
+	return useSettingsRead(
+		"counterPins",
+		(_source, tenantId, _manual, staff) => staff.counterPins(tenantId),
+		() => false,
+		enabled,
+	);
+}
+
+export function useMyCounterPin(enabled = true) {
+	return useSettingsRead(
+		"myCounterPin",
+		(_source, tenantId, _manual, staff) => staff.myCounterPin(tenantId),
+		() => false,
+		enabled,
 	);
 }
 

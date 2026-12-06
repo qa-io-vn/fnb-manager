@@ -9,6 +9,11 @@ import {
 	writeErrorOf,
 } from "../supabase-common";
 import {
+	type CounterPin,
+	CounterPinRefusal,
+	counterPinReasonOf,
+} from "./counter-pin";
+import {
 	PAIRING_CODE_PATTERN,
 	PAIRING_CODE_TTL_MS,
 	type PairingCode,
@@ -102,6 +107,47 @@ export async function called<Value>(
 		throw new SettingsWriteError("network");
 	}
 	if (result.error !== null) throw writeErrorOf(result.error);
+	return schema.parse(result.data);
+}
+
+const counterPinRow = z.object({
+	roster_id: z.string().nullable(),
+	own: z.boolean(),
+	email: z.string(),
+	set_at: z.string(),
+});
+
+function counterPinOf(row: z.output<typeof counterPinRow>): CounterPin {
+	return {
+		rosterId: row.roster_id,
+		own: row.own,
+		email: row.email,
+		setAt: row.set_at,
+	};
+}
+
+/** A PIN function's answer; a refusal with a hint the screen names (ADR-087) becomes a CounterPinRefusal. */
+async function pinCalled<Value>(
+	schema: z.ZodType<Value>,
+	request: PromiseLike<{
+		data: unknown;
+		error: (PostgrestFailure & { readonly hint?: string | null }) | null;
+	}>,
+): Promise<Value> {
+	let result: {
+		data: unknown;
+		error: (PostgrestFailure & { readonly hint?: string | null }) | null;
+	};
+	try {
+		result = await request;
+	} catch {
+		throw new SettingsWriteError("network");
+	}
+	if (result.error !== null) {
+		const reason = counterPinReasonOf(result.error.hint);
+		if (reason !== null) throw new CounterPinRefusal(reason);
+		throw writeErrorOf(result.error);
+	}
 	return schema.parse(result.data);
 }
 
@@ -248,6 +294,56 @@ export function createSupabaseStaffSource(
 				code,
 				expiresAt: new Date(Date.now() + PAIRING_CODE_TTL_MS).toISOString(),
 			};
+		},
+
+		async counterPins(tenantId) {
+			const rows = await pinCalled(
+				z.array(counterPinRow),
+				client.rpc("manager_counter_pins", { p_tenant: tenantId }),
+			);
+			return rows.map(counterPinOf);
+		},
+
+		async setCounterPin(_tenantId, rosterId, email, pin) {
+			return counterPinOf(
+				await pinCalled(
+					counterPinRow,
+					client.rpc("manager_set_counter_pin", {
+						p_roster_id: rosterId,
+						p_email: email,
+						p_pin: pin,
+					}),
+				),
+			);
+		},
+
+		async removeCounterPin(_tenantId, rosterId) {
+			const answer = await pinCalled(
+				z.object({ removed: z.boolean() }),
+				client.rpc("manager_remove_counter_pin", { p_roster_id: rosterId }),
+			);
+			return answer.removed;
+		},
+
+		async myCounterPin(tenantId) {
+			const row = await pinCalled(
+				counterPinRow.nullable(),
+				client.rpc("counter_my_pin", { p_tenant: tenantId }),
+			);
+			return row === null ? null : counterPinOf(row);
+		},
+
+		async setMyCounterPin(tenantId, email, pin) {
+			return counterPinOf(
+				await pinCalled(
+					counterPinRow,
+					client.rpc("counter_set_my_pin", {
+						p_tenant: tenantId,
+						p_email: email,
+						p_pin: pin,
+					}),
+				),
+			);
 		},
 	};
 }

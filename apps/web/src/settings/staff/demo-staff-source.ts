@@ -7,6 +7,13 @@ import { addDays, type IsoDate } from "../../lib/business-dates";
 import { demoAuditOf, demoRowId, markDemoSaved } from "../demo-writes";
 import { SettingsWriteError } from "../source";
 import {
+	COUNTER_EMAIL_PATTERN,
+	COUNTER_PIN_PATTERN,
+	type CounterPin,
+	CounterPinRefusal,
+	pinTooSimple,
+} from "./counter-pin";
+import {
 	DEFAULT_STAFF_REVENUE_VISIBILITY,
 	PAIRING_CODE_TTL_MS,
 	type PairingCode,
@@ -34,6 +41,8 @@ interface DemoStaffRow extends StaffChange {
 
 interface DemoStaffState {
 	rows: DemoStaffRow[];
+	/** the demo's sign-in emails; the demo keeps no PIN at all */
+	pins?: CounterPin[];
 	visibility: StaffRevenueVisibility;
 	contact: string | null;
 	next: number;
@@ -152,6 +161,26 @@ function byName(left: DemoStaffRow, right: DemoStaffRow): number {
 	return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
+function demoPinChecked(
+	email: string,
+	pin: string,
+	rosterId: string | null,
+	pins: readonly CounterPin[],
+): string {
+	const normal = email.trim().toLowerCase();
+	if (!COUNTER_EMAIL_PATTERN.test(normal))
+		throw new CounterPinRefusal("invalid_email");
+	if (!COUNTER_PIN_PATTERN.test(pin))
+		throw new CounterPinRefusal("invalid_pin");
+	if (pinTooSimple(pin)) throw new CounterPinRefusal("pin_too_simple");
+	if (
+		pins.some((entry) => entry.email === normal && entry.rosterId !== rosterId)
+	) {
+		throw new CounterPinRefusal("email_taken");
+	}
+	return normal;
+}
+
 export function createDemoStaffSource(
 	store: DemoSettingsStore,
 ): StaffSettingsSource {
@@ -260,6 +289,73 @@ export function createDemoStaffSource(
 				code: randomPairingCode(),
 				expiresAt: new Date(Date.now() + PAIRING_CODE_TTL_MS).toISOString(),
 			};
+		},
+
+		async counterPins() {
+			const state = stateOf(store);
+			const live = new Set(
+				state.rows
+					.filter((row) => row.status !== "inactive")
+					.map((row) => row.id),
+			);
+			return (state.pins ?? []).filter(
+				(entry) => entry.rosterId === null || live.has(entry.rosterId),
+			);
+		},
+
+		async setCounterPin(_tenantId, rosterId, email, pin) {
+			const state = stateOf(store);
+			const row = state.rows.find((candidate) => candidate.id === rosterId);
+			if (row === undefined) throw new SettingsWriteError("forbidden");
+			if (row.status === "inactive") throw new CounterPinRefusal("inactive");
+			const normal = demoPinChecked(email, pin, rosterId, state.pins ?? []);
+			const entry: CounterPin = {
+				rosterId,
+				own: false,
+				email: normal,
+				setAt: new Date().toISOString(),
+			};
+			state.pins = [
+				...(state.pins ?? []).filter(
+					(candidate) => candidate.rosterId !== rosterId,
+				),
+				entry,
+			];
+			return entry;
+		},
+
+		async removeCounterPin(_tenantId, rosterId) {
+			const state = stateOf(store);
+			const before = (state.pins ?? []).length;
+			state.pins = (state.pins ?? []).filter(
+				(candidate) => candidate.rosterId !== rosterId,
+			);
+			return state.pins.length < before;
+		},
+
+		async myCounterPin() {
+			return (stateOf(store).pins ?? []).find((entry) => entry.own) ?? null;
+		},
+
+		async setMyCounterPin(_tenantId, email, pin) {
+			const state = stateOf(store);
+			const normal = demoPinChecked(
+				email,
+				pin,
+				null,
+				(state.pins ?? []).filter((entry) => !entry.own),
+			);
+			const entry: CounterPin = {
+				rosterId: null,
+				own: true,
+				email: normal,
+				setAt: new Date().toISOString(),
+			};
+			state.pins = [
+				...(state.pins ?? []).filter((candidate) => !candidate.own),
+				entry,
+			];
+			return entry;
 		},
 	};
 }

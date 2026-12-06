@@ -12,6 +12,7 @@ import {
 import { ReadOnlyNotice } from "../../settings/read-only-notice";
 import { SectionLoadState, useSectionLoad } from "../../settings/section-load";
 import type { SettingsSource, SettingsWriteCode } from "../../settings/source";
+import { MyCounterPin } from "../../settings/staff/counter-pin-panel";
 import { RevenueVisibilityForm } from "../../settings/staff/revenue-visibility-form";
 import type {
 	StaffRevenueVisibility,
@@ -150,6 +151,7 @@ function StaffBody() {
 			{access.canWrite ? (
 				<>
 					<StaffRoster />
+					<MyCounterPin suggestedEmail="" />
 					<StaffAppSection />
 					<ContactSection />
 					{member?.role === "owner" ? <RevenueSection /> : null}
