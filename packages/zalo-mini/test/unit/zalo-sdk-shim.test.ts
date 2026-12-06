@@ -3,6 +3,9 @@
 // boundary of the calls (none, one, many at once); the SDK entry's start-up as a decision table (inside the Zalo app or
 // not, a login that refuses or throws); security: the shim exposes no API beyond the ones named, and a Payment method
 // it does not name is not reachable.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { onDemand, onDemandMethods } from "../../src/sdk/on-demand";
 import { startZaloSdk } from "../../src/sdk/start";
@@ -193,5 +196,84 @@ describe("the SDK's start-up", () => {
 		).not.toThrow();
 		await Promise.resolve();
 		expect(host.ZaloMiniAppSDK).toEqual({ getVersion: version });
+	});
+});
+
+// Regression (2C): an API an app imports from zmp-sdk that the shim does not export fails only the Zalo build (the
+// browser build reads the mocked SDK), with MISSING_EXPORT. Every name the apps' sources import is checked here, and
+// each on-demand API's module is one the SDK ships.
+describe("the shim's exports", () => {
+	const workspace = join(import.meta.dirname, "..", "..", "..", "..");
+	const shim = readFileSync(
+		join(import.meta.dirname, "..", "..", "src", "sdk", "zalo-sdk.ts"),
+		"utf8",
+	);
+	const exported = new Set(
+		(shim.match(/export\s*\{([^}]*)\};?\s*$/)?.[1] ?? "")
+			.split(",")
+			.map((name) => name.trim())
+			.filter(Boolean),
+	);
+
+	function sources(folder: string): string[] {
+		return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+			const path = join(folder, entry.name);
+			if (entry.isDirectory())
+				return entry.name === "node_modules" ? [] : sources(path);
+			return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
+				? [path]
+				: [];
+		});
+	}
+
+	it("holds every API the apps import from zmp-sdk", () => {
+		const imported = new Map<string, string>();
+		for (const app of ["zalo-customer", "zalo-staff"]) {
+			for (const file of sources(join(workspace, "apps", app, "src"))) {
+				const text = readFileSync(file, "utf8");
+				for (const match of text.matchAll(
+					/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*"zmp-sdk"/g,
+				)) {
+					if (/import\s*type/.test(match[0])) continue;
+					for (const part of (match[1] ?? "").split(",")) {
+						const name = part.trim().split(/\s+as\s+/)[0] ?? "";
+						if (name !== "" && !name.startsWith("type "))
+							imported.set(name, file);
+					}
+				}
+			}
+		}
+		expect(imported.size).toBeGreaterThan(3);
+		expect(imported.has("openShareSheet")).toBe(true);
+		const missing = [...imported.keys()].filter((name) => !exported.has(name));
+		expect(missing).toEqual([]);
+	});
+
+	it("loads each on-demand API from a module the SDK ships", () => {
+		// the device APIs come together from device-apis.ts, which the shim fetches on the first call of one
+		const device = readFileSync(
+			join(import.meta.dirname, "..", "..", "src", "sdk", "device-apis.ts"),
+			"utf8",
+		);
+		expect(shim).toContain('import("./device-apis")');
+		const modules = [
+			...shim.matchAll(/import\("(zmp-sdk\/apis\/apis\/[\w/]+\.js)"\)/g),
+			...device.matchAll(/from "(zmp-sdk\/apis\/apis\/[\w/]+\.js)"/g),
+		].map((match) => match[1] ?? "");
+		expect(modules).toEqual(
+			expect.arrayContaining([
+				"zmp-sdk/apis/apis/openShareSheet.js",
+				"zmp-sdk/apis/apis/openWebview.js",
+				"zmp-sdk/apis/apis/vibrate.js",
+			]),
+		);
+		const sdk = dirname(
+			createRequire(import.meta.url).resolve("zmp-sdk/package.json"),
+		);
+		for (const module of modules)
+			expect(
+				existsSync(join(sdk, module.slice("zmp-sdk/".length))),
+				module,
+			).toBe(true);
 	});
 });

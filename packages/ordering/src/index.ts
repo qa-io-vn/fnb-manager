@@ -9,6 +9,7 @@ export * from "./copy-action";
 export * from "./failure";
 export * from "./host/host";
 export * from "./legal/legal";
+export * from "./legal/legal-popup-view";
 export * from "./legal/markdown";
 export * from "./legal/use-legal-popup";
 export * from "./menu-text";

@@ -1,7 +1,8 @@
 import type { LegalDocumentKind } from "@fnb/zalo-mini";
 import { type ReactNode, useCallback, useState } from "react";
 import { useOrderingHost } from "../host/host";
-import { LegalPopupView, type LegalState } from "./legal";
+import type { LegalState } from "./legal";
+import { LegalPopupView } from "./legal-popup-view";
 
 /** The legal popup of the ordering screens, with the host's name and the texts of the customer's home. */
 export function useLegalPopup(): {

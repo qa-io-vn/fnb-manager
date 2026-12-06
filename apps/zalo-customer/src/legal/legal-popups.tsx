@@ -1,18 +1,21 @@
 import config from "virtual:mini-app-config";
 import {
 	LEGAL_LABEL_KEYS,
-	LegalPopupView,
 	type LegalState,
 	legalTitle as legalTitleOf,
 } from "@fnb/ordering";
 import type { LegalDocumentKind, Translate } from "@fnb/zalo-mini";
 import { useI18n } from "@fnb/zalo-mini/react";
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { useCustomerData } from "../data/customer-data";
 import { quietButton } from "../ui";
 
 // The legal popups of this build: @fnb/ordering's (legal/legal.tsx) with the build's app name and this app's customer
-// data.
+// data. The popup and the markdown it draws load when the customer opens one, off the first screen's budget (G-107).
+
+const LegalPopupView = lazy(async () => ({
+	default: (await import("@fnb/ordering/legal-popup")).LegalPopupView,
+}));
 
 export {
 	LEGAL_LABEL_KEYS,
@@ -46,13 +49,15 @@ export function LegalPopup({
 				? { status: "loading" }
 				: { status: "failed" };
 	return (
-		<LegalPopupView
-			kind={kind}
-			appName={config.app.title}
-			state={state}
-			onRetry={onRetry}
-			onClose={onClose}
-		/>
+		<Suspense fallback={null}>
+			<LegalPopupView
+				kind={kind}
+				appName={config.app.title}
+				state={state}
+				onRetry={onRetry}
+				onClose={onClose}
+			/>
+		</Suspense>
 	);
 }
 

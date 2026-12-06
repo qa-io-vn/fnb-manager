@@ -84,3 +84,12 @@ declare module "zmp-sdk/apis/utils/response.js" {
 		readonly error: { clientNotSupport(): Error };
 	};
 }
+declare module "zmp-sdk/apis/apis/openShareSheet.js" {
+	export const openShareSheet: typeof import("zmp-sdk").openShareSheet;
+}
+declare module "zmp-sdk/apis/apis/openWebview.js" {
+	export const openWebview: typeof import("zmp-sdk").openWebview;
+}
+declare module "zmp-sdk/apis/apis/vibrate.js" {
+	export const vibrate: typeof import("zmp-sdk").vibrate;
+}
