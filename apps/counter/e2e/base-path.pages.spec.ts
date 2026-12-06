@@ -74,7 +74,14 @@ test.describe("the sign-in screen under the folder", () => {
 				.map((entry) => new URL(entry.name)),
 		);
 		expect(resources.length).toBeGreaterThan(1);
-		for (const url of resources) {
+		// ADR-087: the one request outside the folder is the sign-in function's question which sign-ins the brand has
+		const outside = resources.filter((url) => url.origin !== E2E_PAGES_ORIGIN);
+		expect(outside.map((url) => url.origin)).toEqual([
+			`http://127.0.0.1:${E2E_FUNCTION_PORT}`,
+		]);
+		for (const url of resources.filter(
+			(url) => url.origin === E2E_PAGES_ORIGIN,
+		)) {
 			expect(url.origin, url.href).toBe(E2E_PAGES_ORIGIN);
 			expect(url.pathname.startsWith(FOLDER), url.href).toBe(true);
 		}

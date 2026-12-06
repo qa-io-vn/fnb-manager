@@ -177,7 +177,13 @@ export function SignInScreen({
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [methods, setMethods] = useState<SignInMethods | null>(null);
+	// back from Zalo (a refused or forged return carries its error): Zalo is there, and nothing more is sent
+	const backFromZalo = error !== undefined;
 	useEffect(() => {
+		if (backFromZalo) {
+			setMethods({ zalo: true, pin: true });
+			return;
+		}
 		let live = true;
 		signInMethods()
 			.then((found) => {
@@ -189,7 +195,7 @@ export function SignInScreen({
 		return () => {
 			live = false;
 		};
-	}, [signInMethods]);
+	}, [signInMethods, backFromZalo]);
 	const shown =
 		failure ??
 		((): Failure | null => {

@@ -28,6 +28,7 @@ const build = vi.hoisted(() => ({
 const session = vi.hoisted(() => ({
 	methods: { zalo: true, pin: true } as SignInMethods,
 	signInWithPin: vi.fn(async (_email: string, _pin: string) => undefined),
+	asked: vi.fn(),
 }));
 vi.mock("virtual:counter-config", () => ({
 	default: {
@@ -43,7 +44,10 @@ vi.mock("../lib/session", () => ({
 	useSession: () => ({
 		signIn: async () => undefined,
 		signInWithPin: session.signInWithPin,
-		signInMethods: async () => session.methods,
+		signInMethods: async () => {
+			session.asked();
+			return session.methods;
+		},
 		pair: async () => undefined,
 		signOut: async () => undefined,
 	}),
@@ -53,6 +57,7 @@ beforeEach(() => {
 	build.title = { vi: "Quán Mẫu Một", en: "Sample Shop One" };
 	session.methods = { zalo: true, pin: true };
 	session.signInWithPin.mockReset();
+	session.asked.mockReset();
 	session.signInWithPin.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -286,6 +291,20 @@ describe("the email and PIN sign-in", () => {
 				/email và mã PIN quản lý đã cấp, hoặc bằng tài khoản Zalo/,
 			),
 		).toBeInTheDocument();
+	});
+
+	it("asks nothing after a refused return from Zalo (CSRF: a forged return sends nothing) and offers both", async () => {
+		session.methods = { zalo: false, pin: true };
+		show(<SignInScreen error="state_mismatch" />);
+		expect(await screen.findByTestId("pin-form")).toBeInTheDocument();
+		expect(screen.getByTestId("sign-in-zalo")).toBeInTheDocument();
+		expect(session.asked).not.toHaveBeenCalled();
+	});
+
+	it("asks the function which sign-ins there are when the screen opens", async () => {
+		show(<SignInScreen />);
+		await screen.findByTestId("pin-form");
+		expect(session.asked).toHaveBeenCalledTimes(1);
 	});
 
 	it("offers only the PIN form in a shop without a Zalo App", async () => {
