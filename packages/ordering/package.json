@@ -14,6 +14,10 @@
 			"types": "./src/i18n/catalog.ts",
 			"import": "./src/i18n/catalog.ts"
 		},
+		"./legal-popup": {
+			"types": "./src/legal/legal-popup-view.tsx",
+			"import": "./src/legal/legal-popup-view.tsx"
+		},
 		"./screens/*": {
 			"types": "./src/screens/*.tsx",
 			"import": "./src/screens/*.tsx"

@@ -25,15 +25,11 @@ const getPhoneNumber = onDemand<typeof import("zmp-sdk").getPhoneNumber>(
 	async () =>
 		(await import("zmp-sdk/apis/apis/getPhoneNumber.js")).getPhoneNumber,
 );
-const openShareSheet = onDemand<typeof import("zmp-sdk").openShareSheet>(
-	async () =>
-		(await import("zmp-sdk/apis/apis/openShareSheet.js")).openShareSheet,
-);
-const openWebview = onDemand<typeof import("zmp-sdk").openWebview>(
-	async () => (await import("zmp-sdk/apis/apis/openWebview.js")).openWebview,
-);
-const vibrate = onDemand<typeof import("zmp-sdk").vibrate>(
-	async () => (await import("zmp-sdk/apis/apis/vibrate.js")).vibrate,
+const { openShareSheet, openWebview, vibrate } = onDemandMethods<
+	typeof import("./device-apis")
+>(
+	async () => import("./device-apis"),
+	["openShareSheet", "openWebview", "vibrate"],
 );
 const scanQRCode = onDemand<typeof import("zmp-sdk").scanQRCode>(
 	async () => (await import("zmp-sdk/apis/apis/scanQRCode.js")).scanQRCode,

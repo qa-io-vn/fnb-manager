@@ -250,8 +250,15 @@ describe("the shim's exports", () => {
 	});
 
 	it("loads each on-demand API from a module the SDK ships", () => {
+		// the device APIs come together from device-apis.ts, which the shim fetches on the first call of one
+		const device = readFileSync(
+			join(import.meta.dirname, "..", "..", "src", "sdk", "device-apis.ts"),
+			"utf8",
+		);
+		expect(shim).toContain('import("./device-apis")');
 		const modules = [
 			...shim.matchAll(/import\("(zmp-sdk\/apis\/apis\/[\w/]+\.js)"\)/g),
+			...device.matchAll(/from "(zmp-sdk\/apis\/apis\/[\w/]+\.js)"/g),
 		].map((match) => match[1] ?? "");
 		expect(modules).toEqual(
 			expect.arrayContaining([
