@@ -4,7 +4,7 @@ import type { FunctionEnvironment } from "../_shared/http.ts";
 import { handleCounterSession, signInEmailOf } from "./handler.ts";
 
 // counter-session, action "pin" and "methods" (ADR-087): the email and PIN sign-in against the fake backend, whose
-// counter_pin_sign_in is a small model of the database's answers (the locks themselves are proven by pgTAP 384).
+// counter_pin_sign_in is a small model of the database's answers (the locks themselves are proven by pgTAP 385).
 // Techniques: boundary values of the PIN (3, 4, 6, 7 digits) and of the email; equivalence of an unknown email and a
 // wrong PIN (same status, same body, the same one backend call); state transitions of an invited person (notice,
 // login made, bound; a login discarded when not bound); a decision table of the database's answers to HTTP; security:

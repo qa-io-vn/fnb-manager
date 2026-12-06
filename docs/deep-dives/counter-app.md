@@ -49,7 +49,7 @@ A shop without a Zalo App, or a tablet where nobody wants to open Zalo, signs in
 - The screen asks the function which sign-ins the brand has (`methods`): "Đăng nhập bằng Zalo" and the email and PIN form, or the form alone when there is no Zalo App. A build may fix it with `VITE_COUNTER_SIGN_IN` (`auto`, `pin`, `zalo`).
 - `pin` (email, PIN) answers a session like the Zalo path, `notice_required` with the staff notice for a person who is only invited (the form sends the email and PIN again with the notice accepted; nothing is stored), `pin_refused` for a wrong PIN or an unknown email alike, and `locked` with the seconds to wait after 5 misses of an email or 20 of a network in 15 minutes ("Đã nhập sai quá nhiều lần. Thử lại sau … phút").
 - Deactivating a person deletes their PIN and ends their sessions at once.
-- Tests: pgTAP `384`; Deno `counter-session/pin.test.ts`; `src/auth/sign-in.test.tsx` and `src/lib/zalo-login.test.ts`; the web app's `counter-pin.test.ts` and `nhan-vien-counter-pin.test.tsx`; end to end `e2e/pin-sign-in.tablet.spec.ts`.
+- Tests: pgTAP `385`; Deno `counter-session/pin.test.ts`; `src/auth/sign-in.test.tsx` and `src/lib/zalo-login.test.ts`; the web app's `counter-pin.test.ts` and `nhan-vien-counter-pin.test.tsx`; end to end `e2e/pin-sign-in.tablet.spec.ts`.
 
 ## 2. The app
 

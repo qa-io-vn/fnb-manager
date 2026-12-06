@@ -1061,9 +1061,8 @@ Consequences: an operator maintains `WEB_ORDER_ORIGINS` and `app.web_order_origi
 
 Built 2026-12-04 on the branch `order-web-backend`: migrations `web_guest_ordering`, `web_guest_sign_in` and `web_guest_privacy_and_cleanup` (20261204100000 to 20261204100200), pgTAP `376` to `379` (234 tests) with rows in `47`, `120`, `170` and `344`, and the Edge Function `web-order-session` with 25 Deno tests.
 
-<<<<<<< HEAD
 Note 2026-12-06 (migration `web_order_base_path`, pgTAP `384`): an ordering site may be a static host's project page, served under a path of its origin (`https://<owner>.github.io/<site>/`). `app.web_order_origins` gains `base_path` (default `/`; `/<segment>/.../` of lower-case letters, digits and `. _ ~ -`, no empty, `.` or `..` segment, no query, fragment, percent escape or space, at most 100 characters), and a table card's web link is `origin || base_path || '#/s/<store code>?t=<token>'`, byte for byte the old link with the default. The origin alone stays what `web-order-session` and `WEB_ORDER_ORIGINS` match against the browser's `Origin`, so neither changes; the build's relative base (`./`) and hash routing already load from a folder (order-web e2e `table/base-path.spec.ts`).
-=======
+
 ## ADR-087 — Counter sign-in with an email and a PIN, beside Zalo or alone where a shop has no Zalo App
 
 Date 2026-12-06 · Status proposed (built locally on the branch `counter-pin`) · builds on ADR-037 (sessions minted by a function), ADR-066 (the counter web app and its Zalo login) and #317 (`app.code_attempts`)
@@ -1085,5 +1084,4 @@ Not chosen: a PIN alone without an email (one guess would try every person at on
 
 Consequences: CORS of `counter-session` still lets in only the origins of `COUNTER_REDIRECT_URIS`, so a shop without a Zalo App still lists its counter's address there; the PIN sign-in counts against the Auth monthly active users like any staff login; the manager PIN for approvals at the counter (ADR-066) remains open. Open: the display name of an owner who is not on the roster (the default staff label), an email channel to tell a person their PIN (the manager tells them in person today), and the cloud's proxy hop count shared with web ordering.
 
-Built 2026-12-06 on the branch `counter-pin`: migration `counter_pin_sign_in` (20261207100000), pgTAP `384` (86 tests) with rows in `46`, `47`, `120`, `170` and `344`, `counter-session` actions `pin` and `methods` with 14 Deno tests, the counter's sign-in screen, and the staff page's PIN panel in the web app.
->>>>>>> 81983c0 (Record ADR-087 and document the counter PIN functions, the pin and methods actions and the table)
+Built 2026-12-06 on the branch `counter-pin`: migration `counter_pin_sign_in` (20261207100000), pgTAP `385` (86 tests) with rows in `46`, `47`, `120`, `170` and `344`, `counter-session` actions `pin` and `methods` with 14 Deno tests, the counter's sign-in screen, and the staff page's PIN panel in the web app.

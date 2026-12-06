@@ -4190,7 +4190,7 @@ The internal functions are for the server only (no API role): `app.customer_orde
 
 ### 3.41 Counter sign-in with an email and a PIN (ADR-087)
 
-Built in migration `counter_pin_sign_in` (20261207100000; pgTAP `384_counter_pin_sign_in.sql`, rows in `46`, `47`, `120`, `170` and `344`). A manager sets a sign-in email and a PIN of 4 to 6 digits per person on the web app's staff page; an owner or manager sets their own; the counter signs in with them through the Edge Function `counter-session` (section 5, action `pin`). The database keeps only a bcrypt hash in `app.counter_pins`, which no API role reads; no function answers the hash. A PIN's entry is `{roster_id, own, email, set_at}` (`roster_id` null and `own` true for an owner's or manager's own PIN on their login).
+Built in migration `counter_pin_sign_in` (20261207100000; pgTAP `385_counter_pin_sign_in.sql`, rows in `46`, `47`, `120`, `170` and `344`). A manager sets a sign-in email and a PIN of 4 to 6 digits per person on the web app's staff page; an owner or manager sets their own; the counter signs in with them through the Edge Function `counter-session` (section 5, action `pin`). The database keeps only a bcrypt hash in `app.counter_pins`, which no API role reads; no function answers the hash. A PIN's entry is `{roster_id, own, email, set_at}` (`roster_id` null and `own` true for an owner's or manager's own PIN on their login).
 
 Refusals: `22023` with a hint, `invalid_email` (not one address, longer than 254 characters), `invalid_pin` (not 4 to 6 digits), `pin_too_simple` (one digit repeated or a run up or down, 1111, 1234, 6543, 7890), `email_taken` (another person of the tenant signs in with it), `inactive` (a deactivated roster row); `42501` for a caller outside the rules below.
 

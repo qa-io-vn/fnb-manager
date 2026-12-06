@@ -11,27 +11,27 @@ select plan(86);
 
 create temp table fx as
 select
-  'dddddddd-dddd-4ddd-8ddd-000000038401'::uuid as tenant_a,
-  'dddddddd-dddd-4ddd-8ddd-000000038402'::uuid as tenant_b,
-  'cccccccc-cccc-4ccc-8ccc-000000038401'::uuid as account_a,
-  'cccccccc-cccc-4ccc-8ccc-000000038402'::uuid as account_b,
-  'ffffffff-ffff-4fff-8fff-000000038401'::uuid as store_a1,
-  'ffffffff-ffff-4fff-8fff-000000038402'::uuid as store_a2,
-  'ffffffff-ffff-4fff-8fff-000000038403'::uuid as store_b1,
-  'eeeeeeee-eeee-4eee-8eee-000000038401'::uuid as owner_u,
-  'eeeeeeee-eeee-4eee-8eee-000000038402'::uuid as manager_a1_u,
-  'eeeeeeee-eeee-4eee-8eee-000000038403'::uuid as staff_u,
-  'eeeeeeee-eeee-4eee-8eee-000000038404'::uuid as staff_a2_u,
-  'eeeeeeee-eeee-4eee-8eee-000000038405'::uuid as viewer_u,
-  'eeeeeeee-eeee-4eee-8eee-000000038406'::uuid as owner_b_u,
-  'eeeeeeee-eeee-4eee-8eee-000000038407'::uuid as manager_2_u,
-  'eeeeeeee-eeee-4eee-8eee-000000038408'::uuid as fresh_u,
-  'aaaaaaaa-aaaa-4aaa-8aaa-000000038401'::uuid as r_manager,
-  'aaaaaaaa-aaaa-4aaa-8aaa-000000038402'::uuid as r_staff,
-  'aaaaaaaa-aaaa-4aaa-8aaa-000000038403'::uuid as r_staff_a2,
-  'aaaaaaaa-aaaa-4aaa-8aaa-000000038404'::uuid as r_invited,
-  'aaaaaaaa-aaaa-4aaa-8aaa-000000038405'::uuid as r_manager_2,
-  'aaaaaaaa-aaaa-4aaa-8aaa-000000038406'::uuid as r_locked,
+  'dddddddd-dddd-4ddd-8ddd-000000038501'::uuid as tenant_a,
+  'dddddddd-dddd-4ddd-8ddd-000000038502'::uuid as tenant_b,
+  'cccccccc-cccc-4ccc-8ccc-000000038501'::uuid as account_a,
+  'cccccccc-cccc-4ccc-8ccc-000000038502'::uuid as account_b,
+  'ffffffff-ffff-4fff-8fff-000000038501'::uuid as store_a1,
+  'ffffffff-ffff-4fff-8fff-000000038502'::uuid as store_a2,
+  'ffffffff-ffff-4fff-8fff-000000038503'::uuid as store_b1,
+  'eeeeeeee-eeee-4eee-8eee-000000038501'::uuid as owner_u,
+  'eeeeeeee-eeee-4eee-8eee-000000038502'::uuid as manager_a1_u,
+  'eeeeeeee-eeee-4eee-8eee-000000038503'::uuid as staff_u,
+  'eeeeeeee-eeee-4eee-8eee-000000038504'::uuid as staff_a2_u,
+  'eeeeeeee-eeee-4eee-8eee-000000038505'::uuid as viewer_u,
+  'eeeeeeee-eeee-4eee-8eee-000000038506'::uuid as owner_b_u,
+  'eeeeeeee-eeee-4eee-8eee-000000038507'::uuid as manager_2_u,
+  'eeeeeeee-eeee-4eee-8eee-000000038508'::uuid as fresh_u,
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000038501'::uuid as r_manager,
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000038502'::uuid as r_staff,
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000038503'::uuid as r_staff_a2,
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000038504'::uuid as r_invited,
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000038505'::uuid as r_manager_2,
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000038506'::uuid as r_locked,
   repeat('a', 64) as net_1,
   repeat('b', 64) as net_2,
   '2026-12-07 09:00+07'::timestamptz as t0;
@@ -103,7 +103,7 @@ create function pg_temp.set_pin(p_user uuid, p_roster uuid, p_email text, p_pin 
 $$;
 -- sign-in at an instant, as the function's service role reaches it (the instant through the app function)
 create function pg_temp.sign(p_email text, p_pin text, p_at timestamptz, p_net text default repeat('a', 64), p_brand text default 'brand-1',
-  p_tenant uuid default 'dddddddd-dddd-4ddd-8ddd-000000038401', p_notice text default null, p_new uuid default null) returns jsonb language plpgsql as $$
+  p_tenant uuid default 'dddddddd-dddd-4ddd-8ddd-000000038501', p_notice text default null, p_new uuid default null) returns jsonb language plpgsql as $$
 declare
   v jsonb;
   v_hint text;
