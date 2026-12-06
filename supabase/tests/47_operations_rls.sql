@@ -566,7 +566,7 @@ select is(
         'public.customer_pending_bills', 'public.customer_place_order', 'public.customer_redeem', 'public.customer_request_deletion', 'public.customer_request_invoice',
         'public.customer_requests', 'public.customer_saved_companies', 'public.customer_send_feedback', 'public.customer_set_favourite', 'public.customer_set_language', 'public.customer_stamp_card', 'public.customer_stamp_code', 'public.customer_start_marketing',
         'public.customer_stop_marketing',
-        'public.customer_submit_claim', 'public.customer_submit_counter_claim', 'public.customer_submit_request', 'public.customer_table', 'public.customer_takeaway_slots', 'public.customer_vouchers',
+        'public.customer_submit_claim', 'public.customer_submit_counter_claim', 'public.customer_submit_request', 'public.customer_table', 'public.customer_table_orders', 'public.customer_takeaway_slots', 'public.customer_vouchers',
         'public.customer_wallet', 'public.dsr_correct', 'public.dsr_delete', 'public.dsr_deletion_preview', 'public.dsr_due_soon',
         'public.dsr_export', 'public.dsr_lookup', 'public.einvoice_set_provider', 'public.import_menu_from_pos', 'public.loyalty_member_lookup',
         'public.loyalty_members_page', 'public.manager_answer_feedback', 'public.manager_answer_request', 'public.manager_approve_blocked_signin', 'public.manager_approve_offer', 'public.manager_archive_menu_item', 'public.manager_blocked_signins', 'public.manager_check_till_bill', 'public.manager_close_shift',

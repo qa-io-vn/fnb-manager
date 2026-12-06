@@ -11695,6 +11695,14 @@
 					"format": "uuid",
 					"type": "string"
 				},
+				"reasons": {
+					"description": "why the table called (design proposal 2.3 screen 8): codes of app.table_call_reasons(), each at most once, in the order they were asked; empty for a plain \"Gọi nhân viên\"",
+					"format": "text[]",
+					"items": {
+						"type": "string"
+					},
+					"type": "array"
+				},
 				"store_id": {
 					"format": "uuid",
 					"type": "string"
@@ -11709,7 +11717,14 @@
 					"type": "string"
 				}
 			},
-			"required": ["id", "tenant_id", "store_id", "table_id", "created_at"],
+			"required": [
+				"id",
+				"tenant_id",
+				"store_id",
+				"table_id",
+				"created_at",
+				"reasons"
+			],
 			"type": "object"
 		},
 		"targets": {
@@ -25872,6 +25887,13 @@
 		"rowFilter.table_calls.id": {
 			"in": "query",
 			"name": "id",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.table_calls.reasons": {
+			"description": "why the table called (design proposal 2.3 screen 8): codes of app.table_call_reasons(), each at most once, in the order they were asked; empty for a plain \"Gọi nhân viên\"",
+			"in": "query",
+			"name": "reasons",
 			"required": false,
 			"type": "string"
 		},
@@ -54846,8 +54868,12 @@
 						"name": "args",
 						"required": true,
 						"schema": {
-							"description": "RPC for the customer Mini App: app.customer_call_staff at the current time",
+							"description": "RPC for the customer apps (Mini App and ordering website): app.customer_call_staff at the current time, with an optional reason",
 							"properties": {
+								"p_reason": {
+									"format": "text",
+									"type": "string"
+								},
 								"p_store_code": {
 									"format": "text",
 									"type": "string"
@@ -54875,7 +54901,7 @@
 						"description": "OK"
 					}
 				},
-				"summary": "RPC for the customer Mini App: app.customer_call_staff at the current time",
+				"summary": "RPC for the customer apps (Mini App and ordering website): app.customer_call_staff at the current time, with an optional reason",
 				"tags": ["(rpc) customer_call_staff"]
 			}
 		},
@@ -56892,6 +56918,47 @@
 				},
 				"summary": "RPC for the customer Mini App: app.customer_table at the current time",
 				"tags": ["(rpc) customer_table"]
+			}
+		},
+		"/rpc/customer_table_orders": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the customer apps: app.customer_table_orders at the current time",
+							"properties": {
+								"p_store_code": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_table_token": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_store_code", "p_table_token"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the customer apps: app.customer_table_orders at the current time",
+				"tags": ["(rpc) customer_table_orders"]
 			}
 		},
 		"/rpc/customer_takeaway_slots": {
@@ -72918,6 +72985,9 @@
 						"$ref": "#/parameters/rowFilter.table_calls.acknowledged_by"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.table_calls.reasons"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -72954,6 +73024,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.table_calls.acknowledged_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.table_calls.reasons"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -73019,6 +73092,9 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.table_calls.acknowledged_by"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.table_calls.reasons"
 					},
 					{
 						"$ref": "#/parameters/body.table_calls"

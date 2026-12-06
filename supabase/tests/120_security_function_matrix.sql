@@ -580,6 +580,13 @@ insert into matrix (fn, label, statement, expect) values
 ('customer_call_staff', 'customer_call_staff with an unknown token at A1',
   $$select public.customer_call_staff('sa-1', 'AAAAAAAAAAAAAAAAAAAAAA') ->> 'refusal'$$,
   '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:gate_expired$", "customer_b": "BAD"}'),
+('customer_call_staff', 'customer_call_staff with a reason and an unknown token at A1',
+  $$select public.customer_call_staff('sa-1', 'AAAAAAAAAAAAAAAAAAAAAA', 'bill') ->> 'refusal'$$,
+  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:gate_expired$", "customer_b": "BAD"}'),
+-- 2D': the table's tab ("Bàn 5 đã gọi"), only with a valid token (and, a web guest, a fresh table gate)
+('customer_table_orders', 'customer_table_orders with an unknown token at A1',
+  $$select public.customer_table_orders('sa-1', 'AAAAAAAAAAAAAAAAAAAAAA') ->> 'refusal'$$,
+  '{"*": "DENY", "customer": "^ok:table_unknown$", "visitor": "^ok:table_unknown$", "web_guest": "^ok:gate_expired$", "customer_b": "BAD"}'),
 ('table_qr_links', 'table_qr_links of A1',
   $$select jsonb_array_length(public.table_qr_links('{store_a1}') -> 'tables')$$,
   '{"*": "DENY", "owner": "^ok:0$", "owner_a1": "^ok:0$", "manager": "^ok:0$", "manager_a1": "^ok:0$"}'),
