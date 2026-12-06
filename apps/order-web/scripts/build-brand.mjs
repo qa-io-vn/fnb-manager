@@ -5,7 +5,11 @@
 // and copy pack. The project's address and publishable key come from the environment (VITE_SUPABASE_URL,
 // VITE_SUPABASE_PUBLISHABLE_KEY), never from a file here; the build is then scanned for anything that looks secret.
 //
-//   node scripts/build-brand.mjs --brand brand-1 --config <app-config.json> [--web-ordering <file.json>] [--out <dir>]
+// --kit names the brand's private design kit (its theme.json, logo/, illustration/ and fonts/; vite/brand-kit.ts): its
+// palette and shape over the app config's, its mark, its dish drawings and its fonts, copied into the build.
+//
+//   node scripts/build-brand.mjs --brand brand-1 --config <app-config.json> [--web-ordering <file.json>] [--kit <dir>]
+//     [--out <dir>]
 
 import { spawnSync } from "node:child_process";
 import {
@@ -33,7 +37,11 @@ export function parseArguments(argv) {
 	for (let index = 0; index < argv.length; index += 1) {
 		const name = argv[index];
 		const value = argv[index + 1];
-		if (!["--brand", "--config", "--web-ordering", "--out"].includes(name))
+		if (
+			!["--brand", "--config", "--web-ordering", "--kit", "--out"].includes(
+				name,
+			)
+		)
 			throw new Error(`unknown argument ${name}`);
 		if (value === undefined || value.startsWith("--"))
 			throw new Error(`${name} needs a value`);
@@ -46,6 +54,10 @@ export function parseArguments(argv) {
 		);
 	if (options.config === undefined)
 		throw new Error("--config names the brand's customer app-config.json");
+	if (options.kit !== undefined && !existsSync(resolve(options.kit)))
+		throw new Error(
+			`--kit names ${resolve(options.kit)}, which does not exist`,
+		);
 	return options;
 }
 
@@ -111,6 +123,8 @@ function main() {
 				ORDER_WEB_APP_CONFIG: merged,
 				VITE_BRAND_KEY: options.brand,
 				ORDER_WEB_NEUTRAL_BRAND: "",
+				ORDER_WEB_KIT: options.kit === undefined ? "" : resolve(options.kit),
+				ORDER_WEB_WEB_ORDERING: "",
 			},
 		},
 	);

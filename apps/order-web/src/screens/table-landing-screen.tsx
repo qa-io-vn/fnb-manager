@@ -78,7 +78,7 @@ function Hero({ label }: { readonly label: string | null }) {
 			data-testid="table-hero"
 		>
 			<p className="text-[12px] font-bold uppercase tracking-[0.12em]">
-				<span aria-hidden="true" className="text-accent">
+				<span aria-hidden="true" className="text-badge">
 					●{" "}
 				</span>
 				{t("table.landing.kicker")}
@@ -104,6 +104,12 @@ function Hero({ label }: { readonly label: string | null }) {
 					data-testid="landing-accepting"
 					data-accepting={accepting ? "yes" : "no"}
 				>
+					<span
+						aria-hidden="true"
+						className={accepting ? "text-positive" : "text-warning"}
+					>
+						●{" "}
+					</span>
 					{accepting
 						? t("table.landing.accepting")
 						: `${t("table.landing.notAccepting")}${reason === null ? "" : ` · ${t(`order.reason.${reason}`)}`}`}

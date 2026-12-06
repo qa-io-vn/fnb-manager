@@ -64,4 +64,26 @@ describe("build-brand", () => {
 		writeFileSync(join(directory, "bad.js"), `const key = '${SECRET_SHAPED}';`);
 		expect(secretsIn(directory)).toEqual([join(directory, "bad.js")]);
 	});
+	it("takes a kit that exists and refuses one that does not", () => {
+		expect(
+			parseArguments([
+				"--brand",
+				"brand-3",
+				"--config",
+				"c.json",
+				"--kit",
+				"e2e/fixtures/kit",
+			]).kit,
+		).toBe("e2e/fixtures/kit");
+		expect(() =>
+			parseArguments([
+				"--brand",
+				"brand-3",
+				"--config",
+				"c.json",
+				"--kit",
+				"no-such-kit",
+			]),
+		).toThrow(/does not exist/);
+	});
 });
