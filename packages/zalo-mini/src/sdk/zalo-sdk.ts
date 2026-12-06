@@ -13,7 +13,8 @@ import { startZaloSdk } from "./start";
 // A Zalo build aliases zmp-sdk to this module: the SDK's entry holds every API (about 250 kB of script on the first
 // screen, G-107). The APIs the first screen needs are loaded with it, each from its own module, and native storage
 // without the zod its argument checks import (native-storage.ts); the ones only a later screen calls (the QR scan, the
-// OA follow, the phone number, the photo and the payment) are fetched on their first call.
+// OA follow, the phone number, the photo, the payment, and the ordering Platform's webview, share sheet and vibration)
+// are fetched on their first call.
 const chooseImage = onDemand<typeof import("zmp-sdk").chooseImage>(
 	async () => (await import("zmp-sdk/apis/apis/chooseImage.js")).chooseImage,
 );
@@ -23,6 +24,16 @@ const followOA = onDemand<typeof import("zmp-sdk").followOA>(
 const getPhoneNumber = onDemand<typeof import("zmp-sdk").getPhoneNumber>(
 	async () =>
 		(await import("zmp-sdk/apis/apis/getPhoneNumber.js")).getPhoneNumber,
+);
+const openShareSheet = onDemand<typeof import("zmp-sdk").openShareSheet>(
+	async () =>
+		(await import("zmp-sdk/apis/apis/openShareSheet.js")).openShareSheet,
+);
+const openWebview = onDemand<typeof import("zmp-sdk").openWebview>(
+	async () => (await import("zmp-sdk/apis/apis/openWebview.js")).openWebview,
+);
+const vibrate = onDemand<typeof import("zmp-sdk").vibrate>(
+	async () => (await import("zmp-sdk/apis/apis/vibrate.js")).vibrate,
 );
 const scanQRCode = onDemand<typeof import("zmp-sdk").scanQRCode>(
 	async () => (await import("zmp-sdk/apis/apis/scanQRCode.js")).scanQRCode,
@@ -61,8 +72,11 @@ startZaloSdk(window as unknown as { ZaloMiniAppSDK?: unknown }, {
 		getSystemInfo,
 		login,
 		nativeStorage,
+		openShareSheet,
+		openWebview,
 		Payment,
 		scanQRCode,
+		vibrate,
 	},
 });
 
@@ -79,6 +93,9 @@ export {
 	getVersion,
 	login,
 	nativeStorage,
+	openShareSheet,
+	openWebview,
 	Payment,
 	scanQRCode,
+	vibrate,
 };
