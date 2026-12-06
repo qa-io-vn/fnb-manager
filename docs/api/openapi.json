@@ -54124,6 +54124,66 @@
 				"tags": ["(rpc) counter_menu"]
 			}
 		},
+		"/rpc/counter_my_pin": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_tenant",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.counter_my_pin",
+				"tags": ["(rpc) counter_my_pin"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC: app.counter_my_pin",
+							"properties": {
+								"p_tenant": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_tenant"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.counter_my_pin",
+				"tags": ["(rpc) counter_my_pin"]
+			}
+		},
 		"/rpc/counter_order": {
 			"get": {
 				"parameters": [
@@ -54452,6 +54512,43 @@
 				"tags": ["(rpc) counter_refund"]
 			}
 		},
+		"/rpc/counter_remove_my_pin": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC: app.counter_remove_my_pin",
+							"properties": {
+								"p_tenant": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_tenant"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.counter_remove_my_pin",
+				"tags": ["(rpc) counter_remove_my_pin"]
+			}
+		},
 		"/rpc/counter_request_invoice": {
 			"post": {
 				"parameters": [
@@ -54550,6 +54647,51 @@
 				},
 				"summary": "RPC for the counter web app: app.counter_save_till_bill at the current time",
 				"tags": ["(rpc) counter_save_till_bill"]
+			}
+		},
+		"/rpc/counter_set_my_pin": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC: app.counter_set_my_pin at the current time",
+							"properties": {
+								"p_email": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_pin": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_tenant": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_tenant", "p_email", "p_pin"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.counter_set_my_pin at the current time",
+				"tags": ["(rpc) counter_set_my_pin"]
 			}
 		},
 		"/rpc/counter_set_pause": {
@@ -60365,6 +60507,66 @@
 				"tags": ["(rpc) manager_confirm_shift"]
 			}
 		},
+		"/rpc/manager_counter_pins": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_tenant",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.manager_counter_pins",
+				"tags": ["(rpc) manager_counter_pins"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC: app.manager_counter_pins",
+							"properties": {
+								"p_tenant": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_tenant"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.manager_counter_pins",
+				"tags": ["(rpc) manager_counter_pins"]
+			}
+		},
 		"/rpc/manager_counter_qr": {
 			"post": {
 				"parameters": [
@@ -61165,6 +61367,43 @@
 				"tags": ["(rpc) manager_read_feedback"]
 			}
 		},
+		"/rpc/manager_remove_counter_pin": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC: app.manager_remove_counter_pin",
+							"properties": {
+								"p_roster_id": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_roster_id"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.manager_remove_counter_pin",
+				"tags": ["(rpc) manager_remove_counter_pin"]
+			}
+		},
 		"/rpc/manager_reorder_menu": {
 			"post": {
 				"parameters": [
@@ -61549,6 +61788,51 @@
 				},
 				"summary": "RPC for the counter web app (the Topping tab): app.manager_save_toppings at the current time",
 				"tags": ["(rpc) manager_save_toppings"]
+			}
+		},
+		"/rpc/manager_set_counter_pin": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC: app.manager_set_counter_pin at the current time",
+							"properties": {
+								"p_email": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_pin": {
+									"format": "text",
+									"type": "string"
+								},
+								"p_roster_id": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_roster_id", "p_email", "p_pin"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC: app.manager_set_counter_pin at the current time",
+				"tags": ["(rpc) manager_set_counter_pin"]
 			}
 		},
 		"/rpc/manager_set_store_info": {

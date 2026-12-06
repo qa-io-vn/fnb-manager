@@ -4188,6 +4188,82 @@ returns jsonb
 
 The internal functions are for the server only (no API role): `app.customer_ordering_session()`, `app.customer_brand_stores(uuid)`, `app.customer_brand_store(uuid, text)`, `app.web_gate_hours()`, `app.web_guest_refusal(...)`, `app.table_from_token(uuid, uuid, text, uuid, timestamptz, text)` (now with the endpoint that counts a miss), `app.customer_table_from_token(...)`, `app.order_blank_forgotten_contact(uuid, timestamptz)`, `app.web_phone_hash(uuid, text)`, `app.web_blocked(...)`, `app.web_key_uuid(bytea)`, `app.web_hash_arg(text)`, `app.web_guest_sign_in(..., timestamptz)`, `app.manager_lift_web_block(uuid, timestamptz)`, `app.customer_forget_my_contact(timestamptz)`, `app.customer_ordering_legal()`, `app.customer_table_orders(text, text, timestamptz)`, `app.customer_call_staff(text, text, text, timestamptz)` (with a reason; the three-argument form without one stays for the Mini App), `app.table_call_reasons()`, `app.table_web_link(uuid, text)`, `app.web_guests_expire(timestamptz, integer)` and `app.web_guests_purge(timestamptz, integer)`. The owner's screens for origins and limits are not built: an operator edits `app.web_order_origins` and `app.web_order_limits` as `postgres`.
 
+### 3.41 Counter sign-in with an email and a PIN (ADR-087)
+
+Built in migration `counter_pin_sign_in` (20261207100000; pgTAP `384_counter_pin_sign_in.sql`, rows in `46`, `47`, `120`, `170` and `344`). A manager sets a sign-in email and a PIN of 4 to 6 digits per person on the web app's staff page; an owner or manager sets their own; the counter signs in with them through the Edge Function `counter-session` (section 5, action `pin`). The database keeps only a bcrypt hash in `app.counter_pins`, which no API role reads; no function answers the hash. A PIN's entry is `{roster_id, own, email, set_at}` (`roster_id` null and `own` true for an owner's or manager's own PIN on their login).
+
+Refusals: `22023` with a hint, `invalid_email` (not one address, longer than 254 characters), `invalid_pin` (not 4 to 6 digits), `pin_too_simple` (one digit repeated or a run up or down, 1111, 1234, 6543, 7890), `email_taken` (another person of the tenant signs in with it), `inactive` (a deactivated roster row); `42501` for a caller outside the rules below.
+
+#### `public.manager_counter_pins`
+
+```sql
+public.manager_counter_pins(p_tenant uuid)
+returns jsonb
+```
+
+- **Status:** built; the staff page's PIN line of each row.
+- **Who may call:** an owner or a manager of the tenant (`42501` otherwise).
+- **Notes:** the entries of the roster rows whose stores the caller manages and the caller's own, ordered by email; `[]` when none.
+
+#### `public.manager_set_counter_pin`
+
+```sql
+public.manager_set_counter_pin(p_roster_id uuid, p_email text, p_pin text)
+returns jsonb
+```
+
+- **Status:** built; "Đặt email và mã PIN" and "Đặt lại mã PIN".
+- **Who may call:** an owner or manager who may manage the row's stores; a manager row only by an owner or by that manager themselves (`42501`); never on an inactive row (`22023` `inactive`).
+- **Notes:** sets or replaces the email and the PIN (lower-cased email; the old PIN stops working at once) and clears the email's misses; answers the entry.
+
+#### `public.manager_remove_counter_pin`
+
+```sql
+public.manager_remove_counter_pin(p_roster_id uuid)
+returns jsonb
+```
+
+- **Status:** built; "Bỏ đăng nhập bằng mã PIN".
+- **Who may call:** as `manager_set_counter_pin`.
+- **Notes:** answers `{removed}`. Sessions already open stay until they end; deactivating the person (`deactivate_staff`) ends them and deletes the PIN.
+
+#### `public.counter_my_pin`
+
+```sql
+public.counter_my_pin(p_tenant uuid)
+returns jsonb
+```
+
+- **Status:** built; "Đăng nhập quầy của bạn".
+- **Who may call:** a member of the tenant (`42501` otherwise).
+- **Notes:** the caller's own entry (on their roster row or their login), or null.
+
+#### `public.counter_set_my_pin`
+
+```sql
+public.counter_set_my_pin(p_tenant uuid, p_email text, p_pin text)
+returns jsonb
+```
+
+- **Status:** built; the bootstrap of a shop without a Zalo App.
+- **Who may call:** an owner or a manager of the tenant (`42501` otherwise, and for a manager whose roster row is inactive).
+- **Notes:** sets the caller's own email and PIN, on their roster row when they have one, else on their login; answers the entry.
+
+#### `public.counter_remove_my_pin`
+
+```sql
+public.counter_remove_my_pin(p_tenant uuid)
+returns jsonb
+```
+
+- **Status:** built.
+- **Who may call:** a member of the tenant.
+- **Notes:** answers `{removed}`.
+
+`public.counter_pin_sign_in(p_brand_key text, p_tenant_id uuid, p_email text, p_pin text, p_network_hash text, p_notice_version text, p_notice_shown_at timestamptz, p_new_user_id uuid)` returns jsonb and is for the Edge Function `counter-session` only: the service role may execute it, so it is not part of this page's check. It checks the locks first (`{status: "locked", retry_after}`), then the PIN against the hash (a dummy hash for an unknown email, so the time is the same), then that the person may still sign in at the brand; a miss counts per email (`counter_pin`: 5 in 15 minutes, then a 15-minute lock, the email kept as an HMAC under the tenant's key so an unknown email locks the same) and per network (`counter_pin_network`: 20 in 15 minutes) and answers `refused`, or `locked` when it set the lock. A right PIN answers `{status: "bound", user_id, tenant_id, role, store_ids, stores, brand_store_ids, display_name}`, `{status: "notice_required", notice, contact}` for an invited person who has not accepted the staff notice, `{status: "login_needed"}` when an invited person needs a login (the function creates one and calls again with `p_new_user_id`), `not_in_brand`, `unknown_brand` or `ambiguous_brand`.
+
+The internal functions are for the server only (no API role): `app.counter_pin_email`, `app.counter_pin_check`, `app.counter_pin_check_shape`, `app.counter_pin_hash`, `app.counter_pin_json`, `app.counter_pin_email_key`, `app.counter_pin_store`, `app.counter_pin_roster_row`, the `app.` forms of the six functions above, `app.counter_pin_sign_in(..., timestamptz)` and the triggers `app.counter_pins_follow_roster()` and `app.counter_pins_follow_membership()`.
+
 ## 4. Tables and views
 
 Every table in `public` has RLS enabled, and `anon` holds no privilege on any table or view. `authenticated` reads through the policies below, which [`schema.md`](schema.md#row-level-security) defines exactly. A future table created by a migration starts read-only for `authenticated` and invisible to `anon` (default privileges), but it still needs RLS and its policies: `supabase/tests/03_rls_enabled.sql` fails on a `public` table without RLS and pins the table count and the tables that carry write policies. "Data roles" are `owner`, `manager`, `staff` and `viewer`. "In scope" means a store within the member's store scope.
@@ -4593,15 +4669,17 @@ The wrong path, a malformed body, an amount out of range and a refused address w
 
 ### `counter-session`
 
-Built against the mock (ADR-066; Deno 11 tests in `handler.test.ts`; the counter app's Playwright suite signs in through it on the local stack). The counter web app (`apps/counter`) reads every answer below.
+Built against the mock (ADR-066; Deno 11 tests in `handler.test.ts` and, for the email and PIN sign-in of ADR-087, 14 in `pin.test.ts`; the counter app's Playwright suite signs in through it on the local stack). The counter web app (`apps/counter`) reads every answer below.
 
 - **URL:** `<SUPABASE_URL>/functions/v1/counter-session`. **Method:** `POST`; `OPTIONS` answers the preflight of an allowed origin: the origins of `COUNTER_REDIRECT_URIS`, and a loopback origin only with `ZALO_LOCAL_DEV=1`.
-- **Authorization:** none at the gateway (`verify_jwt = false`); the sealed state, Zalo's authorisation code with the PKCE verifier, or the sealed ticket is the credential.
+- **Authorization:** none at the gateway (`verify_jwt = false`); the sealed state, Zalo's authorisation code with the PKCE verifier, the sealed ticket, or the email and PIN is the credential.
 - **Configuration:** `COUNTER_REDIRECT_URIS`, the exact https addresses the counter app comes back to after Zalo (comma separated, registered as the Zalo App's callback): the app's own address with its base path and the slash at the end (`https://<host>/` or, in a folder of a shared host such as the Pages site, `https://<host>/<repository>/counter/`; letters, digits, `-`, `_` and `/` after the host, at most 200 characters, no query or file name); the brand's App secret as for `zalo-session`; `ZALO_RELAY_KEY` for the relay; `ZALO_OAUTH_BASE_URL` (a loopback mock) only with `ZALO_LOCAL_DEV=1` or `ZALO_INTEGRATION=1`.
 - **Bodies:**
   - `{"action": "start", "brand", "redirect_uri", "code_challenge"}` (the S256 challenge of a verifier the browser keeps) → `{"status": "authorize", "authorize_url", "state"}`: Zalo's `/v4/permission` page with the app id, the address, the challenge and a state sealed with AES-GCM under a key derived from the App secret, binding the challenge, the address and ten minutes.
   - `{"action": "callback", "brand", "redirect_uri", "code", "state", "code_verifier"}`: the state must open, not be expired, name the same address and the verifier's challenge; then the code is exchanged at `oauth.zaloapp.com/v4/access_token` with the App secret and the verifier and the person read from `GET /v2.0/me` (both through the relay of ADR-057 when a relay is set: the relay carries this one POST with exactly four form fields), and `zalo_session_sign_in` decides.
   - `{"action": "pair", "brand", "ticket", "pairing_code"?, "notice"?}`: the ticket of an `unpaired` or `notice_required` answer with a pairing code and/or the staff notice acceptance, through `zalo_session_pair` as `zalo-session` does (a fresh login when the database asks for one).
+  - `{"action": "pin", "brand", "email", "pin", "notice"?}` (ADR-087, section 3.41): a sign-in email (one address, at most 254 characters, lower-cased) and a PIN of 4 to 6 digits; `notice` `{version, shown_at}` when the answer before was `notice_required`. The function keys the caller's /24 or /64 (taken `WEB_ORDER_PROXY_HOPS` trusted hops from the end of `x-forwarded-for`, as `web-order-session`) under a key derived from the service key and hands it with the email and PIN to `counter_pin_sign_in`; it creates the first login of an invited person as the pairing does and mints the session as above.
+  - `{"action": "methods", "brand"}` → `{"status": "methods", "zalo", "pin": true}`: `zalo` is true when the brand has one active Zalo App; the counter then offers both sign-ins, else the PIN alone.
 
 | Status | Body | When |
 |---|---|---|
@@ -4609,10 +4687,16 @@ Built against the mock (ADR-066; Deno 11 tests in `handler.test.ts`; the counter
 | 200 | `{"status": "bound", "access_token", "refresh_token", "expires_at", "member": {"display_name", "role", "stores", "store_ids", "tenant_id"}}` | an owner, manager or staff member of the brand's tenant; `store_ids` the brand's stores in their scope |
 | 200 | `{"status": "unpaired", "ticket", "ticket_expires_at", "reason"?, "retry_after"?, "notice"?, "contact"?}` | the roster does not know the person: no session; the person is recorded for the managers (`counter_record_blocked_signin`); the ticket (ten minutes) lets them type a pairing code |
 | 200 | `{"status": "notice_required", "ticket", "ticket_expires_at", "notice"?, "contact"?}` | a person on the roster whose staff notice consent is missing or outdated |
+| 200 | `{"status": "notice_required", "notice"?, "contact"?}` | `pin`: the PIN is right and the person must accept the staff notice first (no ticket: the form sends the email and PIN again with `notice`) |
+| 200 | `{"status": "methods", "zalo", "pin"}` | methods |
 | 400 | `invalid_action`, `invalid_request`, `invalid_brand`, `invalid_redirect`, `invalid_challenge`, `invalid_code`, `invalid_state`, `invalid_verifier`, `invalid_ticket`, `invalid_pairing_code`, `invalid_notice` | a malformed body (an unknown field included) |
 | 401 | `state_refused` | a forged, expired or swapped state, another address or another verifier; Zalo is not asked |
 | 401 | `zalo_code_refused`, `zalo_token_refused` | Zalo refused the code (used, expired, wrong verifier) or the token |
 | 401 | `ticket_refused` | a forged or expired ticket, or one of another app |
+| 400 | `invalid_email`, `invalid_pin` | `pin`: not one address, or not 4 to 6 digits |
+| 401 | `pin_refused` | `pin`: a wrong PIN, an unknown email, or a person who may no longer sign in, all alike |
+| 403 | `not_in_brand` | `pin`: none of the brand's stores is in the person's scope |
+| 429 | `{"error": "locked", "retry_after"}` | `pin`: 5 misses of the email or 20 of the network within 15 minutes; the seconds left of the 15-minute lock; the same whether the email exists or not |
 | 403 | `redirect_not_allowed`, `role_not_allowed`, `app_disabled` | an address not on the list; a viewer or publisher; a disabled app |
 | 404 | `unknown_brand` | no Zalo App for the brand key |
 | 500 | `not_configured`, `session_unavailable` | as for `zalo-session`; an OAuth override outside the local stack |
