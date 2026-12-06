@@ -29,6 +29,11 @@ const session = vi.hoisted(() => ({
 	methods: { zalo: true, pin: true } as SignInMethods,
 	signInWithPin: vi.fn(async (_email: string, _pin: string) => undefined),
 	asked: vi.fn(),
+	// one function for every render, as the real session gives until its state changes
+	signInMethods: async () => {
+		session.asked();
+		return session.methods;
+	},
 }));
 vi.mock("virtual:counter-config", () => ({
 	default: {
@@ -44,10 +49,7 @@ vi.mock("../lib/session", () => ({
 	useSession: () => ({
 		signIn: async () => undefined,
 		signInWithPin: session.signInWithPin,
-		signInMethods: async () => {
-			session.asked();
-			return session.methods;
-		},
+		signInMethods: session.signInMethods,
 		pair: async () => undefined,
 		signOut: async () => undefined,
 	}),

@@ -1,5 +1,5 @@
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { builtInTitle } from "../lib/brand-name";
 import { type Blocked, useSession } from "../lib/session";
 import {
@@ -179,13 +179,16 @@ export function SignInScreen({
 	const [methods, setMethods] = useState<SignInMethods | null>(null);
 	// back from Zalo (a refused or forged return carries its error): Zalo is there, and nothing more is sent
 	const backFromZalo = error !== undefined;
+	// asked once per screen: the session value is rebuilt on every state change, and a new function must not ask again
+	const askMethods = useRef(signInMethods);
+	askMethods.current = signInMethods;
 	useEffect(() => {
 		if (backFromZalo) {
 			setMethods({ zalo: true, pin: true });
 			return;
 		}
 		let live = true;
-		signInMethods()
+		askMethods.current()
 			.then((found) => {
 				if (live) setMethods(found);
 			})
@@ -195,7 +198,7 @@ export function SignInScreen({
 		return () => {
 			live = false;
 		};
-	}, [signInMethods, backFromZalo]);
+	}, [backFromZalo]);
 	const shown =
 		failure ??
 		((): Failure | null => {

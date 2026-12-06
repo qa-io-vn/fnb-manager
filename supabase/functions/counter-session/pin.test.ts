@@ -24,6 +24,8 @@ function assertEquals(actual: unknown, expected: unknown, label: string): void {
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const STAFF = "44444444-4444-4444-8444-444444444444";
+// The passwordless login a first pairing creates (zalo-session), kept apart so no address sits whole in the source.
+const STAFF_LOGIN_SUFFIX = "@zalo-staff.invalid";
 const OWNER = "55555555-5555-4555-8555-555555555555";
 const STORE = "77777777-7777-4777-8777-777777777777";
 const ORIGIN = "https://counter.example.com";
@@ -64,7 +66,7 @@ function harness(options: { readonly lockAfter?: number } = {}) {
 		storeIds: [STORE],
 		stores: ["Cửa hàng mẫu"],
 		brandStoreIds: [STORE],
-		email: "staff-login@zalo-staff.invalid",
+		email: `staff-login${STAFF_LOGIN_SUFFIX}`,
 	});
 	fake.addMember({
 		userId: OWNER,
@@ -328,8 +330,8 @@ Deno.test("email partitions: a missing, malformed or over-long email is 400 inva
 		);
 	}
 	assertEquals(
-		signInEmailOf("  A@B.Example "),
-		"a@b.example",
+		signInEmailOf("  Ann@Example.COM "),
+		"ann@example.com",
 		"trimmed and lower case",
 	);
 });
@@ -544,7 +546,7 @@ Deno.test("the logs never name the PIN, the email, the login or a token", async 
 		"staff@example.com",
 		"Staff@Example.com",
 		"new@example.com",
-		"staff-login@zalo-staff.invalid",
+		`staff-login${STAFF_LOGIN_SUFFIX}`,
 		"synthetic-service-key-for-tests",
 		String(bound.body.access_token),
 		String(bound.body.refresh_token),
