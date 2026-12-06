@@ -1,5 +1,7 @@
 import {
 	basketSignature,
+	cartLineDetails,
+	cartLineName,
 	FlowBack,
 	latestOnly,
 	primaryButton,
@@ -13,12 +15,7 @@ import {
 	useOrderingCustomer,
 } from "@fnb/ordering";
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import {
-	type CartCheck,
-	lineItemName,
-	lineSizeLabel,
-	type PlaceRequest,
-} from "@fnb/zalo-mini/ordering";
+import type { CartCheck, PlaceRequest } from "@fnb/zalo-mini/ordering";
 import { PriceText } from "@fnb/zalo-mini/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -211,19 +208,32 @@ export function TableConfirmScreen() {
 					{t("table.confirm.lines")}
 				</h2>
 				<ul className="flex flex-col divide-y divide-line/60 rounded-card-xl border-card border-line/60 bg-surface-raised px-4">
-					{cart.lines.map((line) => (
-						<li
-							key={line.key}
-							className="flex justify-between gap-3 py-3 text-body text-ink"
-						>
-							<span className="min-w-0 break-words">
-								<span className="font-semibold">{line.quantity} ×</span>{" "}
-								{[lineItemName(line, language), lineSizeLabel(line, language)]
-									.filter((part) => part !== null)
-									.join(" · ")}
-							</span>
-						</li>
-					))}
+					{cart.lines.map((line) => {
+						// the size and the chosen options in the cart's own words
+						const details = cartLineDetails(line, language);
+						return (
+							<li
+								key={line.key}
+								className="flex justify-between gap-3 py-3 text-body text-ink"
+								data-testid="confirm-line"
+							>
+								<span className="flex min-w-0 flex-col gap-0.5 break-words">
+									<span>
+										<span className="font-semibold">{line.quantity} ×</span>{" "}
+										{cartLineName(line, language)}
+									</span>
+									{details === "" ? null : (
+										<span
+											className="text-[13px] text-ink-muted"
+											data-testid="confirm-line-options"
+										>
+											{details}
+										</span>
+									)}
+								</span>
+							</li>
+						);
+					})}
 				</ul>
 			</section>
 			{total === null ? null : (
