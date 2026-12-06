@@ -20,8 +20,12 @@ import type { OrderWebEnvironment } from "../env";
 import { clearBrandData } from "../storage";
 import {
 	canProve,
+	DELIVERY_WANT,
 	DEVICE_KEY,
+	type GateWant,
+	type GuestMode,
 	type GuestSession,
+	type GuestTable,
 	type MintResult,
 	mintGuestSession,
 	nextStep,
@@ -33,7 +37,7 @@ import {
 } from "./guest-session";
 
 // The guest's session as the page lives it (ADR-086): idle until a store is chosen; connecting while the kept session
-// is refreshed or the delivery gate is passed; ready with a session; refused (the gate is closed for this store now:
+// is refreshed or the gate (delivery, or table with a card's token) is passed; ready with a session; refused (the gate is closed for this store now:
 // not taking deliveries, the mode not offered, the store unknown, the device blocked); later (a limit); failed (the
 // network or the server); forgotten (the guest cleared this device's data: nothing is minted again until they ask).
 
@@ -67,9 +71,20 @@ export type ForgetOutcome =
 export interface GuestValue {
 	readonly state: GuestState;
 	readonly store: string | null;
-	/** opens the session for a store (the kept one when it still holds, else through the gate) */
-	connect(store: string): void;
-	/** passes the gate again with the session as proof (after gate_expired); answers whether it is open again */
+	/** the build's mode: the gate it passes */
+	readonly mode: GuestMode;
+	/** a table guest's table (its token and the server's names) while the session is ready */
+	readonly table: GuestTable | null;
+	/**
+	 * opens the session for a store (the kept one when it still holds, else through the gate); a table build passes
+	 * the table gate with the token of a card scanned now, and without one only re-opens a kept session whose gate holds
+	 * (refused gate_expired otherwise: "Quét lại mã QR trên bàn")
+	 */
+	connect(store: string, tableToken?: string | null): void;
+	/**
+	 * passes the gate again with the session as proof (after gate_expired); answers whether it is open again. A table
+	 * guest cannot: the table's card must be scanned again (false)
+	 */
 	regate(): Promise<boolean>;
 	/** tries the last connection again */
 	retry(): void;
@@ -113,12 +128,20 @@ function mintState(
 	}
 }
 
+/** a table guest without a fresh gate and no card scanned now: "Quét lại mã QR trên bàn" */
+const RESCAN: GuestState = {
+	status: "refused",
+	refusal: "gate_expired",
+	ordering: null,
+};
+
 const browserFetch: typeof fetch = (input, init) => fetch(input, init);
 const sincePageOpened = (): number =>
 	typeof performance === "undefined" ? 0 : performance.now();
 
 export function GuestProvider({
 	brand,
+	mode = "delivery",
 	environment,
 	storage,
 	children,
@@ -127,6 +150,8 @@ export function GuestProvider({
 	pageStart = sincePageOpened,
 }: {
 	readonly brand: string;
+	/** the gate this build passes (its entry mode) */
+	readonly mode?: GuestMode;
 	readonly environment: OrderWebEnvironment;
 	/** the brand's localStorage (prefixed) */
 	readonly storage: PlatformStorage;
@@ -140,6 +165,12 @@ export function GuestProvider({
 	const [store, setStore] = useState<string | null>(null);
 	const [generation, setGeneration] = useState(0);
 	const busy = useRef<Promise<GuestState> | null>(null);
+	const lastToken = useRef<string | null>(null);
+	const wantOf = useCallback(
+		(token: string | null): GateWant =>
+			mode === "table" ? { mode: "table", token } : DELIVERY_WANT,
+		[mode],
+	);
 	const live = useRef(true);
 	useEffect(() => {
 		live.current = true;
@@ -155,7 +186,12 @@ export function GuestProvider({
 
 	/** passes the gate (with the kept session as proof when it can prove the guest) */
 	const gate = useCallback(
-		async (code: string, kept: GuestSession | null): Promise<GuestState> => {
+		async (
+			code: string,
+			kept: GuestSession | null,
+			want: GateWant,
+		): Promise<GuestState> => {
+			if (want.mode === "table" && want.token === null) return RESCAN;
 			let proof = kept;
 			if (proof !== null && !canProve(proof, now())) {
 				const refreshed = await refreshGuestSession(
@@ -181,6 +217,7 @@ export function GuestProvider({
 					device: storedDevice(storage),
 					elapsedMs: pageStart(),
 					proof: proof?.accessToken ?? null,
+					tableToken: want.mode === "table" ? want.token : null,
 				},
 				now,
 				send,
@@ -194,9 +231,15 @@ export function GuestProvider({
 	);
 
 	const open = useCallback(
-		async (code: string, force: boolean): Promise<GuestState> => {
+		async (
+			code: string,
+			force: boolean,
+			token: string | null,
+		): Promise<GuestState> => {
+			const want = wantOf(token);
 			const kept = readStoredSession(storage.getItem(SESSION_KEY));
-			const step = force ? "gate" : nextStep(kept, code, now());
+			const step = force ? "gate" : nextStep(kept, code, now(), want);
+			if (step === "rescan") return RESCAN;
 			if (step === "use" && kept !== null)
 				return { status: "ready", session: kept };
 			if (step === "refresh" && kept !== null) {
@@ -220,22 +263,26 @@ export function GuestProvider({
 					return { status: "failed", reason: "network" };
 				// the refresh token ended (24 h after the last gate): a new guest through the gate
 				storeSession(storage, null);
-				return gate(code, null);
+				return gate(code, null, want);
 			}
-			return gate(code, kept);
+			return gate(code, kept, want);
 		},
-		[storage, now, environment, send, gate],
+		[storage, now, environment, send, gate, wantOf],
 	);
 
 	const run = useCallback(
-		(code: string, force: boolean): Promise<GuestState> => {
+		(
+			code: string,
+			force: boolean,
+			token: string | null,
+		): Promise<GuestState> => {
 			if (busy.current !== null) return busy.current;
 			setState((previous) =>
 				previous.status === "ready" && !force
 					? previous
 					: { status: "connecting" },
 			);
-			const work = open(code, force)
+			const work = open(code, force, token)
 				.catch((): GuestState => ({ status: "failed", reason: "server" }))
 				.then(settle)
 				.finally(() => {
@@ -248,28 +295,30 @@ export function GuestProvider({
 	);
 
 	const connect = useCallback(
-		(code: string) => {
+		(code: string, tableToken: string | null = null) => {
 			setStore(code);
-			void run(code, false);
+			lastToken.current = tableToken;
+			void run(code, false, tableToken);
 		},
 		[run],
 	);
 
 	const retry = useCallback(() => {
-		if (store !== null) void run(store, false);
+		if (store !== null) void run(store, false, lastToken.current);
 	}, [store, run]);
 
 	const regate = useCallback(async (): Promise<boolean> => {
-		if (store === null) return false;
-		const next = await run(store, true);
+		// a table's gate needs its card scanned again: the token kept is never sent through the gate a second time
+		if (store === null || mode === "table") return false;
+		const next = await run(store, true, null);
 		return next.status === "ready";
-	}, [store, run]);
+	}, [store, run, mode]);
 
 	const recover = useCallback(
 		(error: unknown): Failure => {
 			// an access token that ended while the page was open: refresh it (the kept gate still holds)
 			if (error instanceof RestError && error.status === 401 && store !== null)
-				void run(store, false);
+				void run(store, false, null);
 			return failureOf(error);
 		},
 		[store, run],
@@ -355,10 +404,13 @@ export function GuestProvider({
 		return outcome;
 	}, [session, environment, brand, send, settle]);
 
+	const table = session?.table ?? null;
 	const value = useMemo<GuestValue>(
 		() => ({
 			state,
 			store,
+			mode,
+			table,
 			connect,
 			regate,
 			retry,
@@ -371,6 +423,8 @@ export function GuestProvider({
 		[
 			state,
 			store,
+			mode,
+			table,
 			connect,
 			regate,
 			retry,

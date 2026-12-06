@@ -32,6 +32,7 @@ function session(overrides: Partial<GuestSession> = {}): GuestSession {
 		gateExpiresAt: NOW + 12 * HOUR,
 		store: "s1",
 		mode: "delivery",
+		table: null,
 		userId: GUEST_ID,
 		tenantId: TENANT_ID,
 		...overrides,
@@ -106,6 +107,48 @@ describe("the kept session", () => {
 	])("drops %s", (_name, raw) => {
 		expect(readStoredSession(raw)).toBeNull();
 	});
+	it("round-trips a table guest's table", () => {
+		const storage = prefixedStorage("brand-3", window.localStorage);
+		const kept = session({
+			mode: "table",
+			table: { token: "tableToken5aaaaaaaaaa", label: "Bàn 5", area: null },
+		});
+		storeSession(storage, kept);
+		expect(readStoredSession(storage.getItem(SESSION_KEY))).toEqual(kept);
+		storeSession(storage, null);
+	});
+	it.each([
+		["a table session without its table", { mode: "table", table: null }],
+		[
+			"a table token of 15",
+			{ mode: "table", table: { token: "a".repeat(15) } },
+		],
+		[
+			"a table token of 65",
+			{ mode: "table", table: { token: "a".repeat(65) } },
+		],
+		[
+			"a table token with a slash",
+			{ mode: "table", table: { token: "a/".repeat(10) } },
+		],
+		["a delivery session with a table", { table: { token: "a".repeat(22) } }],
+	])("drops %s", (_name, extra) => {
+		expect(
+			readStoredSession(JSON.stringify({ ...session(), ...extra })),
+		).toBeNull();
+	});
+	it("keeps a table token of 16 and of 64, and drops an over-long label", () => {
+		for (const token of ["a".repeat(16), "b".repeat(64)])
+			expect(
+				readStoredSession(
+					JSON.stringify({
+						...session(),
+						mode: "table",
+						table: { token, label: "x".repeat(61) },
+					}),
+				)?.table,
+			).toEqual({ token, label: null, area: null });
+	});
 	it("keeps only a well-formed signed device id", () => {
 		const storage = prefixedStorage("brand-1", window.localStorage);
 		storage.setItem("device", DEVICE);
@@ -152,6 +195,82 @@ describe("nextStep", () => {
 		expect(nextStep(kept, store, now)).toBe(step);
 	});
 	it("a token can prove the guest only while it is valid past the margin", () => {
+		expect(canProve(session(), NOW)).toBe(true);
+	});
+});
+
+describe("nextStep at a table (the table gate's decision table)", () => {
+	const TOKEN = "tableToken5aaaaaaaaaa";
+	const OTHER = "tableToken6bbbbbbbbbb";
+	const atTable = (overrides: Partial<GuestSession> = {}) =>
+		session({
+			mode: "table",
+			table: { token: TOKEN, label: "Bàn 5", area: null },
+			...overrides,
+		});
+	it.each([
+		["no session, a card scanned", null, "s1", TOKEN, "gate"],
+		["no session, no card", null, "s1", null, "rescan"],
+		["this table's card, gate valid", atTable(), "s1", TOKEN, "use"],
+		["no card, gate valid (a reload)", atTable(), "s1", null, "use"],
+		["another table's card", atTable(), "s1", OTHER, "gate"],
+		[
+			"another store's session, a card",
+			atTable({ store: "s2" }),
+			"s1",
+			TOKEN,
+			"gate",
+		],
+		[
+			"another store's session, no card",
+			atTable({ store: "s2" }),
+			"s1",
+			null,
+			"rescan",
+		],
+		[
+			"the gate ended, no card",
+			atTable({ gateExpiresAt: NOW }),
+			"s1",
+			null,
+			"rescan",
+		],
+		[
+			"the gate ended 1 ms ago, no card",
+			atTable({ gateExpiresAt: NOW - 1 }),
+			"s1",
+			null,
+			"rescan",
+		],
+		[
+			"the gate ends in 1 ms, no card",
+			atTable({ gateExpiresAt: NOW + 1 }),
+			"s1",
+			null,
+			"use",
+		],
+		[
+			"the gate ended, the card again",
+			atTable({ gateExpiresAt: NOW }),
+			"s1",
+			TOKEN,
+			"gate",
+		],
+		["a delivery session, a card", session(), "s1", TOKEN, "gate"],
+		[
+			"the token ends within a minute",
+			atTable({ expiresAt: Math.floor(NOW / 1000) + 60 }),
+			"s1",
+			TOKEN,
+			"refresh",
+		],
+	] as const)("%s → %s", (_name, kept, store, token, step) => {
+		expect(nextStep(kept, store, NOW, { mode: "table", token })).toBe(step);
+	});
+	it("a delivery build never uses a table session", () => {
+		expect(nextStep(atTable(), "s1", NOW)).toBe("gate");
+	});
+	it("a token can prove the guest only while it is valid past the margin (2)", () => {
 		expect(canProve(session(), NOW)).toBe(true);
 		expect(
 			canProve(session({ expiresAt: Math.floor(NOW / 1000) + 60 }), NOW),
@@ -287,7 +406,74 @@ describe("readMintAnswer", () => {
 	});
 });
 
+describe("readMintAnswer at a table", () => {
+	const ok = {
+		state: "created",
+		session: {
+			access_token: guestToken(),
+			refresh_token: "r",
+			expires_at: 2_000_000_000,
+		},
+		device: DEVICE,
+		mode: "table",
+		table: { label: "Bàn 5", area: "Sân" },
+		gate_expires_at: "2026-12-06T15:00:00Z",
+	};
+	it("keeps the card's token with the server's names", () => {
+		const result = readMintAnswer(200, ok, "s1", null, NOW, {
+			mode: "table",
+			token: "tableToken5aaaaaaaaaa",
+		});
+		expect(result.kind === "ok" && result.session).toMatchObject({
+			mode: "table",
+			table: { token: "tableToken5aaaaaaaaaa", label: "Bàn 5", area: "Sân" },
+		});
+	});
+	it("a refusal at the table gate is read as one", () => {
+		expect(
+			readMintAnswer(
+				422,
+				{ state: "refused", refusal: "table_unknown" },
+				"s1",
+				null,
+				NOW,
+				{
+					mode: "table",
+					token: "tableToken5aaaaaaaaaa",
+				},
+			),
+		).toMatchObject({ kind: "refused", refusal: "table_unknown" });
+	});
+});
+
 describe("mintGuestSession", () => {
+	it("sends the mode and the card's token at a table", async () => {
+		const send = vi.fn(
+			async () =>
+				new Response(
+					JSON.stringify({ state: "refused", refusal: "table_unknown" }),
+					{ status: 422 },
+				),
+		);
+		await mintGuestSession(
+			"https://p.example/functions/v1/web-order-session",
+			{
+				store: "s1",
+				device: null,
+				elapsedMs: 10,
+				proof: null,
+				tableToken: "tableToken5aaaaaaaaaa",
+			},
+			() => NOW,
+			send as unknown as typeof fetch,
+		);
+		const [, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+		expect(JSON.parse(String(init.body))).toMatchObject({
+			mode: "table",
+			store: "s1",
+			table_token: "tableToken5aaaaaaaaaa",
+		});
+	});
 	it("posts the store, the device and the page's age, with the session as proof", async () => {
 		const send = vi.fn(
 			async () =>

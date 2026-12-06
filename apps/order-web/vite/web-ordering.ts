@@ -5,14 +5,18 @@
  * the brand's generated app-config.json as `webOrdering`, beside `app` and `theme`, and is checked here as the theme
  * is checked by the app-config command: a wrong value fails the build.
  *
- * This build carries the delivery mode only (phase 2D); table (2D′) and takeaway come later, so a brand that names
- * them fails the build instead of shipping a site without their screens.
+ * This build carries the delivery mode (phase 2D) and the table mode (2D′); takeaway comes later, so a brand that names
+ * it fails the build instead of shipping a site without its screens. `darkFrom` is the brand's evening: from that time
+ * of the shop's day (until 05:00) the page shows the brand's dark palette whatever the phone's setting (a kit rule such
+ * as "giao diện tối sau 17:30"); without it the page follows the phone.
  */
 
 export const WEB_MODES = ["delivery", "table", "takeaway"] as const;
 export type WebMode = (typeof WEB_MODES)[number];
 /** The modes this build has screens for. */
-export const BUILT_MODES: readonly WebMode[] = ["delivery"];
+export const BUILT_MODES: readonly WebMode[] = ["delivery", "table"];
+/** "HH:MM", 12:00 to 23:59: when the brand's evening (its dark palette) starts */
+export const DARK_FROM_PATTERN = /^(1[2-9]|2[0-3]):[0-5][0-9]$/;
 export const STORE_CODE_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
 export const STORE_NAME_MAX = 80;
 export const STORES_MAX = 20;
@@ -26,6 +30,8 @@ export interface WebOrdering {
 	readonly modes: readonly WebMode[];
 	readonly entry: WebMode;
 	readonly stores: readonly WebStore[];
+	/** when the page turns to the brand's dark palette ("HH:MM"), null to follow the phone */
+	readonly darkFrom: string | null;
 }
 
 /** Delivery only, no store named: the neutral build and a brand without the section. */
@@ -33,6 +39,7 @@ export const DEFAULT_WEB_ORDERING: WebOrdering = {
 	modes: ["delivery"],
 	entry: "delivery",
 	stores: [],
+	darkFrom: null,
 };
 
 export class WebOrderingError extends Error {
@@ -52,7 +59,7 @@ export function readWebOrdering(value: unknown): WebOrdering {
 	const problems: string[] = [];
 	if (!isRecord(value)) throw new WebOrderingError(["must be an object"]);
 	for (const key of Object.keys(value))
-		if (!["modes", "entry", "stores"].includes(key))
+		if (!["modes", "entry", "stores", "darkFrom"].includes(key))
 			problems.push(`unknown key ${key}`);
 	const modes: WebMode[] = [];
 	if (!Array.isArray(value.modes) || value.modes.length === 0) {
@@ -101,6 +108,17 @@ export function readWebOrdering(value: unknown): WebOrdering {
 			}
 		}
 	}
+	const darkFrom = value.darkFrom ?? null;
+	if (
+		darkFrom !== null &&
+		(typeof darkFrom !== "string" || !DARK_FROM_PATTERN.test(darkFrom))
+	)
+		problems.push("darkFrom must be a time from 12:00 to 23:59 (HH:MM)");
 	if (problems.length > 0) throw new WebOrderingError(problems);
-	return { modes, entry: entry as WebMode, stores };
+	return {
+		modes,
+		entry: entry as WebMode,
+		stores,
+		darkFrom: darkFrom as string | null,
+	};
 }

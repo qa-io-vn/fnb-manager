@@ -163,3 +163,85 @@ describe("GuestProvider", () => {
 		expect(guest?.generation).toBe(1);
 	});
 });
+
+describe("GuestProvider at a table", () => {
+	const TOKEN = "tableToken5aaaaaaaaaa";
+	function tableMinted() {
+		return new Response(
+			JSON.stringify({
+				state: "created",
+				session: {
+					access_token: guestToken(),
+					refresh_token: "r1",
+					expires_at: Math.floor(Date.now() / 1000) + 3600,
+				},
+				device: DEVICE,
+				mode: "table",
+				table: { label: "Bàn 5", area: null },
+				gate_expires_at: new Date(Date.now() + 12 * 3_600_000).toISOString(),
+			}),
+			{ status: 200 },
+		);
+	}
+	function mountTable(send: typeof fetch) {
+		return render(
+			<GuestProvider
+				brand="brand-3"
+				mode="table"
+				environment={ENV}
+				storage={prefixedStorage("brand-3", window.localStorage)}
+				send={send}
+				pageStart={() => 5000}
+			>
+				<Probe />
+			</GuestProvider>,
+		);
+	}
+	it("passes the table gate with the card's token and keeps the table", async () => {
+		const send = vi.fn(async () => tableMinted());
+		mountTable(send as unknown as typeof fetch);
+		act(() => guest?.connect("s1", TOKEN));
+		await waitFor(() =>
+			expect(screen.getByTestId("state").textContent).toBe("ready"),
+		);
+		const [, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+		expect(JSON.parse(String(init.body))).toMatchObject({
+			mode: "table",
+			table_token: TOKEN,
+		});
+		expect(guest?.table).toEqual({ token: TOKEN, label: "Bàn 5", area: null });
+		expect(guest?.mode).toBe("table");
+	});
+	it("without a card and no kept session asks for a scan, without the gate", async () => {
+		const send = vi.fn(async () => tableMinted());
+		mountTable(send as unknown as typeof fetch);
+		act(() => guest?.connect("s1", null));
+		await waitFor(() =>
+			expect(screen.getByTestId("state").textContent).toBe("refused"),
+		);
+		expect(guest?.state).toMatchObject({ refusal: "gate_expired" });
+		expect(send).not.toHaveBeenCalled();
+	});
+	it("a reload re-opens the kept table session; regate is refused (scan again)", async () => {
+		const send = vi.fn(async () => tableMinted());
+		const { unmount } = mountTable(send as unknown as typeof fetch);
+		act(() => guest?.connect("s1", TOKEN));
+		await waitFor(() =>
+			expect(screen.getByTestId("state").textContent).toBe("ready"),
+		);
+		unmount();
+		const again = vi.fn(async () => tableMinted());
+		mountTable(again as unknown as typeof fetch);
+		act(() => guest?.connect("s1", null));
+		await waitFor(() =>
+			expect(screen.getByTestId("state").textContent).toBe("ready"),
+		);
+		expect(guest?.table?.token).toBe(TOKEN);
+		let regated: boolean | undefined;
+		await act(async () => {
+			regated = await guest?.regate();
+		});
+		expect(regated).toBe(false);
+		expect(again).not.toHaveBeenCalled();
+	});
+});

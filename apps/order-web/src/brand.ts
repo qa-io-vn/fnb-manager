@@ -15,6 +15,14 @@ export interface OrderWebConfig {
 			readonly code: string;
 			readonly name: string;
 		}[];
+		/** when the brand's evening (its dark palette) starts, "HH:MM"; null follows the phone */
+		readonly darkFrom: string | null;
+	};
+	/** the brand kit's art (mark, header lockup, dish drawings); empty without a kit */
+	readonly art: {
+		readonly mark: { readonly light: string; readonly dark: string } | null;
+		readonly lockup: { readonly light: string; readonly dark: string } | null;
+		readonly dishes: readonly { readonly key: string; readonly url: string }[];
 	};
 	readonly sharedMessages: {
 		readonly vi: Readonly<Record<string, string>>;

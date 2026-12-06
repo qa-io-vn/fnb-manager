@@ -1,10 +1,12 @@
 import type { PlatformStorage } from "@fnb/ordering";
 
 // A web guest's session (ADR-086; design proposal 2.2 G1): minted by the web-order-session function after the delivery
-// gate, kept on this browser under the brand's prefix with the signed device id the function gave, refreshed at the
+// gate or the table gate (a table's token from its QR card), kept on this browser under the brand's prefix with the signed device id the function gave, refreshed at the
 // project's Auth when its access token ends, and passed through the gate again (with the session as proof, counted by
 // the function's limits) only when there is none, the gate's 12 hours are over, the store changed, or a placement
-// answered gate_expired. Nothing about a refused or failed mint is kept.
+// answered gate_expired. A table guest's gate is passed only with a token freshly scanned: once its 12 hours are over,
+// or for another table, the page asks to scan the table's QR again ("rescan") instead of re-using the kept token, so a
+// photo of a card does not keep ordering. Nothing about a refused or failed mint is kept.
 
 export const SESSION_KEY = "session";
 export const DEVICE_KEY = "device";
@@ -13,6 +15,25 @@ export const REFRESH_MARGIN_SECONDS = 60;
 const DEVICE_PATTERN = /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/;
 const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 export const STORE_CODE_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
+/** a table's token as the function takes it (16 to 64 URL-safe characters; the cards carry 22) */
+export const TABLE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+
+export type GuestMode = "delivery" | "table";
+
+/** The table a table guest passed the gate at: its token (sent with each table call) and the server's names. */
+export interface GuestTable {
+	readonly token: string;
+	readonly label: string | null;
+	readonly area: string | null;
+}
+
+/** What the page asks the gate for: a delivery, or a table with the token of the card scanned (null: none now). */
+export interface GateWant {
+	readonly mode: GuestMode;
+	readonly token: string | null;
+}
+
+export const DELIVERY_WANT: GateWant = { mode: "delivery", token: null };
 
 export interface GuestSession {
 	readonly accessToken: string;
@@ -23,7 +44,9 @@ export interface GuestSession {
 	readonly gateExpiresAt: number;
 	/** the store the gate was passed at */
 	readonly store: string;
-	readonly mode: "delivery";
+	readonly mode: GuestMode;
+	/** a table guest's table; null for a delivery */
+	readonly table: GuestTable | null;
 	/** the guest's login (the token's sub) and tenant (its app_metadata) */
 	readonly userId: string;
 	readonly tenantId: string;
@@ -63,6 +86,7 @@ export function readStoredSession(raw: string | null): GuestSession | null {
 		const row = JSON.parse(raw) as Record<string, unknown>;
 		const { accessToken, refreshToken, expiresAt, gateExpiresAt, store, mode } =
 			row;
+		const table = readTable(row.table);
 		if (
 			typeof accessToken !== "string" ||
 			typeof refreshToken !== "string" ||
@@ -74,7 +98,10 @@ export function readStoredSession(raw: string | null): GuestSession | null {
 			!Number.isFinite(gateExpiresAt) ||
 			typeof store !== "string" ||
 			!STORE_CODE_PATTERN.test(store) ||
-			mode !== "delivery"
+			!(
+				(mode === "delivery" && row.table == null) ||
+				(mode === "table" && table !== null)
+			)
 		)
 			return null;
 		const claims = tokenClaims(accessToken);
@@ -86,11 +113,33 @@ export function readStoredSession(raw: string | null): GuestSession | null {
 			gateExpiresAt,
 			store,
 			mode,
+			table: mode === "table" ? table : null,
 			...claims,
 		};
 	} catch {
 		return null;
 	}
+}
+
+function shortText(value: unknown): string | null {
+	return typeof value === "string" &&
+		value.trim() !== "" &&
+		[...value].length <= 60
+		? value
+		: null;
+}
+
+/** A kept table, or null when anything about it is off. */
+export function readTable(value: unknown): GuestTable | null {
+	if (typeof value !== "object" || value === null) return null;
+	const row = value as Record<string, unknown>;
+	if (typeof row.token !== "string" || !TABLE_TOKEN_PATTERN.test(row.token))
+		return null;
+	return {
+		token: row.token,
+		label: shortText(row.label),
+		area: shortText(row.area),
+	};
 }
 
 export function storeSession(
@@ -117,7 +166,9 @@ export type SessionStep =
 	/** its access token ends: refresh it at Auth first */
 	| "refresh"
 	/** none, another store's, or its gate is over: pass the gate (with the session as proof when there is one) */
-	| "gate";
+	| "gate"
+	/** a table guest without a fresh gate and no card scanned now: scan the table's QR again */
+	| "rescan";
 
 /**
  * What to do with the session kept for a store at a time (ms): the decision table of 2.2 step 6 as the page sees it.
@@ -127,9 +178,20 @@ export function nextStep(
 	session: GuestSession | null,
 	store: string,
 	now: number,
+	want: GateWant = DELIVERY_WANT,
 ): SessionStep {
-	if (session === null || session.store !== store) return "gate";
-	if (session.gateExpiresAt <= now) return "gate";
+	const gate: SessionStep =
+		want.mode === "table" && want.token === null ? "rescan" : "gate";
+	if (session === null || session.store !== store || session.mode !== want.mode)
+		return gate;
+	// a card scanned now names the table: another table's (or a new card of this one) passes the gate with it
+	if (
+		want.mode === "table" &&
+		want.token !== null &&
+		session.table?.token !== want.token
+	)
+		return "gate";
+	if (session.gateExpiresAt <= now) return gate;
 	if (session.expiresAt * 1000 <= now + REFRESH_MARGIN_SECONDS * 1000)
 		return "refresh";
 	return "use";
@@ -170,6 +232,8 @@ export interface MintRequest {
 	readonly elapsedMs: number;
 	/** the existing session's access token, sent as proof of the same guest */
 	readonly proof: string | null;
+	/** the table gate: the token of the card scanned (absent: the delivery gate) */
+	readonly tableToken?: string | null;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -185,6 +249,7 @@ export function readMintAnswer(
 	store: string,
 	retryAfter: string | null,
 	now: number,
+	want: GateWant = DELIVERY_WANT,
 ): MintResult {
 	const row = record(body);
 	if (status === 200 && (row.state === "created" || row.state === "reused")) {
@@ -205,9 +270,11 @@ export function readMintAnswer(
 			typeof refreshToken !== "string" ||
 			typeof expiresAt !== "number" ||
 			typeof device !== "string" ||
-			!DEVICE_PATTERN.test(device)
+			!DEVICE_PATTERN.test(device) ||
+			(want.mode === "table" && want.token === null)
 		)
 			return { kind: "failed", reason: "server" };
+		const tableRow = record(row.table);
 		return {
 			kind: "ok",
 			device,
@@ -218,7 +285,15 @@ export function readMintAnswer(
 				// a gate without an end the page can read is taken as 12 hours from now
 				gateExpiresAt: Number.isNaN(gate) ? now + 12 * 3_600_000 : gate,
 				store,
-				mode: "delivery",
+				mode: want.mode,
+				table:
+					want.mode === "table" && want.token !== null
+						? {
+								token: want.token,
+								label: shortText(tableRow.label),
+								area: shortText(tableRow.area),
+							}
+						: null,
 				...claims,
 			},
 		};
@@ -244,13 +319,17 @@ export function readMintAnswer(
 	return { kind: "failed", reason: "server" };
 }
 
-/** Passes the delivery gate: POST web-order-session from this origin (the browser sends Origin itself). */
+/** Passes the gate (delivery, or table with the card's token): POST web-order-session from this origin (the browser sends Origin itself). */
 export async function mintGuestSession(
 	sessionUrl: string,
 	request: MintRequest,
 	now: () => number = Date.now,
 	send: typeof fetch = (input, init) => fetch(input, init),
 ): Promise<MintResult> {
+	const want: GateWant =
+		request.tableToken === undefined || request.tableToken === null
+			? DELIVERY_WANT
+			: { mode: "table", token: request.tableToken };
 	let response: Response;
 	try {
 		response = await send(sessionUrl, {
@@ -262,8 +341,9 @@ export async function mintGuestSession(
 					: { authorization: `Bearer ${request.proof}` }),
 			},
 			body: JSON.stringify({
-				mode: "delivery",
+				mode: want.mode,
 				store: request.store,
+				...(want.mode === "table" ? { table_token: want.token } : {}),
 				...(request.device === null ? {} : { device: request.device }),
 				elapsed_ms: Math.max(
 					0,
@@ -289,6 +369,7 @@ export async function mintGuestSession(
 		request.store,
 		response.headers.get("retry-after"),
 		now(),
+		want,
 	);
 }
 

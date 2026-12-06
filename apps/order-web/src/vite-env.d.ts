@@ -7,6 +7,10 @@ declare module "virtual:order-web-config" {
 
 declare module "virtual:order-web-theme.css";
 
+/** the build's modes (vite/order-web-config.ts): a mode the brand does not take is left out of the bundle */
+declare const __ORDER_WEB_DELIVERY__: boolean;
+declare const __ORDER_WEB_TABLE__: boolean;
+
 interface ImportMetaEnv {
 	readonly VITE_SUPABASE_URL?: string;
 	readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;

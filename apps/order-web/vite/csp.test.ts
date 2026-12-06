@@ -10,7 +10,7 @@ describe("orderWebPolicy", () => {
 		expect(
 			orderWebPolicy({ project: "https://abc.supabase.co", session: null }),
 		).toBe(
-			"default-src 'none'; script-src 'self'; connect-src https://abc.supabase.co; img-src 'self' https://abc.supabase.co data:; style-src 'self'; base-uri 'none'; form-action 'none'",
+			"default-src 'none'; script-src 'self'; connect-src https://abc.supabase.co; img-src 'self' https://abc.supabase.co data:; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'",
 		);
 	});
 	it("adds a separate session address once", () => {

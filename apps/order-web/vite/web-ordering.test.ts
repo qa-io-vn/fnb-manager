@@ -24,14 +24,36 @@ describe("readWebOrdering", () => {
 			modes: ["delivery"],
 			entry: "delivery",
 			stores: [{ code: "s-1", name: "Store one" }],
+			darkFrom: null,
 		});
+	});
+	it("reads table with its evening (2D′)", () => {
+		expect(readWebOrdering({ modes: ["table"], darkFrom: "17:30" })).toEqual({
+			modes: ["table"],
+			entry: "table",
+			stores: [],
+			darkFrom: "17:30",
+		});
+		expect(
+			readWebOrdering({ modes: ["delivery", "table"], entry: "table" }).entry,
+		).toBe("table");
+	});
+	it("takes the evening's boundaries: 12:00 and 23:59", () => {
+		expect(
+			readWebOrdering({ modes: ["table"], darkFrom: "12:00" }).darkFrom,
+		).toBe("12:00");
+		expect(
+			readWebOrdering({ modes: ["table"], darkFrom: "23:59" }).darkFrom,
+		).toBe("23:59");
 	});
 	it.each([
 		["not an object", []],
 		["unknown key", { modes: ["delivery"], extra: 1 }],
 		["empty modes", { modes: [] }],
 		["unknown mode", { modes: ["drone"] }],
-		["table is not built yet", { modes: ["table"] }],
+		["an evening before noon", { modes: ["table"], darkFrom: "11:59" }],
+		["an evening of 24:00", { modes: ["table"], darkFrom: "24:00" }],
+		["an evening not a time", { modes: ["table"], darkFrom: 1730 }],
 		["takeaway is not built yet", { modes: ["delivery", "takeaway"] }],
 		["mode twice", { modes: ["delivery", "delivery"] }],
 		["entry not a mode", { modes: ["delivery"], entry: "table" }],

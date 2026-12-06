@@ -47,3 +47,26 @@ describe("loadOrderWebConfig", () => {
 		).toThrow(/does not exist/);
 	});
 });
+
+describe("loadOrderWebConfig with a webOrdering file", () => {
+	it("reads the table fixture's modes and evening", () => {
+		const loaded = loadOrderWebConfig(
+			{
+				VITE_BRAND_KEY: "brand-3",
+				ORDER_WEB_WEB_ORDERING: "e2e/fixtures/web-ordering.table.json",
+			},
+			appRoot,
+		);
+		expect(loaded.config.webOrdering).toMatchObject({
+			modes: ["table"],
+			entry: "table",
+			darkFrom: "17:30",
+		});
+		expect(loaded.config.art.dishes).toEqual([]);
+	});
+	it("a webOrdering file that does not exist stops the build", () => {
+		expect(() =>
+			loadOrderWebConfig({ ORDER_WEB_WEB_ORDERING: "missing.json" }, appRoot),
+		).toThrow(/does not exist/);
+	});
+});

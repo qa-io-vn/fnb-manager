@@ -28,7 +28,7 @@ test("the CSP meta is exactly the policy of 2.3", async ({ page }) => {
 		.locator('meta[http-equiv="Content-Security-Policy"]')
 		.getAttribute("content");
 	expect(policy).toBe(
-		`default-src 'none'; script-src 'self'; connect-src ${PROJECT_ORIGIN} ${SESSION_ORIGIN}; img-src 'self' ${PROJECT_ORIGIN} data:; style-src 'self'; base-uri 'none'; form-action 'none'`,
+		`default-src 'none'; script-src 'self'; connect-src ${PROJECT_ORIGIN} ${SESSION_ORIGIN}; img-src 'self' ${PROJECT_ORIGIN} data:; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'`,
 	);
 });
 
