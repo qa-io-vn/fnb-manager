@@ -46,9 +46,11 @@ test("acceptance criterion 5: a person not on the list is blocked, gets no sessi
 	await expect(page.getByText("Tài khoản chưa được cấp quyền")).toBeVisible();
 	await expect(page.getByTestId("account")).toHaveCount(0);
 	const stored = await page.evaluate(() =>
-		window.localStorage.getItem("fnb-counter-auth"),
+		Object.keys(window.localStorage).filter((key) =>
+			key.startsWith("fnb-counter-auth"),
+		),
 	);
-	expect(stored).toBeNull();
+	expect(stored).toEqual([]);
 	const rows = await db<{ display_name: string; attempts: number }[]>`
 		select display_name, attempts from app.blocked_signins where tenant_id = ${seeded.tenantId} and zalo_user_id = ${stranger.zaloId}`;
 	expect(rows).toEqual([{ display_name: "Người lạ thử", attempts: 1 }]);

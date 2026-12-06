@@ -8,7 +8,7 @@ import {
 	useState,
 } from "react";
 import { query } from "./rpc";
-import { STORE_STORAGE_KEY, useMember, useSession } from "./session";
+import { keysOf, useMember, useSession } from "./session";
 
 export interface StoreChoice {
 	readonly id: string;
@@ -115,16 +115,17 @@ export function StoreProvider({
 	readonly none: ReactNode;
 }) {
 	const stores = useShownStores(useMemberStores());
+	const storeKey = keysOf(useSession().environment).store;
 	const [chosen, setChosen] = useState<string | null>(() => {
 		try {
-			return window.localStorage.getItem(STORE_STORAGE_KEY);
+			return window.localStorage.getItem(storeKey);
 		} catch {
 			return null;
 		}
 	});
 	const choose = (id: string) => {
 		try {
-			window.localStorage.setItem(STORE_STORAGE_KEY, id);
+			window.localStorage.setItem(storeKey, id);
 		} catch {
 			// remembered for this visit only
 		}

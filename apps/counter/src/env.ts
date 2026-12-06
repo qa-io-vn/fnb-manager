@@ -1,6 +1,9 @@
+import { systemIdOf } from "./lib/counter-keys";
+
 /**
  * Where the counter finds its backend: the Supabase API with its publishable key, the sign-in function, and the
- * online payment function (checkout-order, the VietQR of "Thu tiền").
+ * online payment function (checkout-order, the VietQR of "Thu tiền"); and the system it belongs to (VITE_SYSTEM_ID,
+ * "default" when unset), which names its storage keys.
  */
 export interface CounterEnvironment {
 	readonly supabaseUrl: string;
@@ -8,6 +11,8 @@ export interface CounterEnvironment {
 	readonly sessionUrl: string;
 	readonly checkoutUrl: string;
 	readonly brand: string;
+	/** the system the counter belongs to: its storage keys are this system's (lib/counter-keys.ts) */
+	readonly systemId?: string;
 }
 
 export function counterEnvironment(
@@ -31,5 +36,6 @@ export function counterEnvironment(
 		sessionUrl,
 		checkoutUrl,
 		brand: (env.VITE_BRAND_KEY ?? "").trim() || fallbackBrand,
+		systemId: systemIdOf(env.VITE_SYSTEM_ID),
 	};
 }

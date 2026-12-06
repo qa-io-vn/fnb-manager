@@ -11,6 +11,13 @@ import {
 } from "react";
 import type { CounterEnvironment } from "../env";
 import {
+	counterKeys,
+	DEFAULT_SYSTEM_ID,
+	guardedFetch,
+	issuerOf,
+	migrateCounterKeys,
+} from "./counter-keys";
+import {
 	callbackOf,
 	finishLogin,
 	LoginError,
@@ -20,9 +27,10 @@ import {
 	startLogin,
 } from "./zalo-login";
 
-export const MEMBER_STORAGE_KEY = "fnb-counter-member";
-export const STORE_STORAGE_KEY = "fnb-counter-store";
-export const AUTH_STORAGE_KEY = "fnb-counter-auth";
+/** The keys of this counter's system (lib/counter-keys.ts): the session, the member and the chosen store. */
+export function keysOf(environment: Pick<CounterEnvironment, "systemId">) {
+	return counterKeys(environment.systemId ?? DEFAULT_SYSTEM_ID);
+}
 
 export type Blocked = Extract<
 	SessionAnswer,
@@ -61,21 +69,30 @@ const SessionContext = createContext<SessionValue | null>(null);
 export function createCounterClient(
 	environment: CounterEnvironment,
 ): SupabaseClient {
+	const keys = keysOf(environment);
+	// the keys of before move once to this system's, when the session saved there is this system's
+	migrateCounterKeys(
+		safeStorage("local"),
+		keys,
+		issuerOf(environment.supabaseUrl),
+	);
 	return createClient(environment.supabaseUrl, environment.publishableKey, {
 		auth: {
 			persistSession: true,
 			autoRefreshToken: true,
 			detectSessionInUrl: false,
-			storageKey: AUTH_STORAGE_KEY,
+			storageKey: keys.auth,
 		},
+		global: { fetch: guardedFetch(environment) },
 	});
 }
 
 function readMember(
 	storage: Storage,
+	key: string,
 ): { member: Member; userId: string } | null {
 	try {
-		const raw = storage.getItem(MEMBER_STORAGE_KEY);
+		const raw = storage.getItem(key);
 		if (raw === null) return null;
 		const value = JSON.parse(raw) as { member?: Member; userId?: string };
 		if (value.member === undefined || typeof value.userId !== "string")
@@ -138,12 +155,12 @@ export function SessionProvider({
 				return;
 			}
 			local.setItem(
-				MEMBER_STORAGE_KEY,
+				keysOf(environment).member,
 				JSON.stringify({ member: answer.member, userId }),
 			);
 			setState({ phase: "signed-in", member: answer.member, userId });
 		},
-		[client, local],
+		[client, local, environment],
 	);
 
 	useEffect(() => {
@@ -173,7 +190,7 @@ export function SessionProvider({
 		client.auth
 			.getSession()
 			.then(({ data }) => {
-				const stored = readMember(local);
+				const stored = readMember(local, keysOf(environment).member);
 				if (
 					data.session !== null &&
 					stored !== null &&
@@ -243,7 +260,7 @@ export function SessionProvider({
 				}
 			},
 			async signOut(reason) {
-				local.removeItem(MEMBER_STORAGE_KEY);
+				local.removeItem(keysOf(environment).member);
 				try {
 					await client.auth.signOut({ scope: "local" });
 				} catch {

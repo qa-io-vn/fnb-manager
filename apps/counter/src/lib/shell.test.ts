@@ -40,6 +40,7 @@ describe("the environment", () => {
 			sessionUrl: "https://x.example.com/functions/v1/counter-session",
 			checkoutUrl: "https://x.example.com/functions/v1/checkout-order",
 			brand: "brand-2",
+			systemId: "default",
 		});
 		expect(
 			counterEnvironment(
