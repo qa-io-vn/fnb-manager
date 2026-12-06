@@ -188,7 +188,8 @@ export function SignInScreen({
 			return;
 		}
 		let live = true;
-		askMethods.current()
+		askMethods
+			.current()
 			.then((found) => {
 				if (live) setMethods(found);
 			})
