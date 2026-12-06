@@ -5,6 +5,9 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { RpcError } from "../lib/rpc";
 import { useSession } from "../lib/session";
+import { clockOf } from "../lib/time";
+import { CallStrip } from "../tables/call-strip";
+import { TableBillDialog } from "../tables/table-bill-dialog";
 import {
 	AlertIcon,
 	ClockIcon,
@@ -41,6 +44,7 @@ import {
 	placeOf,
 	StatusLabel,
 	useNow,
+	WebTag,
 } from "./order-bits";
 import { PaymentDialog } from "./payment-dialog";
 import { TillBillChip, TillGate } from "./till-bill-ui";
@@ -167,6 +171,7 @@ function OrderCard({
 			<LineList order={order} compact />
 			<div className="flex flex-wrap items-center gap-2">
 				<StatusLabel order={order} />
+				<WebTag order={order} />
 				{order.payment_status === "unpaid" ? (
 					<PaymentLabel order={order} />
 				) : null}
@@ -275,6 +280,16 @@ function Banners() {
 					</button>
 				</p>
 			)}
+			{state.webPausedUntil !== null &&
+			Date.parse(state.webPausedUntil) > Date.now() ? (
+				<p
+					className="flex items-center gap-3 rounded-card-xl bg-warning-soft p-3"
+					data-testid="web-paused-banner"
+				>
+					<AlertIcon />
+					{t("webPause.banner", { time: clockOf(state.webPausedUntil) })}
+				</p>
+			) : null}
 			{state.ordering !== null && !state.ordering.accepting ? (
 				<p
 					className="flex items-center gap-3 rounded-card-xl bg-warning-soft p-3"
@@ -297,6 +312,9 @@ function Banners() {
 export function QueuePage() {
 	const { t } = useI18n();
 	const { state } = useBoard();
+	const [billOf, setBillOf] = useState<{ id: string; label: string } | null>(
+		null,
+	);
 	// every answer of the board (2 s) moves the clock too, so a booking joins Mới within a poll of its start
 	const now = Math.max(useNow(), state.lastOkAt ?? 0);
 	const [lane, setLane] = useState<Lane>("new");
@@ -365,6 +383,17 @@ export function QueuePage() {
 				{t("queue.title")}
 			</PageTitle>
 			<Banners />
+			<CallStrip
+				onBill={(call) => setBillOf({ id: call.table_id, label: call.label })}
+			/>
+			{billOf === null ? null : (
+				<TableBillDialog
+					tableId={billOf.id}
+					label={billOf.label}
+					onClose={() => setBillOf(null)}
+					onSettled={() => setBillOf(null)}
+				/>
+			)}
 			{!state.loaded ? (
 				<Loading label={t("app.loading")} />
 			) : (
@@ -429,6 +458,7 @@ export function QueuePage() {
 										{placeOf(order, t)} {order.display_no}
 									</Link>
 									<StatusLabel order={order} />
+									<WebTag order={order} />
 									<PaymentLabel order={order} />
 									<span className="ml-auto font-bold">
 										{formatVnd(order.total)}

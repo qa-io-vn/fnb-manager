@@ -188,6 +188,8 @@ export interface Order {
 	readonly till_bill_required?: boolean;
 	/** counter answers: the order's iPOS bill for the chip and the card; null for an order without the step */
 	readonly till_bill?: TillBill | null;
+	/** counter answers: where the guest ordered: the Zalo Mini App, the web (a table QR or the website), null at the counter */
+	readonly channel?: "zalo" | "web" | null;
 	readonly lines: readonly OrderLine[];
 	readonly timeline?: readonly TimelineEvent[];
 	readonly money?: Money;
@@ -204,12 +206,18 @@ export interface Ordering {
 	readonly till_bill?: "off" | "required";
 }
 
+/** What a table asks for when it calls (design proposal 2.4): the bill first on every list. */
+export type CallReason = "bill" | "ice" | "clear" | "tableware" | "other";
+
 export interface BoardCall {
 	readonly id: string;
 	readonly table_id: string;
 	readonly label: string;
 	readonly area: string | null;
 	readonly called_at: string;
+	/** what the table asked for, in the order asked; empty for a plain call */
+	readonly reasons?: readonly CallReason[];
+	readonly waiting_seconds?: number;
 }
 
 export interface BoardAnswer {
@@ -237,6 +245,8 @@ export interface BoardAnswer {
 	};
 	readonly orders: readonly Order[];
 	readonly calls: readonly BoardCall[];
+	/** until when web orders are paused ("Tạm dừng web"), null when they are not */
+	readonly web_paused_until?: string | null;
 }
 
 export type ActAnswer = {

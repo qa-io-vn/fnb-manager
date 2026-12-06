@@ -18,9 +18,39 @@ interface TableLink {
 	readonly qr_version: number;
 	readonly token: string | null;
 	readonly link: string | null;
+	/** the web ordering page of the table (2D): null without the brand's table origin or the store's code */
+	readonly web_link?: string | null;
 }
 
-/** Quản lý → Mã QR: the counter's code for clocking in and each table's ordering code, to print; either can be retired. */
+/** What a printed table card opens (O-2): the Zalo Mini App, the web ordering page, or both side by side. */
+export type QrTarget = "zalo" | "web" | "both";
+
+interface TableLinks {
+	readonly missing: string | null;
+	readonly web_missing?: string | null;
+	readonly target?: QrTarget;
+	readonly tables: TableLink[];
+}
+
+/** The codes a table card prints for a target: Zalo's link, the web link, or both; a missing one is left out. */
+export function cardCodes(
+	table: Pick<TableLink, "link" | "web_link">,
+	target: QrTarget,
+): { readonly kind: "zalo" | "web"; readonly link: string }[] {
+	const codes: { kind: "zalo" | "web"; link: string }[] = [];
+	if (target !== "web" && table.link !== null)
+		codes.push({ kind: "zalo", link: table.link });
+	if (target !== "zalo" && table.web_link)
+		codes.push({ kind: "web", link: table.web_link });
+	return codes;
+}
+
+const TARGETS: readonly QrTarget[] = ["zalo", "web", "both"];
+
+/**
+ * Quản lý → Mã QR: the counter's code for clocking in and each table's ordering code, to print; either can be retired.
+ * The table cards open what the store chose (O-2): the Zalo Mini App, the web ordering page, or both codes side by side.
+ */
 export function QrPage() {
 	const { t } = useI18n();
 	const { client } = useSession();
@@ -34,12 +64,27 @@ export function QrPage() {
 	const tables = useQuery({
 		queryKey: ["table-qr", store.id],
 		queryFn: () =>
-			rpc<{ missing: string | null; tables: TableLink[] }>(
-				client,
-				"table_qr_links",
-				{ p_store: store.id },
-			),
+			rpc<TableLinks>(client, "table_qr_links", { p_store: store.id }),
 	});
+	const target: QrTarget = tables.data?.target ?? "zalo";
+	const setTarget = async (next: QrTarget) => {
+		try {
+			await rpc(client, "manager_set_table_qr_target", {
+				p_store: store.id,
+				p_target: next,
+			});
+			show(t("qr.targetSaved"));
+			await tables.refetch();
+		} catch (error) {
+			show(
+				t(
+					error instanceof RpcError && error.forbidden
+						? "common.forbidden"
+						: "common.failed",
+				),
+			);
+		}
+	};
 	const rotateCounter = async () => {
 		try {
 			await counterQr(client, store.id, true);
@@ -134,8 +179,40 @@ export function QrPage() {
 			</section>
 			<section className="flex flex-col gap-3">
 				<h2 className="text-lg font-extrabold">{t("qr.tablesTitle")}</h2>
-				{tables.data?.missing ? (
+				<fieldset
+					className="flex flex-col gap-2 print:hidden"
+					data-testid="qr-target"
+				>
+					<legend className="font-bold">{t("qr.target")}</legend>
+					<div className="flex flex-wrap gap-2">
+						{TARGETS.map((value) => (
+							<button
+								key={value}
+								type="button"
+								aria-pressed={target === value}
+								className={`min-h-12 rounded-control px-4 font-bold focus-visible:outline-2 focus-visible:outline-focus ${
+									target === value
+										? "bg-inverse text-inverse-ink"
+										: "bg-surface-sunken text-ink"
+								}`}
+								onClick={() =>
+									target === value ? undefined : void setTarget(value)
+								}
+								data-testid={`qr-target-${value}`}
+							>
+								{t(`qr.targets.${value}`)}
+							</button>
+						))}
+					</div>
+					<p className="text-sm text-ink-muted">{t("qr.targetLead")}</p>
+				</fieldset>
+				{tables.data?.missing && target !== "web" ? (
 					<PlainNote tone="warning">{t("qr.missing")}</PlainNote>
+				) : null}
+				{tables.data?.web_missing && target !== "zalo" ? (
+					<PlainNote tone="warning" testId="qr-web-missing">
+						{t(`qr.webMissing.${tables.data.web_missing}`)}
+					</PlainNote>
 				) : null}
 				<ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 					{(tables.data?.tables ?? [])
@@ -147,14 +224,38 @@ export function QrPage() {
 								data-testid="table-qr"
 							>
 								<p className="text-lg font-extrabold">{table.label}</p>
-								{table.link === null ? (
+								{cardCodes(table, target).length === 0 ? (
 									<PlainNote>{t("qr.noLink")}</PlainNote>
 								) : (
-									<QrCode
-										payload={table.link}
-										label={t("qr.tableLabel", { table: table.label })}
-										size={160}
-									/>
+									<div className="flex flex-wrap justify-center gap-3">
+										{cardCodes(table, target).map((code) => (
+											<figure
+												key={code.kind}
+												className="flex flex-col items-center gap-1"
+												data-testid="table-qr-code"
+												data-kind={code.kind}
+												data-link={code.link}
+											>
+												<QrCode
+													payload={code.link}
+													label={t(
+														code.kind === "web"
+															? "qr.tableLabelWeb"
+															: "qr.tableLabel",
+														{
+															table: table.label,
+														},
+													)}
+													size={target === "both" ? 128 : 160}
+												/>
+												{target === "both" ? (
+													<figcaption className="text-sm font-bold">
+														{t(`qr.targets.${code.kind}`)}
+													</figcaption>
+												) : null}
+											</figure>
+										))}
+									</div>
 								)}
 								<button
 									type="button"

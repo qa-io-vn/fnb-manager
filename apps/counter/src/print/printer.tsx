@@ -10,7 +10,8 @@ import { createPortal } from "react-dom";
 import { useBrandName } from "../lib/brand-name";
 import { useStore } from "../lib/store";
 import type { Order } from "../orders/types";
-import { type Ticket, TicketView, ticketOf } from "./ticket";
+import type { TableBill } from "../tables/table-bill";
+import { type Ticket, TicketView, tableBillTicketOf, ticketOf } from "./ticket";
 
 /**
  * The printer seam (ADR-066): the app prints a ticket through a TicketPrinter. v1 is the browser's print dialog with an
@@ -24,6 +25,8 @@ export interface TicketPrinter {
 
 interface PrinterValue {
 	print(order: Order): Promise<void>;
+	/** "In hoá đơn bàn": one bill for the chosen rounds of a table */
+	printTableBill(bill: TableBill, chosen: readonly string[]): Promise<void>;
 	readonly kind: TicketPrinter["kind"];
 }
 
@@ -67,6 +70,15 @@ export function PrinterProvider({
 							store: store.name,
 							printedAt: new Date(),
 						},
+						t,
+					),
+				),
+			printTableBill: (bill, chosen) =>
+				browser.print(
+					tableBillTicketOf(
+						bill,
+						chosen,
+						{ brand, store: store.name, printedAt: new Date() },
 						t,
 					),
 				),

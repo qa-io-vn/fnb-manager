@@ -37,7 +37,7 @@ import { OrderDetailPage } from "./orders/order-detail";
 import { QueuePage } from "./orders/queue-page";
 import { PrinterProvider } from "./print/printer";
 import { AppShell, type NavItem } from "./shell/layout";
-import { OrderingChip } from "./shell/ordering-chip";
+import { OrderingChip, WebPauseChip } from "./shell/ordering-chip";
 import { StatusChip, TopBar } from "./shell/top-bar";
 import { ShiftProvider, useShift } from "./shift/shift-context";
 import { ShiftPage } from "./shift/shift-page";
@@ -250,6 +250,7 @@ function Frame({ manager }: { readonly manager: boolean }) {
 						pills={
 							<>
 								<OrderingChip />
+								<WebPauseChip />
 								<ShiftChip />
 								<SoundChip />
 								<ConnectionChip />

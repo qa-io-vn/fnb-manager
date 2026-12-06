@@ -206,3 +206,14 @@ export function PaymentLabel({ order }: { readonly order: Order }) {
 		</StatusPill>
 	);
 }
+
+/** "Web": the guest ordered from a table QR or the website (design proposal 2.4); nothing for any other order. */
+export function WebTag({ order }: { readonly order: Pick<Order, "channel"> }) {
+	const { t } = useI18n();
+	if (order.channel !== "web") return null;
+	return (
+		<StatusPill tone="badge" testId="web-tag">
+			{t("order.webTag")}
+		</StatusPill>
+	);
+}

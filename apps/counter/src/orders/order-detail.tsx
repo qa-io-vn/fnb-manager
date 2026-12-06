@@ -23,7 +23,12 @@ import { useBoard } from "./board-context";
 import { cancellable, nextAction, payable } from "./board-model";
 import { CancelDialog, RefundDialog } from "./cancel-dialog";
 import { CustomerPreview, previewShown, TableLine } from "./customer-preview";
-import { DeliveryActions, DeliveryCard, useContactReload } from "./delivery-ui";
+import {
+	DeliveryActions,
+	DeliveryCard,
+	ForgetContact,
+	useContactReload,
+} from "./delivery-ui";
 import { EInvoiceCard } from "./einvoice-ui";
 import { attachable } from "./member";
 import { MemberDialog } from "./member-dialog";
@@ -34,6 +39,7 @@ import {
 	placeOf,
 	StatusLabel,
 	useNow,
+	WebTag,
 } from "./order-bits";
 import { OrderTotals } from "./order-totals";
 import { PaymentDialog } from "./payment-dialog";
@@ -253,6 +259,7 @@ export function OrderDetailPage() {
 					</span>
 					<span className="ml-auto flex flex-wrap gap-2">
 						<StatusLabel order={order} />
+						<WebTag order={order} />
 						<PaymentLabel order={order} />
 						{order.member_attached === true ? (
 							<StatusPill tone="positive" testId="member-attached">
@@ -275,6 +282,9 @@ export function OrderDetailPage() {
 			{/* Design 1 (ADR-079): before an order of the bill step leaves, its lines and the bill come first and the
 			    delivery card last; once it is on its way the delivery card is back on top, for the door */}
 			{deliveryTop ? <DeliveryCard order={order} now={now} /> : null}
+			{deliveryTop ? (
+				<ForgetContact order={order} onDone={() => void load()} />
+			) : null}
 			<div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 				<div className="flex min-w-0 flex-col gap-4">
 					<section className={`${card} flex flex-col gap-3 p-5`}>
@@ -390,7 +400,10 @@ export function OrderDetailPage() {
 				</section>
 			</div>
 			{order.type === "delivery" && !deliveryTop ? (
-				<DeliveryCard order={order} now={now} />
+				<>
+					<DeliveryCard order={order} now={now} />
+					<ForgetContact order={order} onDone={() => void load()} />
+				</>
 			) : null}
 			<section
 				className={`${card} flex flex-col gap-2 p-5`}

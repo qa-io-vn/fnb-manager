@@ -4,6 +4,7 @@ import { isScheduled } from "../orders/board-model";
 import { deliveryFeeOf, deliveryPlace } from "../orders/delivery";
 import { lineDetails, offerWords, timeOn } from "../orders/order-bits";
 import type { Order } from "../orders/types";
+import type { TableBill } from "../tables/table-bill";
 
 /**
  * The 80 mm ticket as plain lines (the model an ESC/POS printer would take as well): a big heading with the table or
@@ -64,6 +65,9 @@ export function ticketOf(
 		},
 		{ text: dayAndClock(order.placed_at), size: "small", align: "center" },
 	];
+	// a guest's own order from a table QR or the website says so, for the runner who brings it
+	if (order.channel === "web")
+		lines.push({ text: t("order.webTag"), size: "normal", align: "center" });
 	const pickup = pickupLine(order, context.printedAt.getTime(), t);
 	if (pickup !== null)
 		lines.push({ text: pickup, size: "normal", align: "center" });
@@ -119,6 +123,88 @@ export function ticketOf(
 	lines.push({
 		text: t(`order.payment.${order.payment_status}`),
 		size: "normal",
+		align: "right",
+	});
+	lines.push({
+		text: t("print.printedAt", { time: dayAndClock(context.printedAt) }),
+		size: "small",
+		align: "center",
+	});
+	return { lines };
+}
+
+const RULE = "--------------------------------";
+
+/**
+ * "In hoá đơn bàn": one bill for the chosen rounds of a table (design proposal 2.4), each round with its number, its
+ * lines and its total, then the table's total. Rounds paid already, or not chosen, are left out.
+ */
+export function tableBillTicketOf(
+	bill: TableBill,
+	chosen: readonly string[],
+	context: {
+		readonly brand: string;
+		readonly store: string;
+		readonly printedAt: Date;
+	},
+	t: T,
+): Ticket {
+	const picked = new Set(chosen);
+	const rounds = bill.orders.filter(
+		(order) => order.payable && picked.has(order.id),
+	);
+	const lines: TicketLine[] = [
+		...(context.brand === ""
+			? []
+			: [{ text: context.brand, size: "normal", align: "center" } as const]),
+		{ text: context.store, size: "small", align: "center" },
+		{ text: bill.table.label, size: "big", align: "center" },
+		{ text: t("tableBill.ticketTitle"), size: "normal", align: "center" },
+	];
+	let total = 0;
+	for (const order of rounds) {
+		lines.push({ text: RULE, size: "small" });
+		lines.push({
+			text: [
+				order.display_no ?? "",
+				order.channel === "web" ? t("order.webTag") : "",
+				timeOn(order.placed_at, context.printedAt.getTime()),
+			]
+				.filter((part) => part !== "")
+				.join(" · "),
+			size: "normal",
+		});
+		for (const line of order.lines) {
+			lines.push({
+				text: `${line.quantity}× ${line.item_name}`,
+				size: "normal",
+			});
+			const details = lineDetails(line);
+			if (details !== "") lines.push({ text: `   ${details}`, size: "small" });
+			lines.push({
+				text: formatVnd(line.line_total),
+				size: "small",
+				align: "right",
+			});
+		}
+		const offer = offerWords(order, t);
+		if (offer !== null)
+			lines.push({
+				text: `${offer}: ${formatVndDelta(-order.discount_amount)}`,
+				size: "small",
+				align: "right",
+			});
+		lines.push({
+			text: `${t("tableBill.roundTotal")}: ${formatVnd(order.total)}`,
+			size: "normal",
+			align: "right",
+		});
+		total += order.total;
+	}
+	lines.push({ text: RULE, size: "small" });
+	lines.push({
+		text: `${t("order.total")}: ${formatVnd(total)}`,
+		size: "big",
 		align: "right",
 	});
 	lines.push({

@@ -23,6 +23,8 @@ export interface BoardState {
 	readonly orders: ReadonlyMap<string, Order>;
 	readonly calls: readonly BoardCall[];
 	readonly ordering: Ordering | null;
+	/** until when web orders are paused, as the last answer says; null when they are not */
+	readonly webPausedUntil: string | null;
 	readonly counts: BoardAnswer["counts"] | null;
 	readonly businessDate: string | null;
 	readonly loaded: boolean;
@@ -46,6 +48,7 @@ export const EMPTY_BOARD: BoardState = {
 	orders: new Map(),
 	calls: [],
 	ordering: null,
+	webPausedUntil: null,
 	counts: null,
 	businessDate: null,
 	loaded: false,
@@ -155,6 +158,7 @@ export function applyBoard(
 		orders,
 		calls: answer.calls,
 		ordering: answer.ordering,
+		webPausedUntil: answer.web_paused_until ?? null,
 		counts: answer.counts,
 		businessDate: answer.business_date,
 		loaded: true,

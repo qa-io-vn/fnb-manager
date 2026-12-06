@@ -1,7 +1,7 @@
 import { formatVnd } from "@fnb/zalo-mini/format";
 import { useI18n } from "@fnb/zalo-mini/i18n";
 import { useEffect, useId, useRef, useState } from "react";
-import { RpcError } from "../lib/rpc";
+import { RpcError, rpc } from "../lib/rpc";
 import { useMember, useSession } from "../lib/session";
 import { useStore } from "../lib/store";
 import { clockOf, dayAndClock } from "../lib/time";
@@ -25,7 +25,12 @@ import {
 	refundOwed,
 	refundPending,
 } from "./api";
-import { deliverable, deliveryFailable, deliveryStep } from "./board-model";
+import {
+	deliverable,
+	deliveryFailable,
+	deliveryStep,
+	isClosed,
+} from "./board-model";
 import {
 	checkFailureReason,
 	contactAt,
@@ -924,5 +929,91 @@ export function DeliveryFailedDialog({
 				)}
 			</div>
 		</Dialog>
+	);
+}
+
+/**
+ * "Xoá liên hệ" (design proposal 2.10, ADR-086): the customer asks the shop to forget their address and phone. A
+ * closed order is blanked at once; an open one keeps them for the shipper and is blanked when it ends. Asked once more
+ * before it goes, since it cannot be undone.
+ */
+export function ForgetContact({
+	order,
+	onDone,
+}: {
+	readonly order: Order;
+	readonly onDone: () => void;
+}) {
+	const { t } = useI18n();
+	const { client } = useSession();
+	const { show } = useToast();
+	const [asking, setAsking] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const state = order.delivery_contact?.state;
+	if (order.type !== "delivery" || state === undefined || state === "blanked")
+		return null;
+	const forget = async () => {
+		setBusy(true);
+		try {
+			const answer = await rpc<{ state: "blanked" | "waiting" | "no_contact" }>(
+				client,
+				"counter_forget_contact",
+				{ p_order: order.id },
+			);
+			show(t(`contact.forget.${answer.state}`));
+			setAsking(false);
+			onDone();
+		} catch (error) {
+			show(
+				t(
+					error instanceof RpcError && error.network
+						? "common.network"
+						: "common.failed",
+				),
+			);
+		} finally {
+			setBusy(false);
+		}
+	};
+	return (
+		<>
+			<button
+				type="button"
+				className={`${button.secondary} self-start`}
+				onClick={() => setAsking(true)}
+				data-testid="forget-contact"
+			>
+				{t("contact.forget.action")}
+			</button>
+			{asking ? (
+				<Dialog
+					title={t("contact.forget.title")}
+					onClose={() => setAsking(false)}
+					closeLabel={t("common.close")}
+					busy={busy}
+					size="sm"
+					testId="forget-contact-dialog"
+					footer={
+						<button
+							type="button"
+							className={button.destructive}
+							disabled={busy}
+							onClick={() => void forget()}
+							data-testid="forget-contact-confirm"
+						>
+							{t("contact.forget.confirm")}
+						</button>
+					}
+				>
+					<p className="text-body">
+						{t(
+							isClosed(order)
+								? "contact.forget.bodyClosed"
+								: "contact.forget.bodyOpen",
+						)}
+					</p>
+				</Dialog>
+			) : null}
+		</>
 	);
 }
