@@ -10924,6 +10924,15 @@
 					"default": "auth.uid()",
 					"format": "uuid",
 					"type": "string"
+				},
+				"web_paused_by": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"web_paused_until": {
+					"description": "web ordering held until then (design proposal 2.5, \"Order flooding\"): web guests meet the ordering state paused; the Mini App and the counter keep ordering; written only by counter_set_web_pause",
+					"format": "timestamp with time zone",
+					"type": "string"
 				}
 			},
 			"required": [
@@ -25095,6 +25104,19 @@
 		"rowFilter.store_ordering_settings.updated_by": {
 			"in": "query",
 			"name": "updated_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.store_ordering_settings.web_paused_by": {
+			"in": "query",
+			"name": "web_paused_by",
+			"required": false,
+			"type": "string"
+		},
+		"rowFilter.store_ordering_settings.web_paused_until": {
+			"description": "web ordering held until then (design proposal 2.5, \"Order flooding\"): web guests meet the ordering state paused; the Mini App and the counter keep ordering; written only by counter_set_web_pause",
+			"in": "query",
+			"name": "web_paused_until",
 			"required": false,
 			"type": "string"
 		},
@@ -53770,6 +53792,47 @@
 				"tags": ["(rpc) counter_brand"]
 			}
 		},
+		"/rpc/counter_clear_call_reason": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.counter_clear_call_reason at the current time",
+							"properties": {
+								"p_call": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_reason": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_call", "p_reason"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_clear_call_reason at the current time",
+				"tags": ["(rpc) counter_clear_call_reason"]
+			}
+		},
 		"/rpc/counter_create_order": {
 			"post": {
 				"parameters": [
@@ -53921,6 +53984,43 @@
 				},
 				"summary": "RPC for the counter web app: app.counter_delivery_shippers",
 				"tags": ["(rpc) counter_delivery_shippers"]
+			}
+		},
+		"/rpc/counter_forget_contact": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.counter_forget_contact at the current time",
+							"properties": {
+								"p_order": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_order"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_forget_contact at the current time",
+				"tags": ["(rpc) counter_forget_contact"]
 			}
 		},
 		"/rpc/counter_member_lookup": {
@@ -54544,6 +54644,179 @@
 				},
 				"summary": "RPC for the counter web app: app.counter_set_sold_out at the current time",
 				"tags": ["(rpc) counter_set_sold_out"]
+			}
+		},
+		"/rpc/counter_set_web_pause": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.counter_set_web_pause at the current time",
+							"properties": {
+								"p_minutes": {
+									"format": "int32",
+									"type": "integer"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store", "p_minutes"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_set_web_pause at the current time",
+				"tags": ["(rpc) counter_set_web_pause"]
+			}
+		},
+		"/rpc/counter_settle_table": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.counter_settle_table at the current time",
+							"properties": {
+								"p_orders": {
+									"format": "uuid[]",
+									"items": {
+										"type": "string"
+									},
+									"type": "array"
+								},
+								"p_payments": {
+									"format": "jsonb"
+								},
+								"p_request_id": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_table": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": [
+								"p_store",
+								"p_table",
+								"p_orders",
+								"p_payments",
+								"p_request_id"
+							],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_settle_table at the current time",
+				"tags": ["(rpc) counter_settle_table"]
+			}
+		},
+		"/rpc/counter_table_bill": {
+			"get": {
+				"parameters": [
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_store",
+						"required": true,
+						"type": "string"
+					},
+					{
+						"format": "uuid",
+						"in": "query",
+						"name": "p_table",
+						"required": true,
+						"type": "string"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_table_bill at the current time",
+				"tags": ["(rpc) counter_table_bill"]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter web app: app.counter_table_bill at the current time",
+							"properties": {
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_table": {
+									"format": "uuid",
+									"type": "string"
+								}
+							},
+							"required": ["p_store", "p_table"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter web app: app.counter_table_bill at the current time",
+				"tags": ["(rpc) counter_table_bill"]
 			}
 		},
 		"/rpc/counter_table_map": {
@@ -61316,6 +61589,47 @@
 				},
 				"summary": "RPC for Quản lý → Cửa hàng \"Lưu\": app.manager_set_store_info at the current time",
 				"tags": ["(rpc) manager_set_store_info"]
+			}
+		},
+		"/rpc/manager_set_table_qr_target": {
+			"post": {
+				"parameters": [
+					{
+						"in": "body",
+						"name": "args",
+						"required": true,
+						"schema": {
+							"description": "RPC for the counter's QR page: app.manager_set_table_qr_target",
+							"properties": {
+								"p_store": {
+									"format": "uuid",
+									"type": "string"
+								},
+								"p_target": {
+									"format": "text",
+									"type": "string"
+								}
+							},
+							"required": ["p_store", "p_target"],
+							"type": "object"
+						}
+					},
+					{
+						"$ref": "#/parameters/preferParams"
+					}
+				],
+				"produces": [
+					"application/json",
+					"application/vnd.pgrst.object+json;nulls=stripped",
+					"application/vnd.pgrst.object+json"
+				],
+				"responses": {
+					"200": {
+						"description": "OK"
+					}
+				},
+				"summary": "RPC for the counter's QR page: app.manager_set_table_qr_target",
+				"tags": ["(rpc) manager_set_table_qr_target"]
 			}
 		},
 		"/rpc/manager_shifts": {
@@ -70926,6 +71240,12 @@
 						"$ref": "#/parameters/rowFilter.store_ordering_settings.table_qr_target"
 					},
 					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.web_paused_until"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.web_paused_by"
+					},
+					{
 						"$ref": "#/parameters/preferReturn"
 					}
 				],
@@ -71034,6 +71354,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.store_ordering_settings.table_qr_target"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.web_paused_until"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.web_paused_by"
 					},
 					{
 						"$ref": "#/parameters/select"
@@ -71171,6 +71497,12 @@
 					},
 					{
 						"$ref": "#/parameters/rowFilter.store_ordering_settings.table_qr_target"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.web_paused_until"
+					},
+					{
+						"$ref": "#/parameters/rowFilter.store_ordering_settings.web_paused_by"
 					},
 					{
 						"$ref": "#/parameters/body.store_ordering_settings"

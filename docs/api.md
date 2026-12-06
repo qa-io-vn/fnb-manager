@@ -2747,7 +2747,7 @@ returns jsonb
 
 - **Status:** built (migration `web_table_tab`, 20261206200000, phase 2D′; pgTAP `381_web_table_tab.sql`, rows in `47` and `120`); the ordering website's "Bàn 5 đã gọi" (design proposal 2.3, table screen 7).
 - **Who may call:** a customer session of the store's brand holding the table's current token: a Mini App customer, or a web guest with a fresh table gate (12 hours) at that very table (`gate_expired` otherwise, and nothing is counted).
-- **Notes:** answers `{state: "ok", table: {label, area}, rounds, total, unpaid, call}`: the table's open rounds (placed, not awaiting an online payment, not completed or cancelled) from every phone and from the counter, oldest first, each `{order_no, status, payment_status ("paid" or "unpaid"), placed_at, total, mine, lines: [{item_name, item_name_en, size_label, size_label_en, quantity, options: [{name, name_en}]}]}`; `total` sums the rounds and `unpaid` the unpaid ones; `call` is the open staff call `{called_at, reasons}` or null. `mine` says only whether the caller placed the round: no login, customer, name, phone or note of any round is answered, and nothing of another table. The token is resolved as `customer_table` does (`table_unknown`, `rate_limited`; a web guest's misses count under `web_table`).
+- **Notes:** answers `{state: "ok", table: {label, area}, rounds, total, unpaid, call}`: the table's open rounds (placed, not awaiting an online payment, not completed or cancelled) from every phone and from the counter, oldest first, each `{order_no, status, payment_status ("paid" or "unpaid"), placed_at, total, mine, lines: [{item_name, item_name_en, size_label, size_label_en, quantity, options: [{name, name_en}]}]}`; `total` sums the rounds and `unpaid` the unpaid ones; `call` is the open staff call `{called_at, reasons}` or null. `mine` says only whether the caller placed the round: no login, customer, name, phone or note of any round is answered, and nothing of another table. The token is resolved as `customer_table` does (`table_unknown`, `rate_limited`; a web guest's misses count under `web_table`). From phase 2E (migration `counter_table_bill`, pgTAP `382`) the rounds of a table settlement ("Tính tiền bàn", `counter_settle_table`) of the caller's party stay on the tab as completed and paid for 12 hours, so every phone sees the bill paid: a settlement holding one of the caller's own rounds, or for a web guest one made at that table after its gate (a party that sits down later sees none of them).
 
 #### `public.table_qr_links`
 
@@ -2778,9 +2778,9 @@ public.counter_table_map(p_store uuid)
 returns jsonb
 ```
 
-- **Status:** built (step 2; open orders from step 3).
+- **Status:** built (step 2; open orders from step 3; reasons, unpaid, web and the calls from phase 2E, migration `counter_web_side`, pgTAP `383`).
 - **Who may call:** an owner, manager or staff member whose scope holds the store.
-- **Notes:** `{store_id, tables: [{id, label, area, sort_order, call: null | {id, called_at, waiting_seconds}, open_orders}]}`: the active tables by area with their open call, for the counter's table map.
+- **Notes:** `{store_id, tables: [{id, label, area, sort_order, call: null | {id, called_at, waiting_seconds, reasons}, open_orders, unpaid, web}], calls}`: the active tables by area with their open call and its reasons, the total of their open unpaid orders and whether a web guest ordered there (the "Web" tag); `calls` lists the store's open calls as the board does (the bill first).
 
 #### `public.counter_ack_call`
 
@@ -2793,9 +2793,75 @@ returns jsonb
 - **Who may call:** an owner, manager or staff member whose scope holds the call's store (`42501` otherwise, the same for an unknown call).
 - **Notes:** "Tới ngay": `{state: "acknowledged", acknowledged_at, acknowledged_by, replayed}`; a call already answered is a replay.
 
+#### `public.counter_clear_call_reason`
+
+```sql
+public.counter_clear_call_reason(p_call uuid, p_reason text)
+returns jsonb
+```
+
+- **Status:** built (migration `counter_web_side`, 20261206300100, phase 2E; pgTAP `383_counter_web_side.sql`, rows in `47` and `120`).
+- **Who may call:** an owner, manager or staff member whose scope holds the call's store (`42501` otherwise, the same for an unknown call).
+- **Notes:** clears one reason of a table's open call ("Đã mang đá"): `{state: "open" | "acknowledged", reasons, replayed}`; the last reason cleared closes the call with who and when, as `counter_ack_call` does; a reason the call does not hold, or a call already answered, is a replay; `22023` for a reason outside `bill`, `ice`, `clear`, `tableware`, `other`.
+
+#### `public.counter_table_bill`
+
+```sql
+public.counter_table_bill(p_store uuid, p_table uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `counter_table_bill`, 20261206300000, phase 2E; pgTAP `382_counter_table_bill.sql`, rows in `47` and `120`); "Tính tiền bàn" (design proposal 2.4).
+- **Who may call:** an owner, manager or staff member whose scope holds the store (`42501` otherwise); `22023` for a table of another store.
+- **Notes:** `{table: {id, label, area}, orders, total, unpaid, paid, call, shift_open}`: every open order of the table (accepted to serving; from every phone and from the counter; oldest first) as the counter reads an order (with `channel` and its lines) plus `payable` (unpaid, not of the iPOS bill step, above 0); `total` sums them, `unpaid` the payable ones, `paid` those paid already; `call` is the open call `{id, called_at, reasons}` or null; `shift_open` says whether the caller may take cash or card (an open shift at the store).
+
+#### `public.counter_settle_table`
+
+```sql
+public.counter_settle_table(p_store uuid, p_table uuid, p_orders uuid[], p_payments jsonb, p_request_id uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `counter_table_bill`, 20261206300000, phase 2E; pgTAP `382_counter_table_bill.sql`, rows in `47` and `120`).
+- **Who may call:** an owner, manager or staff member whose scope holds the store, with an open shift there (`shift_required` otherwise; `42501` for anyone else).
+- **Notes:** takes the money of 1 to 60 open orders of the table, all of them or the rounds staff pick: `p_payments` is one payment `[{method, amount}]` or two `[{method, amount, orders}]` whose rounds make up `p_orders`, each round in one payment; `method` is `cash` or `card` (the counter's VietQR stays per order, through `checkout-order`). Each payment must equal the total of its rounds to the đồng (`amount_differs` with `total` and each payment's `due`; no tolerance). Every order gets one `order_payments` row of its total through the payment seam, and a served one (`serving`) is completed in the same step; an order still being made stays in the queue, paid. Answers `{state: "settled", refusal: null, replayed, settlement_id, total, payments, completed, settled_at}`. A lock per table serialises two tablets: the second answers `already_paid`. The same `p_request_id` again answers the first settlement (`replayed: true`); another payload under it is `request_conflict`. Refusals: `not_at_table` (an order of another table or store, or unknown), `order_cancelled`, `settled_at_till` (an order of the iPOS bill step: its money belongs to iPOS), `already_paid`, `not_payable`, `shift_required`, `amount_differs`, `request_conflict`; `22023` for a malformed request (no order or more than 60, an order twice, no payment or three, another method or key, an amount that is not a whole positive đồng, rounds that overlap or do not add up) or a table of another store. The settlement is kept in `app.table_settlements` (no API role reads it).
+
+#### `public.counter_forget_contact`
+
+```sql
+public.counter_forget_contact(p_order uuid)
+returns jsonb
+```
+
+- **Status:** built (migration `counter_web_side`, 20261206300100, phase 2E; pgTAP `383_counter_web_side.sql`, rows in `47` and `120`); "Xoá liên hệ" (design proposal 2.6).
+- **Who may call:** an owner, manager or staff member whose scope holds the order's store (`42501` otherwise, the same for an unknown order).
+- **Notes:** a guest asked the shop to erase a delivery's contact: `{state: "blanked" | "waiting" | "no_contact", blanked_at, replayed}`. A closed order (completed, cancelled, failed) has its address, note, receiver and phone blanked at once; an open one keeps them for the shipper and has them blanked when it closes (`waiting`), as `customer_forget_my_contact` does; logged on the order (`contact_forgotten` with who); asking again is a replay.
+
+#### `public.manager_set_table_qr_target`
+
+```sql
+public.manager_set_table_qr_target(p_store uuid, p_target text)
+returns jsonb
+```
+
+- **Status:** built (migration `counter_web_side`, 20261206300100, phase 2E; pgTAP `383_counter_web_side.sql`, rows in `47` and `120`).
+- **Who may call:** an owner or manager whose scope holds the store (`42501` otherwise).
+- **Notes:** what the store's printed table cards open (O-2): `zalo` (the customer Mini App), `web` (the web ordering page, `table_qr_links`' `web_link`) or `both`; answers `{target}`; `22023` for another value or a store without ordering settings. Changing it means reprinting the cards.
+
+#### `public.counter_set_web_pause`
+
+```sql
+public.counter_set_web_pause(p_store uuid, p_minutes integer)
+returns jsonb
+```
+
+- **Status:** built (migration `counter_web_side`, 20261206300100, phase 2E; pgTAP `383_counter_web_side.sql`, rows in `47` and `120`); the one-tap pause of web ordering (design proposal 2.5, "Order flooding").
+- **Who may call:** an owner, manager or staff member whose scope holds the store; staff up to 60 minutes (`42501` beyond), owners and managers up to 1,440.
+- **Notes:** holds web guests' new orders for `p_minutes` (0 resumes): answers `{web_paused_until}`. While it holds, `app.ordering_state` answers a web guest `paused` with `paused_until` (its menu and `customer_place_order`); the Mini App, the counter and the orders already placed are unaffected, and `counter_board` shows `web_paused_until`. `22023` below 0, beyond 1,440 or for a store without ordering settings.
+
 Tests: pgTAP `262_table_qr_and_calls.sql`, `170_code_guessing_limits.sql`, `120_security_function_matrix.sql` and `121_security_table_matrix.sql`.
 
-Orders (step 3, migration `native_orders`, ADR-061). An order's lifecycle is `awaiting_payment` → `accepted` → `preparing` → `ready` (takeaway) or `serving` (table) → `completed`, with `cancelled` only from `awaiting_payment` or `accepted`; its payment status (`unpaid`, `paid`, `refund_pending`, `refunded`, `partially_refunded`) moves apart. An order answer is `{id, order_no, display_no, business_date, source, type, table: {id (counter only), label}, pickup_at, start_at, scheduled, status, payment_status, payment_method, version, subtotal, discount_amount, total, note, placed_at, payment_due_at, accepted_at, preparing_at, done_at, completed_at, paid_at, cancelled_at, cancel_reason, ready_estimate_at, late (counter only), member_attached (counter only), lines: [{line_no, item_id, size_id, item_name, size_label, quantity, unit_price, options: [{group_id, group, option_id, name, price}], options_amount, line_total, counts_for_stamps, note}]}`. `ready_estimate_at` (migration `order_ready_estimate`) is when the order should be ready: for an accepted order its acceptance plus the store's `prep_minutes` (0–120, 10 by default) and not before its `pickup_at`, for a preparing one its start plus `prep_minutes` (recomputed when staff start it), null in every other state; a changed setting applies at once. `ready_estimate_at` (migration `order_ready_estimate`) is when the order should be ready: for an accepted order its acceptance plus the store's `prep_minutes` (0–120, 10 by default) and not before its `pickup_at`, for a preparing one its start plus `prep_minutes` (recomputed when staff start it), null in every other state; a changed setting applies at once. `start_at` and `scheduled` (migration `takeaway_slots`, C17): for a takeaway with a pick-up time, when its preparation should start (the pick-up less `prep_minutes`), and whether it is accepted with that start still ahead (the counter shows it as "hẹn HH:MM" until then); null and false for every other order. Business refusals are answers (`state: "refused"` with `refusal`), never errors; malformed input is `22023` and a wrong caller `42501`. Only the server marks an order paid: the counter's payment record (step 4) and the verified provider confirmation share the internal seam `app.order_payment_succeeded`, which no client may execute.
+Orders (step 3, migration `native_orders`, ADR-061). An order's lifecycle is `awaiting_payment` → `accepted` → `preparing` → `ready` (takeaway) or `serving` (table) → `completed`, with `cancelled` only from `awaiting_payment` or `accepted`; its payment status (`unpaid`, `paid`, `refund_pending`, `refunded`, `partially_refunded`) moves apart. An order answer is `{id, order_no, display_no, business_date, source, type, table: {id (counter only), label}, pickup_at, start_at, scheduled, status, payment_status, payment_method, version, subtotal, discount_amount, total, note, placed_at, payment_due_at, accepted_at, preparing_at, done_at, completed_at, paid_at, cancelled_at, cancel_reason, ready_estimate_at, late (counter only), member_attached (counter only), channel (counter only, from phase 2E: `zalo`, `web` or null for an order keyed at the counter), lines: [{line_no, item_id, size_id, item_name, size_label, quantity, unit_price, options: [{group_id, group, option_id, name, price}], options_amount, line_total, counts_for_stamps, note}]}`. `ready_estimate_at` (migration `order_ready_estimate`) is when the order should be ready: for an accepted order its acceptance plus the store's `prep_minutes` (0–120, 10 by default) and not before its `pickup_at`, for a preparing one its start plus `prep_minutes` (recomputed when staff start it), null in every other state; a changed setting applies at once. `ready_estimate_at` (migration `order_ready_estimate`) is when the order should be ready: for an accepted order its acceptance plus the store's `prep_minutes` (0–120, 10 by default) and not before its `pickup_at`, for a preparing one its start plus `prep_minutes` (recomputed when staff start it), null in every other state; a changed setting applies at once. `start_at` and `scheduled` (migration `takeaway_slots`, C17): for a takeaway with a pick-up time, when its preparation should start (the pick-up less `prep_minutes`), and whether it is accepted with that start still ahead (the counter shows it as "hẹn HH:MM" until then); null and false for every other order. Business refusals are answers (`state: "refused"` with `refusal`), never errors; malformed input is `22023` and a wrong caller `42501`. Only the server marks an order paid: the counter's payment record (step 4) and the verified provider confirmation share the internal seam `app.order_payment_succeeded`, which no client may execute.
 
 #### `public.customer_place_order`
 
@@ -2883,7 +2949,7 @@ returns jsonb
 
 - **Status:** built (step 3).
 - **Who may call:** an owner, manager or staff member whose scope holds the store.
-- **Notes:** the counter's queue, polled every 2 seconds: `{store_id, business_date, ordering, cursor, counts: {accepted, scheduled, preparing, ready, serving, unpaid, completed_today, cancelled_today}, orders: [order with lines, start_at, scheduled and late], calls: [{id, table_id, label, area, called_at}]}`. `orders` holds the orders changed since `p_cursor` among the open ones and the business day's closed ones (never one still awaiting its online payment, so a takeaway enters the queue only once paid; at most 200, oldest change first); `scheduled` counts the accepted takeaway orders whose preparation start is still ahead (they are in `accepted` too), and a booking's `late` counts from its start, not from its payment; pass the answered `cursor` next time (0 for everything). Every call records the device's presence, without which the store stops taking orders after 180 seconds when presence is required.
+- **Notes:** the counter's queue, polled every 2 seconds: `{store_id, business_date, ordering, cursor, counts: {accepted, scheduled, preparing, ready, serving, unpaid, completed_today, cancelled_today}, `orders: [order with lines, start_at, scheduled and late], calls: [{id, table_id, label, area, called_at}]}` (from phase 2E also `web_paused_until`, and each call's `reasons` and `waiting_seconds`, the calls asking for the bill first, then the oldest). `orders` holds the orders changed since `p_cursor` among the open ones and the business day's closed ones (never one still awaiting its online payment, so a takeaway enters the queue only once paid; at most 200, oldest change first); `scheduled` counts the accepted takeaway orders whose preparation start is still ahead (they are in `accepted` too), and a booking's `late` counts from its start, not from its payment; pass the answered `cursor` next time (0 for everything). Every call records the device's presence, without which the store stops taking orders after 180 seconds when presence is required.
 
 #### `public.counter_order`
 
