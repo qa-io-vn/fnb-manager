@@ -3,6 +3,7 @@ import { useI18n } from "@fnb/zalo-mini/i18n";
 import { NameTag } from "@fnb/zalo-mini/ui-kit";
 import { type ReactNode, useEffect, useState } from "react";
 import { useBrandName } from "../lib/brand-name";
+import { brandInitials } from "../lib/counter-brand";
 import { clockOf } from "../lib/time";
 import type { Member } from "../lib/zalo-login";
 import { LogoutIcon } from "../ui/icons";
@@ -11,30 +12,38 @@ import { LogoutIcon } from "../ui/icons";
  * The brand: its mark where its theme has a wordmark, its name, the word for the counter and who is on shift. The name
  * is the build's own title, or, in the neutral build, the display name the database gives after the sign-in; until it
  * is known (or when it cannot be read) nothing is drawn in its place.
+ *
+ * On a phone (below sm) the pills and the account leave the name the width of a letter or two, so there the mark stands
+ * for the name and the name is kept for screen readers only: the theme's wordmark, else the name's own initials in
+ * capitals (brandInitials), drawn on phones only. A name with no letter to draw is cut with an ellipsis as before.
  */
 function Mark({ onShift }: { readonly onShift: readonly string[] }) {
 	const { t } = useI18n();
 	const wordmark = config.theme?.wordmark ?? null;
 	const title = useBrandName();
+	const initials =
+		wordmark === null && title !== "" ? brandInitials(title) : null;
+	const letters = wordmark ?? initials;
 	return (
 		<div className="flex min-w-0 items-center gap-2.5">
-			{wordmark === null ? null : (
+			{letters === null ? null : (
 				<span
 					aria-hidden="true"
-					className="flex size-9 shrink-0 items-center justify-center rounded-tile text-sm font-black"
+					className={`flex size-9 shrink-0 items-center justify-center rounded-tile text-sm font-black ${wordmark === null ? "sm:hidden" : ""}`}
 					style={{
 						background: "var(--brand-hero, var(--accent))",
 						color: "var(--brand-hero-ink, var(--accent-ink))",
 					}}
+					data-testid="brand-mark"
 				>
-					{[...wordmark].slice(0, 2).join("")}
+					{[...letters].slice(0, 2).join("")}
 				</span>
 			)}
 			<div className="flex min-w-0 flex-col gap-0.5">
 				<div className="flex min-w-0 items-baseline gap-2">
 					{title === "" ? null : (
 						<span
-							className="truncate text-lg font-extrabold"
+							className={`truncate text-lg font-extrabold ${letters === null ? "" : "max-sm:sr-only"}`}
 							data-testid="brand-name"
 						>
 							{title}

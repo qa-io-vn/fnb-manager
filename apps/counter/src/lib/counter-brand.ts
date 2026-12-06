@@ -21,6 +21,22 @@ export function brandNameOf(answer: unknown): string | null {
 	return [...clean].slice(0, BRAND_NAME_MAX).join("");
 }
 
+/**
+ * The brand's letters for a screen too narrow for its name (the top bar on a phone, where a long name would be cut to
+ * one letter): the first letter or digit of each of its first two words, in capitals ("Quán Mẫu Một" gives "QM"); null
+ * for a name with no letter or digit.
+ */
+export function brandInitials(name: string): string | null {
+	const letters = name
+		.normalize("NFC")
+		.split(/\s+/)
+		.map((word) => word.match(/[\p{L}\p{N}]/u)?.[0])
+		.filter((letter): letter is string => letter !== undefined)
+		.slice(0, 2)
+		.join("");
+	return letters === "" ? null : letters.toLocaleUpperCase("vi");
+}
+
 /** What counter_brand tells of the store's brand: its display name, or null (a store of no brand, an unusable answer). */
 export async function counterBrandName(
 	client: SupabaseClient,

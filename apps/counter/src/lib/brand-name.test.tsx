@@ -16,7 +16,12 @@ import { ticketOf } from "../print/ticket";
 import { StatusChip, TopBar } from "../shell/top-bar";
 import { line, orderOf } from "../test/board-fixture";
 import { BrandNameProvider, builtInTitle } from "./brand-name";
-import { BRAND_NAME_MAX, brandNameOf, counterBrandName } from "./counter-brand";
+import {
+	BRAND_NAME_MAX,
+	brandInitials,
+	brandNameOf,
+	counterBrandName,
+} from "./counter-brand";
 import type { Member, MemberRole } from "./zalo-login";
 
 // counter:component/brand-name (the brand's name on the counter's screens when the build has no title: the public
@@ -389,6 +394,64 @@ describe("outside the provider", () => {
 		);
 		expect(screen.getByTestId("brand-name")).toHaveTextContent("Quán Thử Chín");
 		expect(state.calls).toEqual([]);
+	});
+});
+
+// regression (a 390 px phone showed the name as one lower-case letter, cut by the pills): below sm the brand is drawn
+// as its letters in capitals and the name is kept for screen readers; from sm up the name is drawn as before.
+describe("on a phone", () => {
+	it("draws the name's initials in capitals as the mark on phones only, keeping the name for screen readers", async () => {
+		state.answer = () => Promise.resolve(named("đồ uống mẫu"));
+		bar();
+		const name = await screen.findByTestId("brand-name");
+		expect(name).toHaveTextContent("đồ uống mẫu");
+		expect(name.className).toContain("max-sm:sr-only");
+		expect(name.className).toContain("truncate");
+		const mark = screen.getByTestId("brand-mark");
+		expect(mark.textContent).toBe("ĐU");
+		expect(mark).toHaveAttribute("aria-hidden", "true");
+		expect(mark.className).toContain("sm:hidden");
+	});
+
+	it("keeps a name with no letter to draw, cut by the layout, and draws no mark", async () => {
+		state.answer = () => Promise.resolve(named("— · —"));
+		bar();
+		const name = await screen.findByTestId("brand-name");
+		expect(name.className).not.toContain("sr-only");
+		expect(screen.queryByTestId("brand-mark")).not.toBeInTheDocument();
+	});
+
+	it("draws neither a mark nor a name while the neutral build's name is unknown", () => {
+		state.answer = () => new Promise(() => undefined);
+		bar();
+		expect(brandName()).not.toBeInTheDocument();
+		expect(screen.queryByTestId("brand-mark")).not.toBeInTheDocument();
+	});
+
+	it("uses the build's own title for the mark too", () => {
+		state.title = { vi: "Quán Thử Chín", en: "Test Shop Nine" };
+		bar();
+		expect(screen.getByTestId("brand-mark").textContent).toBe("QT");
+		cleanup();
+		bar({ language: "en" });
+		expect(screen.getByTestId("brand-mark").textContent).toBe("TS");
+	});
+});
+
+describe("the brand's initials (unit)", () => {
+	it.each([
+		["Quán Mẫu Một", "QM"],
+		["đồ uống mẫu", "ĐU"],
+		["quán", "Q"],
+		["  ấm   trà  ", "ẤT"],
+		["ô thử", "ÔT"],
+		["3 Sao", "3S"],
+		["(nhà) & bếp", "NB"],
+		["😀 ăn", "Ă"],
+		["", null],
+		["— · —", null],
+	])("reads %j as %j", (name, expected) => {
+		expect(brandInitials(name)).toBe(expected);
 	});
 });
 
