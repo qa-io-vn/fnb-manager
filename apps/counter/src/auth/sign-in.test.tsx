@@ -1,9 +1,16 @@
 import { I18nProvider } from "@fnb/zalo-mini/i18n";
 import type { Language } from "@fnb/zalo-mini/i18n/translate";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { catalogs } from "../i18n/catalog";
 import type { Blocked } from "../lib/session";
+import { LoginError, type SignInMethods } from "../lib/zalo-login";
 import { BlockedScreen, SignInScreen } from "./sign-in";
 
 // counter:component/sign-in (the heading of the sign-in screen and of the blocked screen):
@@ -18,6 +25,10 @@ import { BlockedScreen, SignInScreen } from "./sign-in";
 const build = vi.hoisted(() => ({
 	title: { vi: "Quán Mẫu Một", en: "Sample Shop One" },
 }));
+const session = vi.hoisted(() => ({
+	methods: { zalo: true, pin: true } as SignInMethods,
+	signInWithPin: vi.fn(async (_email: string, _pin: string) => undefined),
+}));
 vi.mock("virtual:counter-config", () => ({
 	default: {
 		brand: "brand-1",
@@ -31,6 +42,8 @@ vi.mock("virtual:counter-config", () => ({
 vi.mock("../lib/session", () => ({
 	useSession: () => ({
 		signIn: async () => undefined,
+		signInWithPin: session.signInWithPin,
+		signInMethods: async () => session.methods,
 		pair: async () => undefined,
 		signOut: async () => undefined,
 	}),
@@ -38,6 +51,9 @@ vi.mock("../lib/session", () => ({
 
 beforeEach(() => {
 	build.title = { vi: "Quán Mẫu Một", en: "Sample Shop One" };
+	session.methods = { zalo: true, pin: true };
+	session.signInWithPin.mockReset();
+	session.signInWithPin.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -133,9 +149,9 @@ describe("the heading of a build without a title (the neutral build)", () => {
 		expect(text.startsWith("·")).toBe(false);
 	});
 
-	it("keeps the lead, the button and an error of the last attempt (regression)", () => {
+	it("keeps the lead, the button and an error of the last attempt (regression)", async () => {
 		show(<SignInScreen error="network" />);
-		expect(screen.getByTestId("sign-in-zalo")).toHaveTextContent(
+		expect(await screen.findByTestId("sign-in-zalo")).toHaveTextContent(
 			"Đăng nhập bằng Zalo",
 		);
 		expect(screen.getByTestId("sign-in-error")).toHaveTextContent(
@@ -240,6 +256,157 @@ describe("the blocked screen with a published staff notice (regression)", () => 
 			/>,
 		);
 		expect(screen.queryByTestId("pairing-code")).not.toBeInTheDocument();
+		expect(screen.getByTestId("pair-submit")).toBeDisabled();
+		fireEvent.click(screen.getByTestId("notice-accept"));
+		expect(screen.getByTestId("pair-submit")).toBeEnabled();
+	});
+});
+
+// counter:component/sign-in-pin (ADR-087): decision table of the methods the counter offers (Zalo and PIN, PIN only,
+// Zalo only) x the lead and the controls shown; boundary values of the PIN (3, 4, 6 digits; a seventh digit and a
+// letter are not typed); equivalence of the email (empty, malformed, well formed); state transitions of the form
+// (idle -> checking -> refused with the PIN cleared, locked with the minutes, not in the brand); security: the PIN
+// field is a password field and is never echoed.
+describe("the email and PIN sign-in", () => {
+	function fill(email: string, pin: string) {
+		fireEvent.change(screen.getByTestId("pin-email"), {
+			target: { value: email },
+		});
+		fireEvent.change(screen.getByTestId("pin-code"), {
+			target: { value: pin },
+		});
+	}
+
+	it("offers the PIN form and Zalo when the brand has a Zalo App", async () => {
+		show(<SignInScreen />);
+		expect(await screen.findByTestId("pin-form")).toBeInTheDocument();
+		expect(screen.getByTestId("sign-in-zalo")).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				/email và mã PIN quản lý đã cấp, hoặc bằng tài khoản Zalo/,
+			),
+		).toBeInTheDocument();
+	});
+
+	it("offers only the PIN form in a shop without a Zalo App", async () => {
+		session.methods = { zalo: false, pin: true };
+		show(<SignInScreen />);
+		expect(await screen.findByTestId("pin-form")).toBeInTheDocument();
+		expect(screen.queryByTestId("sign-in-zalo")).toBeNull();
+		expect(
+			screen.getByText(/Đăng nhập bằng email và mã PIN quản lý đã cấp cho bạn/),
+		).toBeInTheDocument();
+		expect(document.body).not.toHaveTextContent("Zalo");
+	});
+
+	it("offers only Zalo when the build says so (the lead as before)", async () => {
+		session.methods = { zalo: true, pin: false };
+		show(<SignInScreen />);
+		expect(await screen.findByTestId("sign-in-zalo")).toBeInTheDocument();
+		expect(screen.queryByTestId("pin-form")).toBeNull();
+		expect(
+			screen.getByText(/Đăng nhập bằng tài khoản Zalo đã được chủ quán thêm/),
+		).toBeInTheDocument();
+	});
+
+	it("types the PIN as a password field of six characters at most, with the numeric keyboard", async () => {
+		show(<SignInScreen />);
+		const field = await screen.findByTestId("pin-code");
+		expect(field).toHaveAttribute("type", "password");
+		expect(field).toHaveAttribute("autocomplete", "current-password");
+		expect(field).toHaveAttribute("maxlength", "6");
+		expect(field).toHaveAttribute("inputmode", "numeric");
+	});
+
+	it.each([
+		["3 digits", "135", true],
+		["4 digits", "1357", false],
+		["6 digits", "135792", false],
+	])(
+		"the button with a PIN of %s is disabled: %s",
+		async (_label, pin, disabled) => {
+			show(<SignInScreen />);
+			await screen.findByTestId("pin-form");
+			fill("staff@example.com", pin);
+			if (disabled) expect(screen.getByTestId("pin-submit")).toBeDisabled();
+			else expect(screen.getByTestId("pin-submit")).toBeEnabled();
+		},
+	);
+
+	it("waits for an email before the button works", async () => {
+		show(<SignInScreen />);
+		await screen.findByTestId("pin-form");
+		fill("", "1357");
+		expect(screen.getByTestId("pin-submit")).toBeDisabled();
+	});
+
+	it("refuses a malformed email on the screen, without asking", async () => {
+		show(<SignInScreen />);
+		await screen.findByTestId("pin-form");
+		fill("staff.example.com", "1357");
+		fireEvent.click(screen.getByTestId("pin-submit"));
+		expect(await screen.findByTestId("sign-in-error")).toHaveTextContent(
+			"Nhập email và mã PIN gồm 4 đến 6 chữ số.",
+		);
+		expect(session.signInWithPin).not.toHaveBeenCalled();
+	});
+
+	it("sends the email and the PIN", async () => {
+		show(<SignInScreen />);
+		await screen.findByTestId("pin-form");
+		fill("Staff@Example.com", "1357");
+		fireEvent.click(screen.getByTestId("pin-submit"));
+		await waitFor(() =>
+			expect(session.signInWithPin).toHaveBeenCalledWith(
+				"Staff@Example.com",
+				"1357",
+			),
+		);
+	});
+
+	it("says a wrong email or PIN plainly, the same for both, and clears the PIN", async () => {
+		session.signInWithPin.mockRejectedValue(new LoginError("pin_refused"));
+		show(<SignInScreen />);
+		await screen.findByTestId("pin-form");
+		fill("staff@example.com", "1357");
+		fireEvent.click(screen.getByTestId("pin-submit"));
+		expect(await screen.findByTestId("sign-in-error")).toHaveTextContent(
+			"Email hoặc mã PIN không đúng.",
+		);
+		expect(screen.getByTestId("pin-code")).toHaveValue("");
+		expect(document.body).not.toHaveTextContent("1357");
+	});
+
+	it("says how long a lock lasts, in minutes", async () => {
+		session.signInWithPin.mockRejectedValue(new LoginError("pin_locked", 840));
+		show(<SignInScreen />);
+		await screen.findByTestId("pin-form");
+		fill("staff@example.com", "1357");
+		fireEvent.click(screen.getByTestId("pin-submit"));
+		expect(await screen.findByTestId("sign-in-error")).toHaveTextContent(
+			"Thử lại sau 14 phút",
+		);
+	});
+
+	it("names a person of none of this counter's stores", async () => {
+		session.signInWithPin.mockRejectedValue(new LoginError("not_in_brand"));
+		show(<SignInScreen />, "en");
+		await screen.findByTestId("pin-form");
+		fill("staff@example.com", "1357");
+		fireEvent.click(screen.getByTestId("pin-submit"));
+		expect(await screen.findByTestId("sign-in-error")).toHaveTextContent(
+			"This account works at none of this counter's stores.",
+		);
+	});
+
+	it("asks a person signing in with a PIN only to accept the staff notice", () => {
+		show(
+			<BlockedScreen
+				answer={{ status: "notice_required", notice: NOTICE } as Blocked}
+			/>,
+		);
+		expect(screen.queryByTestId("pairing-code")).toBeNull();
+		expect(screen.getByTestId("notice-accept")).toBeInTheDocument();
 		expect(screen.getByTestId("pair-submit")).toBeDisabled();
 		fireEvent.click(screen.getByTestId("notice-accept"));
 		expect(screen.getByTestId("pair-submit")).toBeEnabled();

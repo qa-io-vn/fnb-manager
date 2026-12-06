@@ -23,7 +23,10 @@ import {
 	LoginError,
 	type Member,
 	pairLogin,
+	pinLogin,
 	type SessionAnswer,
+	type SignInMethods,
+	signInMethods,
 	startLogin,
 } from "./zalo-login";
 
@@ -56,6 +59,10 @@ export interface SessionValue {
 	readonly client: SupabaseClient;
 	readonly environment: CounterEnvironment;
 	signIn(): Promise<void>;
+	/** ADR-087: the email and PIN sign-in; a refusal is thrown as a LoginError for the screen to name */
+	signInWithPin(email: string, pin: string): Promise<void>;
+	/** ADR-087: the sign-ins this counter offers */
+	signInMethods(): Promise<SignInMethods>;
 	pair(input: {
 		readonly pairingCode: string | null;
 		readonly noticeShownAt: string | null;
@@ -136,6 +143,8 @@ export function SessionProvider({
 	);
 	const [state, setState] = useState<AuthState>({ phase: "loading" });
 	const started = useRef(false);
+	// the email and PIN of a sign-in waiting for the staff notice, kept in memory only until it is accepted
+	const pinPending = useRef<{ email: string; pin: string } | null>(null);
 	const local = useMemo(() => safeStorage("local"), []);
 	const tab = useMemo(() => safeStorage("session"), []);
 
@@ -237,6 +246,14 @@ export function SessionProvider({
 				});
 				window.location.assign(address);
 			},
+			async signInWithPin(email, pin) {
+				const answer = await pinLogin(environment, { email, pin });
+				pinPending.current = answer.status === "bound" ? null : { email, pin };
+				await accept(answer);
+			},
+			signInMethods() {
+				return signInMethods(environment);
+			},
 			async pair({ pairingCode, noticeShownAt }) {
 				if (state.phase !== "blocked") return;
 				const notice =
@@ -244,6 +261,17 @@ export function SessionProvider({
 						? { version: state.answer.notice.version, shownAt: noticeShownAt }
 						: null;
 				try {
+					const pending = pinPending.current;
+					if (state.answer.ticket === undefined) {
+						if (pending === null) {
+							setState({ phase: "signed-out", error: "expired" });
+							return;
+						}
+						const answer = await pinLogin(environment, { ...pending, notice });
+						if (answer.status === "bound") pinPending.current = null;
+						await accept(answer);
+						return;
+					}
 					await accept(
 						await pairLogin(environment, {
 							ticket: state.answer.ticket,
@@ -260,6 +288,7 @@ export function SessionProvider({
 				}
 			},
 			async signOut(reason) {
+				pinPending.current = null;
 				local.removeItem(keysOf(environment).member);
 				try {
 					await client.auth.signOut({ scope: "local" });

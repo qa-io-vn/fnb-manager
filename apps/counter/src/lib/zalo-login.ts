@@ -37,7 +37,8 @@ export type SessionAnswer =
 	  }
 	| {
 			readonly status: "unpaired" | "notice_required";
-			readonly ticket: string;
+			/** sealed by the function on the Zalo path; none on the PIN path, which sends the email and PIN again */
+			readonly ticket?: string;
 			readonly ticket_expires_at?: string;
 			readonly reason?: "code_refused" | "wait" | "notice_outdated";
 			readonly retry_after?: number;
@@ -47,10 +48,13 @@ export type SessionAnswer =
 
 export class LoginError extends Error {
 	readonly code: string;
-	constructor(code: string) {
+	/** seconds until a lock ends (the PIN sign-in's 429) */
+	readonly retryAfter: number | undefined;
+	constructor(code: string, retryAfter?: number) {
 		super(code);
 		this.name = "LoginError";
 		this.code = code;
+		this.retryAfter = retryAfter;
 	}
 }
 
@@ -123,8 +127,15 @@ async function post(
 			? (answer as Record<string, unknown>)
 			: {};
 	if (!response.ok) {
+		const retryAfter =
+			typeof record.retry_after === "number" &&
+			Number.isInteger(record.retry_after) &&
+			record.retry_after > 0
+				? record.retry_after
+				: undefined;
 		throw new LoginError(
 			typeof record.error === "string" ? record.error : "failed",
+			retryAfter,
 		);
 	}
 	return record;
@@ -297,4 +308,98 @@ export async function pairLogin(
 			fetchImpl,
 		),
 	);
+}
+
+/** ADR-087: the sign-ins the brand's counter offers (Zalo only when the brand has a Zalo App). */
+export interface SignInMethods {
+	readonly zalo: boolean;
+	readonly pin: boolean;
+}
+
+/**
+ * The sign-ins to offer: VITE_COUNTER_SIGN_IN fixes them in a build ("pin" for a shop without a Zalo App, "zalo"),
+ * else the function says; when it cannot be asked both are offered, as before.
+ */
+export async function signInMethods(
+	environment: CounterEnvironment,
+	fetchImpl: typeof fetch = fetch,
+): Promise<SignInMethods> {
+	if (environment.signInMethods === "pin") return { zalo: false, pin: true };
+	if (environment.signInMethods === "zalo") return { zalo: true, pin: false };
+	try {
+		const answer = await post(environment, { action: "methods" }, fetchImpl);
+		return { zalo: answer.zalo !== false, pin: answer.pin !== false };
+	} catch {
+		return { zalo: true, pin: true };
+	}
+}
+
+export const PIN_PATTERN = /^[0-9]{4,6}$/;
+export const SIGN_IN_EMAIL_PATTERN = /^[^@\s]{1,200}@[^@\s]+\.[^@\s]+$/;
+
+/** What the PIN field keeps of a typed or pasted text: its digits, at most six. */
+export function pinDigits(value: string): string {
+	return value.replace(/\D/g, "").slice(0, 6);
+}
+
+/** The email as the function and the database take it: trimmed, lower case. */
+export function normalEmail(value: string): string {
+	return value.trim().toLowerCase();
+}
+
+/** Whether the form may be sent: one address and a PIN of 4 to 6 digits. */
+export function pinFormValid(email: string, pin: string): boolean {
+	const normal = normalEmail(email);
+	return (
+		normal.length <= 254 &&
+		SIGN_IN_EMAIL_PATTERN.test(normal) &&
+		PIN_PATTERN.test(pin)
+	);
+}
+
+/**
+ * ADR-087: the email and PIN sign-in. A lock answers LoginError "pin_locked" with the seconds to wait; a wrong PIN and
+ * an unknown email the same "pin_refused". The notice step sends the email and PIN again with the notice accepted.
+ */
+export async function pinLogin(
+	environment: CounterEnvironment,
+	input: {
+		readonly email: string;
+		readonly pin: string;
+		readonly notice?: {
+			readonly version: string;
+			readonly shownAt: string;
+		} | null;
+	},
+	fetchImpl: typeof fetch = fetch,
+): Promise<SessionAnswer> {
+	let answer: Record<string, unknown>;
+	try {
+		answer = await post(
+			environment,
+			{
+				action: "pin",
+				email: normalEmail(input.email),
+				pin: input.pin,
+				...(input.notice === undefined || input.notice === null
+					? {}
+					: {
+							notice: {
+								version: input.notice.version,
+								shown_at: input.notice.shownAt,
+							},
+						}),
+			},
+			fetchImpl,
+		);
+	} catch (error) {
+		if (error instanceof LoginError && error.code === "locked") {
+			throw new LoginError("pin_locked", error.retryAfter);
+		}
+		throw error;
+	}
+	if (answer.status === "notice_required") {
+		return answer as unknown as SessionAnswer;
+	}
+	return sessionAnswerOf(answer);
 }

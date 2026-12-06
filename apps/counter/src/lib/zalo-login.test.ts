@@ -8,7 +8,11 @@ import {
 	LOGIN_STORAGE_KEY,
 	LoginError,
 	pairLogin,
+	pinDigits,
+	pinFormValid,
+	pinLogin,
 	returnAddress,
+	signInMethods,
 	startLogin,
 } from "./zalo-login";
 
@@ -285,5 +289,144 @@ describe("starting and finishing", () => {
 			notice: { version: "2026-11-01", shown_at: "2026-11-28T00:00:00.000Z" },
 			brand: "brand-1",
 		});
+	});
+});
+
+// counter:unit/pin-login (ADR-087): the email and PIN sign-in's browser half. Boundary values of the PIN (3, 4, 6, 7
+// digits) and partitions of the email; the shapes sent (trimmed lower-case email, the notice only when accepted); the
+// answers mapped (bound, notice_required without a ticket, a refusal, a lock with its seconds); the methods asked or
+// fixed by the build.
+describe("the email and PIN sign-in", () => {
+	it.each([
+		["staff@example.com", "135", false],
+		["staff@example.com", "1357", true],
+		["staff@example.com", "135792", true],
+		["staff@example.com", "1357924", false],
+		["staff@example.com", "13a7", false],
+		["", "1357", false],
+		["staff.example.com", "1357", false],
+		["  Staff@Example.com ", "1357", true],
+		[`${"a".repeat(250)}@example.com`, "1357", false],
+	])("the form %j with PIN %j may be sent: %s", (email, pin, expected) => {
+		expect(pinFormValid(email, pin)).toBe(expected);
+	});
+
+	it.each([
+		["12a4", "124"],
+		["1357924", "135792"],
+		[" 1 3 5 7 ", "1357"],
+		["", ""],
+	])("the PIN field keeps the digits of %j: %j", (typed, kept) => {
+		expect(pinDigits(typed)).toBe(kept);
+	});
+
+	it("sends the action, the brand, the email trimmed in lower case and the PIN", async () => {
+		const fetchMock = vi.fn(async () =>
+			answer({
+				status: "bound",
+				access_token: "a",
+				refresh_token: "r",
+				expires_at: 1,
+				member: {
+					display_name: "x",
+					role: "staff",
+					stores: [],
+					store_ids: null,
+					tenant_id: "t",
+				},
+			}),
+		);
+		const result = await pinLogin(
+			ENV,
+			{ email: " Staff@Example.com ", pin: "1357" },
+			fetchMock as unknown as typeof fetch,
+		);
+		expect(result.status).toBe("bound");
+		const [, init] = fetchMock.mock.calls[0] as unknown as [
+			string,
+			RequestInit,
+		];
+		expect(JSON.parse(String(init.body))).toEqual({
+			action: "pin",
+			email: "staff@example.com",
+			pin: "1357",
+			brand: "brand-1",
+		});
+	});
+
+	it("sends the notice only when accepted, and takes a notice answer without a ticket", async () => {
+		const fetchMock = vi.fn(async () =>
+			answer({
+				status: "notice_required",
+				notice: {
+					version: "n-1",
+					title: "t",
+					body_markdown: "b",
+					published_at: "2026-11-01T00:00:00Z",
+				},
+			}),
+		);
+		const result = await pinLogin(
+			ENV,
+			{
+				email: "a@example.com",
+				pin: "1357",
+				notice: { version: "n-1", shownAt: "2026-11-28T03:00:00.000Z" },
+			},
+			fetchMock as unknown as typeof fetch,
+		);
+		expect(result.status).toBe("notice_required");
+		const [, init] = fetchMock.mock.calls[0] as unknown as [
+			string,
+			RequestInit,
+		];
+		expect(JSON.parse(String(init.body)).notice).toEqual({
+			version: "n-1",
+			shown_at: "2026-11-28T03:00:00.000Z",
+		});
+	});
+
+	it("names a refusal pin_refused and a lock pin_locked with its seconds", async () => {
+		await expect(
+			pinLogin(ENV, { email: "a@example.com", pin: "1357" }, (async () =>
+				answer({ error: "pin_refused" }, 401)) as unknown as typeof fetch),
+		).rejects.toMatchObject({ code: "pin_refused" });
+		await expect(
+			pinLogin(ENV, { email: "a@example.com", pin: "1357" }, (async () =>
+				answer(
+					{ error: "locked", retry_after: 840 },
+					429,
+				)) as unknown as typeof fetch),
+		).rejects.toMatchObject({ code: "pin_locked", retryAfter: 840 });
+		await expect(
+			pinLogin(ENV, { email: "a@example.com", pin: "1357" }, (async () => {
+				throw new TypeError("offline");
+			}) as unknown as typeof fetch),
+		).rejects.toBeInstanceOf(LoginError);
+	});
+
+	it("asks the function for the methods, fixes them by the build, and offers both when it cannot ask", async () => {
+		expect(
+			await signInMethods(ENV, (async () =>
+				answer({
+					status: "methods",
+					zalo: false,
+					pin: true,
+				})) as unknown as typeof fetch),
+		).toEqual({ zalo: false, pin: true });
+		expect(
+			await signInMethods({ ...ENV, signInMethods: "pin" }, (async () => {
+				throw new Error("not asked");
+			}) as unknown as typeof fetch),
+		).toEqual({ zalo: false, pin: true });
+		expect(await signInMethods({ ...ENV, signInMethods: "zalo" })).toEqual({
+			zalo: true,
+			pin: false,
+		});
+		expect(
+			await signInMethods(ENV, (async () => {
+				throw new TypeError("offline");
+			}) as unknown as typeof fetch),
+		).toEqual({ zalo: true, pin: true });
 	});
 });

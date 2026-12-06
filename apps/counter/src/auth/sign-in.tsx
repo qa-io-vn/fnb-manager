@@ -1,7 +1,14 @@
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { builtInTitle } from "../lib/brand-name";
 import { type Blocked, useSession } from "../lib/session";
+import {
+	LoginError,
+	PIN_PATTERN,
+	pinDigits,
+	pinFormValid,
+	type SignInMethods,
+} from "../lib/zalo-login";
 import { AlertIcon, LockIcon, UserIcon } from "../ui/icons";
 import { button, card, field } from "../ui/kit";
 
@@ -39,6 +46,11 @@ const ERRORS: Readonly<Record<string, string>> = {
 	locked: "signIn.error.locked",
 	role_not_allowed: "signIn.error.role",
 	ticket_refused: "signIn.error.ticket",
+	pin_refused: "signIn.error.pin",
+	pin_locked: "signIn.error.pinLocked",
+	invalid_pin: "signIn.error.pinShape",
+	invalid_email: "signIn.error.pinShape",
+	not_in_brand: "signIn.error.notInBrand",
 };
 
 export function errorKey(code: string | undefined): string | null {
@@ -46,53 +58,207 @@ export function errorKey(code: string | undefined): string | null {
 	return ERRORS[code] ?? "signIn.error.failed";
 }
 
-/** S09: one button, Zalo's web login; an error from the last attempt above it. */
+interface Failure {
+	readonly key: string;
+	readonly minutes?: number;
+}
+
+function failureOf(reason: unknown): Failure {
+	const code =
+		reason instanceof LoginError
+			? reason.code
+			: ((reason as { code?: string } | null)?.code ?? "failed");
+	const key = errorKey(code) ?? "signIn.error.failed";
+	if (code === "pin_locked") {
+		const seconds =
+			reason instanceof LoginError ? reason.retryAfter : undefined;
+		return { key, minutes: Math.max(1, Math.ceil((seconds ?? 900) / 60)) };
+	}
+	return { key };
+}
+
+/**
+ * The email and PIN form (ADR-087): an address and a PIN of 4 to 6 digits typed as a password (never shown, never
+ * kept); the button waits for both to be well formed.
+ */
+function PinForm({
+	onFailure,
+	busy,
+	setBusy,
+}: {
+	readonly onFailure: (failure: Failure | null) => void;
+	readonly busy: boolean;
+	readonly setBusy: (busy: boolean) => void;
+}) {
+	const { t } = useI18n();
+	const { signInWithPin } = useSession();
+	const [email, setEmail] = useState("");
+	const [pin, setPin] = useState("");
+	const valid = pinFormValid(email, pin);
+	const submit = (event: FormEvent) => {
+		event.preventDefault();
+		if (busy) return;
+		if (!valid) {
+			onFailure({ key: "signIn.error.pinShape" });
+			return;
+		}
+		setBusy(true);
+		onFailure(null);
+		signInWithPin(email, pin)
+			.catch((reason: unknown) => {
+				setPin("");
+				onFailure(failureOf(reason));
+			})
+			.finally(() => setBusy(false));
+	};
+	return (
+		<form
+			className="flex flex-col gap-4"
+			onSubmit={submit}
+			noValidate
+			data-testid="pin-form"
+		>
+			<label className="flex flex-col gap-2">
+				<span className="font-bold">{t("signIn.email")}</span>
+				<input
+					className={field}
+					type="email"
+					inputMode="email"
+					autoComplete="username"
+					autoCapitalize="none"
+					spellCheck={false}
+					maxLength={254}
+					value={email}
+					onChange={(event) => setEmail(event.target.value)}
+					data-testid="pin-email"
+				/>
+			</label>
+			<label className="flex flex-col gap-2">
+				<span className="font-bold">{t("signIn.pin")}</span>
+				<input
+					className={`${field} text-center text-2xl tracking-[0.4em]`}
+					type="password"
+					inputMode="numeric"
+					autoComplete="current-password"
+					maxLength={6}
+					value={pin}
+					onChange={(event) => setPin(pinDigits(event.target.value))}
+					aria-describedby="pin-hint"
+					data-testid="pin-code"
+				/>
+				<span id="pin-hint" className="text-sm text-ink-muted">
+					{t("signIn.pinHint")}
+				</span>
+			</label>
+			<button
+				type="submit"
+				className={`${button.primary} w-full`}
+				disabled={busy || !PIN_PATTERN.test(pin) || email.trim() === ""}
+				data-testid="pin-submit"
+			>
+				<LockIcon />
+				{busy ? t("signIn.pinBusy") : t("signIn.pinButton")}
+			</button>
+		</form>
+	);
+}
+
+/**
+ * S09: the sign-ins the counter offers (ADR-066, ADR-087): the email and PIN form, and Zalo's web login when the brand
+ * has a Zalo App; only the PIN in a shop without one. An error from the last attempt above them.
+ */
 export function SignInScreen({
 	error,
 }: {
 	readonly error?: string | undefined;
 }) {
 	const { t } = useI18n();
-	const { signIn } = useSession();
+	const { signIn, signInMethods } = useSession();
 	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<string | null>(null);
-	const key = failure ?? errorKey(error);
+	const [failure, setFailure] = useState<Failure | null>(null);
+	const [methods, setMethods] = useState<SignInMethods | null>(null);
+	useEffect(() => {
+		let live = true;
+		signInMethods()
+			.then((found) => {
+				if (live) setMethods(found);
+			})
+			.catch(() => {
+				if (live) setMethods({ zalo: true, pin: true });
+			});
+		return () => {
+			live = false;
+		};
+	}, [signInMethods]);
+	const shown =
+		failure ??
+		((): Failure | null => {
+			const key = errorKey(error);
+			return key === null ? null : { key };
+		})();
+	const lead =
+		methods === null
+			? null
+			: methods.pin && methods.zalo
+				? "signIn.leadBoth"
+				: methods.pin
+					? "signIn.leadPin"
+					: "signIn.lead";
 	return (
 		<main className="flex min-h-dvh items-center justify-center bg-surface px-4 py-10 text-ink">
 			<div className={`${card} flex w-full max-w-md flex-col gap-6 p-8`}>
 				<Brand />
-				<p className="text-center text-body text-ink-muted">
-					{t("signIn.lead")}
-				</p>
-				{key === null ? null : (
+				{lead === null ? (
+					<p className="text-center text-body text-ink-muted" role="status">
+						{t("signIn.loading")}
+					</p>
+				) : (
+					<p className="text-center text-body text-ink-muted">{t(lead)}</p>
+				)}
+				{shown === null ? null : (
 					<div
 						className="flex gap-3 rounded-card-xl bg-negative-soft p-4"
 						role="alert"
 						data-testid="sign-in-error"
 					>
 						<AlertIcon />
-						<p className="text-body">{t(key)}</p>
+						<p className="text-body">
+							{shown.minutes === undefined
+								? t(shown.key)
+								: t(shown.key, { minutes: shown.minutes })}
+						</p>
 					</div>
 				)}
-				<button
-					type="button"
-					className={`${button.primary} w-full`}
-					disabled={busy}
-					data-testid="sign-in-zalo"
-					onClick={() => {
-						setBusy(true);
-						setFailure(null);
-						signIn().catch((reason: unknown) => {
-							setBusy(false);
-							setFailure(
-								errorKey((reason as { code?: string }).code ?? "failed"),
-							);
-						});
-					}}
-				>
-					<UserIcon />
-					{busy ? t("signIn.opening") : t("signIn.button")}
-				</button>
+				{methods?.pin ? (
+					<PinForm onFailure={setFailure} busy={busy} setBusy={setBusy} />
+				) : null}
+				{methods?.pin && methods.zalo ? (
+					<p
+						className="flex items-center gap-3 text-sm text-ink-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
+						aria-hidden="true"
+					>
+						{t("signIn.or")}
+					</p>
+				) : null}
+				{methods?.zalo ? (
+					<button
+						type="button"
+						className={`${methods.pin ? button.secondary : button.primary} w-full`}
+						disabled={busy}
+						data-testid="sign-in-zalo"
+						onClick={() => {
+							setBusy(true);
+							setFailure(null);
+							signIn().catch((reason: unknown) => {
+								setBusy(false);
+								setFailure(failureOf(reason));
+							});
+						}}
+					>
+						<UserIcon />
+						{busy ? t("signIn.opening") : t("signIn.button")}
+					</button>
+				) : null}
 			</div>
 		</main>
 	);

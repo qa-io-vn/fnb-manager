@@ -41,6 +41,7 @@ describe("the environment", () => {
 			checkoutUrl: "https://x.example.com/functions/v1/checkout-order",
 			brand: "brand-2",
 			systemId: "default",
+			signInMethods: "auto",
 		});
 		expect(
 			counterEnvironment(
@@ -54,6 +55,29 @@ describe("the environment", () => {
 			)?.sessionUrl,
 		).toBe("http://127.0.0.1:5767");
 	});
+
+	it.each([
+		[undefined, "auto"],
+		["pin", "pin"],
+		[" PIN ", "pin"],
+		["zalo", "zalo"],
+		["both", "auto"],
+		["", "auto"],
+	])(
+		"reads VITE_COUNTER_SIGN_IN %j as the sign-ins %s (ADR-087)",
+		(value, expected) => {
+			expect(
+				counterEnvironment(
+					{
+						VITE_SUPABASE_URL: "https://x.example.com",
+						VITE_SUPABASE_PUBLISHABLE_KEY: "k",
+						...(value === undefined ? {} : { VITE_COUNTER_SIGN_IN: value }),
+					},
+					"brand-1",
+				)?.signInMethods,
+			).toBe(expected);
+		},
+	);
 
 	it("names the payment function under the API by default and keeps an explicit one", () => {
 		expect(
