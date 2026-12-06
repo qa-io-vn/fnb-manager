@@ -290,6 +290,8 @@ describe("the ordering contract readers", () => {
 		).toEqual({
 			state: "calling",
 			calledAt: "2026-11-27T03:00:00+00:00",
+			// a server without call reasons (before 2D′) answers none
+			reasons: [],
 			replayed: true,
 		});
 		expect(() => readCallAnswer({ state: "calling" })).toThrow(/called_at/);

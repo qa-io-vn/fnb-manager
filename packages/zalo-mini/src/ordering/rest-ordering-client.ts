@@ -74,6 +74,7 @@ import {
 	readClaimAnswer,
 	readOffers,
 } from "./offers-contract";
+import { callArgs, readTableTab } from "./table-tab-contract";
 
 /** The native till's customer functions through the Data API, with the customer's session. */
 export function createRestOrderingClient(rest: RestClient): OrderingClient {
@@ -93,9 +94,17 @@ export function createRestOrderingClient(rest: RestClient): OrderingClient {
 				await rest.rpc(ORDERING_FUNCTIONS.table, tableArgs(store, token)),
 			);
 		},
-		async callStaff(store, token) {
+		async callStaff(store, token, reason = null) {
 			return readCallAnswer(
-				await rest.rpc(ORDERING_FUNCTIONS.callStaff, tableArgs(store, token)),
+				await rest.rpc(
+					ORDERING_FUNCTIONS.callStaff,
+					callArgs(store, token, reason),
+				),
+			);
+		},
+		async tableOrders(store, token) {
+			return readTableTab(
+				await rest.rpc(ORDERING_FUNCTIONS.tableOrders, tableArgs(store, token)),
 			);
 		},
 		async checkCart(request) {

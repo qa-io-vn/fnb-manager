@@ -48,6 +48,11 @@ import {
 	type VoucherDetail,
 } from "./offers-contract";
 import {
+	type CallReason,
+	readCallReasons,
+	type TableTabAnswer,
+} from "./table-tab-contract";
+import {
 	type OrderStamps,
 	readOrderStamps,
 	readTillBill,
@@ -58,6 +63,7 @@ export const ORDERING_FUNCTIONS = {
 	menuVersion: "customer_menu_version",
 	table: "customer_table",
 	callStaff: "customer_call_staff",
+	tableOrders: "customer_table_orders",
 	checkCart: "customer_check_cart",
 	placeOrder: "customer_place_order",
 	order: "customer_order",
@@ -367,6 +373,8 @@ export type CallAnswer =
 	| {
 			readonly state: "calling";
 			readonly calledAt: string;
+			/** the reasons of the open call (empty for a plain "Gọi nhân viên", or from a server without reasons) */
+			readonly reasons: readonly CallReason[];
 			readonly replayed: boolean;
 	  }
 	| {
@@ -711,7 +719,14 @@ export interface OrderingClient {
 	menu(store: string, type: OrderType | null): Promise<Menu>;
 	menuVersion(store: string): Promise<MenuVersion>;
 	table(store: string, token: string): Promise<TableAnswer>;
-	callStaff(store: string, token: string): Promise<CallAnswer>;
+	/** "Gọi nhân viên", with a reason (the web's call sheet) or without one (the Mini App) */
+	callStaff(
+		store: string,
+		token: string,
+		reason?: CallReason | null,
+	): Promise<CallAnswer>;
+	/** "Bàn 5 đã gọi": the open rounds of the table the token names, and its open call */
+	tableOrders(store: string, token: string): Promise<TableTabAnswer>;
 	checkCart(request: CheckRequest): Promise<CartCheck>;
 	placeOrder(request: PlaceRequest): Promise<PlaceAnswer>;
 	order(id: string): Promise<OrderAnswer>;
@@ -1113,6 +1128,7 @@ export function readCallAnswer(value: unknown): CallAnswer {
 	return {
 		state: "calling",
 		calledAt: instant(row.called_at, "called_at"),
+		reasons: readCallReasons(row.reasons),
 		replayed: row.replayed === true,
 	};
 }
