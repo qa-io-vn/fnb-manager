@@ -5,6 +5,13 @@ export const PHONE_WIDTH = 360;
 const BOX_TOLERANCE_PX = 1;
 
 export async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
+	// axe reads a control that has scrolled under a sticky bar (the phone's store scope) as obscured, so where the
+	// page happens to stand would decide the result: the check runs from the top and the page goes back where it was
+	const scrolledTo = await page.evaluate(() => {
+		const at = { x: window.scrollX, y: window.scrollY };
+		window.scrollTo(0, 0);
+		return at;
+	});
 	const results = await new AxeBuilder({ page })
 		.withTags([
 			"wcag2a",
@@ -16,6 +23,7 @@ export async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
 			"best-practice",
 		])
 		.analyze();
+	await page.evaluate(({ x, y }) => window.scrollTo(x, y), scrolledTo);
 	const serious = results.violations
 		.filter(
 			(violation) =>
