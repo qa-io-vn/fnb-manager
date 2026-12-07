@@ -129,7 +129,7 @@
 	"settings.staff.pin.mineNote": "Đặt email và mã PIN để chính bạn đăng nhập quầy, kể cả khi cửa hàng chưa có ứng dụng Zalo.",
 	"settings.staff.pin.mineNone": "Bạn chưa có email và mã PIN đăng nhập quầy.",
 	"settings.staff.pin.error.emailMissing": "Nhập email đăng nhập.",
-	"settings.staff.pin.error.email": "Email chưa đúng dạng, ví dụ ten@email.com.",
+	"settings.staff.pin.error.email": "Email chưa đúng dạng: cần có tên, dấu @ rồi tên miền (như gmail.com).",
 	"settings.staff.pin.error.emailTaken": "Email này đã là email đăng nhập của người khác trong doanh nghiệp.",
 	"settings.staff.pin.error.pinShape": "Mã PIN gồm 4 đến 6 chữ số.",
 	"settings.staff.pin.error.pinSimple": "Mã PIN quá dễ đoán (một số lặp lại hoặc dãy liền như 1234). Chọn mã khác.",

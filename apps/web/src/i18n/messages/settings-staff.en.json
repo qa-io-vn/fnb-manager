@@ -129,7 +129,7 @@
 	"settings.staff.pin.mineNote": "Set an email and PIN to sign in at the counter yourself, even while the shop has no Zalo app.",
 	"settings.staff.pin.mineNone": "You have no counter sign-in email and PIN yet.",
 	"settings.staff.pin.error.emailMissing": "Enter the sign-in email.",
-	"settings.staff.pin.error.email": "The email is not an address, such as name@example.com.",
+	"settings.staff.pin.error.email": "The email is not an address: it needs a name, an @ and then a domain (such as gmail.com).",
 	"settings.staff.pin.error.emailTaken": "Another person of the business already signs in with this email.",
 	"settings.staff.pin.error.pinShape": "A PIN has 4 to 6 digits.",
 	"settings.staff.pin.error.pinSimple": "The PIN is too easy to guess (one digit repeated or a run such as 1234). Choose another.",
