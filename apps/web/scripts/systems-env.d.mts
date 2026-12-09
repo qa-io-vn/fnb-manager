@@ -14,6 +14,7 @@ export declare function legacySystem(env: BuildEnv): {
 	readonly listed: number;
 	readonly single: boolean;
 	readonly index: number | null;
+	readonly keyDiffers: boolean;
 };
 export declare function systemsReport(env: BuildEnv): {
 	readonly warning: boolean;

@@ -76,11 +76,14 @@ function Probe() {
 	);
 }
 
-function renderProvider(fakes: Record<string, ReturnType<typeof fakeClient>>) {
+function renderProvider(
+	fakes: Record<string, ReturnType<typeof fakeClient>>,
+	listed: readonly SystemEntry[] = systems,
+) {
 	return renderWithLanguage(
 		<PreferencesProvider>
 			<SessionProvider
-				systems={systems}
+				systems={listed}
 				loadClient={async (entry) => {
 					loaded.push(entry.id);
 					const fake = fakes[entry.id];
@@ -202,6 +205,7 @@ describe("SessionProvider across systems", () => {
 		},
 	);
 
+	// Use case (ADR-088), partition "a listed id, signed out": the first sign-in of a member of the second system.
 	it("a member of the second system opens ?system=p2: its sign-in, signed out, and the first system is never loaded", async () => {
 		window.history.replaceState(null, "", "/?system=p2");
 		const fakes = { p1: fakeClient("a"), p2: fakeClient(null) };
@@ -210,6 +214,43 @@ describe("SessionProvider across systems", () => {
 		expect(loaded).toEqual(["p2"]);
 		expect(window.location.search).toBe("");
 		expect(screen.queryByTestId("system-link-refused")).toBeNull();
+	});
+
+	// The upgrade from the page of one system (ADR-088). Decision table of {saved system: "default", none} ×
+	// {a legacy entry: listed last, not listed}; boundary: the entry is the last of the list. The device opens the
+	// project it showed before, wherever its entry stands, and not the sign-in of a system the member has no login for.
+	it.each([
+		[
+			"the page of one system saved it (default)",
+			{ activeSystemId: "default", scopes: {} },
+		],
+		["nothing is saved on the device", null],
+	])(
+		"when %s, the legacy entry opens although it is listed last, and the first entry is never loaded",
+		async (_name, saved) => {
+			if (saved !== null)
+				window.localStorage.setItem(
+					"fnb.preferences.v2",
+					JSON.stringify(saved),
+				);
+			const fakes = { p1: fakeClient(null), p2: fakeClient("b") };
+			renderProvider(fakes, [system("p1"), { ...system("p2"), legacy: true }]);
+			await screen.findByText("p2 signed-in rows of p2");
+			expect(loaded).toEqual(["p2"]);
+			await waitFor(() =>
+				expect(
+					JSON.parse(window.localStorage.getItem("fnb.preferences.v2") ?? "{}")
+						.activeSystemId,
+				).toBe("p2"),
+			);
+		},
+	);
+
+	it("without a legacy entry a device with no saved choice opens the first entry (partition: no project of before)", async () => {
+		const fakes = { p1: fakeClient("a"), p2: fakeClient("b") };
+		renderProvider(fakes);
+		await screen.findByText("p1 signed-in rows of p1");
+		expect(loaded).toEqual(["p1"]);
 	});
 
 	// Security (ADR-088): an invitation returns with tokens in the fragment; the page reads ?system and ?code only,

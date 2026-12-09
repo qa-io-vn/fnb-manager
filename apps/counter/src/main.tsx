@@ -4,8 +4,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
 import { counterEnvironment } from "./env";
+import { forgetTokensInAddress } from "./lib/address-tokens";
 import { keepScreenOn } from "./lib/wake-lock";
 import "./styles.css";
+
+// Before the app reads the address: a session's tokens in the fragment, which the counter's client never takes, do
+// not stay in the address bar of a shared tablet (ADR-088).
+forgetTokensInAddress();
+window.addEventListener("hashchange", () => forgetTokensInAddress());
 
 if (config.theme !== null) {
 	const style = document.createElement("style");

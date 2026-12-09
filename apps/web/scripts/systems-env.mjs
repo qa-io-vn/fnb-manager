@@ -64,12 +64,16 @@ function systemOrigin(url) {
  * Which listed system is the single project of before the list: the entry whose origin is VITE_SUPABASE_URL's, the
  * one src/lib/systems.ts marks legacy, so its members keep their session and what the device saved. `listed` is the
  * length of the list (0 without one), `single` whether the single project is set, and `index` the entry's place in
- * the list or null.
+ * the list or null. `keyDiffers` is true when that entry's key is not VITE_SUPABASE_PUBLISHABLE_KEY: the page takes
+ * a listed system's key from the list alone, so after a key rotation that changed only the variable the manager
+ * page would still send the old key.
  */
 export function legacySystem(env) {
 	const raw = env.VITE_SYSTEMS?.trim() ?? "";
 	const single = env.VITE_SUPABASE_URL?.trim() ?? "";
-	if (raw === "") return { listed: 0, single: single !== "", index: null };
+	const singleKey = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
+	if (raw === "")
+		return { listed: 0, single: single !== "", index: null, keyDiffers: false };
 	const list = JSON.parse(raw);
 	const origin = single === "" ? null : systemOrigin(single);
 	const index =
@@ -80,16 +84,23 @@ export function legacySystem(env) {
 		listed: list.length,
 		single: single !== "",
 		index: index === -1 ? null : index,
+		keyDiffers:
+			index !== -1 &&
+			singleKey !== "" &&
+			list[index].publishableKey !== singleKey,
 	};
 }
 
 /**
  * What the build did with its systems, in one line for the log: counts and an entry's place in the list (counted
- * from 1, as a person reads the list), never an id, a label, a URL or a key. `warning` is true when a list leaves out the single project of before: nothing breaks,
- * but members of that project sign in again and the device's saved choices start over.
+ * from 1, as a person reads the list), never an id, a label, a URL or a key. `warning` is true in two cases, and
+ * neither breaks the build. A list that leaves out the single project of before: members of that project sign in
+ * again and the device's saved choices start over. An entry of that project whose key is not the single variable's:
+ * the manager page uses the list's key and the counter the variable's, so one of the two is the old key after a
+ * rotation (docs/operations.md 4.8).
  */
 export function systemsReport(env) {
-	const { listed, single, index } = legacySystem(env);
+	const { listed, single, index, keyDiffers } = legacySystem(env);
 	if (listed === 0) {
 		return {
 			warning: false,
@@ -101,10 +112,13 @@ export function systemsReport(env) {
 	}
 	const count = `${listed} listed system${listed === 1 ? "" : "s"}`;
 	if (index !== null) {
-		return {
-			warning: false,
-			line: `${count}; entry ${index + 1} of ${listed} is the single project of before the list, so its members stay signed in`,
-		};
+		const kept = `${count}; entry ${index + 1} of ${listed} is the single project of before the list, so its members stay signed in`;
+		return keyDiffers
+			? {
+					warning: true,
+					line: `${kept}; that entry's publishableKey is not VITE_SUPABASE_PUBLISHABLE_KEY: the manager page uses the list's key and the counter the variable's, so after a key rotation replace both`,
+				}
+			: { warning: false, line: kept };
 	}
 	if (!single) {
 		return {

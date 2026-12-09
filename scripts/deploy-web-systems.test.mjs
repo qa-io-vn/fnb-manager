@@ -7,8 +7,9 @@
 // with an anon JWT, with a secret key, with a service_role JWT), boundary values of the base64 alignment (the three
 // byte offsets a JWT payload can put "service_role" at), a decision table of the build step (list or none ×
 // build passes or fails), error guessing (a list over several lines, white space around it, the word in a label)
-// and the security cases: no step holds the list before the guard, the guard prints no value, and a failed build
-// leaves nothing to upload.
+// and the security cases: no step holds the list before the guard, the guard prints no value, a failed build
+// leaves nothing to upload, and nothing switches the guard off or carries the list past it (no condition and no
+// continue-on-error on a step of the build job, no variable read except by its name, no workflow-level env).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -162,6 +163,57 @@ test("the guard is the first step of the build job, and until it has run no step
 		"the build job has a job-level env",
 	);
 	assert.doesNotMatch(jobText(workflow, "deploy"), /WEB_SYSTEMS_JSON/);
+});
+
+/** The workflow without its comment lines: what GitHub evaluates. */
+const workflowCode = workflow
+	.split("\n")
+	.filter((line) => !line.trimStart().startsWith("#"))
+	.join("\n");
+
+test("nothing switches the guard off: no step of the build job is conditional or allowed to fail", () => {
+	// error guessing, each a one-line change after which a list with a secret key reaches the build step, whose
+	// env GitHub prints in a public log: "if: false" or "continue-on-error: true" on the guard, "if: always()" on
+	// a later step
+	assert.ok(steps.length >= 2);
+	for (const step of steps) {
+		const name = step.split("\n")[0].trim();
+		assert.doesNotMatch(
+			step,
+			/^(?: {6}- | {8})if:/m,
+			`a step of the build job has a condition: ${name}`,
+		);
+		assert.doesNotMatch(
+			step,
+			/^(?: {6}- | {8})continue-on-error:/m,
+			`a step of the build job may fail without stopping the run: ${name}`,
+		);
+	}
+	// the guard takes one value, the answer of its expression, and nothing through an action's inputs
+	assert.deepEqual(Object.keys(envOf(guard)), ["LIST_HOLDS_A_SECRET_KEY"]);
+	assert.doesNotMatch(guard, /^ {8}(?:with|uses):/m);
+});
+
+test("no step reads the variables whole or by a computed name, and the workflow has no env of its own", () => {
+	// every use of the vars context names one of the three variables: toJSON(vars), vars[...] or a bare vars would
+	// hand a step the list (and every other variable) without naming it
+	const uses = [...workflowCode.matchAll(/\bvars\b(?:\.([A-Za-z0-9_]+))?/g)];
+	assert.ok(uses.length > 0);
+	for (const use of uses) {
+		assert.ok(
+			["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "WEB_SYSTEMS_JSON"].includes(
+				use[1],
+			),
+			`the vars context is read other than by a known name: ${use[0]}`,
+		);
+	}
+	assert.doesNotMatch(workflowCode, /toJSON\s*\(\s*vars\b/i);
+	// a workflow-level env would stand in the env header of every step, the guard's included
+	assert.doesNotMatch(workflowCode, /^env:/m, "the workflow has an env");
+	// outside the guard and the manager build no line names the list at all, and the manager build names it once
+	const elsewhere = workflowCode.replace(guard, "").replace(managerBuild, "");
+	assert.ok(!elsewhere.includes("WEB_SYSTEMS_JSON"));
+	assert.equal(managerBuild.split(VARIABLE).length - 1, 1);
 });
 
 test("the manager build keeps the two single-system variables beside the list (the legacy system's session)", () => {

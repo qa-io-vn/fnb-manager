@@ -61,3 +61,49 @@ test("S3: a ?system= the demo build does not list is refused with a notice", asy
 	await expect(page.getByTestId("system-link-refused")).toBeVisible();
 	await expect(page).toHaveURL(/\/#\/$/);
 });
+
+// Security (ADR-088), error guessing: a session's tokens in the address fragment, as Auth returns them for an
+// invitation or for a recovery that someone asked for without PKCE. The page reads none of them, and takes them out
+// of the address and of the history entry before it shows anything; the same when they arrive in an open tab.
+const TOKENS =
+	"access_token=aaa.bbb.ccc&expires_in=3600&refresh_token=rrr&token_type=bearer&type=recovery";
+
+test("tokens in the address fragment leave the address bar, and Back does not bring them back", async ({
+	page,
+}) => {
+	await page.goto(`/#/mat-khau-moi#${TOKENS}`);
+	await expect(
+		page.getByText("Liên kết đặt lại không còn hiệu lực."),
+	).toBeVisible();
+	await expect(page).toHaveURL(/\/#\/mat-khau-moi$/);
+	await page.goto("/#/");
+	await expect(page.getByTestId("demo-banner")).toBeVisible();
+	await page.goBack();
+	await expect(
+		page.getByText("Liên kết đặt lại không còn hiệu lực."),
+	).toBeVisible();
+	expect(page.url()).not.toMatch(/access_token|refresh_token/);
+	await expect(page).toHaveURL(/\/#\/mat-khau-moi$/);
+});
+
+test("tokens that arrive in an open tab, at the page's root or after a route, leave the address too", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await expect(page.getByTestId("demo-banner")).toBeVisible();
+	for (const fragment of [TOKENS, `/mat-khau-moi#${TOKENS}`]) {
+		await page.evaluate((value) => {
+			window.location.hash = value;
+		}, fragment);
+		await expect
+			.poll(() => page.url())
+			.not.toMatch(/access_token|refresh_token/);
+	}
+	expect(
+		await page.evaluate(() =>
+			Object.keys(window.localStorage).filter(
+				(key) => key.startsWith("fnb.auth.") || key.startsWith("sb-"),
+			),
+		),
+	).toEqual([]);
+});

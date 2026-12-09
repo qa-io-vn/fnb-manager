@@ -35,7 +35,7 @@ Last updated 2026-11-19
 | Xuất dữ liệu | Exports | route `#/xuat-du-lieu`, tabs `?tab=goi` and `?tab=xuat`; `exports.*` | two tabs: "Gói dữ liệu cho AI" (the aggregate [data pack](#data-pack), the default tab, built in the browser and downloaded or copied with its prompt; built in 11a, #142) and "Xuất dữ liệu" (CSV or JSON files of invoices, lines, payments, shifts and the daily summary by month, each proven equal to the database; built in 11a, [exports.md](exports.md)); owners and managers only; no navigation item |
 | Đăng nhập | Sign in | route `#/dang-nhap`; `auth.login.title` | |
 | Quên mật khẩu? · Đặt lại mật khẩu | Forgot your password? · Reset password | route `#/quen-mat-khau`; `auth.forgot`, `auth.reset.title` | the reset e-mail links back to `#/mat-khau-moi` |
-| Mật khẩu mới | New password | route `#/mat-khau-moi`; `auth.newPassword.title` | |
+| Mật khẩu mới | New password | route `#/mat-khau-moi`; `auth.newPassword.title` | outside a recovery link the form also asks for "Mật khẩu hiện tại" (the current password, `auth.newPassword.current`) |
 | Đăng xuất | Sign out | `auth.signOut` | |
 | Bản demo · Xem bản demo · Thoát bản demo | Demo · View the demo · Leave the demo | `demo.*`; session key `fnb.demo-session` | see [demo mode](#demo-mode) |
 | Chủ sở hữu | Owner (the tenant picker) | `shell.tenant` | the [tenant](#tenant) whose data is shown |

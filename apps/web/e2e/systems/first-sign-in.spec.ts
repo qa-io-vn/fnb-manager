@@ -10,8 +10,9 @@ import {
  * The first sign-in of a member of the second listed system (ADR-088), on the two local stacks of switcher.spec.ts
  * and with the same variables (E2E_SYSTEMS, E2E_SYSTEM_DATABASES). The login exists with a password, the way
  * `fnb tenant add-member` creates it: no e-mail is read here. ISTQB: a use case (open the address of the system,
- * sign in, replace the password, sign in again), and the security case that tokens in an address, as an invitation
- * returns them, sign nobody in.
+ * sign in, replace the password, sign in again), a decision table of the current password on the new-password page
+ * (wrong, right), and the security cases that tokens in an address, as an invitation or a recovery without PKCE
+ * returns them, sign nobody in and do not stay in the address bar or in the history entry.
  */
 interface ListedSystem {
 	id: string;
@@ -110,10 +111,19 @@ test("the address with ?system= opens the second system's sign-in, and the membe
 	expect(await storedKeys()).toEqual([`fnb.auth.${two.id}`]);
 });
 
-test("signed in, the member replaces the password at #/mat-khau-moi without an e-mail, and signs in with the new one", async () => {
+test("signed in, the member replaces the password at #/mat-khau-moi without an e-mail, with the current password, and signs in with the new one", async () => {
 	if (!two) return;
 	await page.goto("/#/mat-khau-moi");
+	// security: a session alone is not enough, the current password is asked for and Auth checks it
+	await page.getByLabel("Mật khẩu hiện tại").fill("not-the-current-password");
 	await page.getByLabel("Mật khẩu mới").fill(NEW_PASSWORD);
+	await page.getByRole("button", { name: "Lưu mật khẩu" }).click();
+	await expect(page.getByRole("alert")).toHaveText(
+		"Mật khẩu hiện tại không đúng.",
+	);
+	await page
+		.getByLabel("Mật khẩu hiện tại")
+		.fill(fixture.logins.manager.password);
 	await page.getByRole("button", { name: "Lưu mật khẩu" }).click();
 	await page.getByRole("button", { name: "Vào ứng dụng" }).click();
 	await expect(
@@ -126,7 +136,7 @@ test("signed in, the member replaces the password at #/mat-khau-moi without an e
 	expect(await storedKeys()).toEqual([`fnb.auth.${two.id}`]);
 });
 
-test("S2: tokens in the address, as an invitation returns them, sign nobody in", async ({
+test("S2: tokens in the address, as an invitation returns them, sign nobody in and do not stay in the address", async ({
 	browser,
 }) => {
 	if (!two) return;
@@ -162,6 +172,20 @@ test("S2: tokens in the address, as an invitation returns them, sign nobody in",
 			).toHaveCount(0);
 			expect(await storedKeys(visitor)).toEqual([]);
 			expect(new URL(visitor.url()).search).toBe("");
+			// the tokens are a working session: they leave the address bar, and Back does not bring them back
+			expect(visitor.url()).not.toMatch(/access_token|refresh_token/);
+			if (address.includes("#/mat-khau-moi#")) {
+				expect(new URL(visitor.url()).hash).toBe("#/mat-khau-moi");
+				await visitor.getByRole("link", { name: "Quên mật khẩu?" }).click();
+				await expect(
+					visitor.getByRole("button", { name: "Gửi liên kết" }),
+				).toBeVisible();
+				await visitor.goBack();
+				await expect(
+					visitor.getByText("Liên kết đặt lại không còn hiệu lực."),
+				).toBeVisible();
+				expect(visitor.url()).not.toMatch(/access_token|refresh_token/);
+			}
 		} finally {
 			await context.close();
 		}

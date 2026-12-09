@@ -215,7 +215,10 @@ describe("stored sessions per system", () => {
 /**
  * Security (ADR-088): Auth answers an invitation with tokens in the fragment, since an invitation cannot use PKCE.
  * No client reads them, so a link alone signs nobody in and a crafted link cannot plant its sender's session.
- * Equivalence partitions of where the tokens stand: at the page's root, after a route, and as a recovery.
+ * Equivalence partitions of the link: an invitation and a recovery without PKCE, both at the page's root, the one
+ * place where supabase-js would look for tokens. Tokens after a route (#/mat-khau-moi#access_token=…) are a shape
+ * supabase-js never reads, so that partition is pinned where it can fail: by the provider
+ * (session-provider.test.tsx) and by the address clean-up (system-link.test.ts).
  */
 describe("tokens in the address (an invitation's link)", () => {
 	const fragment = (type: string) =>
@@ -230,10 +233,6 @@ describe("tokens in the address (an invitation's link)", () => {
 		[
 			"an invitation at the page's root",
 			() => `/?system=p2#${fragment("invite")}`,
-		],
-		[
-			"an invitation after a route",
-			() => `/?system=p2#/mat-khau-moi#${fragment("invite")}`,
 		],
 		["a recovery without PKCE", () => `/#${fragment("recovery")}`],
 	])(
@@ -251,6 +250,70 @@ describe("tokens in the address (an invitation's link)", () => {
 			await client.auth.stopAutoRefresh();
 		},
 	);
+});
+
+/**
+ * The two client options behind rule S2 and ADR-088. Each case fails when its option flips, which a mutation run
+ * showed (detectSessionInUrl true; flowType implicit): the cases above pass under either change alone.
+ * ISTQB: error guessing (a code meant for another system in the address while a client is created on a device that
+ * holds a verifier) and a use case (the reset request of the page).
+ */
+describe("the client's options: no code is taken from the address, and a reset uses PKCE (S2)", () => {
+	afterEach(() => {
+		window.history.replaceState(null, "", "/");
+		vi.unstubAllGlobals();
+	});
+
+	it("S2: a client created while another system's ?code= stands in the address asks Auth nothing and keeps its own verifier", async () => {
+		const fetched = vi.fn(async () => new Response("{}", { status: 400 }));
+		vi.stubGlobal("fetch", fetched);
+		const verifier = JSON.stringify("verifier-of-p1/recovery");
+		window.localStorage.setItem("fnb.auth.p1-code-verifier", verifier);
+		window.history.replaceState(null, "", "/?system=p2&code=code-of-p2");
+		const client = await createSystemClient(p1);
+		const { data } = await client.auth.getSession();
+		expect(data.session).toBeNull();
+		expect(fetched).not.toHaveBeenCalled();
+		expect(window.localStorage.getItem("fnb.auth.p1-code-verifier")).toBe(
+			verifier,
+		);
+		expect(window.location.search).toBe("?system=p2&code=code-of-p2");
+		await client.auth.stopAutoRefresh();
+	});
+
+	it("a reset the page asks for carries a PKCE challenge, and its verifier is kept under this system's key only", async () => {
+		const requests: { url: string; body: string }[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+				requests.push({
+					url: String(input),
+					body: typeof init?.body === "string" ? init.body : "",
+				});
+				return new Response("{}", {
+					status: 200,
+					headers: { "content-type": "application/json" },
+				});
+			}),
+		);
+		const client = await createSystemClient(p2);
+		const address = ["member", "example.test"].join("@");
+		const { error } = await client.auth.resetPasswordForEmail(address, {
+			redirectTo: "https://manager.example/?system=p2#/mat-khau-moi",
+		});
+		expect(error).toBeNull();
+		expect(requests).toHaveLength(1);
+		const [request] = requests;
+		expect(request?.url.startsWith(`${p2.url}/auth/v1/recover?`)).toBe(true);
+		const body = JSON.parse(request?.body ?? "{}") as Record<string, unknown>;
+		expect(typeof body.code_challenge).toBe("string");
+		expect(String(body.code_challenge).length).toBeGreaterThanOrEqual(43);
+		expect(["s256", "plain"]).toContain(body.code_challenge_method);
+		const keys = Object.keys(window.localStorage);
+		expect(keys.some((key) => key.endsWith("code-verifier"))).toBe(true);
+		expect(keys.every((key) => key.startsWith("fnb.auth.p2-"))).toBe(true);
+		await client.auth.stopAutoRefresh();
+	});
 });
 
 describe("the session saved before the list (upgrade, design 1.3)", () => {

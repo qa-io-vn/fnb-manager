@@ -17,7 +17,8 @@ import {
  * The deployed build's environment (deploy-web.yml, phase 1D): the systems list beside the two single-system
  * variables. The post-build checks read it with scripts/systems-env.mjs and the app with lib/systems.ts; one table
  * runs both, so they cannot drift apart. ISTQB: a decision table of {list} × {single project}, equivalence
- * partitions of a blank list, and the log-hygiene cases of the report line.
+ * partitions of a blank list, a decision table of the listed key beside the single variable's key (a key rotation
+ * that changed only one of them), and the log-hygiene cases of the report line.
  */
 function jwt(payload: Record<string, unknown>): string {
 	const encode = (value: unknown) =>
@@ -199,6 +200,7 @@ describe("a blank list is no list (the variable unset, empty or only white space
 				listed: 0,
 				single: true,
 				index: null,
+				keyDiffers: false,
 			});
 		},
 	);
@@ -254,6 +256,86 @@ describe("the build's line about its systems", () => {
 			/^2 listed systems, and VITE_SUPABASE_URL is not the URL of any of them/,
 		);
 	});
+
+	// Decision table of a key rotation (docs/operations.md 4.8): the page takes a listed system's key from the list
+	// alone, so a rotation that changed only the variable, or only the list, leaves one app on the old key.
+	const rotation: [string, BuildEnv, boolean][] = [
+		[
+			"the entry's key is the variable's (the other system's differs, as it must)",
+			{ ...single, VITE_SYSTEMS: listOf(first, second) },
+			false,
+		],
+		[
+			"only the variable has the new key",
+			{
+				...single,
+				VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_AbCdEfGh12345678new",
+				VITE_SYSTEMS: listOf(first, second),
+			},
+			true,
+		],
+		[
+			"only the list has the new key, and the entry stands last",
+			{
+				...single,
+				VITE_SYSTEMS: listOf(second, {
+					...first,
+					publishableKey: "sb_publishable_AbCdEfGh12345678new",
+				}),
+			},
+			true,
+		],
+		[
+			"the variable's key has spaces around it",
+			{
+				...single,
+				VITE_SUPABASE_PUBLISHABLE_KEY: ` ${KEY_ONE}\n`,
+				VITE_SYSTEMS: listOf(first, second),
+			},
+			false,
+		],
+		[
+			"the variable's key is not set (nothing to compare)",
+			{ VITE_SUPABASE_URL: ONE, VITE_SYSTEMS: listOf(first, second) },
+			false,
+		],
+		[
+			"no entry is the single project (the other warning)",
+			{
+				...single,
+				VITE_SUPABASE_URL: "https://system-zero.example",
+				VITE_SYSTEMS: listOf(first, second),
+			},
+			false,
+		],
+	];
+
+	it.each(rotation)(
+		"a key rotation, %s: the build warns only when the single project's entry and the variable disagree",
+		(_name, env, differs) => {
+			expect(legacySystem(env).keyDiffers).toBe(differs);
+			const report = systemsReport(env);
+			if (differs) {
+				expect(report.warning).toBe(true);
+				expect(report.line).toMatch(
+					/ is the single project of before the list, so its members stay signed in; that entry's publishableKey is not VITE_SUPABASE_PUBLISHABLE_KEY: /,
+				);
+			} else {
+				expect(report.line).not.toContain("publishableKey");
+			}
+			for (const value of [
+				"sb_publishable",
+				"NewKey",
+				KEY_ONE,
+				"system-one",
+				"https://",
+				"p1",
+				"Quán",
+			]) {
+				expect(report.line).not.toContain(value);
+			}
+		},
+	);
 
 	it.each(combinations)(
 		"%s: the line holds no id, label, URL or key (it reaches a public log)",

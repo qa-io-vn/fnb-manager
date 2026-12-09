@@ -32,6 +32,8 @@
 	"auth.reset.back": "Quay lại đăng nhập",
 	"auth.newPassword.title": "Mật khẩu mới",
 	"auth.newPassword.label": "Mật khẩu mới",
+	"auth.newPassword.current": "Mật khẩu hiện tại",
+	"auth.newPassword.currentWrong": "Mật khẩu hiện tại không đúng.",
 	"auth.newPassword.rule": "Ít nhất {count} ký tự.",
 	"auth.newPassword.submit": "Lưu mật khẩu",
 	"auth.newPassword.saving": "Đang lưu…",

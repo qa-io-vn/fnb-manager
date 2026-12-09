@@ -132,7 +132,13 @@ function activeSystemOf(
 	const byId = (id: string | null) =>
 		systems.find((system) => system.id === id);
 	if (link.kind === "system") return byId(link.systemId) ?? null;
-	return byId(preferred) ?? systems[0] ?? null;
+	// without a saved choice the page opens what it opened before the list: that project's entry, wherever it stands
+	return (
+		byId(preferred) ??
+		systems.find((system) => system.legacy) ??
+		systems[0] ??
+		null
+	);
 }
 
 /**

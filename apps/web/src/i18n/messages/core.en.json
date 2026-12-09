@@ -32,6 +32,8 @@
 	"auth.reset.back": "Back to sign in",
 	"auth.newPassword.title": "New password",
 	"auth.newPassword.label": "New password",
+	"auth.newPassword.current": "Current password",
+	"auth.newPassword.currentWrong": "The current password is wrong.",
 	"auth.newPassword.rule": "At least {count} characters.",
 	"auth.newPassword.submit": "Save password",
 	"auth.newPassword.saving": "Saving…",

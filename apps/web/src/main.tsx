@@ -4,8 +4,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
 import { configuredSystems } from "./lib/env";
-import { PREFERENCES_KEY, PREFERENCES_V1_KEY } from "./state/preferences";
+import { forgetTokensInAddress } from "./lib/system-link";
+import {
+	PREFERENCES_KEY,
+	PREFERENCES_V1_KEY,
+	savedByTheSingleSystem,
+} from "./state/preferences";
 import "./styles.css";
+
+// Before anything reads the address (the router, the session provider, the notice inside a frame): a session's
+// tokens in the fragment, which no client of this page takes, do not stay in the address bar (ADR-088).
+forgetTokensInAddress();
+window.addEventListener("hashchange", () => forgetTokensInAddress());
 
 function hasV1PreferencesOnly(): boolean {
 	try {
@@ -23,6 +33,9 @@ async function start(container: HTMLElement) {
 	if (hasV1PreferencesOnly()) {
 		const migration = await import("./state/preferences-migration");
 		migration.migratePreferences(configuredSystems);
+	} else if (savedByTheSingleSystem(configuredSystems)) {
+		const migration = await import("./state/preferences-migration");
+		migration.carrySingleSystemScope(configuredSystems);
 	}
 	createRoot(container).render(
 		<StrictMode>
