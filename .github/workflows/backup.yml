@@ -14,6 +14,16 @@ on:
           - all
           - p1
           - p2
+      allow_smaller:
+        description: Store a backup under half the size of the newest stored one (only when the data really shrank)
+        required: false
+        type: boolean
+        default: false
+      allow_prune:
+        description: Let the retention remove more than one stored backup in this run (after lowering BACKUP_KEEP)
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: backup
@@ -47,11 +57,23 @@ jobs:
     name: Encrypted weekly dump to a private repository (${{ matrix.id }})
     needs: plan
     runs-on: ubuntu-latest
+    # The net under the dumps' own limit ("timeout 20m" below): GitHub ends a job at this limit as cancelled, which the
+    # failure listener reports for a scheduled run.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     environment: ${{ matrix.environment }}
+    env:
+      # The Supabase CLI asks api.github.com for a newer version and sends usage telemetry unless told not to. Neither
+      # belongs in the job that holds the database URL.
+      SUPABASE_NO_UPDATE_NOTIFIER: "1"
+      SUPABASE_TELEMETRY_DISABLED: "1"
+      DO_NOT_TRACK: "1"
     steps:
+      # All four secrets: back up. None: this system has no backup yet, skip with a note. One to three: somebody
+      # started to configure it, and a run that skipped would look like a backup, so the leg fails and names what
+      # is missing (names only).
       - name: Check cloud configuration
         id: config
         env:
@@ -60,14 +82,26 @@ jobs:
           REPO: ${{ secrets.BACKUP_REPO }}
           TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
         run: |
-          if [ -z "$DB_URL" ] || [ -z "$RECIPIENT" ] || [ -z "$REPO" ] || [ -z "$TOKEN" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Backups not configured yet (SUPABASE_DB_URL, BACKUP_AGE_RECIPIENT, BACKUP_REPO or BACKUP_REPO_TOKEN missing); skipping." >> "$GITHUB_STEP_SUMMARY"
-          else
+          missing=""
+          [ -n "$DB_URL" ] || missing="$missing SUPABASE_DB_URL"
+          [ -n "$RECIPIENT" ] || missing="$missing BACKUP_AGE_RECIPIENT"
+          [ -n "$REPO" ] || missing="$missing BACKUP_REPO"
+          [ -n "$TOKEN" ] || missing="$missing BACKUP_REPO_TOKEN"
+          missing="${missing# }"
+          if [ -z "$missing" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [ "$missing" = "SUPABASE_DB_URL BACKUP_AGE_RECIPIENT BACKUP_REPO BACKUP_REPO_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Backups are not configured for this system (none of SUPABASE_DB_URL, BACKUP_AGE_RECIPIENT, BACKUP_REPO and BACKUP_REPO_TOKEN is set); skipping." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Backups are partly configured: $missing missing. Nothing was backed up."
+            echo "Backups are partly configured for this system: $missing missing. Nothing was backed up (docs/secrets.md)." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
       - uses: actions/checkout@v5
         if: steps.config.outputs.configured == 'true'
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         if: steps.config.outputs.configured == 'true'
       - uses: actions/setup-node@v5
@@ -77,14 +111,17 @@ jobs:
           cache: pnpm
       - if: steps.config.outputs.configured == 'true'
         run: pnpm install --frozen-lockfile
-      - if: steps.config.outputs.configured == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+      - name: Install age and record the tools
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          echo "Tools: age $(age --version), Supabase CLI $(pnpm exec supabase --version), Node $(node --version)" >> "$GITHUB_STEP_SUMMARY"
       - name: The system answers as this leg's system, at the code's schema (skew check)
         if: steps.config.outputs.configured == 'true'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SYSTEM: ${{ matrix.id }}
-        run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM"
+        run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM" --require-id
       - name: Check the backup repository
         if: steps.config.outputs.configured == 'true'
         env:
@@ -97,20 +134,54 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          SYSTEM: ${{ matrix.id }}
+          # TLS unless the connection string itself names another sslmode: the CLI's pg_dump and the snapshot then
+          # refuse a server that offers none.
+          PGSSLMODE: require
         run: |
           set -euo pipefail
+          umask 077
+          # The plain dump leaves the runner on every way out of this step, a failure included.
+          trap 'rm -rf dump backup-*.tar.gz recipient.txt' EXIT
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-          mkdir -p dump
-          pnpm exec supabase db dump --remote="$SUPABASE_DB_URL" -f dump/schema.sql
-          pnpm exec supabase db dump --remote="$SUPABASE_DB_URL" --data-only --use-copy -f dump/data.sql
-          pnpm exec supabase db dump --remote="$SUPABASE_DB_URL" --role-only -f dump/roles.sql
-          tar -czf "backup-${stamp}.tar.gz" -C dump roles.sql schema.sql data.sql
+          dump() { timeout --kill-after=30s 20m pnpm exec supabase db dump --remote="$SUPABASE_DB_URL" "$@"; }
+          snapshot() { node apps/jobs/bin/fnb.mjs system snapshot --system "$SYSTEM" "$@"; }
+          attempt=1
+          while true; do
+            rm -rf dump
+            mkdir dump
+            snapshot --out dump/before.json
+            dump -f dump/schema.sql
+            dump --data-only --use-copy -f dump/data.sql
+            dump --role-only -f dump/roles.sql
+            # The extra pieces. One that cannot be made is left out: the backup is stored without it, and the leg
+            # then fails in its last step, so a problem here never costs the backup itself.
+            dump --data-only --use-copy --schema supabase_migrations -f dump/migrations.sql || rm -f dump/migrations.sql
+            dump --schema storage -f dump/storage-schema.sql || rm -f dump/storage-schema.sql
+            dump --schema auth,supabase_functions,supabase_migrations -f dump/platform-schema.sql || rm -f dump/platform-schema.sql
+            snapshot --out dump/after.json --cron-jobs dump/cron-jobs.sql
+            # The dumps are separate connections. A migration that landed between the first and the last makes them
+            # moments of two schemas, which do not restore together: take them again.
+            status=0
+            node scripts/backup-manifest.mjs same-schema dump/before.json dump/after.json || status=$?
+            if [ "$status" -eq 0 ]; then break; fi
+            if [ "$status" -ne 3 ] || [ "$attempt" -ge 3 ]; then
+              echo "::error::The dumps are not of one schema version (attempt $attempt of 3); nothing was stored."
+              exit 1
+            fi
+            echo "::warning::A migration landed while the dumps ran; dumping again."
+            attempt=$((attempt + 1))
+          done
+          AGE_VERSION="$(age --version)" SUPABASE_CLI_VERSION="$(pnpm exec supabase --version)" \
+            node scripts/backup-manifest.mjs write --dir dump --system "$SYSTEM" --stamp "$stamp"
+          (cd dump && tar -czf "../backup-${stamp}.tar.gz" -- *)
           printf '%s\n' "$BACKUP_AGE_RECIPIENT" > recipient.txt
           age -R recipient.txt -o "backup-${stamp}.tar.gz.age" "backup-${stamp}.tar.gz"
           rm -rf dump "backup-${stamp}.tar.gz" recipient.txt
           size_bytes="$(stat -c %s "backup-${stamp}.tar.gz.age")"
           echo "file=backup-${stamp}.tar.gz.age" >> "$GITHUB_OUTPUT"
-          echo "Backup ${stamp}: ${size_bytes} bytes encrypted" >> "$GITHUB_STEP_SUMMARY"
+          echo "Backup ${stamp} of system ${SYSTEM}: ${size_bytes} bytes encrypted" >> "$GITHUB_STEP_SUMMARY"
+      # The step's name is read by scripts/backup-freshness.mjs: a leg whose push succeeded stored a backup.
       - name: Push to the backup repository
         if: steps.config.outputs.configured == 'true'
         env:
@@ -118,6 +189,16 @@ jobs:
           BACKUP_REPO_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
           BACKUP_KEEP: ${{ vars.BACKUP_KEEP }}
           BACKUP_FILE: ${{ steps.dump.outputs.file }}
+          BACKUP_ALLOW_SMALLER: ${{ inputs.allow_smaller }}
+          BACKUP_ALLOW_PRUNE: ${{ inputs.allow_prune }}
+          SYSTEM: ${{ matrix.id }}
         run: |
-          node scripts/backup-repo.mjs push "$BACKUP_FILE"
+          node scripts/backup-repo.mjs push "$BACKUP_FILE" --system "$SYSTEM"
           rm -f "$BACKUP_FILE"
+      - name: Fail when a piece of the archive is missing
+        if: steps.config.outputs.configured == 'true' && steps.dump.outputs.missing != ''
+        env:
+          MISSING: ${{ steps.dump.outputs.missing }}
+        run: |
+          echo "::error::The backup was stored, but without: $MISSING (docs/operations.md 4.10 says what each piece is for)."
+          exit 1
