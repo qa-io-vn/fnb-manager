@@ -2,16 +2,18 @@ import { systemIdOf } from "./lib/counter-keys";
 
 /**
  * Where the counter finds its backend: the Supabase API with its publishable key, the sign-in function, and the
- * online payment function (checkout-order, the VietQR of "Thu tiền"); and the system it belongs to (VITE_SYSTEM_ID,
- * "default" when unset), which names its storage keys.
+ * online payment function (checkout-order, the VietQR of "Thu tiền"); the system it belongs to (VITE_SYSTEM_ID,
+ * "default" when unset) and the brand it signs in for (VITE_BRAND_KEY), which together name its storage keys, so two
+ * shops' counters on one origin never read each other's saved sign-in.
  */
 export interface CounterEnvironment {
 	readonly supabaseUrl: string;
 	readonly publishableKey: string;
 	readonly sessionUrl: string;
 	readonly checkoutUrl: string;
+	/** the brand the sign-in function is asked for; it is also in the name of every storage key (lib/counter-keys.ts) */
 	readonly brand: string;
-	/** the system the counter belongs to: its storage keys are this system's (lib/counter-keys.ts) */
+	/** the system the counter belongs to: its storage keys are this system's and this brand's (lib/counter-keys.ts) */
 	readonly systemId?: string;
 	/**
 	 * ADR-087: the sign-ins this build offers (VITE_COUNTER_SIGN_IN): "pin" for a shop without a Zalo App, "zalo", or

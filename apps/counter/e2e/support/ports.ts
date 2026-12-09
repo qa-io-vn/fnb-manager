@@ -19,5 +19,11 @@ export const E2E_PAGES_PORT = 5796;
 /** the folder of the stand-in repository (a project site is served at /<repository>/) and the counter's folder in it */
 export const PAGES_REPOSITORY_PATH = "/fnb-manager/";
 export const PAGES_COUNTER_PATH = `${PAGES_REPOSITORY_PATH}counter/`;
+/**
+ * a second shop's counter in a folder of the same host: another brand of the same system, so the two builds share the
+ * origin's storage (two-counters.pages.spec.ts)
+ */
+export const PAGES_SECOND_COUNTER_PATH = `${PAGES_REPOSITORY_PATH}counter-two/`;
+export const PAGES_SECOND_BRAND = "brand-2";
 export const E2E_PAGES_ORIGIN = `http://127.0.0.1:${E2E_PAGES_PORT}`;
 export const SEEDED_FILE = "seeded.json";

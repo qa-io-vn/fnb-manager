@@ -31,6 +31,39 @@ Suites: `counter:unit/delivery` and `counter:unit/delivery-settings`, `counter:c
 
 `.github/workflows/deploy-web.yml` builds both apps into the one Pages artifact: the manager app at the root and the counter in `counter/`, so `https://<owner>.github.io/<repository>/counter/` (or `https://<your domain>/counter/`). Its base path is `<Pages base path>/counter/`, so nothing names the `github.io` host. On Git Bash for Windows a value such as `VITE_BASE_PATH=/repo/counter/` typed in the shell is rewritten to a Windows path (the build then stops with a message that names it); set `MSYS_NO_PATHCONV=1` first.
 
+## Two shops' counters on one host: where the sign-in is kept
+
+A browser keeps storage per origin, not per folder. Two shops' counters of one system served from two folders of one host (`https://<host>/<shop-a>/` and `https://<host>/<shop-b>/`) therefore share it, so the names of the keys carry both the system and the brand (`src/lib/counter-keys.ts`):
+
+| Key | Holds |
+|---|---|
+| `fnb-counter-auth.<system>.<brand>` (and supabase-js's `-user` and `-code-verifier` beside it) | the Supabase session |
+| `fnb-counter-member.<system>.<brand>` | the member of the last sign-in, with the system and the brand whose counter saved it |
+| `fnb-counter-store.<system>.<brand>` | the store chosen on this device |
+| `fnb-counter-keys.<system>.<brand>` | what the build decided about the keys of before, once (below) |
+
+`<system>` is `VITE_SYSTEM_ID` (`default` when unset or not a valid id) and `<brand>` is the brand key the build signs in with (`VITE_BRAND_KEY`, `brand-1` when unset). A shop sets nothing for this: the brand key is the one the sign-in function is asked for, so a build cannot leave it out and still sign in to its own shop. Three checks stand behind the names at every start, and each failure reads as signed out: the member value must name this build's system and brand, it must be the member of the session's own user, and the session must have been issued by this system's Auth (two systems that both leave `VITE_SYSTEM_ID` out and use the same brand key share their names; they then replace each other's sign-in, but neither starts as the other's member).
+
+**The keys of before.** Builds before 2026-12-10 kept the sign-in under `fnb-counter-auth.<system>` (and the first builds under `fnb-counter-auth`), with no brand in the name or in the value, so nothing in them says which shop's counter saved them. A build with the new names looks at them once, at its first start on a device, and takes them over (the session, the member and the chosen store move to its own names, the member bound to its system and brand) only when all of this holds:
+
+1. it has no session of its own yet;
+2. the saved session was issued by this system's Auth;
+3. the device shows that no other counter can have saved it. The service worker keeps each counter's app shell in a cache of the origin (`public/sw.js`, the family `fnb-counter-shell-`), so the folders in it are the counters that ran on the device. This build's folder must be there, and no other, apart from counters that were new to the device when their own build with the new names first started (they never ran a build of before here, and say so under their `fnb-counter-keys` key).
+
+Otherwise the keys of before stay exactly as they are (another shop's counter, whose build may not be updated yet, still reads them), the person signs in once more, and no later start looks again.
+
+| Device | After the update |
+|---|---|
+| A till that only ever opened its own shop's counter (every one-shop host, and a shop's tablet on a shared host) | stays signed in: the keys of before move to the brand's names |
+| The same till, later, when a second shop's counter comes to the host | stays signed in; the second shop's counter starts signed out |
+| A phone that opened two shops' counters of before on one host | both ask for the sign-in once |
+| A new shop's counter, first opened on a device where another shop is signed in | starts signed out, and the other shop's till still takes its own sign-in over |
+| A browser that keeps no app shell (no service worker or cache storage, an address that is not secure) | asks for the sign-in once |
+
+One thing the device cannot show: a counter folder that changed its brand key. Sign out on its devices before such a change.
+
+Suites: `counter:unit/counter-keys` and `counter:component/session-two-shops` (`src/lib/counter-keys.test.ts`, `src/lib/session.test.tsx`: the decision tables over system, brand, the names and the counters a device installed, with the real session provider and supabase-js client on one storage), and `e2e/two-counters.pages.spec.ts` on the Pages projects, which builds a second counter (brand-2, `/fnb-manager/counter-two/`) beside the first and starts both on the one origin in a real browser, without a local stack.
+
 ## The brand's name
 
 A build with no brand file shows no invented name. `COUNTER_APP_CONFIG` names a brand's generated `app-config.json` (private, never in the repository): its title is the brand's name on the sign-in screen and in the top bar, and it always wins. Without it the repository's synthetic configuration is used, whose title is an invented shop name that serves local work and the tests. The public deploy has no brand file, so `COUNTER_NEUTRAL_BRAND=1` (set in `deploy-web.yml` and in the counter build step of `ci.yml`) leaves the title out of the build:

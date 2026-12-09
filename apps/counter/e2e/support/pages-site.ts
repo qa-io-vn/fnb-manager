@@ -7,6 +7,8 @@ import {
 	E2E_PAGES_PORT,
 	PAGES_COUNTER_PATH,
 	PAGES_REPOSITORY_PATH,
+	PAGES_SECOND_BRAND,
+	PAGES_SECOND_COUNTER_PATH,
 } from "./ports";
 
 /**
@@ -14,6 +16,8 @@ import {
  * on GitHub Pages next to the manager app ("/<repository>/counter/"), checks the bundle for secrets, puts the build in
  * a site folder beside a stand-in for the manager app, and serves that folder the way a Pages project site serves its
  * artifact. It is what `pnpm exec playwright test --project=pages-chromium` starts; nothing here reaches the network.
+ * A second build of the counter, for another brand of the same system, sits in a folder beside the first: two shops'
+ * counters on one origin, which share the origin's storage (two-counters.pages.spec.ts).
  *
  * What it copies from GitHub Pages, because the suite relies on it:
  * - only the repository's folder is served ("/<repository>/"); any other path is a 404;
@@ -27,7 +31,15 @@ import {
 
 const appRoot = resolve(import.meta.dirname, "..", "..");
 const siteRoot = join(appRoot, "node_modules", ".cache", "e2e-pages-site");
-const counterOut = join(siteRoot, "counter");
+/** the counters of the site: the folder of each in the artifact, the base path it is built for and its brand */
+const COUNTERS = [
+	{ folder: "counter", basePath: PAGES_COUNTER_PATH, brand: "brand-1" },
+	{
+		folder: "counter-two",
+		basePath: PAGES_SECOND_COUNTER_PATH,
+		brand: PAGES_SECOND_BRAND,
+	},
+] as const;
 const TYPES: Readonly<Record<string, string>> = {
 	".html": "text/html; charset=utf-8",
 	".js": "text/javascript; charset=utf-8",
@@ -42,31 +54,34 @@ const TYPES: Readonly<Record<string, string>> = {
 
 function build(): void {
 	mkdirSync(siteRoot, { recursive: true });
-	const environment: NodeJS.ProcessEnv = {
-		...process.env,
-		VITE_BASE_PATH: PAGES_COUNTER_PATH,
-		VITE_BRAND_KEY: "brand-1",
-		// the deploy's build shows no invented shop name: the sign-in screen has a line without a brand
-		COUNTER_NEUTRAL_BRAND: "1",
-	};
-	// the CI build is the neutral one: a brand's file named in the shell is not read
-	delete environment.COUNTER_APP_CONFIG;
-	execFileSync(
-		process.execPath,
-		[
-			join(appRoot, "node_modules", "vite", "bin", "vite.js"),
-			"build",
-			"--outDir",
-			counterOut,
-			"--emptyOutDir",
-		],
-		{ cwd: appRoot, env: environment, stdio: "inherit" },
-	);
-	execFileSync(
-		process.execPath,
-		[join(appRoot, "scripts", "check-bundle.mjs"), counterOut],
-		{ cwd: appRoot, stdio: "inherit" },
-	);
+	for (const counter of COUNTERS) {
+		const counterOut = join(siteRoot, counter.folder);
+		const environment: NodeJS.ProcessEnv = {
+			...process.env,
+			VITE_BASE_PATH: counter.basePath,
+			VITE_BRAND_KEY: counter.brand,
+			// the deploy's build shows no invented shop name: the sign-in screen has a line without a brand
+			COUNTER_NEUTRAL_BRAND: "1",
+		};
+		// the CI build is the neutral one: a brand's file named in the shell is not read
+		delete environment.COUNTER_APP_CONFIG;
+		execFileSync(
+			process.execPath,
+			[
+				join(appRoot, "node_modules", "vite", "bin", "vite.js"),
+				"build",
+				"--outDir",
+				counterOut,
+				"--emptyOutDir",
+			],
+			{ cwd: appRoot, env: environment, stdio: "inherit" },
+		);
+		execFileSync(
+			process.execPath,
+			[join(appRoot, "scripts", "check-bundle.mjs"), counterOut],
+			{ cwd: appRoot, stdio: "inherit" },
+		);
+	}
 	// the manager app's stand-in: a page of its own at the root of the repository's folder
 	writeFileSync(
 		join(siteRoot, "index.html"),

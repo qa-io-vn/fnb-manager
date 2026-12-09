@@ -67,6 +67,12 @@ function NoStore() {
 	);
 }
 
+/** Drawn while the session's client is made (the keys of before are settled first, lib/counter-keys.ts). */
+function Starting() {
+	const { t } = useI18n();
+	return <Loading label={t("app.loading")} />;
+}
+
 function languageOfPage(): "vi" | "en" {
 	try {
 		return languageFrom(
@@ -105,7 +111,7 @@ export function App({
 			) : (
 				<QueryClientProvider client={queryClient}>
 					<ToastProvider>
-						<SessionProvider environment={environment}>
+						<SessionProvider environment={environment} loading={<Starting />}>
 							{children ?? <Gate />}
 						</SessionProvider>
 					</ToastProvider>
