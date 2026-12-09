@@ -26,17 +26,32 @@ jobs:
     steps:
       # The systems the manager page opens are the repository variable WEB_SYSTEMS_JSON (docs/secrets.md): a JSON list
       # of {id, label, url, publishableKey}, in which nothing is secret. GitHub prints a step's env at the top of its
-      # log and masks secrets only, so the build step below shows the list once, and a secret key pasted into the
-      # variable by mistake would stand in a public log before the build could refuse it. This first step therefore
-      # sees the variable only through expressions that answer "true" or "false", and stops the run before any step
-      # holds the list. The three base64 texts are "service_role" as the payload of a legacy JWT carries it, at each of
-      # its three byte alignments (scripts/deploy-web-systems.test.mjs checks them against such keys).
+      # log and masks secrets only, so the build steps below show the list, SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY,
+      # and a secret pasted into one of them by mistake would stand in a public log before a build could refuse it.
+      # This first step therefore sees the three variables only through expressions that answer "true" or "false",
+      # and stops the run before any step holds one of them. It knows shapes, not secrets: a secret key
+      # (sb_secret_...), a service_role JWT (the three base64 texts are "service_role" as the payload of a legacy JWT
+      # carries it, at each of its three byte alignments; scripts/deploy-web-systems.test.mjs checks them against such
+      # keys), a personal access token (sbp_..., as a JSON value in the list, at the start of the key, anywhere in the
+      # URL), a database URL (postgres...) and anything with an "@" (a URL with a password, an e-mail address). A
+      # secret of no known shape (a JWT signing secret, a member's token) passes it, and the runner's debug logging
+      # prints every variable whatever this step does (docs/secrets.md).
       - name: Refuse a systems list that holds a secret key
         env:
-          LIST_HOLDS_A_SECRET_KEY: ${{ contains(vars.WEB_SYSTEMS_JSON, 'sb_secret_') || contains(vars.WEB_SYSTEMS_JSON, 'service_role') || contains(vars.WEB_SYSTEMS_JSON, 'c2VydmljZV9yb2xl') || contains(vars.WEB_SYSTEMS_JSON, 'NlcnZpY2Vfcm9sZ') || contains(vars.WEB_SYSTEMS_JSON, 'zZXJ2aWNlX3JvbG') }}
+          LIST_HOLDS_A_SECRET_KEY: ${{ contains(vars.WEB_SYSTEMS_JSON, 'sb_secret_') || contains(vars.WEB_SYSTEMS_JSON, 'service_role') || contains(vars.WEB_SYSTEMS_JSON, 'c2VydmljZV9yb2xl') || contains(vars.WEB_SYSTEMS_JSON, 'NlcnZpY2Vfcm9sZ') || contains(vars.WEB_SYSTEMS_JSON, 'zZXJ2aWNlX3JvbG') || contains(vars.WEB_SYSTEMS_JSON, '"sbp_') || contains(vars.WEB_SYSTEMS_JSON, 'postgres') || contains(vars.WEB_SYSTEMS_JSON, '@') }}
+          KEY_HOLDS_A_SECRET: ${{ contains(vars.SUPABASE_PUBLISHABLE_KEY, 'sb_secret_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'service_role') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'c2VydmljZV9yb2xl') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'NlcnZpY2Vfcm9sZ') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'zZXJ2aWNlX3JvbG') || startsWith(vars.SUPABASE_PUBLISHABLE_KEY, 'sbp_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'postgres') || contains(vars.SUPABASE_PUBLISHABLE_KEY, '@') }}
+          URL_HOLDS_A_SECRET: ${{ contains(vars.SUPABASE_URL, 'sb_secret_') || contains(vars.SUPABASE_URL, 'service_role') || contains(vars.SUPABASE_URL, 'c2VydmljZV9yb2xl') || contains(vars.SUPABASE_URL, 'NlcnZpY2Vfcm9sZ') || contains(vars.SUPABASE_URL, 'zZXJ2aWNlX3JvbG') || contains(vars.SUPABASE_URL, 'sbp_') || contains(vars.SUPABASE_URL, 'postgres') || contains(vars.SUPABASE_URL, '@') }}
         run: |
           if [ "$LIST_HOLDS_A_SECRET_KEY" = "true" ]; then
-            echo "::error::The variable WEB_SYSTEMS_JSON holds a secret or service_role key. Nothing was built and no step read the list. Put the publishable key in its place, and rotate the key that was pasted there."
+            echo "::error::The variable WEB_SYSTEMS_JSON holds a secret or service_role key, an access token, a database URL or an @. Nothing was built and no step read the list. Put the publishable key in its place, and rotate what was pasted there."
+            exit 1
+          fi
+          if [ "$KEY_HOLDS_A_SECRET" = "true" ]; then
+            echo "::error::The variable SUPABASE_PUBLISHABLE_KEY holds a secret or service_role key, an access token, a database URL or an @. Nothing was built and no step read the variable. Put the publishable key in its place, and rotate what was pasted there."
+            exit 1
+          fi
+          if [ "$URL_HOLDS_A_SECRET" = "true" ]; then
+            echo "::error::The variable SUPABASE_URL holds a key, an access token, a database URL or an @. Nothing was built and no step read the variable. Put the project's https address in its place, and rotate what was pasted there."
             exit 1
           fi
       - uses: actions/checkout@v5

@@ -227,12 +227,12 @@ jobs:
             stack: true
           - part: demo and pages 1 of 2
             id: demo-1
-            projects: --project=demo --project=pages
+            projects: --project=demo --project=pages --project=listed
             shard: 1/2
             stack: false
           - part: demo and pages 2 of 2
             id: demo-2
-            projects: --project=demo --project=pages
+            projects: --project=demo --project=pages --project=listed
             shard: 2/2
             stack: false
     steps:

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "../support/policy-test";
 import {
 	createSettingsFixture,
@@ -12,12 +12,13 @@ import {
  * `fnb tenant add-member` creates it: no e-mail is read here. ISTQB: a use case (open the address of the system,
  * sign in, replace the password, sign in again), a decision table of the current password on the new-password page
  * (wrong, right), and the security cases that tokens in an address, as an invitation or a recovery without PKCE
- * returns them, sign nobody in and do not stay in the address bar or in the history entry.
+ * returns them, sign nobody in, do not stay in the address bar or in the history entry, and are ended at Auth.
  */
 interface ListedSystem {
 	id: string;
 	label: string;
 	url: string;
+	publishableKey: string;
 }
 
 function pairs(raw: string | undefined): Map<string, string> {
@@ -114,6 +115,10 @@ test("the address with ?system= opens the second system's sign-in, and the membe
 test("signed in, the member replaces the password at #/mat-khau-moi without an e-mail, with the current password, and signs in with the new one", async () => {
 	if (!two) return;
 	await page.goto("/#/mat-khau-moi");
+	// with two systems the form names the one whose password it changes
+	await expect(page.getByTestId("new-password-system")).toContainText(
+		new URL(two.url).host,
+	);
 	// security: a session alone is not enough, the current password is asked for and Auth checks it
 	await page.getByLabel("Mật khẩu hiện tại").fill("not-the-current-password");
 	await page.getByLabel("Mật khẩu mới").fill(NEW_PASSWORD);
@@ -136,32 +141,73 @@ test("signed in, the member replaces the password at #/mat-khau-moi without an e
 	expect(await storedKeys()).toEqual([`fnb.auth.${two.id}`]);
 });
 
-test("S2: tokens in the address, as an invitation returns them, sign nobody in and do not stay in the address", async ({
+/** One more session of the login, made at Auth itself: a link's tokens are never those of the page under test. */
+async function sessionAtAuth(
+	request: APIRequestContext,
+	system: ListedSystem,
+	login: SettingsLogin,
+	password: string,
+): Promise<{ access_token: string; refresh_token: string }> {
+	const response = await request.post(
+		`${system.url}/auth/v1/token?grant_type=password`,
+		{
+			headers: { apikey: system.publishableKey },
+			data: { email: login.email, password },
+		},
+	);
+	expect(response.status()).toBe(200);
+	return response.json();
+}
+
+/** What Auth answers to the access token: 200 while its session lives, a refusal once the session was ended. */
+async function statusAtAuth(
+	request: APIRequestContext,
+	system: ListedSystem,
+	accessToken: string,
+): Promise<number> {
+	const response = await request.get(`${system.url}/auth/v1/user`, {
+		headers: {
+			apikey: system.publishableKey,
+			authorization: `Bearer ${accessToken}`,
+		},
+	});
+	return response.status();
+}
+
+// Security S2, a decision table of where the tokens stand (after '#', after the route) and what must then hold:
+// nobody is signed in, the address is cut, the page says the link was not used, and the session the address
+// carried is ended at Auth, so the copy a browser keeps in its history opens nothing.
+test("S2: tokens in the address, as an invitation returns them, sign nobody in, do not stay in the address, and their session is ended", async ({
 	browser,
+	request,
 }) => {
 	if (!two) return;
-	// real tokens of this system, valid at its Auth while the first page stays signed in
-	const session = await page.evaluate(
+	const own = await page.evaluate(
 		(key) => JSON.parse(window.localStorage.getItem(key) ?? "{}"),
 		`fnb.auth.${two.id}`,
 	);
-	expect(typeof session.access_token).toBe("string");
-	const fragment = new URLSearchParams({
-		access_token: session.access_token,
-		expires_in: "3600",
-		refresh_token: session.refresh_token,
-		token_type: "bearer",
-		type: "invite",
-	}).toString();
-	for (const address of [
-		`/?system=${two.id}#${fragment}`,
-		`/?system=${two.id}#/mat-khau-moi#${fragment}`,
-	]) {
+	expect(typeof own.access_token).toBe("string");
+	for (const route of ["", "/mat-khau-moi#"]) {
+		// real tokens of this system: a session of its own, as a link's are, while the first page stays signed in
+		const session = await sessionAtAuth(
+			request,
+			two,
+			fixture.logins.manager,
+			NEW_PASSWORD,
+		);
+		expect(await statusAtAuth(request, two, session.access_token)).toBe(200);
+		const fragment = new URLSearchParams({
+			access_token: session.access_token,
+			expires_in: "3600",
+			refresh_token: session.refresh_token,
+			token_type: "bearer",
+			type: "invite",
+		}).toString();
 		// another device: a new browser context holds no session and no saved choice
 		const context = await browser.newContext();
 		const visitor = await context.newPage();
 		try {
-			await visitor.goto(address);
+			await visitor.goto(`/?system=${two.id}#${route}${fragment}`);
 			await expect(
 				visitor
 					.getByRole("heading", { name: "Đăng nhập" })
@@ -170,11 +216,19 @@ test("S2: tokens in the address, as an invitation returns them, sign nobody in a
 			await expect(
 				visitor.getByRole("heading", { level: 1, name: "Hôm nay" }),
 			).toHaveCount(0);
+			// the member is told that the link was not used, instead of meeting a plain sign-in screen
+			await expect(visitor.getByTestId("system-link-unusable")).toBeVisible();
 			expect(await storedKeys(visitor)).toEqual([]);
 			expect(new URL(visitor.url()).search).toBe("");
 			// the tokens are a working session: they leave the address bar, and Back does not bring them back
 			expect(visitor.url()).not.toMatch(/access_token|refresh_token/);
-			if (address.includes("#/mat-khau-moi#")) {
+			// and the session itself is ended at Auth: the browser's history may keep the address it was given
+			await expect
+				.poll(() => statusAtAuth(request, two, session.access_token), {
+					timeout: 15_000,
+				})
+				.toBeGreaterThanOrEqual(400);
+			if (route !== "") {
 				expect(new URL(visitor.url()).hash).toBe("#/mat-khau-moi");
 				await visitor.getByRole("link", { name: "Quên mật khẩu?" }).click();
 				await expect(
@@ -190,6 +244,7 @@ test("S2: tokens in the address, as an invitation returns them, sign nobody in a
 			await context.close();
 		}
 	}
-	// the first page was not touched: it is still signed in to the second system
+	// the first page was not touched: it is still signed in to the second system, and its session lives at Auth
 	expect(await storedKeys()).toEqual([`fnb.auth.${two.id}`]);
+	expect(await statusAtAuth(request, two, own.access_token)).toBe(200);
 });

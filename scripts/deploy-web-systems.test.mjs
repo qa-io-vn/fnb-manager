@@ -10,6 +10,10 @@
 // and the security cases: no step holds the list before the guard, the guard prints no value, a failed build
 // leaves nothing to upload, and nothing switches the guard off or carries the list past it (no condition and no
 // continue-on-error on a step of the build job, no variable read except by its name, no workflow-level env).
+// The guard also knows the other things an owner handles in the same sitting (a personal access token, a database
+// URL, anything with an "@"), and reads the two single-system variables the same way, since both build steps print
+// them: a decision table of {variable} x {shape}, with the shapes that must pass (a publishable key, an anon JWT,
+// an https address) as its negative cases.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -95,26 +99,47 @@ const counterBuild = steps.find((step) =>
 );
 
 /**
- * The guard's expression as GitHub evaluates it: every contains(vars.WEB_SYSTEMS_JSON, '<text>') joined by ||, a
- * string search that ignores case; an unset variable is the empty string.
+ * A guard expression as GitHub evaluates it: contains(vars.NAME, '<text>') or startsWith(vars.NAME, '<text>')
+ * joined by ||, string functions that ignore case; an unset variable is the empty string. Returns the terms.
  */
-function guardNeedles() {
-	const expression = envOf(guard).LIST_HOLDS_A_SECRET_KEY ?? "";
-	const call = `contains\\(${VARIABLE.replace(".", "\\.")}, '([^']+)'\\)`;
+function guardTerms(flag = "LIST_HOLDS_A_SECRET_KEY", variable = VARIABLE) {
+	const expression = envOf(guard)[flag] ?? "";
+	const name = variable.replace(".", "[.]");
+	const call = `(contains|startsWith)[(]${name}, '([^']+)'[)]`;
 	assert.match(
 		expression,
-		new RegExp(`^\\$\\{\\{ ${call}( \\|\\| ${call})* \\}\\}$`),
-		"the guard is no longer contains(…) joined by ||: this test's reader must follow it",
+		new RegExp(`^[$][{][{] ${call}( [|][|] ${call})* [}][}]$`),
+		`${flag} is no longer contains(…) or startsWith(…) over ${variable} joined by ||: this test's reader must follow it`,
 	);
-	return [...expression.matchAll(new RegExp(call, "g"))].map(
-		(match) => match[1],
+	return [...expression.matchAll(new RegExp(call, "g"))].map((match) => ({
+		starts: match[1] === "startsWith",
+		needle: match[2],
+	}));
+}
+
+function guardNeedles() {
+	return guardTerms().map((term) => term.needle);
+}
+
+function answers(flag, variable, value) {
+	const text = (value ?? "").toLowerCase();
+	return guardTerms(flag, variable).some(({ starts, needle }) =>
+		starts
+			? text.startsWith(needle.toLowerCase())
+			: text.includes(needle.toLowerCase()),
 	);
 }
 
 function guardAnswers(variable) {
-	const text = (variable ?? "").toLowerCase();
-	return guardNeedles().some((needle) => text.includes(needle.toLowerCase()));
+	return answers("LIST_HOLDS_A_SECRET_KEY", VARIABLE, variable);
 }
+
+const KEY_VARIABLE = "vars.SUPABASE_PUBLISHABLE_KEY";
+const URL_VARIABLE = "vars.SUPABASE_URL";
+const keyAnswers = (value) =>
+	answers("KEY_HOLDS_A_SECRET", KEY_VARIABLE, value);
+const urlAnswers = (value) =>
+	answers("URL_HOLDS_A_SECRET", URL_VARIABLE, value);
 
 function jwt(payload, encoding = "base64url") {
 	const encode = (value) =>
@@ -144,12 +169,25 @@ function list(secondKey = `${PUBLISHABLE}two`) {
 	]);
 }
 
-test("the guard is the first step of the build job, and until it has run no step holds the list", () => {
+test("security, static review: the guard is the first step of the build job, and until it has run no step holds the list", () => {
 	assert.ok(guard, "the guard step is missing");
 	assert.equal(steps[0], guard, "a step runs before the guard");
 	// static review: the guard reaches the variable only inside contains(…), which answers true or false
 	const bare = `${OPEN}${VARIABLE} }}`;
 	assert.ok(!guard.includes(bare), "the guard step holds the list itself");
+	for (const single of [KEY_VARIABLE, URL_VARIABLE]) {
+		assert.ok(
+			!guard.includes(`${OPEN}${single} }}`),
+			`the guard step holds ${single} itself`,
+		);
+		const first = steps.findIndex((step) =>
+			step.includes(`${OPEN}${single} }}`),
+		);
+		assert.ok(
+			first > steps.indexOf(guard),
+			`${single} is held before the guard`,
+		);
+	}
 	const holders = steps.filter((step) => step.includes(bare));
 	assert.deepEqual(
 		holders,
@@ -171,7 +209,7 @@ const workflowCode = workflow
 	.filter((line) => !line.trimStart().startsWith("#"))
 	.join("\n");
 
-test("nothing switches the guard off: no step of the build job is conditional or allowed to fail", () => {
+test("security, error guessing: nothing switches the guard off, no step of the build job is conditional or allowed to fail", () => {
 	// error guessing, each a one-line change after which a list with a secret key reaches the build step, whose
 	// env GitHub prints in a public log: "if: false" or "continue-on-error: true" on the guard, "if: always()" on
 	// a later step
@@ -189,12 +227,19 @@ test("nothing switches the guard off: no step of the build job is conditional or
 			`a step of the build job may fail without stopping the run: ${name}`,
 		);
 	}
-	// the guard takes one value, the answer of its expression, and nothing through an action's inputs
-	assert.deepEqual(Object.keys(envOf(guard)), ["LIST_HOLDS_A_SECRET_KEY"]);
+	// the guard takes three values, each the answer of an expression, and nothing through an action's inputs
+	assert.deepEqual(Object.keys(envOf(guard)), [
+		"LIST_HOLDS_A_SECRET_KEY",
+		"KEY_HOLDS_A_SECRET",
+		"URL_HOLDS_A_SECRET",
+	]);
+	for (const value of Object.values(envOf(guard))) {
+		assert.match(value, /^[$][{][{] (contains|startsWith)[(]/);
+	}
 	assert.doesNotMatch(guard, /^ {8}(?:with|uses):/m);
 });
 
-test("no step reads the variables whole or by a computed name, and the workflow has no env of its own", () => {
+test("security, error guessing: no step reads the variables whole or by a computed name, and the workflow has no env of its own", () => {
 	// every use of the vars context names one of the three variables: toJSON(vars), vars[...] or a bare vars would
 	// hand a step the list (and every other variable) without naming it
 	const uses = [...workflowCode.matchAll(/\bvars\b(?:\.([A-Za-z0-9_]+))?/g)];
@@ -216,7 +261,7 @@ test("no step reads the variables whole or by a computed name, and the workflow 
 	assert.equal(managerBuild.split(VARIABLE).length - 1, 1);
 });
 
-test("the manager build keeps the two single-system variables beside the list (the legacy system's session)", () => {
+test("equivalence partition, a build with a list: the manager build keeps the two single-system variables beside it (the legacy system's session)", () => {
 	assert.deepEqual(envOf(managerBuild), {
 		VITE_BASE_PATH: `${OPEN}steps.pages.outputs.base_path }}/`,
 		VITE_SUPABASE_URL: `${OPEN}vars.SUPABASE_URL }}`,
@@ -225,7 +270,7 @@ test("the manager build keeps the two single-system variables beside the list (t
 	});
 });
 
-test("the counter stays one system per build: it never sees the list", () => {
+test("equivalence partition, the counter's build: it stays one system per build and never sees the list", () => {
 	const env = envOf(counterBuild);
 	assert.deepEqual(Object.keys(env).sort(), [
 		"COUNTER_NEUTRAL_BRAND",
@@ -237,7 +282,7 @@ test("the counter stays one system per build: it never sees the list", () => {
 	assert.doesNotMatch(counterBuild, /SYSTEMS/);
 });
 
-test("the guard lets a list of publishable keys and anon JWTs through, and an unset or blank variable", () => {
+test("equivalence partitions that pass: the guard lets a list of publishable keys and anon JWTs through, and an unset or blank variable", () => {
 	// equivalence partitions that must pass
 	assert.equal(guardAnswers(undefined), false);
 	assert.equal(guardAnswers(""), false);
@@ -259,13 +304,13 @@ test("the guard lets a list of publishable keys and anon JWTs through, and an un
 	}
 });
 
-test("the guard refuses a secret key, in any case of letters", () => {
+test("equivalence partition, a secret key: the guard refuses it, in any case of letters", () => {
 	assert.equal(guardAnswers(list(SECRET)), true);
 	assert.equal(guardAnswers(list(SECRET.toUpperCase())), true);
 	assert.equal(guardAnswers(`  ${list(SECRET)}\n`), true);
 });
 
-test("the guard refuses a service_role JWT wherever its payload puts the role (the three base64 alignments)", () => {
+test("boundary values: the guard refuses a service_role JWT wherever its payload puts the role (the three base64 alignments)", () => {
 	const seen = new Set();
 	for (const encoding of ["base64url", "base64"]) {
 		// boundary values: a ref of 0 to 59 characters moves "service_role" through every byte offset modulo 3
@@ -292,7 +337,7 @@ test("the guard refuses a service_role JWT wherever its payload puts the role (t
 	assert.equal(guardAnswers(`{"${SERVICE}":"x"}`), true);
 });
 
-test("the guard's base64 texts are exactly the characters of service_role that no neighbour byte changes", () => {
+test("boundary values: the guard's base64 texts are exactly the characters of service_role that no neighbour byte changes", () => {
 	// For each offset the word is encoded between filler bytes of all zeros and of all ones; the characters both
 	// encodings share at the word's place are the ones that depend on the word alone.
 	const stable = [0, 1, 2].map((offset) => {
@@ -315,8 +360,116 @@ test("the guard's base64 texts are exactly the characters of service_role that n
 		["sb", "secret", ""].join("_"),
 		SERVICE,
 	]);
-	assert.deepEqual(needles.slice(2), stable);
+	assert.deepEqual(needles.slice(2, 5), stable);
 	for (const needle of stable) assert.match(needle, /^[A-Za-z0-9]{15,16}$/);
+	// the same five texts guard the two single-system variables
+	for (const [flag, variable] of [
+		["KEY_HOLDS_A_SECRET", KEY_VARIABLE],
+		["URL_HOLDS_A_SECRET", URL_VARIABLE],
+	]) {
+		assert.deepEqual(
+			guardTerms(flag, variable)
+				.slice(0, 5)
+				.map((term) => term.needle),
+			needles.slice(0, 5),
+		);
+	}
+});
+
+// Joined at run time, so no scan of this repository reads a token or a database URL in this file.
+const ACCESS_TOKEN = ["sbp", "AbCdEfGh12345678abcdef"].join("_");
+const DATABASE_URL = [
+	["postgresql://postgres.abcdefghijklmnop", "AbCdEfGh12345678"].join(":"),
+	"aws-0-ap-southeast-1.pooler.example:5432/postgres",
+].join("@");
+
+test("decision table: the list's guard refuses the other secrets an owner handles in the same sitting", () => {
+	// a personal access token as a key, in the compact and in the pretty form of the list
+	assert.equal(guardAnswers(list(ACCESS_TOKEN)), true);
+	assert.equal(
+		guardAnswers(JSON.stringify(JSON.parse(list(ACCESS_TOKEN)), null, 2)),
+		true,
+	);
+	assert.equal(guardAnswers(list(ACCESS_TOKEN.toUpperCase())), true);
+	// a database URL with its password, in the url field or anywhere else
+	const withDatabase = JSON.parse(list());
+	withDatabase[1].url = DATABASE_URL;
+	assert.equal(guardAnswers(JSON.stringify(withDatabase)), true);
+	assert.equal(guardAnswers("postgres://host/db"), true);
+	// an "@": an https URL with credentials, an e-mail address in a label
+	const withCredentials = JSON.parse(list());
+	withCredentials[0].url = [
+		"https://user:AbCdEfGh12345678",
+		"system-one.example",
+	].join("@");
+	assert.equal(guardAnswers(JSON.stringify(withCredentials)), true);
+	const withAddress = JSON.parse(list());
+	withAddress[0].label = ["owner", "example.com"].join("@");
+	assert.equal(guardAnswers(JSON.stringify(withAddress)), true);
+});
+
+test("error guessing: the letters s, b, p and _ inside a key's random part do not stop a deploy", () => {
+	// the access-token text is looked for as the start of a JSON value only: a publishable key or an anon JWT may
+	// hold the same four characters anywhere in its random part
+	assert.equal(guardAnswers(list(`${PUBLISHABLE}sbp_x`)), false);
+	const anon = jwt({ iss: "supabase", ref: "sbp_inside", role: "anon" });
+	assert.equal(guardAnswers(list(`${anon}SBP_tail`)), false);
+	assert.equal(keyAnswers(`${PUBLISHABLE}sbp_x`), false);
+	assert.equal(keyAnswers(`${anon}SBP_tail`), false);
+});
+
+test("decision table: the guard reads SUPABASE_PUBLISHABLE_KEY and SUPABASE_URL too, which both build steps print", () => {
+	// equivalence partitions that must pass: unset, a publishable key, an anon JWT; an https address, a loopback one
+	for (const value of [undefined, "", PUBLISHABLE]) {
+		assert.equal(keyAnswers(value), false);
+	}
+	for (let length = 0; length < 60; length += 1) {
+		const anon = jwt({
+			iss: "supabase",
+			ref: "abcdefghijklmnopqrstuvwxyz".repeat(3).slice(0, length),
+			role: "anon",
+		});
+		assert.equal(
+			keyAnswers(anon),
+			false,
+			`an anon key was refused (${length})`,
+		);
+	}
+	for (const value of [
+		undefined,
+		"",
+		"https://abcdefghijklmnopqrst.example",
+		"http://127.0.0.1:54321",
+	]) {
+		assert.equal(urlAnswers(value), false);
+	}
+	// the secrets: the secret key where the publishable one belongs is the likeliest slip of all
+	assert.equal(keyAnswers(SECRET), true);
+	assert.equal(keyAnswers(SECRET.toUpperCase()), true);
+	assert.equal(keyAnswers(ACCESS_TOKEN), true);
+	assert.equal(keyAnswers(DATABASE_URL), true);
+	for (let length = 0; length < 6; length += 1) {
+		const service = jwt({
+			iss: "supabase",
+			ref: "abcdef".slice(0, length),
+			role: SERVICE,
+		});
+		assert.equal(
+			keyAnswers(service),
+			true,
+			`a service_role key passed (${length})`,
+		);
+		assert.equal(urlAnswers(service), true);
+	}
+	assert.equal(urlAnswers(DATABASE_URL), true);
+	assert.equal(urlAnswers(SECRET), true);
+	assert.equal(urlAnswers(ACCESS_TOKEN), true);
+	assert.equal(
+		urlAnswers(
+			["https://user:AbCdEfGh12345678", "system-one.example"].join("@"),
+		),
+		true,
+	);
 });
 
 // GitHub runs a step's block with bash -e -o pipefail. On Windows only Git's bash will do (a test started from
@@ -365,20 +518,32 @@ function runStep(script, env, files = {}) {
 	}
 }
 
-test("the guard's shell stops the run on true without printing a value, and passes on false", {
+test("decision table: the guard's shell stops the run on any true flag, names that variable only, prints no value, and passes when all are false", {
 	skip: noBash,
 }, () => {
-	// decision table of the one flag
-	const stopped = runStep(runBlock(guard), {
-		LIST_HOLDS_A_SECRET_KEY: "true",
-	});
-	assert.equal(stopped.status, 1);
-	assert.match(stopped.log, /^::error::The variable WEB_SYSTEMS_JSON holds /);
-	assert.equal(stopped.log.trim().split("\n").length, 1);
+	const flags = {
+		LIST_HOLDS_A_SECRET_KEY: "WEB_SYSTEMS_JSON",
+		KEY_HOLDS_A_SECRET: "SUPABASE_PUBLISHABLE_KEY",
+		URL_HOLDS_A_SECRET: "SUPABASE_URL",
+	};
+	const allFalse = Object.fromEntries(
+		Object.keys(flags).map((flag) => [flag, "false"]),
+	);
+	for (const [flag, variable] of Object.entries(flags)) {
+		const stopped = runStep(runBlock(guard), { ...allFalse, [flag]: "true" });
+		assert.equal(stopped.status, 1, flag);
+		assert.ok(
+			stopped.log.startsWith(`::error::The variable ${variable} holds `),
+			stopped.log,
+		);
+		assert.equal(stopped.log.trim().split("\n").length, 1);
+		assert.match(stopped.log, /Nothing was built and no step read the /);
+	}
 	for (const flag of ["false", ""]) {
-		const passed = runStep(runBlock(guard), {
-			LIST_HOLDS_A_SECRET_KEY: flag,
-		});
+		const passed = runStep(
+			runBlock(guard),
+			Object.fromEntries(Object.keys(flags).map((name) => [name, flag])),
+		);
 		assert.equal(passed.status, 0);
 		assert.equal(passed.log, "");
 	}
@@ -411,7 +576,7 @@ function build(variable, exit = "0") {
 	);
 }
 
-test("without a list the build's environment has no VITE_SYSTEMS at all: the one-system build of before", {
+test("equivalence partition, no list: the build's environment has no VITE_SYSTEMS at all, the one-system build of before", {
 	skip: noBash,
 }, () => {
 	// equivalence partition "no list": GitHub hands an unset variable over as the empty string
@@ -424,7 +589,7 @@ test("without a list the build's environment has no VITE_SYSTEMS at all: the one
 	}
 });
 
-test("a list reaches the build byte for byte, on one line or on several", {
+test("error guessing: a list reaches the build byte for byte, on one line or on several", {
 	skip: noBash,
 }, () => {
 	const pretty = JSON.stringify(JSON.parse(list()), null, 2);
@@ -437,7 +602,7 @@ test("a list reaches the build byte for byte, on one line or on several", {
 	}
 });
 
-test("a build that fails (a bad list, a secret key) fails the step, and no site path is left to upload", {
+test("decision table, the build fails (a bad list, a secret key): the step fails, and no site path is left to upload", {
 	skip: noBash,
 }, () => {
 	for (const value of ["", list(), "[{"]) {
@@ -448,7 +613,7 @@ test("a build that fails (a bad list, a secret key) fails the step, and no site 
 	}
 });
 
-test("CI builds the manager page over two invented systems, the first one the single project of before", () => {
+test("use case, a pull request: CI builds the manager page over two invented systems, the first one the single project of before", () => {
 	const ci = read("ci.yml");
 	const step = stepsOf(jobText(ci, "code")).find((candidate) =>
 		candidate.includes("VITE_SYSTEMS:"),
