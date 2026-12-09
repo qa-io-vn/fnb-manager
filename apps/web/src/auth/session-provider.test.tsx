@@ -40,6 +40,8 @@ function fakeClient(userId: string | null) {
 		stopAutoRefresh: vi.fn(async () => undefined),
 		signOut: vi.fn(async () => ({ error: null })),
 		exchangeCodeForSession: vi.fn(async () => ({ error: null })),
+		setSession: vi.fn(async () => ({ error: null })),
+		verifyOtp: vi.fn(async () => ({ error: null })),
 	};
 	return {
 		client: { auth } as unknown as SupabaseClient,
@@ -197,6 +199,43 @@ describe("SessionProvider across systems", () => {
 			expect(fakes.p1.auth.exchangeCodeForSession).not.toHaveBeenCalled();
 			expect(fakes.p2.auth.exchangeCodeForSession).not.toHaveBeenCalled();
 			expect(window.location.search).toBe("");
+		},
+	);
+
+	it("a member of the second system opens ?system=p2: its sign-in, signed out, and the first system is never loaded", async () => {
+		window.history.replaceState(null, "", "/?system=p2");
+		const fakes = { p1: fakeClient("a"), p2: fakeClient(null) };
+		renderProvider(fakes);
+		await screen.findByText("p2 signed-out -");
+		expect(loaded).toEqual(["p2"]);
+		expect(window.location.search).toBe("");
+		expect(screen.queryByTestId("system-link-refused")).toBeNull();
+	});
+
+	// Security (ADR-088): an invitation returns with tokens in the fragment; the page reads ?system and ?code only,
+	// so no client is handed a token from the address. Partitions: with the system named, and without it.
+	it.each([
+		["/?system=p2#access_token=aaa.bbb.ccc&refresh_token=r&type=invite", "p2"],
+		[
+			"/?system=p2#/mat-khau-moi#access_token=aaa.bbb.ccc&refresh_token=r&type=invite",
+			"p2",
+		],
+		["/#access_token=aaa.bbb.ccc&refresh_token=r&type=invite", "p1"],
+	])(
+		"an invitation's address %s signs nobody in and gives no client a token",
+		async (address, opened) => {
+			window.history.replaceState(null, "", address);
+			const fakes = { p1: fakeClient(null), p2: fakeClient(null) };
+			renderProvider(fakes);
+			await screen.findByText(`${opened} signed-out -`);
+			for (const fake of Object.values(fakes)) {
+				expect(fake.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+				expect(fake.auth.setSession).not.toHaveBeenCalled();
+				expect(fake.auth.verifyOtp).not.toHaveBeenCalled();
+			}
+			expect(loaded).toEqual([opened]);
+			expect(window.location.search).toBe("");
+			expect(screen.queryByTestId("system-link-refused")).toBeNull();
 		},
 	);
 

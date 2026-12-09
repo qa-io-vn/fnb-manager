@@ -212,6 +212,47 @@ describe("stored sessions per system", () => {
 	});
 });
 
+/**
+ * Security (ADR-088): Auth answers an invitation with tokens in the fragment, since an invitation cannot use PKCE.
+ * No client reads them, so a link alone signs nobody in and a crafted link cannot plant its sender's session.
+ * Equivalence partitions of where the tokens stand: at the page's root, after a route, and as a recovery.
+ */
+describe("tokens in the address (an invitation's link)", () => {
+	const fragment = (type: string) =>
+		`access_token=${tokenOf(p2)}&expires_at=4102444800&expires_in=3600&refresh_token=r&token_type=bearer&type=${type}`;
+
+	afterEach(() => {
+		window.history.replaceState(null, "", "/");
+		vi.unstubAllGlobals();
+	});
+
+	it.each([
+		[
+			"an invitation at the page's root",
+			() => `/?system=p2#${fragment("invite")}`,
+		],
+		[
+			"an invitation after a route",
+			() => `/?system=p2#/mat-khau-moi#${fragment("invite")}`,
+		],
+		["a recovery without PKCE", () => `/#${fragment("recovery")}`],
+	])(
+		"%s: the system's client stays signed out, stores nothing and asks Auth nothing",
+		async (_name, address) => {
+			const fetched = vi.fn(async () => new Response("{}"));
+			vi.stubGlobal("fetch", fetched);
+			window.history.replaceState(null, "", address());
+			const client = await createSystemClient(p2);
+			const { data } = await client.auth.getSession();
+			expect(data.session).toBeNull();
+			expect(fetched).not.toHaveBeenCalled();
+			expect(hasStoredSession(p2)).toBe(false);
+			expect(Object.keys(window.localStorage)).toEqual([]);
+			await client.auth.stopAutoRefresh();
+		},
+	);
+});
+
 describe("the session saved before the list (upgrade, design 1.3)", () => {
 	const legacy = system("p1", "https://abc.supabase.co", true);
 
