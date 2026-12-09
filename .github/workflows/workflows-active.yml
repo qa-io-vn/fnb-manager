@@ -11,14 +11,16 @@ permissions:
 
 jobs:
   check:
-    name: Re-enable scheduled workflows disabled by inactivity
+    name: Re-enable scheduled workflows disabled by inactivity, and check that each system stored a backup this week
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
-      # the job checks nothing out, so gh needs the repository named (without it: "not a git repository")
+      # the first step checks nothing out, so gh needs the repository named (without it: "not a git repository")
       GH_REPO: ${{ github.repository }}
     steps:
-      - run: |
+      - name: Re-enable workflows disabled by inactivity
+        run: |
           disabled="$(gh workflow list --all --json name,state,id --jq '.[] | select(.state == "disabled_inactivity") | "\(.id) \(.name)"')"
           if [ -z "$disabled" ]; then
             echo "All workflows active" >> "$GITHUB_STEP_SUMMARY"
@@ -31,3 +33,18 @@ jobs:
           echo "::warning::Scheduled workflows had been disabled by inactivity and were re-enabled"
           echo "The run fails on purpose so that the failure listener (notify-on-failure.yml) reports the re-enabled workflows." >> "$GITHUB_STEP_SUMMARY"
           exit 1
+      # This workflow runs some hours after the backup's slot. GitHub may start a schedule late or never, and a leg
+      # that skips still ends green, so nothing else notices a week without a backup. The two steps below run
+      # whatever the step above did, and a failure here reaches the owner through the failure listener.
+      - uses: actions/checkout@v5
+        if: ${{ !cancelled() }}
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            config/systems.json
+            scripts/system-plan.mjs
+            scripts/backup-freshness.mjs
+          sparse-checkout-cone-mode: false
+      - name: Each system stored a backup within 8 days
+        if: ${{ !cancelled() }}
+        run: node scripts/backup-freshness.mjs

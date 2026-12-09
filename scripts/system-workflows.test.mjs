@@ -340,6 +340,94 @@ test("every leg with a database reads the system's capabilities as its leg; the 
 	}
 });
 
+// A backup is restored as one system's, so its leg cannot go on with a database that has no id (the other legs only
+// warn there), and everything the leg writes carries the leg's own id. Decision table: the step, what names the system.
+test("the backup leg refuses a database without a system id, and names its own system in the check, the snapshot and the push", () => {
+	const text = read("backup.yml");
+	const leg = jobText(text, "dump");
+	const steps = stepsOf(leg);
+	const system = `SYSTEM: ${["$", "{{ matrix.id }}"].join("")}`;
+	const indexOf = (marker) => {
+		const index = steps.findIndex((step) => step.includes(marker));
+		assert.ok(index > -1, `${marker} not found`);
+		return index;
+	};
+	const check = indexOf(
+		'run: node apps/jobs/bin/fnb.mjs system capabilities --system "$SYSTEM" --require-id',
+	);
+	assert.ok(steps[check].endsWith('"$SYSTEM" --require-id'), steps[check]);
+	const dump = indexOf("- name: Dump and encrypt\n");
+	const push = indexOf("- name: Push to the backup repository\n");
+	assert.ok(check < dump && dump < push, "check, dump, push");
+	for (const index of [check, dump, push]) {
+		assert.ok(steps[index].includes(`\n          ${system}\n`), steps[index]);
+	}
+	assert.match(
+		steps[dump],
+		/snapshot\(\) \{ node apps\/jobs\/bin\/fnb\.mjs system snapshot --system "\$SYSTEM" "\$@"; \}/,
+	);
+	assert.match(
+		steps[push],
+		/\n {10}node scripts\/backup-repo\.mjs push "\$BACKUP_FILE" --system "\$SYSTEM"\n/,
+	);
+	// No other workflow asks for the id this way: their legs may run before a system is named.
+	for (const file of readdirSync(WORKFLOWS).filter(
+		(name) => name.endsWith(".yml") && name !== "backup.yml",
+	)) {
+		assert.doesNotMatch(read(file), /--require-id/, file);
+	}
+});
+
+// The backup's own switches of the Supabase CLI and its limits sit on the leg that holds the database URL.
+test("the backup leg holds the database URL under a time limit, with the CLI's update check and telemetry off (security)", () => {
+	const leg = jobText(read("backup.yml"), "dump");
+	assert.match(leg, /\n {4}timeout-minutes: 30\n/);
+	assert.deepEqual(
+		jobEnvOf(leg)
+			.split("\n")
+			.filter((line) => line !== "" && !line.trimStart().startsWith("#")),
+		[
+			'      SUPABASE_NO_UPDATE_NOTIFIER: "1"',
+			'      SUPABASE_TELEMETRY_DISABLED: "1"',
+			'      DO_NOT_TRACK: "1"',
+		],
+	);
+	const steps = stepsOf(leg);
+	const holding = (secret) =>
+		steps
+			.filter((step) => step.includes(`secrets.${secret} `))
+			.map((step) => /- name: (.+)\n/.exec(step)?.[1]);
+	// The presence check sees all four as "set or not"; after it the database URL and the repository's token never
+	// meet in one step, so the step that holds the plain dump cannot push and the step that pushes cannot dump.
+	assert.deepEqual(holding("SUPABASE_DB_URL"), [
+		"Check cloud configuration",
+		"The system answers as this leg's system, at the code's schema (skew check)",
+		"Dump and encrypt",
+	]);
+	assert.deepEqual(holding("BACKUP_REPO_TOKEN"), [
+		"Check cloud configuration",
+		"Check the backup repository",
+		"Push to the backup repository",
+	]);
+	assert.deepEqual(holding("BACKUP_AGE_RECIPIENT"), [
+		"Check cloud configuration",
+		"Dump and encrypt",
+	]);
+});
+
+// The weekly check of the backups reads run histories with the workflow's own token: it is not a system job.
+test("the backup freshness check runs outside every Environment, with the repository's own token and no secret", () => {
+	const text = read("workflows-active.yml");
+	assert.deepEqual(environmentsOf(text), { check: null });
+	assert.doesNotMatch(text, /secrets\./);
+	assert.match(text, /\n {6}GH_TOKEN: \$\{\{ github\.token \}\}\n/);
+	assert.match(
+		text,
+		/\npermissions:\n {2}actions: write\n {2}contents: read\n/,
+	);
+	assert.match(text, /\n {8}run: node scripts\/backup-freshness\.mjs\n/);
+});
+
 test("failure alerts go through system p1 alone: no plan job and no matrix, so one alert per failure even with a broken systems file", () => {
 	const text = read("notify-on-failure.yml");
 	assert.deepEqual(environmentsOf(text), { alert: "system-p1" });
