@@ -555,7 +555,7 @@ A restore that fails prints the database's `ERROR` line only (the table, the col
 
 4. Delete the clone, and the private key's copy if one was made for the drill.
 
-**Rehearsed** on 2026-12-10 with a backup that the workflow's own "Dump and encrypt" step made from a scratch stack: 254 tables and 7,601 rows in the dump, every table equal after the restore, all 254 within the manifest's counts; 215 tables by the count of `--count-query`; 220 migrations, 6 storage policies and 7 `pg_cron` jobs came back. That was the Docker drill, once with a throwaway key and once with the owner's own key file. The stack drill's own steps ran in the same container; its `supabase start` did not run on the build machine. No cloud backup has been restored yet: the first real run of "Backup database" is followed by a drill of what it stored.
+**Rehearsed** on 2026-12-10 with a backup that the workflow's own "Dump and encrypt" step made from a scratch stack: 254 tables and 8,159 rows in the dump, every table equal after the restore, all 254 within the manifest's counts; 215 tables by the count of `--count-query`; 220 migrations, 6 storage policies and 7 `pg_cron` jobs came back. That was the Docker drill, once with a throwaway key and once with the owner's own key file. The stack drill's own steps ran in the same container; its `supabase start` did not run on the build machine. No cloud backup has been restored yet: the first real run of "Backup database" is followed by a drill of what it stored.
 
 #### A real recovery into a new cloud project
 
