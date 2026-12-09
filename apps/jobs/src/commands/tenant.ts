@@ -21,6 +21,7 @@ import {
 	stringOption,
 	UsageError,
 } from "../context.js";
+import { backendTarget } from "./backend-target.js";
 import { type CommandSpec, HELP_OPTION } from "./spec.js";
 
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/;
@@ -102,6 +103,31 @@ async function createTenant(
 	return 1;
 }
 
+/**
+ * Printed after an invitation. Supabase cannot send an invitation with PKCE, so its link returns with tokens in the
+ * address, and the manager page takes no token from an address (ADR-088): the link confirms the e-mail and nothing
+ * more.
+ */
+export const INVITE_NOTE =
+	'the invitation link confirms the address but signs nobody in: on the sign-in screen of the manager page the member chooses "Quên mật khẩu?" and sets a password from that second e-mail';
+
+/**
+ * Printed instead of creating a login when the database and SUPABASE_URL are two different backends: the login would
+ * be created in one system and its membership written in the other. With two systems run from one machine that is one
+ * wrong line in a .env.
+ */
+export const TWO_BACKENDS =
+	"the database and SUPABASE_URL belong to two different backends (two projects, or the local stack and a remote project), so the login would be created in one system and its membership in the other; nothing was changed. Point both at the system of this member";
+
+/** True when both addresses are known and differ; an environment without one of them is not judged here. */
+function twoBackends(context: CommandContext): boolean {
+	try {
+		return backendTarget(context.env).problem !== null;
+	} catch {
+		return false;
+	}
+}
+
 function newUserMode(
 	context: CommandContext,
 	values: OptionValues,
@@ -150,6 +176,10 @@ async function addMember(
 				"no login exists for this e-mail: pass --password, set FNB_MEMBER_PASSWORD or use --invite",
 			);
 		}
+		if (twoBackends(context)) {
+			context.output.error(TWO_BACKENDS);
+			return 1;
+		}
 		userId = await createAuthUser(
 			context.services.supabaseAdmin(),
 			email,
@@ -160,6 +190,7 @@ async function addMember(
 				? `invitation sent to ${who}`
 				: `login created for ${who}`,
 		);
+		if (mode.kind === "invite") context.output.line(INVITE_NOTE);
 	}
 	const change = await upsertMember(sql, tenant.id, userId, role as TenantRole);
 	context.output.line(
@@ -206,7 +237,10 @@ export const tenantCommands: CommandSpec[] = [
 		},
 		details: [
 			"Needs DATABASE_URL, and SUPABASE_URL plus SUPABASE_SECRET_KEY when the login has to be created.",
-			"A missing login is created with --password, the FNB_MEMBER_PASSWORD variable (preferred: it stays out of shell history) or --invite (sends an e-mail).",
+			"A missing login is created with --password or the FNB_MEMBER_PASSWORD variable (preferred: it stays out of shell history). No e-mail is sent: the member signs in on the manager page with that password and can replace it there at #/mat-khau-moi.",
+			'--invite sends the invitation e-mail of Supabase instead. Its link confirms the address but signs nobody in on the manager page, so the member then sets a password with "Quên mật khẩu?" on the sign-in screen (a second e-mail).',
+			"Where the manager page lists several systems, the member opens it with ?system=<id> to sign in to this system.",
+			"A login is not created when the database and SUPABASE_URL are two different backends (two projects, or the local stack and a remote project): a login and its membership belong to one system.",
 			"An existing login keeps its password; re-running only changes the role.",
 		],
 		run: addMember,

@@ -224,7 +224,7 @@ async function runStep(step: ShopUpStep, s: StepContext): Promise<StepResult> {
 		}
 		case "web-systems": {
 			say(
-				`the manager page's WEB_SYSTEMS_JSON needs an entry for system ${shop.system} (its SUPABASE_URL and publishable key, set by the owner as a repository variable)`,
+				`the manager page's WEB_SYSTEMS_JSON needs an entry for system ${shop.system} (its SUPABASE_URL and publishable key, set by the owner as a repository variable), and that system's Auth needs the manager page's address: the Site URL with ?system=${shop.system} and the redirect list (docs/go-live.md, section 5c)`,
 			);
 			return "planned";
 		}
