@@ -40,6 +40,26 @@ export function buildSystems(env) {
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
+/**
+ * The origin of the single project's URL by the rule of src/lib/systems.ts (singleProjectOrigin): any spelling the
+ * one-system page works with (upper case, the default port, a last slash, white space), never a path or a query.
+ */
+function singleProjectOrigin(url) {
+	let parsed;
+	try {
+		parsed = new URL(url.trim());
+	} catch {
+		return null;
+	}
+	return systemOrigin(`${parsed.origin}${parsed.pathname}`) !== null &&
+		parsed.username === "" &&
+		parsed.password === "" &&
+		parsed.search === "" &&
+		parsed.hash === ""
+		? parsed.origin
+		: null;
+}
+
 /** The origin of a system URL by the rules of src/lib/systems.ts (systemOrigin), or null. */
 function systemOrigin(url) {
 	if (typeof url !== "string" || url.trim() !== url || url === "") return null;
@@ -75,7 +95,7 @@ export function legacySystem(env) {
 	if (raw === "")
 		return { listed: 0, single: single !== "", index: null, keyDiffers: false };
 	const list = JSON.parse(raw);
-	const origin = single === "" ? null : systemOrigin(single);
+	const origin = single === "" ? null : singleProjectOrigin(single);
 	const index =
 		origin === null
 			? -1
@@ -93,11 +113,13 @@ export function legacySystem(env) {
 
 /**
  * What the build did with its systems, in one line for the log: counts and an entry's place in the list (counted
- * from 1, as a person reads the list), never an id, a label, a URL or a key. `warning` is true in two cases, and
- * neither breaks the build. A list that leaves out the single project of before: members of that project sign in
- * again and the device's saved choices start over. An entry of that project whose key is not the single variable's:
- * the manager page uses the list's key and the counter the variable's, so one of the two is the old key after a
- * rotation (docs/operations.md 4.8).
+ * from 1, as a person reads the list), never an id, a label, a URL or a key. The line names the build's variables
+ * with the repository variables they are filled from, which is what the owner edits. `warning` is true in two
+ * cases, and neither breaks the build. A list that leaves out the single project of before: members of that project
+ * sign in again and each device's saved choices start over. An entry of that project whose key is not the single
+ * variable's: the manager page uses the list's key, and the counter, the Mini Apps and the ordering site the
+ * variable's, so one side has the old key after a rotation (docs/operations.md 4.8). The check sees the single
+ * project only: a changed key of any other listed system is found by signing in at ?system=<id>.
  */
 export function systemsReport(env) {
 	const { listed, single, index, keyDiffers } = legacySystem(env);
@@ -116,7 +138,7 @@ export function systemsReport(env) {
 		return keyDiffers
 			? {
 					warning: true,
-					line: `${kept}; that entry's publishableKey is not VITE_SUPABASE_PUBLISHABLE_KEY: the manager page uses the list's key and the counter the variable's, so after a key rotation replace both`,
+					line: `${kept}; that entry's publishableKey is not VITE_SUPABASE_PUBLISHABLE_KEY (the repository variable SUPABASE_PUBLISHABLE_KEY): the manager page uses the list's key, and the counter, the Mini Apps and the ordering site the variable's, so after a key rotation replace both and build each of them again (docs/operations.md 4.8)`,
 				}
 			: { warning: false, line: kept };
 	}
@@ -128,6 +150,6 @@ export function systemsReport(env) {
 	}
 	return {
 		warning: true,
-		line: `${count}, and VITE_SUPABASE_URL is not the URL of any of them: members of that project sign in again and this device's saved choices start over`,
+		line: `${count}, and VITE_SUPABASE_URL (the repository variable SUPABASE_URL) is not the URL of any of them: members of that project sign in again and each device's saved choices start over`,
 	};
 }

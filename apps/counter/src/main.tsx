@@ -8,11 +8,6 @@ import { forgetTokensInAddress } from "./lib/address-tokens";
 import { keepScreenOn } from "./lib/wake-lock";
 import "./styles.css";
 
-// Before the app reads the address: a session's tokens in the fragment, which the counter's client never takes, do
-// not stay in the address bar of a shared tablet (ADR-088).
-forgetTokensInAddress();
-window.addEventListener("hashchange", () => forgetTokensInAddress());
-
 if (config.theme !== null) {
 	const style = document.createElement("style");
 	style.id = "fnb-brand-theme";
@@ -21,6 +16,11 @@ if (config.theme !== null) {
 }
 
 const environment = counterEnvironment(import.meta.env, config.brand);
+// Before the app reads the address: a session's tokens in it, which the counter's client never takes, do not stay
+// in the address bar of a shared tablet, and their session is ended at the counter's Auth, because the browser's
+// history list keeps the address (ADR-088).
+forgetTokensInAddress(environment);
+window.addEventListener("hashchange", () => forgetTokensInAddress(environment));
 const root = document.getElementById("root");
 if (root !== null) {
 	createRoot(root).render(

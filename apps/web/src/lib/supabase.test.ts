@@ -5,8 +5,10 @@ import {
 	ForeignRequestError,
 	forgetEveryStoredSession,
 	forgetStoredSession,
+	forgetUnlistedSessions,
 	guardedFetch,
 	hasStoredSession,
+	tokenClaim,
 } from "./supabase";
 import type { SystemEntry } from "./systems";
 
@@ -316,8 +318,299 @@ describe("the client's options: no code is taken from the address, and a reset u
 	});
 });
 
+/**
+ * A reset request and the code that answers it (the finding: any link with a code used up the one stored verifier,
+ * so the member's own link then failed). auth-js keeps one verifier per request and writes the request's id into
+ * the return address; the page hands that id back with the code. ISTQB: a use case (ask, a stranger's link first,
+ * then the member's own), a state transition of the stored verifiers (two requests, the older e-mail opened first),
+ * and error guessing (a code without any id).
+ */
+describe("a reset request keeps its own verifier until its own code comes back", () => {
+	afterEach(() => {
+		window.history.replaceState(null, "", "/");
+		vi.unstubAllGlobals();
+	});
+
+	interface Sent {
+		readonly url: string;
+		readonly body: Record<string, unknown>;
+	}
+
+	function refusingAuth(): Sent[] {
+		const sent: Sent[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+				const url = String(input);
+				sent.push({
+					url,
+					body: JSON.parse(
+						typeof init?.body === "string" ? init.body : "{}",
+					) as Record<string, unknown>,
+				});
+				// the recovery request is accepted; every code is refused, which is enough to see what was sent
+				return new Response(
+					url.includes("/token?")
+						? JSON.stringify({ code: "flow_state_not_found", message: "x" })
+						: "{}",
+					{
+						status: url.includes("/token?") ? 404 : 200,
+						headers: { "content-type": "application/json" },
+					},
+				);
+			}),
+		);
+		return sent;
+	}
+
+	const flowOf = (request: Sent | undefined) =>
+		new URL(
+			new URL(request?.url ?? "").searchParams.get("redirect_to") ?? "",
+		).searchParams.get("sb_flow_id") ?? "";
+	const verifierOf = (flowId: string) =>
+		String(
+			JSON.parse(
+				window.localStorage.getItem(
+					`fnb.auth.p2-flow-${flowId}-code-verifier`,
+				) ?? '""',
+			),
+		).split("/")[0] ?? "";
+	const address = ["member", "example.test"].join("@");
+	const redirectTo = "https://manager.example/?system=p2#/mat-khau-moi";
+
+	it("use case, a reset is requested: the request's id travels in the return address, beside ?system= and before the route", async () => {
+		const sent = refusingAuth();
+		const client = await createSystemClient(p2);
+		await client.auth.resetPasswordForEmail(address, { redirectTo });
+		const returned = new URL(
+			new URL(sent[0]?.url ?? "").searchParams.get("redirect_to") ?? "",
+		);
+		expect(returned.origin).toBe("https://manager.example");
+		expect(returned.searchParams.get("system")).toBe("p2");
+		expect(returned.searchParams.get("sb_flow_id")).toMatch(
+			/^[A-Za-z0-9_-]{8,64}$/,
+		);
+		expect(returned.hash).toBe("#/mat-khau-moi");
+		await client.auth.stopAutoRefresh();
+	});
+
+	it("security: a link with any other code, opened first, does not use up the verifier of the member's own request", async () => {
+		const sent = refusingAuth();
+		const client = await createSystemClient(p2);
+		await client.auth.resetPasswordForEmail(address, { redirectTo });
+		const flowId = flowOf(sent[0]);
+		const verifier = verifierOf(flowId);
+		expect(verifier.length).toBeGreaterThanOrEqual(43);
+		// someone sends the member a link with a code of their own: no id of a request of this device
+		const stranger = await client.auth.exchangeCodeForSession("a-code");
+		expect(stranger.error).not.toBeNull();
+		expect(verifierOf(flowId)).toBe(verifier);
+		// the member's own link: the code goes to Auth with the verifier of the request it answers
+		await client.auth.exchangeCodeForSession("the-members-code", { flowId });
+		const own = sent.filter((request) => request.url.includes("/token?"));
+		expect(own.at(-1)?.body).toEqual({
+			auth_code: "the-members-code",
+			code_verifier: verifier,
+		});
+		await client.auth.stopAutoRefresh();
+	});
+
+	it("state transition: asked twice, the older e-mail opened first still finds its own verifier, and the newer one keeps its own", async () => {
+		const sent = refusingAuth();
+		const client = await createSystemClient(p2);
+		await client.auth.resetPasswordForEmail(address, { redirectTo });
+		await client.auth.resetPasswordForEmail(address, { redirectTo });
+		const [older, newer] = [flowOf(sent[0]), flowOf(sent[1])];
+		expect(older).not.toBe(newer);
+		const [olderVerifier, newerVerifier] = [
+			verifierOf(older),
+			verifierOf(newer),
+		];
+		await client.auth.exchangeCodeForSession("older-code", { flowId: older });
+		await client.auth.exchangeCodeForSession("newer-code", { flowId: newer });
+		const bodies = sent
+			.filter((request) => request.url.includes("/token?"))
+			.map((request) => request.body);
+		expect(bodies).toEqual([
+			{ auth_code: "older-code", code_verifier: olderVerifier },
+			{ auth_code: "newer-code", code_verifier: newerVerifier },
+		]);
+		await client.auth.stopAutoRefresh();
+	});
+
+	it("error guessing: an id that no request of this device has asks Auth nothing", async () => {
+		const sent = refusingAuth();
+		const client = await createSystemClient(p2);
+		await client.auth.resetPasswordForEmail(address, { redirectTo });
+		const { error } = await client.auth.exchangeCodeForSession("a-code", {
+			flowId: "ffffffffffffffff",
+		});
+		expect(error).not.toBeNull();
+		expect(sent.filter((request) => request.url.includes("/token?"))).toEqual(
+			[],
+		);
+		expect(verifierOf(flowOf(sent[0])).length).toBeGreaterThanOrEqual(43);
+		await client.auth.stopAutoRefresh();
+	});
+});
+
+/**
+ * Sessions under keys the running build has no system for (the finding: they stayed on the device and no sign-out
+ * of that build removed them). ISTQB decision table: {build: one system, a list with the single project's entry, a
+ * list without it, the demo build} × {key: this build's own, another id's, supabase-js's own key of the single
+ * project}; security: a dropped session is ended only at an Auth the build knows, and keys of another prefix or of
+ * the counter are never touched.
+ */
+describe("sessions the build has no system for leave the device at start", () => {
+	const single = {
+		url: "https://abc.supabase.co",
+		publishableKey: "sb_publishable_AbCdEfGh12345678",
+	};
+	const one: SystemEntry = {
+		...system("default", single.url, true),
+		publishableKey: single.publishableKey,
+	};
+	const stored = (target: { url: string }) =>
+		JSON.stringify({
+			access_token: jwt({ iss: `${target.url}/auth/v1`, session_id: "s" }),
+			refresh_token: "r",
+		});
+	const keys = () => Object.keys(window.localStorage).sort();
+
+	it("decision table, the page of one system: it drops every fnb.auth.* key, ends the session of its own project and only removes the other", () => {
+		const other = system("p2", "https://other.supabase.co");
+		window.localStorage.setItem("sb-abc-auth-token", stored(single));
+		window.localStorage.setItem("fnb.auth.p1", stored(single));
+		window.localStorage.setItem("fnb.auth.p1-user", "{}");
+		window.localStorage.setItem("fnb.auth.p2", stored(other));
+		window.localStorage.setItem("fnb.auth.p2-code-verifier", '"v"');
+		window.localStorage.setItem("fnb.preferences.v2", "{}");
+		window.localStorage.setItem("fnb-counter-auth.p1", stored(single));
+		const end = vi.fn();
+		expect(forgetUnlistedSessions([one], single, end)).toBe(4);
+		expect(keys()).toEqual([
+			"fnb-counter-auth.p1",
+			"fnb.preferences.v2",
+			"sb-abc-auth-token",
+		]);
+		// both tokens are handed over with the Auths this build knows: only its own project is among them
+		expect(end).toHaveBeenCalledTimes(2);
+		for (const [token, known] of end.mock.calls as [
+			string,
+			{ url: string }[],
+		][]) {
+			expect(typeof token).toBe("string");
+			expect(known.map((auth) => auth.url)).toEqual([single.url, single.url]);
+		}
+	});
+
+	it("decision table, a list with the single project's entry: both listed sessions stay, and the session still under supabase-js's key (it is adopted later)", () => {
+		const listed = [
+			system("p1", single.url, true),
+			system("p2", "https://other.supabase.co"),
+		];
+		window.localStorage.setItem("sb-abc-auth-token", stored(single));
+		window.localStorage.setItem(
+			"fnb.auth.p2",
+			stored(listed[1] as SystemEntry),
+		);
+		window.localStorage.setItem(
+			"fnb.auth.p2-flow-aaaaaaaabbbbbbbb-code-verifier",
+			'"v"',
+		);
+		const end = vi.fn();
+		expect(forgetUnlistedSessions(listed, single, end)).toBe(0);
+		expect(keys()).toHaveLength(3);
+		expect(end).not.toHaveBeenCalled();
+	});
+
+	it("decision table, a list without the single project's entry: that project's session under supabase-js's key is dropped, and a system that left the list", () => {
+		const listed = [
+			system("p2", "https://other.supabase.co"),
+			system("p3", "https://third.supabase.co"),
+		];
+		window.localStorage.setItem("sb-abc-auth-token", stored(single));
+		window.localStorage.setItem("sb-abc-auth-token-code-verifier", '"v"');
+		window.localStorage.setItem(
+			"fnb.auth.p2",
+			stored(listed[0] as SystemEntry),
+		);
+		window.localStorage.setItem(
+			"fnb.auth.p9",
+			stored({ url: "https://gone.supabase.co" }),
+		);
+		window.localStorage.setItem("sb-zzz-auth-token", "another app's");
+		const end = vi.fn();
+		expect(forgetUnlistedSessions(listed, single, end)).toBe(3);
+		expect(keys()).toEqual(["fnb.auth.p2", "sb-zzz-auth-token"]);
+		expect(end).toHaveBeenCalledTimes(2);
+	});
+
+	it("security: system ids may hold a hyphen, so p1-b's keys are not p1's and stay when p1-b is listed", () => {
+		const listed = [
+			system("p1", single.url, true),
+			system("p1-b", "https://other.supabase.co"),
+		];
+		window.localStorage.setItem(
+			"fnb.auth.p1-b",
+			stored(listed[1] as SystemEntry),
+		);
+		window.localStorage.setItem("fnb.auth.p1-b-user", "{}");
+		expect(forgetUnlistedSessions(listed, single, vi.fn())).toBe(0);
+		expect(
+			forgetUnlistedSessions([listed[0] as SystemEntry], single, vi.fn()),
+		).toBe(2);
+		expect(keys()).toEqual([]);
+	});
+
+	it("error guessing: the demo build (no system) touches nothing, and a stored value that is no session is removed without a token", () => {
+		window.localStorage.setItem("fnb.auth.p1", stored(single));
+		const end = vi.fn();
+		expect(forgetUnlistedSessions([], null, end)).toBe(0);
+		expect(keys()).toEqual(["fnb.auth.p1"]);
+		window.localStorage.setItem("fnb.auth.p1", "{not json");
+		expect(forgetUnlistedSessions([one], single, end)).toBe(1);
+		expect(end).not.toHaveBeenCalled();
+		expect(keys()).toEqual([]);
+	});
+});
+
+describe("a token's claims, read and never verified (error guessing)", () => {
+	it.each([
+		[
+			jwt({ iss: "https://a.example/auth/v1", session_id: "s-1" }),
+			"session_id",
+			"s-1",
+		],
+		[jwt({ iss: "https://a.example/auth/v1" }), "session_id", null],
+		[jwt({ session_id: 7 }), "session_id", null],
+		["not-a-token", "iss", null],
+		["a.b.c", "iss", null],
+		["", "iss", null],
+	])(
+		"equivalence partitions of a token's claim: tokenClaim(%s, %s) is %s",
+		(token, name, expected) => {
+			expect(tokenClaim(token, name)).toBe(expected);
+		},
+	);
+});
+
 describe("the session saved before the list (upgrade, design 1.3)", () => {
 	const legacy = system("p1", "https://abc.supabase.co", true);
+
+	it("equivalence partition: before its first use the single project's entry already counts as signed in on this device, and no other entry does", () => {
+		expect(hasStoredSession(legacy)).toBe(false);
+		window.localStorage.setItem("sb-abc-auth-token", "session");
+		expect(hasStoredSession(legacy)).toBe(true);
+		// an entry of the same URL that is not marked, and the page of one system itself, read their own key only
+		expect(hasStoredSession({ ...legacy, legacy: false })).toBe(false);
+		expect(hasStoredSession(system("p2", "https://other.supabase.co"))).toBe(
+			false,
+		);
+		expect(
+			hasStoredSession(system("default", "https://abc.supabase.co", true)),
+		).toBe(true);
+	});
 
 	it("moves to the listed system's key once, so nobody is signed out", () => {
 		window.localStorage.setItem("sb-abc-auth-token", "session");

@@ -86,6 +86,33 @@ const combinations: [string, BuildEnv, number | null][] = [
 		0,
 	],
 	[
+		"the single project's URL written with upper-case letters",
+		{
+			...single,
+			VITE_SUPABASE_URL: "https://System-One.Example",
+			VITE_SYSTEMS: listOf(first, second),
+		},
+		0,
+	],
+	[
+		"the single project's URL with an upper-case scheme and the default port",
+		{
+			...single,
+			VITE_SUPABASE_URL: "HTTPS://system-one.example:443/",
+			VITE_SYSTEMS: listOf(second, first),
+		},
+		1,
+	],
+	[
+		"the single project's URL on another port (another origin)",
+		{
+			...single,
+			VITE_SUPABASE_URL: "https://system-one.example:8443",
+			VITE_SYSTEMS: listOf(first, second),
+		},
+		null,
+	],
+	[
 		"the listed URL written with a slash at the end",
 		{ ...single, VITE_SYSTEMS: listOf({ ...first, url: `${ONE}/` }, second) },
 		0,
@@ -131,7 +158,7 @@ const combinations: [string, BuildEnv, number | null][] = [
 
 describe("the deployed combination: the list beside the two single-system variables", () => {
 	it.each(combinations)(
-		"%s: the build's reader and the app agree on the system that keeps its session",
+		"decision table, %s: the build's reader and the app agree on the system that keeps its session",
 		(_name, env, expected) => {
 			const app = systemsFromEnv(env);
 			const marked = app.findIndex((system) => system.legacy);
@@ -146,7 +173,7 @@ describe("the deployed combination: the list beside the two single-system variab
 		},
 	);
 
-	it("keeps the first system's session key and device data, and gives the second its own", () => {
+	it("use case, the list is deployed over a one-system page: the first system keeps its session key and device data, and the second gets its own", () => {
 		const systems = systemsFromEnv({
 			...single,
 			VITE_SYSTEMS: listOf(first, second),
@@ -163,7 +190,7 @@ describe("the deployed combination: the list beside the two single-system variab
 		]);
 	});
 
-	it("takes the listed key of the legacy system, never the single variable's", () => {
+	it("decision table, two keys for one project: the page takes the listed key of the legacy system, never the single variable's", () => {
 		const systems = systemsFromEnv({
 			VITE_SUPABASE_URL: ONE,
 			VITE_SUPABASE_PUBLISHABLE_KEY: KEY_TWO,
@@ -183,7 +210,7 @@ describe("a blank list is no list (the variable unset, empty or only white space
 	];
 
 	it.each(blanks)(
-		"%s: the one system of before, under today's storage key",
+		"equivalence partition of a blank list, %s: the one system of before, under today's storage key",
 		(_name, value) => {
 			const env = { ...single, VITE_SYSTEMS: value };
 			expect(buildSystems(env)).toEqual(buildSystems(single));
@@ -206,7 +233,7 @@ describe("a blank list is no list (the variable unset, empty or only white space
 	);
 
 	it.each(blanks)(
-		"%s and no single project: the demo build",
+		"equivalence partition of a blank list, %s and no single project: the demo build",
 		(_name, value) => {
 			expect(buildSystems({ VITE_SYSTEMS: value })).toEqual([]);
 			expect(systemsFromEnv({ VITE_SYSTEMS: value })).toEqual([]);
@@ -234,7 +261,7 @@ describe("the build's line about its systems", () => {
 		).toMatch(/^2 listed systems; entry 1 of 2 /);
 	});
 
-	it("names the one-system build and a list without a single project", () => {
+	it("equivalence partitions of the build (one system, a list without a single project): the line names each", () => {
 		expect(systemsReport(single)).toEqual({
 			warning: false,
 			line: "one system, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (no list)",
@@ -245,7 +272,7 @@ describe("the build's line about its systems", () => {
 		});
 	});
 
-	it("warns when the list leaves the single project out", () => {
+	it("decision table, the single project is not listed: the build warns, in the owner's words for the variable", () => {
 		const report = systemsReport({
 			...single,
 			VITE_SUPABASE_URL: "https://system-zero.example",
@@ -253,7 +280,7 @@ describe("the build's line about its systems", () => {
 		});
 		expect(report.warning).toBe(true);
 		expect(report.line).toMatch(
-			/^2 listed systems, and VITE_SUPABASE_URL is not the URL of any of them/,
+			/^2 listed systems, and VITE_SUPABASE_URL \(the repository variable SUPABASE_URL\) is not the URL of any of them: members of that project sign in again and each device's saved choices start over$/,
 		);
 	});
 
@@ -311,15 +338,23 @@ describe("the build's line about its systems", () => {
 	];
 
 	it.each(rotation)(
-		"a key rotation, %s: the build warns only when the single project's entry and the variable disagree",
+		"decision table, a key rotation, %s: the build warns only when the single project's entry and the variable disagree",
 		(_name, env, differs) => {
 			expect(legacySystem(env).keyDiffers).toBe(differs);
 			const report = systemsReport(env);
 			if (differs) {
 				expect(report.warning).toBe(true);
 				expect(report.line).toMatch(
-					/ is the single project of before the list, so its members stay signed in; that entry's publishableKey is not VITE_SUPABASE_PUBLISHABLE_KEY: /,
+					/ is the single project of before the list, so its members stay signed in; that entry's publishableKey is not VITE_SUPABASE_PUBLISHABLE_KEY \(the repository variable SUPABASE_PUBLISHABLE_KEY\): /,
 				);
+				// every holder of the variable's key is named, so a rotation rebuilds each of them
+				for (const holder of [
+					"the counter",
+					"the Mini Apps",
+					"the ordering site",
+				]) {
+					expect(report.line).toContain(holder);
+				}
 			} else {
 				expect(report.line).not.toContain("publishableKey");
 			}
@@ -338,7 +373,7 @@ describe("the build's line about its systems", () => {
 	);
 
 	it.each(combinations)(
-		"%s: the line holds no id, label, URL or key (it reaches a public log)",
+		"security, %s: the line holds no id, label, URL or key (it reaches a public log)",
 		(_name, env) => {
 			const { line } = systemsReport(env);
 			for (const value of [
@@ -367,11 +402,14 @@ describe("the key classes of the post-build check", () => {
 		["an empty key", ""],
 		["a number", 42],
 		["three dots and no JWT", "eyJ.not.ajwt"],
-	])("%s: the script and the app give the same answer", (_name, key) => {
-		expect(scriptAcceptsKey(key)).toBe(isPublishableKey(key));
-	});
+	])(
+		"equivalence partition of key classes, %s: the script and the app give the same answer",
+		(_name, key) => {
+			expect(scriptAcceptsKey(key)).toBe(isPublishableKey(key));
+		},
+	);
 
-	it("S5: a secret key or a service_role JWT is never an allowed value of the bundle check", () => {
+	it("S5, security (equivalence partition of key classes): a secret key or a service_role JWT is never an allowed value of the bundle check", () => {
 		expect(scriptAcceptsKey(SECRET)).toBe(false);
 		expect(
 			scriptAcceptsKey(jwt({ iss: "supabase", role: "service_role" })),

@@ -3,8 +3,9 @@ import "./lib/zod-jitless";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
-import { configuredSystems } from "./lib/env";
-import { forgetTokensInAddress } from "./lib/system-link";
+import { configuredSystems, singleProject } from "./lib/env";
+import { forgetUnlistedSessions } from "./lib/supabase";
+import { endSessionOf, forgetTokensInAddress } from "./lib/system-link";
 import {
 	PREFERENCES_KEY,
 	PREFERENCES_V1_KEY,
@@ -13,9 +14,14 @@ import {
 import "./styles.css";
 
 // Before anything reads the address (the router, the session provider, the notice inside a frame): a session's
-// tokens in the fragment, which no client of this page takes, do not stay in the address bar (ADR-088).
-forgetTokensInAddress();
-window.addEventListener("hashchange", () => forgetTokensInAddress());
+// tokens in the address, which no client of this page takes, do not stay in the address bar, and their session is
+// ended at the listed system that issued it, because the browser's history list keeps the address (ADR-088).
+forgetTokensInAddress(configuredSystems);
+window.addEventListener("hashchange", () =>
+	forgetTokensInAddress(configuredSystems),
+);
+// Sessions saved under keys this build has no system for leave the device, so its sign-out leaves none behind.
+forgetUnlistedSessions(configuredSystems, singleProject, endSessionOf);
 
 function hasV1PreferencesOnly(): boolean {
 	try {

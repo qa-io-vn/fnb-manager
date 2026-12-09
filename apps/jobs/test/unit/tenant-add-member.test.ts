@@ -94,7 +94,7 @@ const membershipWrites = (queries: readonly string[]) =>
 		.length;
 
 describe("fnb tenant add-member: how a member gets a first password", () => {
-	it("a password from FNB_MEMBER_PASSWORD creates a confirmed login and sends no e-mail", async () => {
+	it("decision table, no login and a password from FNB_MEMBER_PASSWORD: creates a confirmed login and sends no e-mail", async () => {
 		const result = await addMember([], {
 			env: { FNB_MEMBER_PASSWORD: PASSWORD },
 		});
@@ -112,7 +112,7 @@ describe("fnb tenant add-member: how a member gets a first password", () => {
 		expect(membershipWrites(result.queries)).toBe(1);
 	});
 
-	it("--password does the same", async () => {
+	it("decision table, no login and --password: does the same", async () => {
 		const result = await addMember(["--password", PASSWORD]);
 		expect(result.code).toBe(0);
 		expect(result.calls.map((call) => call.method)).toEqual(["createUser"]);
@@ -160,7 +160,7 @@ describe("fnb tenant add-member: how a member gets a first password", () => {
 		expect(membershipWrites(result.queries)).toBe(0);
 	});
 
-	it("neither a password nor --invite: a usage error, and Auth is not called", async () => {
+	it("decision table, neither a password nor --invite: a usage error, and Auth is not called", async () => {
 		const result = await addMember([]);
 		expect(result.code).toBe(2);
 		expect(result.stderr).toContain("no login exists for this e-mail");
@@ -168,7 +168,7 @@ describe("fnb tenant add-member: how a member gets a first password", () => {
 		expect(membershipWrites(result.queries)).toBe(0);
 	});
 
-	it("both a password and --invite: a usage error before the database is read", async () => {
+	it("decision table, both a password and --invite: a usage error before the database is read", async () => {
 		const result = await addMember(["--invite"], {
 			env: { FNB_MEMBER_PASSWORD: PASSWORD },
 		});
@@ -196,7 +196,7 @@ describe("fnb tenant add-member: how a member gets a first password", () => {
 		},
 	);
 
-	it("in CI the output names neither the address nor the tenant", async () => {
+	it("security, equivalence partition of the output (CI): it names neither the address nor the tenant", async () => {
 		const result = await addMember(["--invite"], { env: { CI: "1" } });
 		expect(result.code).toBe(0);
 		expect(result.stdout).toContain("invitation sent to the member");
@@ -205,7 +205,7 @@ describe("fnb tenant add-member: how a member gets a first password", () => {
 		expect(result.stdout).not.toContain("fixture-a");
 	});
 
-	it("the help says which way sends no e-mail and what the invitation does", async () => {
+	it("use case, the owner reads the help: it says which way sends no e-mail, what the invitation does, the password's length and where the database is read from", async () => {
 		const help = await runFakeCli(["help", "tenant", "add-member"], {
 			sql: database(),
 		});
@@ -214,6 +214,13 @@ describe("fnb tenant add-member: how a member gets a first password", () => {
 		expect(help.stdout).toContain("#/mat-khau-moi");
 		expect(help.stdout).toContain("signs nobody in on the manager page");
 		expect(help.stdout).toContain("?system=<id>");
+		expect(help.stdout).toContain("?system=<id>#/mat-khau-moi");
+		expect(help.stdout).toContain("12 characters or more");
+		expect(help.stdout).toContain("Needs DATABASE_URL (or SUPABASE_DB_URL)");
+		expect(help.stdout).toContain(
+			"Outside CI, DATABASE_URL is read before SUPABASE_DB_URL",
+		);
+		expect(help.stdout).toContain("The tenant must exist in that system first");
 	});
 });
 
@@ -279,7 +286,7 @@ describe("fnb tenant add-member: the login and the membership go to one system",
 		expect(membershipWrites(result.queries)).toBe(0);
 	});
 
-	it("does not judge the addresses when the login exists: Auth is not called, only the role is written", async () => {
+	it("decision table, the login exists: the addresses are not judged, Auth is not called, only the role is written", async () => {
 		const result = await addMember([], {
 			env: { DATABASE_URL: poolerOf(REF_ONE), SUPABASE_URL: apiOf(REF_TWO) },
 			login: [{ id: "user-id-9" }],
@@ -290,8 +297,86 @@ describe("fnb tenant add-member: the login and the membership go to one system",
 	});
 });
 
+// The owner's PC keeps a DATABASE_URL in its .env, and outside CI that one is read before a SUPABASE_DB_URL exported
+// for another system: the command then writes to the wrong database and can end with exit 0. ISTQB: a decision table
+// of {CI set or not} x {which of the two variables is set}, the output of an existing login as the negative case, and
+// the security case that the line names a variable and a kind of backend, never an address, a project or a password.
+describe("fnb tenant add-member: the output says which database was read", () => {
+	// an invented password, kept apart from the host so that no line of this file reads as an e-mail address
+	const PASSWORD = "AbCdEfGh12345678";
+	const LOCAL = `postgresql://postgres:${PASSWORD}@127.0.0.1:1/postgres`;
+	const REMOTE = `postgresql://postgres.${REF_TWO}:${PASSWORD}@pooler.example:5432/postgres`;
+
+	it.each([
+		[
+			"both set, outside CI: the .env's DATABASE_URL wins over an exported SUPABASE_DB_URL",
+			{ DATABASE_URL: LOCAL, SUPABASE_DB_URL: REMOTE },
+			"database: read from DATABASE_URL (the local stack)",
+		],
+		[
+			"both set, in CI: SUPABASE_DB_URL is read first",
+			{ DATABASE_URL: LOCAL, SUPABASE_DB_URL: REMOTE, CI: "1" },
+			"database: read from SUPABASE_DB_URL (a remote project)",
+		],
+		[
+			"only SUPABASE_DB_URL, outside CI",
+			{ SUPABASE_DB_URL: REMOTE },
+			"database: read from SUPABASE_DB_URL (a remote project)",
+		],
+		[
+			"only DATABASE_URL, a remote one",
+			{ DATABASE_URL: REMOTE },
+			"database: read from DATABASE_URL (a remote project)",
+		],
+	])("decision table, %s", async (_name, env, line) => {
+		const result = await addMember([], {
+			env: { ...env, FNB_MEMBER_PASSWORD: PASSWORD },
+			login: [{ id: "user-id-9" }],
+		});
+		expect(result.code).toBe(0);
+		expect(result.stdout.split("\n")[0]).toBe(line);
+		// security: a variable's name and a kind of backend, nothing of the address
+		for (const secret of [
+			"AbCdEfGh12345678",
+			REF_TWO,
+			"pooler.example",
+			"127.0.0.1",
+		]) {
+			expect(result.stdout).not.toContain(secret);
+			expect(result.stderr).not.toContain(secret);
+		}
+	});
+
+	it("equivalence partition, no database address in the environment: no such line (the connection itself reports it)", async () => {
+		const result = await addMember([], {
+			env: { FNB_MEMBER_PASSWORD: PASSWORD },
+		});
+		expect(result.code).toBe(0);
+		expect(result.stdout).not.toContain("database: read from");
+	});
+
+	it("error guessing, a login the owner meant to create exists already: the output says to check the database, and nothing is created", async () => {
+		const result = await addMember([], {
+			env: { DATABASE_URL: LOCAL, FNB_MEMBER_PASSWORD: PASSWORD },
+			login: [{ id: "user-id-9" }],
+		});
+		expect(result.code).toBe(0);
+		expect(result.stdout).toContain(
+			`login exists for ${EMAIL}; its password was left unchanged (a login meant to be new exists already: check that the database above is this member's system)`,
+		);
+		expect(result.stdout).not.toContain("login created");
+		expect(result.calls).toEqual([]);
+	});
+
+	it("equivalence partition, an existing login and no password given: the plain line, as before", async () => {
+		const result = await addMember([], { login: [{ id: "user-id-9" }] });
+		expect(result.code).toBe(0);
+		expect(result.stdout).toContain(`login exists for ${EMAIL}\n`);
+	});
+});
+
 describe("createAuthUser", () => {
-	it("throws with Auth's reason when no user comes back", async () => {
+	it("error guessing: throws with Auth's reason when no user comes back", async () => {
 		const admin = fakeAdmin("User already registered");
 		await expect(
 			createAuthUser(admin.client as never, EMAIL, { kind: "invite" }),

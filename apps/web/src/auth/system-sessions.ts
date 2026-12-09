@@ -7,6 +7,7 @@ import {
 	forgetEveryStoredSession,
 	forgetStoredSession,
 	type SystemClientLoader,
+	tokenClaim,
 } from "../lib/supabase";
 import type { SystemEntry } from "../lib/systems";
 
@@ -26,13 +27,36 @@ export interface SystemSlot extends SessionState {
 	readonly loaded: boolean;
 }
 
+/** How long a recovery link lets its session set a new password without the current one. */
+export const RECOVERY_LIMIT_MS = 15 * 60 * 1000;
+const RECOVERY_KEY_PREFIX = "fnb.recovery.";
+
+/**
+ * The login and the session a state belongs to: the user's id and the access token's `session_id`, which a token
+ * refresh keeps and a new sign-in changes. Empty after the slash when the token names no session.
+ */
+export function loginMark(session: Session): string {
+	const token =
+		typeof session.access_token === "string" ? session.access_token : "";
+	return `${session.user.id}/${tokenClaim(token, "session_id") ?? ""}`;
+}
+
+/**
+ * A recovery link's session may set a new password without the current one (new-password-page.tsx). That state ends
+ * when the password, or anything else of the user, was changed (USER_UPDATED reaches every tab of the browser), and
+ * when the session is no longer the one the link made: another login, or a new sign-in of the same login. Events
+ * that only repeat the same session (a token refresh, the tab shown again) keep it.
+ */
 function isRecovering(
 	event: AuthChangeEvent,
-	session: Session | null,
+	session: Session,
 	previous: SessionState,
 ): boolean {
+	if (event === "PASSWORD_RECOVERY") return true;
+	if (event === "USER_UPDATED" || !previous.recovering) return false;
 	return (
-		event === "PASSWORD_RECOVERY" || (previous.recovering && session !== null)
+		previous.session !== null &&
+		loginMark(previous.session) === loginMark(session)
 	);
 }
 
@@ -88,6 +112,43 @@ export interface SystemSessionsHooks {
 	onUserChange(systemId: string): void;
 }
 
+interface RecoveryMark {
+	readonly login: string;
+	readonly until: number;
+}
+
+function tabStorage(): Storage | null {
+	try {
+		return window.sessionStorage;
+	} catch {
+		return null;
+	}
+}
+
+function readRecoveryMark(id: string): RecoveryMark | null {
+	try {
+		const value: unknown = JSON.parse(
+			tabStorage()?.getItem(`${RECOVERY_KEY_PREFIX}${id}`) ?? "null",
+		);
+		const mark = value as { login?: unknown; until?: unknown } | null;
+		return typeof mark?.login === "string" && typeof mark.until === "number"
+			? { login: mark.login, until: mark.until }
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+function writeRecoveryMark(id: string, mark: RecoveryMark | null): void {
+	try {
+		const key = `${RECOVERY_KEY_PREFIX}${id}`;
+		if (mark === null) tabStorage()?.removeItem(key);
+		else tabStorage()?.setItem(key, JSON.stringify(mark));
+	} catch {
+		return;
+	}
+}
+
 /**
  * The sessions of every listed system, outside React so it can be tested and shared: one client per system (its own
  * storage key, lib/supabase.ts), loaded on first use; only the active system refreshes its token. A change in one
@@ -98,6 +159,11 @@ export class SystemSessions {
 	private readonly loads = new Map<string, Promise<SupabaseClient | null>>();
 	private readonly userIds = new Map<string, string | null>();
 	private readonly signingOut = new Set<string>();
+	private readonly recoveries = new Map<string, RecoveryMark>();
+	private readonly recoveryTimers = new Map<
+		string,
+		ReturnType<typeof setTimeout>
+	>();
 	private readonly listeners = new Set<() => void>();
 	private activeId: string | null = null;
 	private version = 0;
@@ -165,14 +231,99 @@ export class SystemSessions {
 			this.noteUser(id, session);
 			const byUser = this.signingOut.has(id);
 			if (session) this.signingOut.delete(id);
-			this.set(id, nextSessionState(this.slot(id), event, session, byUser));
+			const previous = this.slot(id);
+			const next = nextSessionState(previous, event, session, byUser);
+			// the page was loaded again inside a recovery: this tab's mark says so, for the same session only
+			const restored =
+				previous.status === "loading" &&
+				event !== "USER_UPDATED" &&
+				session !== null &&
+				this.restoresRecovery(id, session);
+			this.set(
+				id,
+				this.limitRecovery(id, event, {
+					...next,
+					recovering: next.recovering || restored,
+				}),
+			);
 		});
 		void client.auth.getSession().then(({ data }) => {
 			this.noteUser(id, data.session);
 			if (this.slot(id).status === "loading") {
-				this.set(id, stateOf(data.session, false));
+				const restored =
+					data.session !== null && this.restoresRecovery(id, data.session);
+				this.set(
+					id,
+					this.limitRecovery(id, null, stateOf(data.session, restored)),
+				);
 			}
 		});
+	}
+
+	/** This tab's saved mark of a recovery, when it is this session's and its time is not over. */
+	private restoresRecovery(id: string, session: Session): boolean {
+		const mark = readRecoveryMark(id);
+		return (
+			mark !== null &&
+			mark.login === loginMark(session) &&
+			Date.now() < mark.until
+		);
+	}
+
+	/**
+	 * Gives a recovery its time limit (RECOVERY_LIMIT_MS from the link, kept over a reload in this tab's own storage,
+	 * which no other tab reads) and ends it when the time is over; the mark and the timer go when the recovery does.
+	 */
+	private limitRecovery(
+		id: string,
+		event: AuthChangeEvent | null,
+		state: SessionState,
+	): SessionState {
+		if (!state.recovering || state.session === null) {
+			this.forgetRecovery(id);
+			return state.recovering ? { ...state, recovering: false } : state;
+		}
+		const now = Date.now();
+		const login = loginMark(state.session);
+		const held = this.recoveries.get(id) ?? readRecoveryMark(id);
+		const mark =
+			event === "PASSWORD_RECOVERY" || held === null || held.login !== login
+				? { login, until: now + RECOVERY_LIMIT_MS }
+				: held;
+		if (now >= mark.until) {
+			this.forgetRecovery(id);
+			return { ...state, recovering: false };
+		}
+		if (this.recoveries.get(id) !== mark) {
+			this.recoveries.set(id, mark);
+			writeRecoveryMark(id, mark);
+			clearTimeout(this.recoveryTimers.get(id));
+			this.recoveryTimers.set(
+				id,
+				setTimeout(() => this.finishRecovery(id), mark.until - now),
+			);
+		}
+		return state;
+	}
+
+	private forgetRecovery(id: string): void {
+		clearTimeout(this.recoveryTimers.get(id));
+		this.recoveryTimers.delete(id);
+		if (this.recoveries.delete(id) || readRecoveryMark(id) !== null) {
+			writeRecoveryMark(id, null);
+		}
+	}
+
+	/**
+	 * Whether a system's recovery still lets a new password be set, asked at the moment of saving: a timer does not
+	 * run while the device sleeps, so the clock is read again here, and a recovery whose time is over ends.
+	 */
+	recoveryOpen(id: string): boolean {
+		if (!this.slot(id).recovering) return false;
+		const mark = this.recoveries.get(id);
+		if (mark !== undefined && Date.now() < mark.until) return true;
+		this.finishRecovery(id);
+		return false;
 	}
 
 	private applyRefresh(id: string, client: SupabaseClient): void {
@@ -193,17 +344,30 @@ export class SystemSessions {
 
 	/**
 	 * Hands a `?code=` from the address to the one system it was sent for. A code another system issued, or one with no
-	 * verifier on this device, fails here and signs nobody in (security S2).
+	 * verifier on this device, fails here and signs nobody in (security S2); the caller says so on the page.
 	 */
-	async exchange(id: string, code: string): Promise<boolean> {
+	async exchange(
+		id: string,
+		code: string,
+		flowId: string | null = null,
+	): Promise<boolean> {
 		const client = await this.ensure(id);
 		if (!client) return false;
-		const { error } = await client.auth.exchangeCodeForSession(code);
-		return error === null;
+		try {
+			// with the id of the reset request the code answers, only that request's verifier is tried and used up
+			const { error } =
+				flowId === null
+					? await client.auth.exchangeCodeForSession(code)
+					: await client.auth.exchangeCodeForSession(code, { flowId });
+			return error === null;
+		} catch {
+			return false;
+		}
 	}
 
 	finishRecovery(id: string): void {
-		this.set(id, { recovering: false });
+		this.forgetRecovery(id);
+		if (this.slot(id).recovering) this.set(id, { recovering: false });
 	}
 
 	/** Signs one system out (as before the list: everywhere for that login), and removes its stored session. */
