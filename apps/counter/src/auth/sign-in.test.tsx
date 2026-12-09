@@ -269,6 +269,73 @@ describe("the blocked screen with a published staff notice (regression)", () => 
 	});
 });
 
+// counter:component/blocked-notice: the notice's body is the Markdown the owner wrote on the management site, whose
+// hint names ##, - and **; the screen draws it (notice-body.tsx, whose own tests hold the subset and the injection
+// classes) and never shows the marks.
+// - equivalence partitioning: a body with marks, a body of plain lines (every notice published before this);
+// - error guessing (security): a body with a script and an image is text, and the title is text as before.
+describe("the staff notice's body on the blocked screen", () => {
+	const blocked = (body_markdown: string, title = NOTICE.title) =>
+		({
+			status: "notice_required",
+			notice: { ...NOTICE, title, body_markdown },
+		}) as Blocked;
+
+	it("draws the Markdown the management site's hint asks for, without its marks", () => {
+		show(
+			<BlockedScreen
+				answer={blocked(
+					"## Quy định\n\nGiữ **bí mật** thông tin khách.\n\n- Đăng xuất khi hết ca\n- Không dùng chung mã PIN",
+				)}
+			/>,
+		);
+		const body = screen.getByTestId("notice-body");
+		// under the notice's title (the section's h2), which stays the only h2
+		expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+		expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+			NOTICE.title,
+		);
+		expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(
+			"Quy định",
+		);
+		expect(body.querySelector("strong")).toHaveTextContent("bí mật");
+		expect(body.querySelectorAll("ul > li")).toHaveLength(2);
+		expect(body.textContent).not.toMatch(/[#*]|(^|\n)- /);
+		expect(screen.getByTestId("blocked")).not.toHaveTextContent("##");
+		expect(screen.getByTestId("blocked")).not.toHaveTextContent("**");
+	});
+
+	it("draws a notice of plain lines line for line, as before (regression)", () => {
+		show(
+			<BlockedScreen answer={blocked("Dòng một.\nDòng hai.\n\nĐoạn hai.")} />,
+		);
+		const body = screen.getByTestId("notice-body");
+		const paragraphs = body.querySelectorAll("p");
+		expect(paragraphs).toHaveLength(2);
+		expect(paragraphs[0]?.querySelectorAll("br")).toHaveLength(1);
+		expect(body).toHaveTextContent("Dòng một.Dòng hai.Đoạn hai.");
+	});
+
+	it("draws markup in the body and in the title as text, and the agreement still works", () => {
+		const markup =
+			'<script>document.title = "x"</script><img src=x onerror=alert(1)>';
+		show(
+			<BlockedScreen
+				answer={blocked(`${markup}\n\n[bấm](javascript:alert\`1\`)`, markup)}
+			/>,
+		);
+		const box = screen.getByTestId("blocked");
+		expect(box.querySelector("script, img, a")).toBeNull();
+		expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(markup);
+		expect(screen.getByTestId("notice-body")).toHaveTextContent(markup);
+		expect(screen.getByTestId("notice-body")).toHaveTextContent("bấm");
+		expect(document.title).not.toBe("x");
+		expect(screen.getByTestId("pair-submit")).toBeDisabled();
+		fireEvent.click(screen.getByTestId("notice-accept"));
+		expect(screen.getByTestId("pair-submit")).toBeEnabled();
+	});
+});
+
 // counter:component/sign-in-pin (ADR-087): decision table of the methods the counter offers (Zalo and PIN, PIN only,
 // Zalo only) x the lead and the controls shown; boundary values of the PIN (3, 4, 6 digits; a seventh digit and a
 // letter are not typed); equivalence of the email (empty, malformed, well formed); state transitions of the form

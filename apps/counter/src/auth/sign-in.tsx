@@ -11,6 +11,7 @@ import {
 } from "../lib/zalo-login";
 import { AlertIcon, LockIcon, UserIcon } from "../ui/icons";
 import { button, card, field } from "../ui/kit";
+import { NoticeBody } from "./notice-body";
 
 /**
  * The heading of the sign-in screen: the brand's name when the build has one, else a line without a brand (the neutral
@@ -278,6 +279,8 @@ export function SignInScreen({
  * The person Zalo verified is not on the list (acceptance criterion 5): no session. They may type the pairing code a
  * manager gave them and accept the staff notice; a person on the roster whose consent is missing accepts the notice.
  * While the shop has published no staff notice, nobody can pair: the screen says so, and where the owner publishes it.
+ * The notice's body is the Markdown the owner wrote on the management site, drawn as headings, lists and emphasis
+ * (notice-body.tsx), never as the marks themselves and never as markup.
  */
 export function BlockedScreen({
 	answer,
@@ -391,9 +394,7 @@ export function BlockedScreen({
 				{notice === undefined ? null : (
 					<section className="flex flex-col gap-2 rounded-card-xl border-card border-line p-4">
 						<h2 className="font-extrabold">{notice.title}</h2>
-						<p className="max-h-48 overflow-y-auto text-sm whitespace-pre-line text-ink-muted">
-							{notice.body_markdown}
-						</p>
+						<NoticeBody markdown={notice.body_markdown} />
 						<label className="flex min-h-11 items-center gap-3 font-bold">
 							<input
 								type="checkbox"

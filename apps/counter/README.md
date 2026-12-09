@@ -64,6 +64,29 @@ One thing the device cannot show: a counter folder that changed its brand key. S
 
 Suites: `counter:unit/counter-keys` and `counter:component/session-two-shops` (`src/lib/counter-keys.test.ts`, `src/lib/session.test.tsx`: the decision tables over system, brand, the names and the counters a device installed, with the real session provider and supabase-js client on one storage), and `e2e/two-counters.pages.spec.ts` on the Pages projects, which builds a second counter (brand-2, `/fnb-manager/counter-two/`) beside the first and starts both on the one origin in a real browser, without a local stack.
 
+## The staff notice on the sign-in screen (Markdown)
+
+The owner writes the staff notice on the management site (Cài đặt → Pháp lý), whose editor asks for Markdown (`##` for headings, `-` for lists, `**bold**`). A person who must accept it sees it on the counter's blocked screen, drawn by `src/auth/notice-body.tsx` from the counter's own small reader, `src/lib/markdown.ts` (no dependency; about 5 kB of the main chunk, 2 kB gzipped). What a notice may hold:
+
+| Written | Drawn |
+|---|---|
+| `#` to `######` and a space | a heading, the top level used as `h3` (the notice's title is the `h2`), none below `h6` |
+| `-`, `*` or `+` and a space | a bullet list |
+| `1.` or `1)` and a space | a numbered list that keeps its first number |
+| lines, a blank line | a paragraph; a line break inside it stays a line break |
+| `**bold**`, `__bold__`, `*italic*`, `_italic_` | bold and italic, one inside the other up to three deep |
+| `` `code` `` | code |
+| `\*` (a backslash before a mark) | the mark itself |
+| `[words](https://…)` | a link that opens in a new tab without the opener; only `https`, with a host, without credentials |
+| `[words](anything else)`, `![words](address)` | the words alone: no link for `javascript:`, `data:`, `http:`, `mailto:` or a path, and never an image |
+| HTML, tables, quotes, rules | the characters as typed |
+
+The reader turns the text into data and the screen makes a fixed list of elements from it (`h3` to `h6`, `p`, `ul`, `ol`, `li`, `strong`, `em`, `code`, `a`, `br`), so nothing typed into a notice becomes markup, a script, an image or an event handler. The box is the small scrolling one it was; a long word wraps inside it.
+
+The management site's preview (`apps/web/src/settings/legal/markdown.ts`) reads the same blocks. It differs in three details: it joins a paragraph's lines with a space where the counter keeps the line break (as before, and as the staff Mini App does), it opens `http://` and `mailto:` links, and it reads neither `__bold__`, emphasis inside emphasis nor a backslash before a mark.
+
+Suites: `counter:unit/markdown` (`src/lib/markdown.test.ts`), `counter:component/notice-body` (`src/auth/notice-body.test.tsx`), `counter:component/blocked-notice` (in `src/auth/sign-in.test.tsx`) and `e2e/staff-notice.pages.spec.ts` on the Pages projects, which needs no local stack: the sign-in function's answers are given in the test.
+
 ## The brand's name
 
 A build with no brand file shows no invented name. `COUNTER_APP_CONFIG` names a brand's generated `app-config.json` (private, never in the repository): its title is the brand's name on the sign-in screen and in the top bar, and it always wins. Without it the repository's synthetic configuration is used, whose title is an invented shop name that serves local work and the tests. The public deploy has no brand file, so `COUNTER_NEUTRAL_BRAND=1` (set in `deploy-web.yml` and in the counter build step of `ci.yml`) leaves the title out of the build:
