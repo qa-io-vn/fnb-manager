@@ -238,6 +238,34 @@ describe("the skew verdict", () => {
 		}
 	});
 
+	// Decision table for --require-id (the backup leg): the id (same, other, none) and the function (present,
+	// absent), with and without the flag. Only "same id" passes with the flag; a lag behind the code stays a warning.
+	it("with requireId a database without an id or without app_capabilities() fails, and says how to name it", () => {
+		const expected = { system: "p1", version: V, strict: false };
+		const cases: [ReturnType<typeof caps> | null, boolean, boolean, string][] =
+			[
+				[caps("p1", V), false, false, "system p1"],
+				[caps("p1", V), true, false, "system p1"],
+				[caps(null, V), false, false, "warning: the system has no id yet"],
+				[caps(null, V), true, true, "error: the system has no id"],
+				[null, false, false, "warning: this system has no app_capabilities()"],
+				[null, true, true, "error: this database has no app_capabilities()"],
+				[caps("p2", V), false, true, "points at another system"],
+				[caps("p2", V), true, true, "points at another system"],
+			];
+		for (const [input, requireId, failed, text] of cases) {
+			const verdict = skewVerdict(input, { ...expected, requireId });
+			expect(verdict.failed).toBe(failed);
+			expect(verdict.lines.join("\n")).toContain(text);
+		}
+		const lagging = skewVerdict(caps("p1", "20261101000000"), {
+			...expected,
+			requireId: true,
+		});
+		expect(lagging.failed).toBe(false);
+		expect(lagging.lines.join("\n")).toContain("lags behind main");
+	});
+
 	it("reads a malformed answer as unknown rather than failing to parse", () => {
 		expect(parseCapabilities("x")).toEqual({
 			schemaVersion: null,
