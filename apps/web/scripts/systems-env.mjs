@@ -37,3 +37,83 @@ export function buildSystems(env) {
 		? [{ url, publishableKey: key, defaultTenantId: null }]
 		: [];
 }
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** The origin of a system URL by the rules of src/lib/systems.ts (systemOrigin), or null. */
+function systemOrigin(url) {
+	if (typeof url !== "string" || url.trim() !== url || url === "") return null;
+	let parsed;
+	try {
+		parsed = new URL(url);
+	} catch {
+		return null;
+	}
+	const loopback = LOOPBACK.has(parsed.hostname);
+	if (
+		parsed.protocol !== "https:" &&
+		!(parsed.protocol === "http:" && loopback)
+	)
+		return null;
+	if (parsed.username !== "" || parsed.password !== "") return null;
+	if (url !== parsed.origin && url !== `${parsed.origin}/`) return null;
+	return parsed.origin;
+}
+
+/**
+ * Which listed system is the single project of before the list: the entry whose origin is VITE_SUPABASE_URL's, the
+ * one src/lib/systems.ts marks legacy, so its members keep their session and what the device saved. `listed` is the
+ * length of the list (0 without one), `single` whether the single project is set, and `index` the entry's place in
+ * the list or null.
+ */
+export function legacySystem(env) {
+	const raw = env.VITE_SYSTEMS?.trim() ?? "";
+	const single = env.VITE_SUPABASE_URL?.trim() ?? "";
+	if (raw === "") return { listed: 0, single: single !== "", index: null };
+	const list = JSON.parse(raw);
+	const origin = single === "" ? null : systemOrigin(single);
+	const index =
+		origin === null
+			? -1
+			: list.findIndex((entry) => systemOrigin(entry.url) === origin);
+	return {
+		listed: list.length,
+		single: single !== "",
+		index: index === -1 ? null : index,
+	};
+}
+
+/**
+ * What the build did with its systems, in one line for the log: counts and an entry's place in the list (counted
+ * from 1, as a person reads the list), never an id, a label, a URL or a key. `warning` is true when a list leaves out the single project of before: nothing breaks,
+ * but members of that project sign in again and the device's saved choices start over.
+ */
+export function systemsReport(env) {
+	const { listed, single, index } = legacySystem(env);
+	if (listed === 0) {
+		return {
+			warning: false,
+			line:
+				buildSystems(env).length === 1
+					? "one system, from VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (no list)"
+					: "no system (the demo build)",
+		};
+	}
+	const count = `${listed} listed system${listed === 1 ? "" : "s"}`;
+	if (index !== null) {
+		return {
+			warning: false,
+			line: `${count}; entry ${index + 1} of ${listed} is the single project of before the list, so its members stay signed in`,
+		};
+	}
+	if (!single) {
+		return {
+			warning: false,
+			line: `${count}; no single project is set beside the list`,
+		};
+	}
+	return {
+		warning: true,
+		line: `${count}, and VITE_SUPABASE_URL is not the URL of any of them: members of that project sign in again and this device's saved choices start over`,
+	};
+}
