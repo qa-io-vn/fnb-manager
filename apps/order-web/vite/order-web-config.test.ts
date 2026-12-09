@@ -1,7 +1,17 @@
 // @vitest-environment node
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+	buildAppConfig,
+	parseMiniAppConfiguration,
+	selectMiniAppRow,
+} from "@fnb/zalo-mini/app-config";
+import { resolveCopyFiles } from "@fnb/zalo-mini/vite";
 import { describe, expect, it } from "vitest";
 import { loadOrderWebConfig, neutralBrandOf } from "./order-web-config";
+import { WebOrderingError } from "./web-ordering";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -68,6 +78,153 @@ describe("loadOrderWebConfig with a webOrdering file", () => {
 		expect(() =>
 			loadOrderWebConfig({ ORDER_WEB_WEB_ORDERING: "missing.json" }, appRoot),
 		).toThrow(/does not exist/);
+	});
+});
+
+// The shop's contact (webOrdering.contact) on its way into a build: equivalence partitioning of where the section comes
+// from (no file, the tracked fixture, the tracked example, a file with a wrong value), and the security case: a build
+// whose file names an address that is not https on its expected host never produces a configuration.
+describe("loadOrderWebConfig and the shop's contact", () => {
+	const NO_CONTACT = { zalo: null, phone: null, website: null };
+	const FULL = {
+		zalo: "https://zalo.me/0900000000",
+		phone: "0900000000",
+		website: "https://example.com/",
+	};
+	/** a webOrdering file of the test's own, outside the repository */
+	function fileWith(contact: unknown): string {
+		const path = join(
+			mkdtempSync(join(tmpdir(), "order-web-contact-")),
+			"web-ordering.json",
+		);
+		writeFileSync(path, JSON.stringify({ modes: ["delivery"], contact }));
+		return path;
+	}
+
+	it("a build without the section carries no contact: the synthetic brand, the neutral build, the table fixture", () => {
+		expect(loadOrderWebConfig({}, appRoot).config.webOrdering.contact).toEqual(
+			NO_CONTACT,
+		);
+		expect(
+			loadOrderWebConfig({ ORDER_WEB_NEUTRAL_BRAND: "1" }, appRoot).config
+				.webOrdering.contact,
+		).toEqual(NO_CONTACT);
+		expect(
+			loadOrderWebConfig(
+				{
+					VITE_BRAND_KEY: "brand-3",
+					ORDER_WEB_WEB_ORDERING: "e2e/fixtures/web-ordering.table.json",
+				},
+				appRoot,
+			).config.webOrdering.contact,
+		).toEqual(NO_CONTACT);
+	});
+	it("reads the delivery fixture's contact into the build's configuration", () => {
+		const loaded = loadOrderWebConfig(
+			{ ORDER_WEB_WEB_ORDERING: "e2e/fixtures/web-ordering.delivery.json" },
+			appRoot,
+		);
+		expect(loaded.config.webOrdering).toEqual({
+			modes: ["delivery"],
+			entry: "delivery",
+			stores: [],
+			darkFrom: null,
+			contact: FULL,
+		});
+	});
+	it("the tracked example (web-ordering.example.json) is a configuration a build takes", () => {
+		const loaded = loadOrderWebConfig(
+			{ ORDER_WEB_WEB_ORDERING: "web-ordering.example.json" },
+			appRoot,
+		);
+		expect(loaded.config.webOrdering.contact).toEqual(FULL);
+		expect(loaded.config.webOrdering.stores).toEqual([
+			{ code: "s-1", name: "Shop one" },
+		]);
+	});
+	it("what reaches the page is what was checked, as JSON the virtual module carries", () => {
+		const loaded = loadOrderWebConfig(
+			{ ORDER_WEB_WEB_ORDERING: fileWith({ website: "https://EXAMPLE.com" }) },
+			appRoot,
+		);
+		expect(
+			JSON.parse(JSON.stringify(loaded.config)).webOrdering.contact,
+		).toEqual({ ...NO_CONTACT, website: "https://example.com/" });
+	});
+	/** a brand's generated app-config.json (the synthetic brand-1's) with a webOrdering section, as build-brand.mjs merges it */
+	function appConfigWith(webOrdering: unknown): string {
+		const synthetic = join(
+			appRoot,
+			"..",
+			"..",
+			"packages",
+			"zalo-mini",
+			"config",
+			"synthetic-brands.json",
+		);
+		const rows = parseMiniAppConfiguration(
+			resolveCopyFiles(JSON.parse(readFileSync(synthetic, "utf8")), synthetic),
+		);
+		const appConfig = JSON.parse(
+			JSON.stringify(
+				buildAppConfig(selectMiniAppRow(rows, "brand-1", "customer")),
+			),
+		) as Record<string, unknown>;
+		const path = join(
+			mkdtempSync(join(tmpdir(), "order-web-app-config-")),
+			"app-config.json",
+		);
+		writeFileSync(path, JSON.stringify({ ...appConfig, webOrdering }));
+		return path;
+	}
+
+	it("a brand's app config carries the section into the build (the path build-brand.mjs takes)", () => {
+		const loaded = loadOrderWebConfig(
+			{
+				ORDER_WEB_APP_CONFIG: appConfigWith({
+					modes: ["delivery"],
+					stores: [{ code: "s-1", name: "Shop one" }],
+					contact: FULL,
+				}),
+			},
+			appRoot,
+		);
+		expect(loaded.config.title.vi).not.toBe("");
+		expect(loaded.config.webOrdering.contact).toEqual(FULL);
+		expect(
+			loadOrderWebConfig(
+				{ ORDER_WEB_APP_CONFIG: appConfigWith({ modes: ["delivery"] }) },
+				appRoot,
+			).config.webOrdering.contact,
+		).toEqual(NO_CONTACT);
+	});
+	it("a brand's app config with a wrong contact stops the build (security)", () => {
+		expect(() =>
+			loadOrderWebConfig(
+				{
+					ORDER_WEB_APP_CONFIG: appConfigWith({
+						modes: ["delivery"],
+						contact: { ...FULL, website: "javascript:alert(1)" },
+					}),
+				},
+				appRoot,
+			),
+		).toThrow(/contact.website must be an https address/);
+	});
+	it.each([
+		["a javascript: chat", { zalo: "javascript:alert(1)" }],
+		["a data: website", { website: "data:text/html,<p>" }],
+		["a chat on another host", { zalo: "https://example.com/0900000000" }],
+		["a website on plain http", { website: "http://example.com/" }],
+		["a phone that is not digits", { phone: "0900 000 000" }],
+		["an unknown field", { ...FULL, facebook: "https://example.com/" }],
+	])("%s stops the build (security)", (_name, contact) => {
+		expect(() =>
+			loadOrderWebConfig(
+				{ ORDER_WEB_WEB_ORDERING: fileWith(contact) },
+				appRoot,
+			),
+		).toThrow(WebOrderingError);
 	});
 });
 

@@ -1,0 +1,11 @@
+{
+	"modes": ["delivery"],
+	"entry": "delivery",
+	"stores": [{ "code": "s-1", "name": "Shop one" }],
+	"darkFrom": null,
+	"contact": {
+		"zalo": "https://zalo.me/0900000000",
+		"phone": "0900000000",
+		"website": "https://example.com/"
+	}
+}

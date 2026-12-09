@@ -4,7 +4,9 @@ import { E2E_SESSION_PORT, E2E_SITE_PORT } from "./e2e/support/ports";
 // The ordering site's end-to-end suite: the production build (its CSP included) against a local Supabase stack and the
 // real web-order-session function: `node scripts/with-local-stack.mjs npx playwright test` from apps/order-web
 // (SUPABASE_WORKDIR names a second local stack; E2E_PORT_OFFSET moves every port). Phones at 390 and 360 px wide in
-// Chromium, and WebKit at 390. The build is the synthetic brand-1's.
+// Chromium, and WebKit at 390. The build is the synthetic brand-1's, with the synthetic contact of
+// e2e/fixtures/web-ordering.delivery.json (webOrdering.contact). Without a stack the cases that need the seeded shop
+// are skipped; e2e/closed-shop.spec.ts answers the gate itself and still runs.
 const supabaseUrl = process.env.SUPABASE_URL ?? "http://127.0.0.1:54321";
 const publishableKey =
 	process.env.SUPABASE_PUBLISHABLE_KEY ?? "sb_publishable_missing";
@@ -54,6 +56,7 @@ export default defineConfig({
 			VITE_BRAND_KEY: "brand-1",
 			ORDER_WEB_NEUTRAL_BRAND: "0",
 			ORDER_WEB_APP_CONFIG: "",
+			ORDER_WEB_WEB_ORDERING: "e2e/fixtures/web-ordering.delivery.json",
 			VITE_SUPABASE_URL: supabaseUrl,
 			VITE_SUPABASE_PUBLISHABLE_KEY: publishableKey,
 			VITE_ORDER_SESSION_URL: `http://127.0.0.1:${E2E_SESSION_PORT}`,

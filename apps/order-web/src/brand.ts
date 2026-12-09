@@ -1,4 +1,5 @@
 import type { BrandCopy } from "@fnb/zalo-mini/app-config";
+import type { WebContact } from "./contact";
 
 /** What an ordering site build knows of its brand (vite/order-web-config.ts writes it into "virtual:order-web-config"). */
 export interface OrderWebConfig {
@@ -17,6 +18,8 @@ export interface OrderWebConfig {
 		}[];
 		/** when the brand's evening (its dark palette) starts, "HH:MM"; null follows the phone */
 		readonly darkFrom: string | null;
+		/** the shop's own contact under a delivery refusal (its Zalo chat, its phone, its website), checked at build time */
+		readonly contact: WebContact;
 	};
 	/** the brand kit's art (mark, header lockup, dish drawings); empty without a kit */
 	readonly art: {
