@@ -10,7 +10,7 @@ This is the shortest path from the repository to a working dashboard on real dat
 4. Project settings → General: copy the project reference (the short id in the URL).
 5. Account → Access tokens: create a personal access token for the migration workflow.
 6. Authentication → Sign In / Providers → Email: turn **off** "Allow new users to sign up" (members are invited by the CLI, never self-registered).
-7. Authentication → URL configuration: set the site URL to your Pages URL (`https://<owner>.github.io/<repository>/`) and add it plus `http://localhost:5173/**` to the redirect allow-list. Password-reset links return to the hash route of the app.
+7. Authentication → URL configuration: set the Site URL to the address of the manager page (`https://<owner>.github.io/<repository>/`, or `https://manager.<domain>/` on a custom domain) and add that address followed by `**` (`https://manager.<domain>/**`) plus `http://localhost:5173/**` to the redirect allow-list. Password-reset links return to the page with `?system=<id>` and the hash route `#/mat-khau-moi`, which the `**` covers and an entry of the bare address does not. A new project starts with the Site URL `http://localhost:3000` and an empty list, and a reset link then leads nowhere. Where the manager page lists several systems, each system's Site URL also names the system (section 5c).
 8. Optional now, required before inviting other people: Authentication → SMTP settings with your own provider. The built-in mailer only reaches addresses of your own Supabase team and sends two messages per hour.
 9. Database → Settings → SSL Configuration: turn on **Enforce SSL on incoming connections**. A new project accepts plaintext connections; with enforcement the database and the pooler refuse any client that is misconfigured instead of letting it send the POS session token and the sales unencrypted. Applying it restarts the database briefly.
 
@@ -43,8 +43,9 @@ GitHub → Settings → Secrets and variables → Actions:
 | Secret | `IPOS_APP_KEY` | the CMS application key |
 | Variable | `SUPABASE_URL` | the project URL |
 | Variable | `SUPABASE_PUBLISHABLE_KEY` | the publishable key |
+| Variable | `WEB_SYSTEMS_JSON` | optional: the list of systems the manager page opens, only when it should open more than one (section 5c) |
 
-The web build reads only the two variables; the secrets never reach the browser. Its base path (`/<repository>/` for a project site, `/` for a custom domain) comes from the Pages configuration, so there is no variable to set for it. Without the two variables the build is the demo: sample numbers, no login.
+The web build reads only these variables; the secrets never reach the browser. Its base path (`/<repository>/` for a project site, `/` for a custom domain) comes from the Pages configuration, so there is no variable to set for it. Without the two variables the build is the demo: sample numbers, no login.
 
 ## 3. Apply the schema
 
@@ -62,7 +63,7 @@ pnpm --filter @fnb/jobs fnb -- sync window --account <key> --from <YYYY-MM-01> -
 pnpm --filter @fnb/jobs fnb -- status
 ```
 
-`tenant add-member` also accepts `--password '<a long password>'` (it then lands in your shell history) or `--invite` (sends an invitation e-mail through your SMTP settings). `onboard` authenticates through the connector, discovers the stores of that account and writes them with their timezone and business-day start, then loads the catalogue. Repeat `onboard` and `sync window` for every account. Give every `POS_ACCOUNTS_JSON` entry a neutral key such as `account-1` before onboarding it: the key is stored in the database and typed in commands, while the Actions log of this public repository refers to accounts only by their position in the array (`account 1` is the first entry), and `status` and `doctor` call an onboarded account that is not in the array `other 1`, `other 2`, … so it is never mistaken for an entry. One month per `sync window` call keeps each run inside the POS call budget; older history is loaded month by month, and `--dry-run` shows the counts before anything is written.
+`tenant add-member` also accepts `--password '<a long password>'` (it then lands in your shell history) or `--invite` (sends Supabase's invitation e-mail through your SMTP settings; its link confirms the address but signs nobody in on the manager page, so the member then sets a password with "Quên mật khẩu?" on the sign-in screen, a second e-mail: prefer the password). `onboard` authenticates through the connector, discovers the stores of that account and writes them with their timezone and business-day start, then loads the catalogue. Repeat `onboard` and `sync window` for every account. Give every `POS_ACCOUNTS_JSON` entry a neutral key such as `account-1` before onboarding it: the key is stored in the database and typed in commands, while the Actions log of this public repository refers to accounts only by their position in the array (`account 1` is the first entry), and `status` and `doctor` call an onboarded account that is not in the array `other 1`, `other 2`, … so it is never mistaken for an entry. One month per `sync window` call keeps each run inside the POS call budget; older history is loaded month by month, and `--dry-run` shows the counts before anything is written.
 
 Locally the CLI reads `DATABASE_URL` before `SUPABASE_DB_URL`. If your `.env` still points `DATABASE_URL` at the local stack, run the commands against the cloud with `DATABASE_URL= pnpm --filter @fnb/jobs fnb -- …` (an empty value in the environment overrides the file). The full command reference and the runbook are in `docs/sync.md`.
 
@@ -89,6 +90,32 @@ These are the owner's decisions; the delivery team only describes them.
 1. **Password policy.** Supabase → Authentication → the password settings: choose the minimum length and the kinds of characters a password must hold for every login of the web app (owners, managers, viewers and the publisher). The local stack keeps Supabase's defaults; whatever you choose applies to new passwords only, so ask the existing logins to change theirs.
 2. **Two-factor sign-in (MFA).** Decide whether owners must use an authenticator app. The web app does not ask for a second factor yet; turning it on needs a change to the app first, so record the decision in #44 rather than switching it on in the dashboard.
 3. **Notifications.** Set the channel secrets of [secrets.md](secrets.md) (`NOTIFY_ZALO_BOT_TOKEN`, `NOTIFY_EMAIL_API_KEY` with `NOTIFY_EMAIL_FROM`, and `NOTIFY_TELEGRAM_BOT_TOKEN` or `NOTIFY_WEBHOOK_SECRET` if you use them) on GitHub and as Edge Function secrets; store the app's address with `fnb notify setup --app-url <address>`; link each member's chat or e-mail with `fnb notify link` (the member confirms from their own chat); send one test message per destination with `fnb notify test --tenant <tenant-slug>`; then turn the dispatcher on as [notifications.md](notifications.md) describes. `fnb notify check` must answer green.
+
+## 5c. A second system on the manager page (owner, about 15 minutes)
+
+One manager page can open several systems (one Supabase project each, [shops.md](shops.md#one-manager-page-for-every-system)); the shop switcher in its top bar chooses the shop, and each system keeps its own logins. Until the variable of step 1 is set, the page is the one system of sections 1 to 5. Below, the page is at `https://manager.<domain>/` (on a project site read `https://<owner>.github.io/<repository>/`), and `<id>` is a system's id in [config/systems.json](../config/systems.json): `p1`, `p2`.
+
+1. **The list.** GitHub → Settings → Secrets and variables → Actions → Variables: add the **variable** (not a secret) `WEB_SYSTEMS_JSON`, one object per system:
+
+   ```json
+   [
+     {"id": "p1", "label": "<label 1>", "url": "https://<ref-1>.supabase.co", "publishableKey": "sb_publishable_<…>"},
+     {"id": "p2", "label": "<label 2>", "url": "https://<ref-2>.supabase.co", "publishableKey": "sb_publishable_<…>"}
+   ]
+   ```
+
+   Leave `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as they are, and give that project's entry exactly the same URL: the page then knows it as the project it opened before, so its members stay signed in and their devices keep their saved choices. The label is what the switcher shows for the system. Everything in the list is public (it ships in the page and stands once in the build's log), so write a neutral label while the repository is public and never paste a secret key: the run stops at its first step if the list holds one, and that key must then be rotated ([secrets.md](secrets.md#github-actions-variables-public-by-design)).
+2. **Deploy.** Run "Deploy web app" from the Actions tab; changing a variable starts nothing by itself. The last line of the step "Build or use the placeholder" must read `systems check: 2 listed systems; entry 1 of 2 is the single project of before the list, so its members stay signed in` (the entry number is that project's place in the list, counted from 1). A warning there means no entry has the URL of `SUPABASE_URL`: correct the list before members open the page. A list the build cannot read fails the run and names the entry and the field (there the entries count from 0: `1.publishableKey` is the key of the second).
+3. **Auth settings, in each project.** Authentication → URL configuration:
+
+   | Setting | Value |
+   |---|---|
+   | Site URL | `https://manager.<domain>/?system=<id>` |
+   | Redirect URLs | `https://manager.<domain>/**` (and `http://localhost:5173/**` for development) |
+
+   Do this after step 2, because a page of one system refuses `?system=<id>`. A reset link then returns as `https://manager.<domain>/?code=…&system=<id>#/mat-khau-moi`, and only that system's session reads the code; a link Auth sends without the page's own return address still opens the right system. If the dashboard does not accept a Site URL with `?system=<id>`, keep the bare address there: the reset links the page asks for carry the id themselves.
+4. **The first member of the new system.** With that system's values in the environment (its `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and database URL; the command refuses to create a login when the database and the URL are two different projects): `FNB_MEMBER_PASSWORD='<a long password>' pnpm --filter @fnb/jobs fnb -- tenant add-member --tenant <tenant-slug> --email <address> --role owner`. No e-mail is sent. Tell the member the password in person. The member opens `https://manager.<domain>/?system=<id>`, signs in with the address and that password, and then chooses a password of their own at `https://manager.<domain>/#/mat-khau-moi`. From then on the switcher chooses the shop and the page remembers the last one.
+5. **Forgotten passwords.** "Quên mật khẩu?" on the sign-in screen sends the reset e-mail from that system's project. With the built-in mailer it reaches only addresses of that project's Supabase team, two messages an hour, so set the project's own SMTP (section 1, step 8) before members rely on it. Do not use `--invite` for a first sign-in: its link signs nobody in on this page, and the member needs a reset e-mail afterwards, which is the built-in mailer's whole hour.
 
 ## 6. Turn on the incremental sync (owner, about 10 minutes)
 

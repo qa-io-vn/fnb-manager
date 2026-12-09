@@ -555,7 +555,7 @@ CI=1 pnpm --filter @fnb/jobs fnb -- tenant create --name "<company>" --slug <ten
 FNB_MEMBER_PASSWORD='<a long password>' pnpm --filter @fnb/jobs fnb -- tenant add-member --tenant <tenant-slug> --email <login e-mail> --role owner
 ```
 
-`--invite` sends an invitation instead, through the project's SMTP. Then onboard its accounts as above and link its digests with `fnb notify link` (12a). Another owner runs their own deployment instead (roadmap section 8).
+`--invite` sends an invitation instead, through the project's SMTP; its link confirms the address but signs nobody in on the manager page, so the member then sets a password with "Quên mật khẩu?" ([decisions.md ADR-088](decisions.md#adr-088--a-members-first-sign-in-on-the-manager-page-uses-a-password-the-owner-sets-not-an-invitation-link-each-systems-site-url-names-the-system)). Then onboard its accounts as above and link its digests with `fnb notify link` (12a). Another owner runs their own deployment instead (roadmap section 8).
 
 **Verify.** `CI=1 pnpm --filter @fnb/jobs fnb -- status --tenant <tenant-slug>` lists the stores with checked days; the member signs in and sees them.
 
