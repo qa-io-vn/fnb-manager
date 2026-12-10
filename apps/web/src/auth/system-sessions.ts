@@ -272,7 +272,8 @@ export class SystemSessions {
 
 	/**
 	 * Gives a recovery its time limit (RECOVERY_LIMIT_MS from the link, kept over a reload in this tab's own storage,
-	 * which no other tab reads) and ends it when the time is over; the mark and the timer go when the recovery does.
+	 * which no other tab reads; auth-js sends PASSWORD_RECOVERY to the browser's other open tabs of the same storage key,
+	 * so each of them starts its own mark at about the same moment, and the recovery stays inside that browser and session) and ends it when the time is over; the mark and the timer go when the recovery does.
 	 */
 	private limitRecovery(
 		id: string,

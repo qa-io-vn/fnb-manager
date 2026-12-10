@@ -32,14 +32,14 @@ jobs:
       # and stops the run before any step holds one of them. It knows shapes, not secrets: a secret key
       # (sb_secret_...), a service_role JWT (the three base64 texts are "service_role" as the payload of a legacy JWT
       # carries it, at each of its three byte alignments; scripts/deploy-web-systems.test.mjs checks them against such
-      # keys), a personal access token (sbp_..., as a JSON value in the list, at the start of the key, anywhere in the
+      # keys), a personal access token (sbp_..., as a JSON value in the list or after a space there, at the start of the key or after a space, anywhere in the
       # URL), a database URL (postgres...) and anything with an "@" (a URL with a password, an e-mail address). A
       # secret of no known shape (a JWT signing secret, a member's token) passes it, and the runner's debug logging
       # prints every variable whatever this step does (docs/secrets.md).
       - name: Refuse a systems list that holds a secret key
         env:
-          LIST_HOLDS_A_SECRET_KEY: ${{ contains(vars.WEB_SYSTEMS_JSON, 'sb_secret_') || contains(vars.WEB_SYSTEMS_JSON, 'service_role') || contains(vars.WEB_SYSTEMS_JSON, 'c2VydmljZV9yb2xl') || contains(vars.WEB_SYSTEMS_JSON, 'NlcnZpY2Vfcm9sZ') || contains(vars.WEB_SYSTEMS_JSON, 'zZXJ2aWNlX3JvbG') || contains(vars.WEB_SYSTEMS_JSON, '"sbp_') || contains(vars.WEB_SYSTEMS_JSON, 'postgres') || contains(vars.WEB_SYSTEMS_JSON, '@') }}
-          KEY_HOLDS_A_SECRET: ${{ contains(vars.SUPABASE_PUBLISHABLE_KEY, 'sb_secret_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'service_role') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'c2VydmljZV9yb2xl') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'NlcnZpY2Vfcm9sZ') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'zZXJ2aWNlX3JvbG') || startsWith(vars.SUPABASE_PUBLISHABLE_KEY, 'sbp_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'postgres') || contains(vars.SUPABASE_PUBLISHABLE_KEY, '@') }}
+          LIST_HOLDS_A_SECRET_KEY: ${{ contains(vars.WEB_SYSTEMS_JSON, 'sb_secret_') || contains(vars.WEB_SYSTEMS_JSON, 'service_role') || contains(vars.WEB_SYSTEMS_JSON, 'c2VydmljZV9yb2xl') || contains(vars.WEB_SYSTEMS_JSON, 'NlcnZpY2Vfcm9sZ') || contains(vars.WEB_SYSTEMS_JSON, 'zZXJ2aWNlX3JvbG') || contains(vars.WEB_SYSTEMS_JSON, '"sbp_') || contains(vars.WEB_SYSTEMS_JSON, ' sbp_') || contains(vars.WEB_SYSTEMS_JSON, 'postgres') || contains(vars.WEB_SYSTEMS_JSON, '@') }}
+          KEY_HOLDS_A_SECRET: ${{ contains(vars.SUPABASE_PUBLISHABLE_KEY, 'sb_secret_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'service_role') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'c2VydmljZV9yb2xl') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'NlcnZpY2Vfcm9sZ') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'zZXJ2aWNlX3JvbG') || startsWith(vars.SUPABASE_PUBLISHABLE_KEY, 'sbp_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, ' sbp_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'postgres') || contains(vars.SUPABASE_PUBLISHABLE_KEY, '@') }}
           URL_HOLDS_A_SECRET: ${{ contains(vars.SUPABASE_URL, 'sb_secret_') || contains(vars.SUPABASE_URL, 'service_role') || contains(vars.SUPABASE_URL, 'c2VydmljZV9yb2xl') || contains(vars.SUPABASE_URL, 'NlcnZpY2Vfcm9sZ') || contains(vars.SUPABASE_URL, 'zZXJ2aWNlX3JvbG') || contains(vars.SUPABASE_URL, 'sbp_') || contains(vars.SUPABASE_URL, 'postgres') || contains(vars.SUPABASE_URL, '@') }}
         run: |
           if [ "$LIST_HOLDS_A_SECRET_KEY" = "true" ]; then

@@ -418,6 +418,14 @@ test("error guessing: the letters s, b, p and _ inside a key's random part do no
 	assert.equal(keyAnswers(`${anon}SBP_tail`), false);
 });
 
+test("error guessing: an access token pasted with a space before it is still refused, in the list and in the key", () => {
+	const token = ["sbp", "AbCdEfGh12345678"].join("_");
+	assert.equal(guardAnswers(list(` ${token}`)), true);
+	assert.equal(guardAnswers(list(`   ${token}`)), true);
+	assert.equal(keyAnswers(` ${token}`), true);
+	assert.equal(keyAnswers(`${PUBLISHABLE} ${token}`), true);
+});
+
 test("decision table: the guard reads SUPABASE_PUBLISHABLE_KEY and SUPABASE_URL too, which both build steps print", () => {
 	// equivalence partitions that must pass: unset, a publishable key, an anon JWT; an https address, a loopback one
 	for (const value of [undefined, "", PUBLISHABLE]) {

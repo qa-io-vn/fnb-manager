@@ -66,8 +66,21 @@ export function addressWithoutTokens(href: string): string | null {
 /** The access tokens an address carries (query or fragment), at most two; read only to end their sessions. */
 export function accessTokensIn(href: string): string[] {
 	const found = new Set<string>();
-	for (const match of href.matchAll(ACCESS_TOKEN)) {
-		if (match[1] !== undefined && found.size < 2) found.add(match[1]);
+	// A name may arrive percent-encoded in part (access%5Ftoken), which the address cleaner decodes and cuts: read the
+	// address as given and decoded up to three times, so every token it cuts is also one whose session is ended.
+	let text = href;
+	for (let round = 0; round < 4; round += 1) {
+		for (const match of text.matchAll(ACCESS_TOKEN)) {
+			if (match[1] !== undefined && found.size < 2) found.add(match[1]);
+		}
+		let decoded: string;
+		try {
+			decoded = decodeURIComponent(text);
+		} catch {
+			break;
+		}
+		if (decoded === text) break;
+		text = decoded;
 	}
 	return [...found];
 }

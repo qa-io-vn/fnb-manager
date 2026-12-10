@@ -148,6 +148,24 @@ describe("the session of a token found in the counter's address is ended at its 
 		).toEqual([]);
 	});
 
+	it("equivalence classes of a name's spelling: a name encoded in part, once or twice, is still read", () => {
+		expect(
+			accessTokensIn(
+				`https://manager.example/counter/?access%5Ftoken=${own}#/don`,
+			),
+		).toEqual([own]);
+		expect(
+			accessTokensIn(
+				`https://manager.example/counter/#/don%2523access%255Ftoken%253D${own}`,
+			),
+		).toEqual([own]);
+		expect(
+			accessTokensIn(
+				`https://manager.example/counter/?access_token=${own}&q=%E0%A4%A`,
+			),
+		).toEqual([own]);
+	});
+
 	it("decision table, this system's token: one POST to its logout, scope local, with its key and the token", async () => {
 		const send = answer();
 		endSessionOf(own, system, send);

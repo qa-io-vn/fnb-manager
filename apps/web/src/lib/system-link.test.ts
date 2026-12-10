@@ -341,6 +341,23 @@ describe("the session of a token found in the address is ended at its Auth", () 
 		).toEqual([]);
 	});
 
+	it("equivalence classes of a name's spelling: a name encoded in part, once or twice, is read as the cleaner cuts it", () => {
+		const once = `https://manager.example/?access%5Ftoken=${fromTwo}#/bao-cao`;
+		expect(accessTokensIn(once)).toEqual([fromTwo]);
+		expect(addressWithoutTokens(once)).not.toContain(fromTwo);
+		expect(
+			accessTokensIn(
+				`https://manager.example/#/x%2523access%255Ftoken%253D${fromTwo}`,
+			),
+		).toEqual([fromTwo]);
+		// a broken escape stops the decoding, not the reading of what was already found
+		expect(
+			accessTokensIn(
+				`https://manager.example/?access_token=${fromTwo}&q=%E0%A4%A`,
+			),
+		).toEqual([fromTwo]);
+	});
+
 	it("decision table, a listed issuer: one POST to that system's logout, scope local, with its key and the token", async () => {
 		const send = answer();
 		endSessionOf(fromTwo, listed, send);
