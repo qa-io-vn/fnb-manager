@@ -11,7 +11,7 @@ import { type CommandSpec, HELP_OPTION } from "./spec.js";
 import { readCapabilities } from "./system.js";
 
 // What the weekly backup records about the database it dumps (backup.yml): which system it is, its schema version,
-// how many rows each table holds, and the pg_cron jobs, which no dump carries. It is taken before the first dump and
+// how many rows each table holds, which rights the API's roles hold, and the pg_cron jobs, which no dump carries. It is taken before the first dump and
 // after the last, so a migration that lands in between shows as two schema versions, and the restore drill has
 // production's own counts to compare with. The command prints ids, versions and counts of tables only: row counts,
 // job commands and table contents go to the files, which the workflow packs into the encrypted archive.
@@ -35,6 +35,15 @@ export interface CronJobRow {
 	readonly username: string | null;
 }
 
+/** What one of the API's roles may do on the application's objects: how many it holds a right on, and a digest of all. */
+export interface RolePrivileges {
+	readonly functions: number;
+	readonly relations: number;
+	readonly sequences: number;
+	readonly schemas: number;
+	readonly digest: string;
+}
+
 export interface SystemSnapshot {
 	readonly system_id: string;
 	readonly schema_version: string | null;
@@ -48,6 +57,12 @@ export interface SystemSnapshot {
 	readonly storage_policies: number | null;
 	/** How many pg_cron jobs were exported; null when cron.job is absent or not readable. */
 	readonly cron_jobs: number | null;
+	/**
+	 * The rights of anon, authenticated and service_role on the functions, relations, sequences and schemas of public
+	 * and app. A restore drill compares the restored copy with them: a dump restored into a database whose default
+	 * privileges differ comes back with other rights, and nothing else would show it. Null when the answer is unreadable.
+	 */
+	readonly privileges: Record<string, RolePrivileges> | null;
 }
 
 /** A string as a SQL literal under standard_conforming_strings (which the exported file switches on). */
@@ -97,6 +112,39 @@ export function cronJobsSql(
 		}
 	}
 	return `${lines.join("\n")}\n`;
+}
+
+/** The rights the database answered, checked: a role name to four counts and a digest; anything else is null. */
+export function readPrivileges(
+	value: unknown,
+): Record<string, RolePrivileges> | null {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		return null;
+	}
+	const privileges: Record<string, RolePrivileges> = {};
+	for (const role of Object.keys(value).sort()) {
+		const facts = (value as Record<string, unknown>)[role];
+		if (typeof facts !== "object" || facts === null) return null;
+		const { functions, relations, sequences, schemas, digest } =
+			facts as Record<string, unknown>;
+		const counts = [functions, relations, sequences, schemas];
+		if (
+			!/^[a-z_][a-z0-9_]*$/.test(role) ||
+			!counts.every((count) => Number.isSafeInteger(count)) ||
+			typeof digest !== "string" ||
+			!/^[0-9a-f]{32}$/.test(digest)
+		) {
+			return null;
+		}
+		privileges[role] = {
+			functions: functions as number,
+			relations: relations as number,
+			sequences: sequences as number,
+			schemas: schemas as number,
+			digest,
+		};
+	}
+	return privileges;
 }
 
 /** Splits the counts the database answered into counted tables and those its role may not read (null). */
@@ -165,6 +213,57 @@ async function snapshot(
 	const [policies] = await sql<{ policies: number }[]>`
 		select count(*)::integer as policies from pg_policies where schemaname = 'storage'
 	`;
+	// The rights of the API's roles on the application's objects. scripts/restore-drill/verify.sql runs this statement
+	// word for word on the restored copy (a test compares the two texts), so both sides answer the same digest for
+	// the same rights. Every name is built from the catalog, so the answer does not depend on the search path.
+	const [rights] = await sql<{ privileges: unknown }[]>`
+		with r as (select oid, rolname from pg_roles where rolname in ('anon', 'authenticated', 'service_role')),
+		     n as (select oid, nspname from pg_namespace where nspname in ('public', 'app')),
+		     held as (
+		       select r.rolname, 'function' as kind,
+		              n.nspname || '.' || p.proname || '(' || coalesce((
+		                select string_agg(tn.nspname || '.' || t.typname, ',' order by a.ord)
+		                from unnest(p.proargtypes::oid[]) with ordinality as a(type_oid, ord)
+		                join pg_type t on t.oid = a.type_oid join pg_namespace tn on tn.oid = t.typnamespace), '') || ')' as name,
+		              case when has_function_privilege(r.oid, p.oid, 'EXECUTE') then 'X' else '' end as rights
+		       from r cross join pg_proc p join n on n.oid = p.pronamespace
+		       union all
+		       select r.rolname, case when c.relkind = 'S' then 'sequence' else 'relation' end, n.nspname || '.' || c.relname,
+		              case when c.relkind = 'S' then
+		                case when has_sequence_privilege(r.oid, c.oid, 'USAGE') then 'U' else '' end
+		                || case when has_sequence_privilege(r.oid, c.oid, 'SELECT') then 'r' else '' end
+		                || case when has_sequence_privilege(r.oid, c.oid, 'UPDATE') then 'w' else '' end
+		              else
+		                case when has_any_column_privilege(r.oid, c.oid, 'SELECT') then 'r' else '' end
+		                || case when has_any_column_privilege(r.oid, c.oid, 'INSERT') then 'a' else '' end
+		                || case when has_any_column_privilege(r.oid, c.oid, 'UPDATE') then 'w' else '' end
+		                || case when has_table_privilege(r.oid, c.oid, 'DELETE') then 'd' else '' end
+		                || case when has_table_privilege(r.oid, c.oid, 'TRUNCATE') then 'D' else '' end
+		                || case when has_any_column_privilege(r.oid, c.oid, 'REFERENCES') then 'x' else '' end
+		                || case when has_table_privilege(r.oid, c.oid, 'TRIGGER') then 't' else '' end
+		              end
+		       from r cross join pg_class c join n on n.oid = c.relnamespace
+		       where c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+		       union all
+		       select r.rolname, 'schema', n.nspname,
+		              case when has_schema_privilege(r.oid, n.oid, 'USAGE') then 'U' else '' end
+		              || case when has_schema_privilege(r.oid, n.oid, 'CREATE') then 'C' else '' end
+		       from r cross join n
+		     )
+		select coalesce(json_object_agg(rolname, facts order by rolname), '{}'::json) as privileges
+		from (
+		  select r.rolname, json_build_object(
+		           'functions', count(*) filter (where h.kind = 'function' and h.rights <> ''),
+		           'relations', count(*) filter (where h.kind = 'relation' and h.rights <> ''),
+		           'sequences', count(*) filter (where h.kind = 'sequence' and h.rights <> ''),
+		           'schemas', count(*) filter (where h.kind = 'schema' and h.rights <> ''),
+		           'digest', md5(coalesce(string_agg(h.kind || ' ' || h.name || ' ' || h.rights, chr(10) order by h.kind collate "C", h.name collate "C") filter (where h.rights <> ''), ''))
+		         ) as facts
+		  from r left join held h on h.rolname = r.rolname
+		  group by r.rolname
+		) per_role
+	`;
+	const privileges = readPrivileges(rights?.privileges);
 	const [cron] = await sql<{ readable: boolean }[]>`
 		select case when to_regclass('cron.job') is null then false
 			else has_table_privilege(to_regclass('cron.job'), 'select') end as readable
@@ -195,6 +294,7 @@ async function snapshot(
 		uncounted,
 		storage_policies: policies?.policies ?? null,
 		cron_jobs: cronJobs,
+		privileges,
 	};
 	writeFileSync(out, `${JSON.stringify(facts, null, "\t")}\n`, { mode: 0o600 });
 	const parts = [
@@ -210,6 +310,11 @@ async function snapshot(
 			: `${cronJobs} pg_cron job(s)${cronOut === undefined ? "" : " exported"}`,
 	);
 	context.output.line(parts.join(", "));
+	if (privileges === null) {
+		context.output.line(
+			"warning: the rights of the API's roles could not be read, so a drill cannot compare them",
+		);
+	}
 	if (cronJobs === null) {
 		context.output.line(
 			"warning: cron.job is absent or this role may not read it, so the scheduled jobs are not in the backup",
@@ -233,7 +338,7 @@ export const systemSnapshotCommand: CommandSpec = {
 	details: [
 		"Needs DATABASE_URL (or SUPABASE_DB_URL). The backup leg runs it before the first dump and after the last: two different schema versions mean a migration landed in between, and the dumps are taken again.",
 		"Fails (exit 1) and writes nothing when the database has no id or answers another system than --system.",
-		"--out receives JSON: system_id, schema_version, server_version, taken_at, counts (rows per ordinary table of public, app, auth, storage, supabase_functions and supabase_migrations, all in one statement), uncounted (tables the role may not read), storage_policies and cron_jobs. --cron-jobs receives one cron.schedule call per pg_cron job, which no dump carries.",
+		"--out receives JSON: system_id, schema_version, server_version, taken_at, counts (rows per ordinary table of public, app, auth, storage, supabase_functions and supabase_migrations, all in one statement), uncounted (tables the role may not read), storage_policies, cron_jobs and privileges (for anon, authenticated and service_role: how many functions, relations, sequences and schemas of public and app each holds a right on, and a digest of those rights). --cron-jobs receives one cron.schedule call per pg_cron job, which no dump carries.",
 		"It prints the id, the schema version and how many tables and jobs it saw, never a row count, a job's command or a row.",
 	],
 	run: snapshot,

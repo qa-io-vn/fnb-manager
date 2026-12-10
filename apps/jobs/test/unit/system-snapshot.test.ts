@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	type CronJobRow,
 	cronJobsSql,
+	readPrivileges,
 	splitCounts,
 	sqlLiteral,
 } from "../../src/commands/system-snapshot.js";
@@ -21,7 +22,9 @@ vi.mock("../../src/services.js", async () => {
 // of pg_cron (readable with jobs, readable and empty, not readable) against --cron-jobs (given, left out),
 // boundary values of a job (no name, switched off, a quote and a backslash in its command), error guessing for
 // SQL that a job's own text could smuggle into the exported file (security), and a check that no row count, job
-// command or table content reaches the output, which a public job log would show.
+// command or table content reaches the output, which a public job log would show. The rights of the API's roles:
+// a decision table of the answer's shape (whole, a count that is no whole number, a digest that is no md5, a role
+// name that is no identifier, no object at all), each of which must read as "unreadable" and never as "no rights".
 
 const NOW = () => new Date("2026-12-07T19:23:00.000Z");
 
@@ -33,7 +36,32 @@ interface World {
 	policies?: number;
 	cronReadable?: boolean;
 	jobs?: CronJobRow[];
+	privileges?: unknown;
 }
+
+const RIGHTS = {
+	anon: {
+		functions: 0,
+		relations: 2,
+		sequences: 0,
+		schemas: 1,
+		digest: "01".repeat(16),
+	},
+	authenticated: {
+		functions: 294,
+		relations: 139,
+		sequences: 0,
+		schemas: 1,
+		digest: "ab".repeat(16),
+	},
+	service_role: {
+		functions: 324,
+		relations: 160,
+		sequences: 4,
+		schemas: 2,
+		digest: "0".repeat(32),
+	},
+};
 
 function database(world: World = {}) {
 	const capabilities = {
@@ -46,6 +74,16 @@ function database(world: World = {}) {
 		["to_regprocedure", [{ present: world.present ?? true }]],
 		["public.app_capabilities()", [{ capabilities }]],
 		["server_version", [{ server_version: "17.6" }]],
+		// Before the counts: the statement of the rights also aggregates into one JSON object.
+		[
+			"has_function_privilege",
+			[
+				{
+					privileges:
+						world.privileges === undefined ? RIGHTS : world.privileges,
+				},
+			],
+		],
 		[
 			"json_object_agg",
 			[
@@ -93,7 +131,7 @@ const JOBS: CronJobRow[] = [
 ];
 
 describe("the exported pg_cron jobs", () => {
-	it("is one cron.schedule call per job, and switches off a job that was off", () => {
+	it("equivalence partitioning: is one cron.schedule call per job, and switches off a job that was off", () => {
 		const text = cronJobsSql(JOBS, {
 			system: "p1",
 			takenAt: "2026-12-07T19:23:00.000Z",
@@ -127,7 +165,7 @@ describe("the exported pg_cron jobs", () => {
 		expect(unnamed).not.toContain("alter_job");
 	});
 
-	it("notes a job of another database or user", () => {
+	it("equivalence partitioning: notes a job of another database or user", () => {
 		const text = cronJobsSql(
 			[{ ...JOBS[0], database: "other", username: "someone" } as CronJobRow],
 			{ system: "p1", takenAt: "t" },
@@ -136,7 +174,7 @@ describe("the exported pg_cron jobs", () => {
 	});
 
 	// Security, error guessing: a job's name or command is data. Whatever it holds, it stays inside one literal.
-	it("keeps a quote, a backslash and a comment marker inside the literal (no injection through a job's text)", () => {
+	it("security, error guessing: keeps a quote, a backslash and a comment marker inside the literal (no injection through a job's text)", () => {
 		expect(sqlLiteral("it's")).toBe("'it''s'");
 		expect(sqlLiteral("a\\'b")).toBe("'a\\''b'");
 		const hostile = "x'); drop table public.stores; --";
@@ -163,7 +201,7 @@ describe("the exported pg_cron jobs", () => {
 });
 
 describe("the counts the database answers", () => {
-	it("keeps whole numbers, reads a numeric string, and lists a table the role may not read", () => {
+	it("equivalence partitioning: keeps whole numbers, reads a numeric string, and lists a table the role may not read", () => {
 		expect(
 			splitCounts({
 				"public.b": 2,
@@ -177,6 +215,65 @@ describe("the counts the database answers", () => {
 		});
 		expect(splitCounts(null)).toEqual({ counts: {}, uncounted: [] });
 		expect(splitCounts("x")).toEqual({ counts: {}, uncounted: [] });
+	});
+});
+
+describe("the rights the database answers", () => {
+	it("equivalence partitioning: a whole answer is kept as it is, with its roles in order", () => {
+		expect(readPrivileges(RIGHTS)).toEqual(RIGHTS);
+		expect(
+			Object.keys(
+				readPrivileges({
+					service_role: RIGHTS.service_role,
+					anon: RIGHTS.anon,
+				}) ?? {},
+			),
+		).toEqual(["anon", "service_role"]);
+		expect(readPrivileges({})).toEqual({});
+	});
+
+	// Negative cases, decision table: one wrong part makes the whole answer unreadable. Half an answer compared by a
+	// drill would pass for the roles it kept, so it is all or nothing.
+	it("decision table: a count that is no whole number, a digest that is no md5, a role name that is no identifier and an answer that is no object all read as null", () => {
+		const anon = RIGHTS.anon;
+		for (const value of [
+			null,
+			undefined,
+			"x",
+			[],
+			[RIGHTS],
+			{ anon: null },
+			{ anon: "all" },
+			{ anon: { ...anon, functions: "3" } },
+			{ anon: { ...anon, relations: 1.5 } },
+			{ anon: { ...anon, sequences: null } },
+			{ anon: { ...anon, schemas: undefined } },
+			{ anon: { ...anon, digest: "0123" } },
+			{ anon: { ...anon, digest: `${anon.digest.slice(0, 31)}G` } },
+			{ anon: { ...anon, digest: 5 } },
+			{ "anon; drop": anon },
+			{ Anon: anon },
+			{ anon, authenticated: { ...anon, digest: "" } },
+		]) {
+			expect(readPrivileges(value)).toBeNull();
+		}
+	});
+
+	it("boundary values: a count of 0 and the largest safe whole number are kept, one above it is not; other keys are dropped", () => {
+		const anon = RIGHTS.anon;
+		expect(
+			readPrivileges({
+				anon: { ...anon, functions: 0, relations: Number.MAX_SAFE_INTEGER },
+			})?.anon,
+		).toEqual({ ...anon, functions: 0, relations: Number.MAX_SAFE_INTEGER });
+		expect(
+			readPrivileges({
+				anon: { ...anon, relations: Number.MAX_SAFE_INTEGER + 1 },
+			}),
+		).toBeNull();
+		expect(readPrivileges({ anon: { ...anon, names: ["t"] } })?.anon).toEqual(
+			anon,
+		);
 	});
 });
 
@@ -203,7 +300,7 @@ describe("fnb system snapshot", () => {
 			{ now: NOW },
 		);
 
-	it("writes the id, both versions, the counts and the job count, and exports the jobs", async () => {
+	it("equivalence partitioning, this system: writes the id, both versions, the counts, the rights and the job count, and exports the jobs", async () => {
 		const result = await run({ jobs: JOBS }, [
 			"--cron-jobs",
 			join(directory, "cron-jobs.sql"),
@@ -220,6 +317,7 @@ describe("fnb system snapshot", () => {
 			uncounted: [],
 			storage_policies: 6,
 			cron_jobs: 2,
+			privileges: RIGHTS,
 		});
 		expect(readFileSync(join(directory, "cron-jobs.sql"), "utf8")).toContain(
 			"select cron.schedule('notify', '* * * * *', 'select app.notify_tick()');",
@@ -229,8 +327,66 @@ describe("fnb system snapshot", () => {
 		);
 	});
 
+	// The rights of the API's roles (a restore that changes them is what a drill must see).
+	it("decision table of the rights: an answer that cannot be read is recorded as null with a warning, a readable one without; neither prints a digest", async () => {
+		const whole = await run({});
+		expect(whole.code).toBe(0);
+		expect(whole.stdout).not.toContain("warning: the rights");
+		expect(whole.stdout + whole.stderr + whole.summary).not.toContain(
+			RIGHTS.anon.digest,
+		);
+
+		for (const privileges of [
+			null,
+			"x",
+			{ anon: { ...RIGHTS.anon, digest: "no" } },
+		]) {
+			const result = await run({ privileges });
+			expect(result.code).toBe(0);
+			expect(result.stdout).toContain(
+				"warning: the rights of the API's roles could not be read, so a drill cannot compare them",
+			);
+			expect(
+				JSON.parse(readFileSync(join(directory, "facts.json"), "utf8"))
+					.privileges,
+			).toBeNull();
+		}
+	});
+
+	it("equivalence partitioning of what is asked: the statement of the rights names the three API roles and the schemas public and app only, and every kind of object", async () => {
+		const world = database({});
+		await runFakeCli(
+			[
+				"system",
+				"snapshot",
+				"--system",
+				"p1",
+				"--out",
+				join(directory, "facts.json"),
+			],
+			world,
+			{ now: NOW },
+		);
+		const statement = world.sql.queries.find((query) =>
+			query.includes("has_function_privilege"),
+		);
+		expect(statement).toContain(
+			"rolname in ('anon', 'authenticated', 'service_role')",
+		);
+		expect(statement).toContain("nspname in ('public', 'app')");
+		for (const check of [
+			"has_function_privilege",
+			"has_sequence_privilege",
+			"has_any_column_privilege",
+			"has_table_privilege",
+			"has_schema_privilege",
+		]) {
+			expect(statement).toContain(check);
+		}
+	});
+
 	// Security: the job log of a public repository shows this output.
-	it("prints no row count, no job command and no job name", async () => {
+	it("security, error guessing: prints no row count, no job command and no job name", async () => {
 		const result = await run(
 			{ jobs: JOBS, counts: { "public.stores": 987654, "auth.users": 4321 } },
 			["--cron-jobs", join(directory, "cron-jobs.sql")],
@@ -246,7 +402,7 @@ describe("fnb system snapshot", () => {
 		}
 	});
 
-	it("counts a table it may not read as not readable, and still succeeds", async () => {
+	it("equivalence partitioning: counts a table it may not read as not readable, and still succeeds", async () => {
 		const result = await run({
 			counts: { "public.stores": 3, "auth.secrets": null },
 		});
@@ -287,7 +443,7 @@ describe("fnb system snapshot", () => {
 	});
 
 	// Negative cases: a snapshot of the wrong or an unnamed database must not exist at all.
-	it("writes nothing and exits 1 for another system, a database without an id and one without app_capabilities()", async () => {
+	it("negative cases, equivalence partitioning of the identity: writes nothing and exits 1 for another system, a database without an id and one without app_capabilities()", async () => {
 		for (const [world, text] of [
 			[
 				{ system: "p2" },
@@ -306,7 +462,7 @@ describe("fnb system snapshot", () => {
 		}
 	});
 
-	it("records an unknown schema version as null rather than failing (a database without its migration history)", async () => {
+	it("boundary: records an unknown schema version as null rather than failing (a database without its migration history)", async () => {
 		const result = await run({ version: null });
 		expect(result.code).toBe(0);
 		expect(result.stdout).toContain("schema unknown");
@@ -316,7 +472,7 @@ describe("fnb system snapshot", () => {
 		).toBeNull();
 	});
 
-	it("needs --system as a system id and --out (usage errors exit 2)", async () => {
+	it("negative cases: needs --system as a system id and --out (usage errors exit 2)", async () => {
 		for (const argv of [
 			["system", "snapshot", "--out", "x.json"],
 			["system", "snapshot", "--system", "p1"],
