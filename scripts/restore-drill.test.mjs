@@ -1067,7 +1067,7 @@ function sealedBackup(dir, identity, bytes) {
 }
 
 test("the stack is closed to the network before anything is restored (decision table of the two steps; security): every login gets a random password, on standard input, and the gateway is stopped", async () => {
-	const password = "0123456789abcdef".repeat(3);
+	const password = "0123456789abcdef0123456789abcdef0123456789abcdef";
 	const runner =
 		(answers, calls) =>
 		async (command, args, options = {}) => {
