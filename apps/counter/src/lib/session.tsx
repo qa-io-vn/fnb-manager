@@ -14,6 +14,8 @@ import {
 	adoptKeysOfBefore,
 	counterKeys,
 	DEFAULT_SYSTEM_ID,
+	forgetKeysOfBefore,
+	forgetSignInOfBefore,
 	guardedFetch,
 	installedCounterFolders,
 	issuerOf,
@@ -132,21 +134,30 @@ function thisDevice(): CounterDevice {
  * The counter's client, made once the keys of before are settled (lib/counter-keys.ts): a sign-in saved before the
  * names carried the brand is taken over once, and only on a device that shows no other counter of before on the
  * origin, so a till never starts as the member another shop's till saved. The client is made after, because it reads
- * its key at once.
+ * its key at once. `onKeysSettled` is called once that question is answered, whatever the answer and before the client
+ * is made: from then on the build's worker may keep its app shell, which is the device's record of the counters that
+ * ran here (asked for earlier, a new counter's own worker could put its folder there before the question is read).
+ * A sign-in of before that nobody will take over is then removed, without the start waiting for it.
  */
 export async function openCounterClient(
 	environment: CounterEnvironment,
 	device: CounterDevice = thisDevice(),
+	onKeysSettled?: () => void,
 ): Promise<SupabaseClient> {
-	await adoptKeysOfBefore(
-		device.storage,
-		{
-			...ownerOf(environment),
-			issuer: issuerOf(environment.supabaseUrl),
-			folder: device.folder,
-		},
-		() => installedCounterFolders(device.caches),
-	);
+	const build = {
+		...ownerOf(environment),
+		issuer: issuerOf(environment.supabaseUrl),
+		folder: device.folder,
+	};
+	// the device is asked once per start, by whichever of the two questions needs it first
+	let asked: Promise<readonly string[] | null> | null = null;
+	const installed = () => {
+		asked ??= installedCounterFolders(device.caches);
+		return asked;
+	};
+	await adoptKeysOfBefore(device.storage, build, installed);
+	void forgetKeysOfBefore(device.storage, build, installed);
+	onKeysSettled?.();
 	return createCounterClient(environment);
 }
 
@@ -184,13 +195,17 @@ function safeStorage(kind: "local" | "session"): Storage {
 
 /**
  * The session of the counter. Its client is made after the keys of before are settled, which asks the device's cache
- * storage: `loading` is drawn for that moment (a client given by a test is used as it is).
+ * storage: `loading` is drawn for that moment (a client given by a test is used as it is), and `failed` when the
+ * client cannot be made at all (an API address that is no address), so a build that is set up wrongly says so instead
+ * of waiting for ever. `onKeysSettled` is called once, when the keys of before are settled (openCounterClient).
  */
 export function SessionProvider({
 	environment,
 	client: given,
 	device,
 	loading = null,
+	failed = null,
+	onKeysSettled,
 	children,
 }: {
 	readonly environment: CounterEnvironment;
@@ -198,24 +213,37 @@ export function SessionProvider({
 	/** the device the counter starts on; the browser's own when left out */
 	readonly device?: CounterDevice;
 	readonly loading?: ReactNode;
+	readonly failed?: ReactNode;
+	readonly onKeysSettled?: (() => void) | undefined;
 	readonly children: ReactNode;
 }) {
-	const [opened, setOpened] = useState<SupabaseClient | null>(null);
+	const [opened, setOpened] = useState<SupabaseClient | "failed" | null>(null);
 	// one client per provider: a second run of the effect (React's strict mode) waits for the same one
 	const opening = useRef<Promise<SupabaseClient> | null>(null);
 	const startedOn = useRef(device);
+	const whenSettled = useRef(onKeysSettled);
 	useEffect(() => {
 		if (given !== undefined) return;
 		let live = true;
-		opening.current ??= openCounterClient(environment, startedOn.current);
-		opening.current.then((client) => {
-			if (live) setOpened(client);
-		});
+		opening.current ??= openCounterClient(
+			environment,
+			startedOn.current,
+			whenSettled.current,
+		);
+		opening.current.then(
+			(client) => {
+				if (live) setOpened(client);
+			},
+			() => {
+				if (live) setOpened("failed");
+			},
+		);
 		return () => {
 			live = false;
 		};
 	}, [given, environment]);
 	const client = given ?? opened;
+	if (client === "failed") return <>{failed}</>;
 	if (client === null) return <>{loading}</>;
 	return (
 		<OpenSession environment={environment} client={client}>
@@ -386,6 +414,16 @@ function OpenSession({
 			async signOut(reason) {
 				pinPending.current = null;
 				local.removeItem(keysOf(environment).member);
+				// the same person's sign-in of before goes too: signing out leaves no session of theirs on the device
+				if (state.phase === "signed-in")
+					forgetSignInOfBefore(
+						local,
+						{
+							systemId: ownerOf(environment).systemId,
+							issuer: issuerOf(environment.supabaseUrl),
+						},
+						state.userId,
+					);
 				try {
 					await client.auth.signOut({ scope: "local" });
 				} catch {

@@ -1,5 +1,6 @@
 import type { CounterEnvironment } from "../env";
 import { appAddress } from "./base-path";
+import { counterKeys, DEFAULT_SYSTEM_ID } from "./counter-keys";
 
 /**
  * The browser half of Zalo's web login (ADR-066): the PKCE verifier is made and kept here (sessionStorage of the tab,
@@ -7,8 +8,21 @@ import { appAddress } from "./base-path";
  * function does everything that needs the App secret.
  */
 
-export const LOGIN_STORAGE_KEY = "fnb-counter-login";
 export const LOGIN_MAX_AGE_MS = 10 * 60_000;
+
+/**
+ * The key a started sign-in is kept under in the tab's storage: this counter's own, named after its system and its
+ * brand like its other keys (lib/counter-keys.ts). The tab's storage belongs to the origin too, so in a tab that goes
+ * from one shop's counter to another's on the same host, neither reads nor removes what the other started.
+ */
+export function loginKeyOf(
+	environment: Pick<CounterEnvironment, "systemId" | "brand">,
+): string {
+	return counterKeys(
+		environment.systemId ?? DEFAULT_SYSTEM_ID,
+		environment.brand,
+	).login;
+}
 
 export type MemberRole = "owner" | "manager" | "staff";
 
@@ -176,7 +190,7 @@ export async function startLogin(
 		redirect,
 		at: (options.now ?? Date.now)(),
 	};
-	options.storage.setItem(LOGIN_STORAGE_KEY, JSON.stringify(pending));
+	options.storage.setItem(loginKeyOf(environment), JSON.stringify(pending));
 	return answer.authorize_url;
 }
 
@@ -201,10 +215,11 @@ export function callbackOf(
 
 function pendingOf(
 	storage: Pick<Storage, "getItem">,
+	key: string,
 	now: number,
 ): Pending | null {
 	try {
-		const raw = storage.getItem(LOGIN_STORAGE_KEY);
+		const raw = storage.getItem(key);
 		if (raw === null) return null;
 		const value = JSON.parse(raw) as Partial<Pending>;
 		if (
@@ -254,8 +269,9 @@ export async function finishLogin(
 		readonly now?: () => number;
 	},
 ): Promise<SessionAnswer> {
-	const pending = pendingOf(options.storage, (options.now ?? Date.now)());
-	options.storage.removeItem(LOGIN_STORAGE_KEY);
+	const key = loginKeyOf(environment);
+	const pending = pendingOf(options.storage, key, (options.now ?? Date.now)());
+	options.storage.removeItem(key);
 	if (pending === null || pending.state !== callback.state) {
 		throw new LoginError("state_mismatch");
 	}

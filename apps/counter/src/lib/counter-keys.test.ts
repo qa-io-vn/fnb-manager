@@ -4,7 +4,10 @@ import {
 	adoptKeysOfBefore,
 	type CounterBuild,
 	counterKeys,
+	DEVICE_ANSWER_MS,
 	ForeignRequestError,
+	forgetKeysOfBefore,
+	forgetSignInOfBefore,
 	guardedFetch,
 	installedCounterFolders,
 	issuerOf,
@@ -28,7 +31,9 @@ import {
 //   device shows of the counters installed on the origin, the newcomers among them left out x this counter's own
 //   session x an earlier start);
 // - state transitions: the first start settles the keys of before and no later start looks again; a counter new to
-//   the device says so once, and stays out of the count of every later start of another counter;
+//   the device says so once, and stays out of the count of every later start of another counter; a sign-in of before
+//   that nobody takes over is removed when the last counter of the device has settled, and when its person signs out;
+// - boundary values: the device's answer one millisecond inside the time a start waits for it, and none at that time;
 // - error guessing (security): a member value forged for another brand or with the names left out, a look-alike folder,
 //   a storage or a cache that throws, a forged foreign token and another address at the guard (nothing is sent).
 
@@ -95,6 +100,7 @@ describe("the system id and its keys", () => {
 			member: "fnb-counter-member.p2.brand-3",
 			store: "fnb-counter-store.p2.brand-3",
 			settled: "fnb-counter-keys.p2.brand-3",
+			login: "fnb-counter-login.p2.brand-3",
 		});
 	});
 
@@ -284,6 +290,68 @@ describe("the counters a device installed on the origin", () => {
 				},
 			}),
 		).resolves.toBeNull();
+	});
+
+	// boundary values: an answer one millisecond inside the limit, and none at the limit
+	it("waits for the device only so long: without an answer at the limit it has no record to read", async () => {
+		vi.useFakeTimers();
+		try {
+			let answer: readonly string[] | null | undefined;
+			void installedCounterFolders({
+				keys: () => new Promise<string[]>(() => undefined),
+				open: async () => {
+					throw new Error("never reached");
+				},
+			}).then((folders) => {
+				answer = folders;
+			});
+			await vi.advanceTimersByTimeAsync(DEVICE_ANSWER_MS - 1);
+			expect(answer).toBeUndefined();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(answer).toBeNull();
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("takes an answer that comes just inside the limit, and leaves no timer behind", async () => {
+		vi.useFakeTimers();
+		try {
+			const slow = {
+				...cachesOf({ "fnb-counter-shell-v1": shell("/shop-a-quay/") }),
+				keys: () =>
+					new Promise<string[]>((resolve) => {
+						setTimeout(() => resolve(["fnb-counter-shell-v1"]), 99);
+					}),
+			};
+			const asked = installedCounterFolders(slow, 100);
+			await vi.advanceTimersByTimeAsync(99);
+			await expect(asked).resolves.toEqual(["/shop-a-quay/"]);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("a cache that opens and then never lists its files is no record either", async () => {
+		vi.useFakeTimers();
+		try {
+			const asked = installedCounterFolders(
+				{
+					keys: async () => ["fnb-counter-shell-v1"],
+					open: async () =>
+						({
+							keys: () => new Promise<Request[]>(() => undefined),
+						}) as unknown as Cache,
+				},
+				50,
+			);
+			await vi.advanceTimersByTimeAsync(50);
+			await expect(asked).resolves.toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 
@@ -668,6 +736,376 @@ describe("the keys of before, settled once", () => {
 			}),
 		).resolves.toBe("unavailable");
 		expect(storage.entries()).toEqual(saved);
+	});
+
+	// state transition: not settled when the device is asked, settled by another tab of this counter when it answers
+	it("leaves everything to the tab that settled while this one waited for the device", async () => {
+		const storage = new MemoryStorage();
+		save(storage, systemKeys("p1"), ownToken);
+		const saved = storage.entries();
+		const byTheOtherTab = settled("shared", [FOLDER, OTHER]);
+		await expect(
+			adoptKeysOfBefore(storage, build, async () => {
+				storage.setItem(keys.settled, byTheOtherTab);
+				// what this tab is told would let it take the keys of before over
+				return [FOLDER];
+			}),
+		).resolves.toBe("settled");
+		expect(storage.entries()).toEqual({
+			...saved,
+			[keys.settled]: byTheOtherTab,
+		});
+	});
+
+	// error guessing: a cache storage that never answers (a start is not held by it; nothing of before is taken)
+	it("a device that never answers does not hold the start, and nothing of before is taken", async () => {
+		vi.useFakeTimers();
+		try {
+			const storage = new MemoryStorage();
+			save(storage, systemKeys("p1"), ownToken);
+			const started = adoptKeysOfBefore(storage, build, () =>
+				installedCounterFolders({
+					keys: () => new Promise<string[]>(() => undefined),
+					open: async () => {
+						throw new Error("never reached");
+					},
+				}),
+			);
+			await vi.advanceTimersByTimeAsync(DEVICE_ANSWER_MS);
+			await expect(started).resolves.toBe("shared");
+			expect(storage.getItem(keys.auth)).toBeNull();
+			expect(storage.getItem(keys.settled)).toBe(settled("shared", null));
+			expect(storage.getItem(systemKeys("p1").auth)).not.toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	describe("a sign-in of before that nobody takes over is not kept for good", () => {
+		const otherSettled = counterKeys("p1", "brand-2").settled;
+		const BOTH = [FOLDER, OTHER];
+		interface Given {
+			/** what this build left under its settled key, or null when it has not settled */
+			readonly own: string | null;
+			/** what the other counter left under its settled key */
+			readonly other: string | null;
+			readonly folders: readonly string[] | null;
+			readonly names?: keyof typeof BEFORE;
+			readonly access?: string;
+		}
+		// decision table: this build settled x the names and the issuer of the session of before x what the device shows
+		// x what the other counter said of itself. It is removed only when every counter the device shows has settled.
+		it.each<[string, Given, boolean]>([
+			[
+				"both counters of before have settled",
+				{
+					own: settled("shared", BOTH),
+					other: settled("shared", BOTH, OTHER),
+					folders: BOTH,
+				},
+				true,
+			],
+			[
+				"both have settled, the first builds' names",
+				{
+					own: settled("shared", BOTH),
+					other: settled("shared", BOTH, OTHER),
+					folders: BOTH,
+					names: "first",
+				},
+				true,
+			],
+			[
+				"the other counter settled as new to the device",
+				{
+					own: settled("shared", [OTHER]),
+					other: settled("none", [FOLDER], OTHER),
+					folders: BOTH,
+				},
+				true,
+			],
+			[
+				"this counter alone, settled with a session of its own",
+				{ own: settled("own", [FOLDER]), other: null, folders: [FOLDER] },
+				true,
+			],
+			[
+				"a device that keeps no counter's shell",
+				{ own: settled("shared", []), other: null, folders: [] },
+				true,
+			],
+			[
+				"the other counter has still to settle",
+				{ own: settled("shared", BOTH), other: null, folders: BOTH },
+				false,
+			],
+			[
+				"the other counter's settled value is not readable",
+				{ own: settled("shared", BOTH), other: "not json", folders: BOTH },
+				false,
+			],
+			[
+				"the other counter's settled value names no folder",
+				{
+					own: settled("shared", BOTH),
+					other: JSON.stringify({ keys: "shared", fresh: false }),
+					folders: BOTH,
+				},
+				false,
+			],
+			[
+				"the other counter's settled value names another folder",
+				{
+					own: settled("shared", BOTH),
+					other: settled("shared", BOTH, "/elsewhere/"),
+					folders: BOTH,
+				},
+				false,
+			],
+			[
+				"a third counter on the device has still to settle",
+				{
+					own: settled("shared", BOTH),
+					other: settled("shared", BOTH, OTHER),
+					folders: [...BOTH, "/shop-c-quay/"],
+				},
+				false,
+			],
+			[
+				"this build has not settled yet",
+				{ own: null, other: settled("shared", BOTH, OTHER), folders: BOTH },
+				false,
+			],
+			[
+				"this build has not settled yet, on a device that does not show it",
+				{
+					own: null,
+					other: settled("shared", [OTHER], OTHER),
+					folders: [OTHER],
+				},
+				false,
+			],
+			[
+				"a device with no record",
+				{
+					own: settled("shared", null),
+					other: settled("shared", null, OTHER),
+					folders: null,
+				},
+				false,
+			],
+			[
+				"a session of another system",
+				{
+					own: settled("none", BOTH),
+					other: settled("none", BOTH, OTHER),
+					folders: BOTH,
+					access: foreignToken,
+				},
+				false,
+			],
+			[
+				"a session that is not a token",
+				{
+					own: settled("none", BOTH),
+					other: settled("none", BOTH, OTHER),
+					folders: BOTH,
+					access: "not-a-token",
+				},
+				false,
+			],
+		])("%s", async (_, given, removed) => {
+			const storage = new MemoryStorage();
+			const names = BEFORE[given.names ?? "system"];
+			save(storage, names, given.access ?? ownToken);
+			if (given.own !== null) storage.setItem(keys.settled, given.own);
+			if (given.other !== null) storage.setItem(otherSettled, given.other);
+			const saved = storage.entries();
+			await expect(
+				forgetKeysOfBefore(storage, build, shows(given.folders)),
+			).resolves.toBe(removed);
+			if (removed) {
+				// the session, the key derived from it, its member and its store are gone, and nothing else is touched
+				const left = { ...saved };
+				for (const key of [
+					names.auth,
+					`${names.auth}-user`,
+					names.member,
+					names.store,
+				])
+					delete left[key];
+				expect(storage.entries()).toEqual(left);
+				expect(Object.keys(left)).toContain("fnb-counter-lang");
+			} else {
+				expect(storage.entries()).toEqual(saved);
+			}
+		});
+
+		// state transitions: saved, left alone by the first counter that settles, removed when the last one has
+		it("the last counter of the device to settle is the one that frees it, and no later start finds it", async () => {
+			const storage = new MemoryStorage();
+			save(storage, systemKeys("p1"), ownToken);
+			await expect(
+				adoptKeysOfBefore(storage, second, shows(BOTH)),
+			).resolves.toBe("shared");
+			await expect(
+				forgetKeysOfBefore(storage, second, shows(BOTH)),
+			).resolves.toBe(false);
+			expect(storage.getItem(systemKeys("p1").auth)).not.toBeNull();
+			await expect(
+				adoptKeysOfBefore(storage, build, shows(BOTH)),
+			).resolves.toBe("shared");
+			await expect(
+				forgetKeysOfBefore(storage, build, shows(BOTH)),
+			).resolves.toBe(true);
+			expect(storage.keys()).toEqual([
+				"fnb-counter-keys.p1.brand-1",
+				"fnb-counter-keys.p1.brand-2",
+				"fnb-counter-lang",
+			]);
+			// with nothing left there is nothing to ask the device for
+			const asked = vi.fn(shows(BOTH));
+			await expect(forgetKeysOfBefore(storage, second, asked)).resolves.toBe(
+				false,
+			);
+			expect(asked).not.toHaveBeenCalled();
+		});
+
+		it("a counter that settled first frees it at a later start, once the other has settled", async () => {
+			const storage = new MemoryStorage();
+			save(storage, systemKeys("p1"), ownToken);
+			storage.setItem(keys.settled, settled("shared", BOTH));
+			storage.setItem(otherSettled, settled("shared", BOTH, OTHER));
+			await expect(
+				adoptKeysOfBefore(storage, build, shows(BOTH)),
+			).resolves.toBe("settled");
+			await expect(
+				forgetKeysOfBefore(storage, build, shows(BOTH)),
+			).resolves.toBe(true);
+			expect(storage.getItem(systemKeys("p1").auth)).toBeNull();
+		});
+
+		it("removes both names of before when each holds a session of this system, and leaves another system's", async () => {
+			const storage = new MemoryStorage();
+			save(storage, systemKeys("p1"), ownToken);
+			save(storage, LEGACY_KEYS, ownToken);
+			save(storage, systemKeys("p2"), foreignToken);
+			storage.setItem(keys.settled, settled("shared", [FOLDER]));
+			await expect(
+				forgetKeysOfBefore(storage, build, shows([FOLDER])),
+			).resolves.toBe(true);
+			expect(storage.keys()).toEqual([
+				"fnb-counter-auth.p2",
+				"fnb-counter-auth.p2-user",
+				"fnb-counter-keys.p1.brand-1",
+				"fnb-counter-lang",
+				"fnb-counter-member.p2",
+				"fnb-counter-store.p2",
+			]);
+		});
+
+		it("never touches what a counter keeps under its own names", async () => {
+			const storage = new MemoryStorage();
+			save(storage, systemKeys("p1"), ownToken);
+			await expect(
+				adoptKeysOfBefore(storage, build, shows([FOLDER])),
+			).resolves.toBe("moved");
+			const own = storage.entries();
+			await expect(
+				forgetKeysOfBefore(storage, build, shows([FOLDER])),
+			).resolves.toBe(false);
+			expect(storage.entries()).toEqual(own);
+			// and a later sign-in of before, which nobody is left to take, goes without the counter's own keys
+			save(storage, systemKeys("p1"), ownToken);
+			await expect(
+				forgetKeysOfBefore(storage, build, shows([FOLDER])),
+			).resolves.toBe(true);
+			expect(storage.entries()).toEqual(own);
+		});
+
+		it("removes what is there when the device has answered, not what was there when it was asked", async () => {
+			const storage = new MemoryStorage();
+			save(storage, systemKeys("p1"), ownToken);
+			storage.setItem(keys.settled, settled("shared", [FOLDER]));
+			await expect(
+				forgetKeysOfBefore(storage, build, async () => {
+					storage.removeItem(systemKeys("p1").auth);
+					return [FOLDER];
+				}),
+			).resolves.toBe(false);
+			// the member and the store beside a session that is gone are not this build's to judge
+			expect(storage.getItem(systemKeys("p1").member)).not.toBeNull();
+		});
+
+		it("does nothing without a storage, with one that throws, or when the device cannot be asked", async () => {
+			await expect(
+				forgetKeysOfBefore(null, build, shows([FOLDER])),
+			).resolves.toBe(false);
+			const broken = new MemoryStorage();
+			broken.getItem = () => {
+				throw new Error("storage refused");
+			};
+			await expect(
+				forgetKeysOfBefore(broken, build, shows([FOLDER])),
+			).resolves.toBe(false);
+			const storage = new MemoryStorage();
+			save(storage, systemKeys("p1"), ownToken);
+			storage.setItem(keys.settled, settled("shared", [FOLDER]));
+			const saved = storage.entries();
+			await expect(
+				forgetKeysOfBefore(storage, build, async () => {
+					throw new Error("cache refused");
+				}),
+			).resolves.toBe(false);
+			expect(storage.entries()).toEqual(saved);
+		});
+	});
+
+	describe("the sign-in of before of the person who signs out", () => {
+		const otherPerson = token({ iss: `${P1}/auth/v1`, sub: "u2" });
+		const nobody = token({ iss: `${P1}/auth/v1` });
+		// decision table: the names x the issuer of the session of before x the person it says it is
+		it.each<[string, keyof typeof BEFORE, string, boolean]>([
+			["the same person, the system's names", "system", ownToken, true],
+			["the same person, the first builds' names", "first", ownToken, true],
+			["another person", "system", otherPerson, false],
+			["a session that names no person", "system", nobody, false],
+			["the same person at another system", "system", foreignToken, false],
+			["a session that is not a token", "first", "not-a-token", false],
+		])("%s (%s names): removed %s", (_, names, access, removed) => {
+			const storage = new MemoryStorage();
+			save(storage, BEFORE[names], access);
+			storage.setItem(keys.auth, "this counter's own session");
+			const saved = storage.entries();
+			expect(forgetSignInOfBefore(storage, build, "u1")).toBe(removed);
+			if (removed) {
+				expect(storage.keys()).toEqual([
+					"fnb-counter-auth.p1.brand-1",
+					"fnb-counter-lang",
+				]);
+			} else {
+				expect(storage.entries()).toEqual(saved);
+			}
+		});
+
+		it("removes the person's session under both names of before, and only theirs", () => {
+			const storage = new MemoryStorage();
+			save(storage, systemKeys("p1"), ownToken);
+			save(storage, LEGACY_KEYS, otherPerson);
+			expect(forgetSignInOfBefore(storage, build, "u1")).toBe(true);
+			expect(storage.getItem(systemKeys("p1").auth)).toBeNull();
+			expect(storage.getItem(LEGACY_KEYS.auth)).not.toBeNull();
+			expect(storage.getItem(LEGACY_KEYS.member)).not.toBeNull();
+		});
+
+		it("does nothing without a storage or with one that throws", () => {
+			expect(forgetSignInOfBefore(null, build, "u1")).toBe(false);
+			const broken = new MemoryStorage();
+			broken.getItem = () => {
+				throw new Error("storage refused");
+			};
+			expect(forgetSignInOfBefore(broken, build, "u1")).toBe(false);
+		});
 	});
 });
 

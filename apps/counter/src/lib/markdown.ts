@@ -4,13 +4,21 @@
  * screen turns into elements. Nothing here makes markup from text, so whatever the text holds (tags, scripts, image
  * syntax, a `javascript:` address) can only ever be drawn as text.
  *
- * - blocks, as the management site's preview reads them: headings (`#` to `######`), bullet lists (`-`, `*`, `+`),
- *   numbered lists (`1.` or `1)`), paragraphs; a blank line ends a paragraph;
+ * - blocks, as the management site's preview reads them: headings (`#` to `######`, a line of hashes alone is a
+ *   paragraph), bullet lists (`-`, `*`, `+`), numbered lists (`1.` or `1)`), paragraphs; a blank line ends a paragraph;
  * - a line break inside a paragraph stays a line break (the notice was drawn line for line before, and the staff Mini
  *   App draws it so);
  * - inlines: `**bold**` and `__bold__`, `*italic*` and `_italic_` (one inside the other too), `` `code` ``, a backslash
  *   before a mark to show the mark, and links: `[words](https://…)` is a link only for an `https` address with a host
  *   and no credentials; any other address leaves the words alone, and an image (`![words](…)`) leaves its words;
+ * - the three marks the hint names read as the preview reads them. For bold that means the preview's own pattern
+ *   first: two asterisks, any words without an asterisk (a space at either end included: `** bold **`), two
+ *   asterisks. Only when that does not fit (an asterisk inside: nested marks) do the stricter rules below decide,
+ *   under which a mark must touch its words;
+ * - a link tells where it goes: its host is kept beside its words unless the words are that address themselves, so
+ *   words that read as one address never open another unseen;
+ * - the characters that turn the direction of text around (the bidirectional controls: overrides, embeddings,
+ *   isolates, marks) are dropped before reading, so a notice is shown in the order it is stored;
  * - everything else (HTML, tables, quotes, rules) is text.
  *
  * It reads in one pass per nesting level: a mark with nothing to close it is remembered, so a long line of unclosed
@@ -32,6 +40,8 @@ export type MarkdownInline =
 			readonly at: number;
 			readonly href: string;
 			readonly text: string;
+			/** the host the link opens, to show beside its words; null when the words are that address themselves */
+			readonly host: string | null;
 	  };
 
 export interface MarkdownListItem {
@@ -68,6 +78,17 @@ export const LINK_MAX_LENGTH = 2000;
 const LINE_BREAK = /\r\n|\r|\n/;
 const ESCAPABLE = "\\`*_{}[]()#+-.!>~|";
 const WORD = /[\p{L}\p{N}]/u;
+/**
+ * The characters that change the direction text is shown in, whatever its letters: ALM, LRM and RLM, the embeddings
+ * and overrides (LRE, RLE, PDF, LRO, RLO) and the isolates (LRI, RLI, FSI, PDI). A notice in Vietnamese or English
+ * needs none of them, and one of them makes words read in another order than they are stored.
+ */
+const DIRECTION_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+/** A text without the characters that turn its direction around. */
+export function withoutDirectionControls(text: string): string {
+	return text.replace(DIRECTION_CONTROLS, "");
+}
 
 /** The address a link may open: `https` only, with a host, without credentials; null for anything else. */
 export function safeLinkOf(destination: string): string | null {
@@ -90,6 +111,26 @@ export function safeLinkOf(destination: string): string | null {
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * The host a link opens, to show beside its words, or null when the words already are that address: the host alone,
+ * or the address with or without its scheme (case and a slash at the end aside). `href` is an address safeLinkOf
+ * accepts. The host and the address compared are the ones the browser will ask (an international name in its ASCII
+ * form), never the ones typed, so a look-alike letter in the words or the address cannot pass for the host.
+ */
+export function hostToShow(words: string, href: string): string | null {
+	const url = new URL(href);
+	const host = url.hostname;
+	const plain = (value: string) =>
+		value.trim().toLowerCase().replace(/\/+$/, "");
+	const said = plain(words);
+	const address = plain(url.href);
+	return said === host ||
+		said === address ||
+		said === address.slice("https://".length)
+		? null
+		: host;
 }
 
 function isSpace(char: string | undefined): boolean {
@@ -249,6 +290,7 @@ function inlinesOfText(
 						at: offset + index,
 						href,
 						text: link.words,
+						host: hostToShow(link.words, href),
 					});
 				}
 				index = link.end;
@@ -257,6 +299,25 @@ function inlinesOfText(
 		}
 		if (char === "*" || char === "_") {
 			const length = runLength(text, index, char);
+			if (char === "*" && length === 2 && depth < MAX_NESTING) {
+				// the bold of the management site's preview, read first so the hinted mark is drawn here as the owner saw
+				// it: two asterisks, words without an asterisk (a space at either end included), two asterisks
+				const next = text.indexOf("*", index + 2);
+				if (next > index + 2 && text[next + 1] === "*") {
+					flush();
+					inlines.push({
+						kind: "strong",
+						at: offset + index,
+						children: inlinesOfText(
+							text.slice(index + 2, next),
+							depth + 1,
+							offset + index + 2,
+						),
+					});
+					index = next + 2;
+					continue;
+				}
+			}
 			const opens =
 				!isSpace(text[index + length]) &&
 				(char === "*" || !isWord(text[index - 1]));
@@ -301,9 +362,9 @@ function inlinesOfText(
 	return inlines;
 }
 
-/** The inlines of a text; a line break in it is a line break. */
+/** The inlines of a text; a line break in it is a line break, and a character that turns its direction is dropped. */
 export function markdownInlines(text: string): MarkdownInline[] {
-	return inlinesOfText(text, 0, 0);
+	return inlinesOfText(withoutDirectionControls(text), 0, 0);
 }
 
 function isSpaceOrTab(char: string | undefined): boolean {
@@ -322,12 +383,14 @@ function withoutClosingHashes(text: string): string {
 	return isSpaceOrTab(text[end - 1]) ? text.slice(0, end).trimEnd() : text;
 }
 
-/** The heading a line is: one to six hashes, then a space and its words, or nothing more (a heading with no words). */
+/**
+ * The heading a line is: one to six hashes, then a space and its words. Hashes with nothing after them are no heading
+ * (the line is a paragraph of hashes, as the management site's preview shows it), so nothing the owner typed is lost.
+ */
 function headingOf(line: string): { level: number; text: string } | null {
 	let level = 0;
 	while (level < line.length && line[level] === "#") level += 1;
 	if (level === 0 || level > MAX_HEADING_LEVEL) return null;
-	if (level === line.length) return { level, text: "" };
 	if (!isSpaceOrTab(line[level])) return null;
 	return { level, text: withoutClosingHashes(line.slice(level).trim()) };
 }
@@ -392,43 +455,45 @@ export function markdownBlocks(markdown: string): MarkdownBlock[] {
 		});
 		pending.list = null;
 	};
-	markdown.split(LINE_BREAK).forEach((raw, line) => {
-		const text = raw.trim();
-		if (text === "") {
-			flushParagraph();
-			return;
-		}
-		const heading = headingOf(text);
-		if (heading !== null) {
-			flushParagraph();
-			flushList();
-			if (heading.text !== "")
-				blocks.push({
-					kind: "heading",
-					line,
-					level: heading.level,
-					inlines: markdownInlines(heading.text),
-				});
-			return;
-		}
-		const item = listItemOf(text);
-		if (item !== null) {
-			flushParagraph();
-			if (pending.list !== null && pending.list.ordered !== item.ordered)
+	withoutDirectionControls(markdown)
+		.split(LINE_BREAK)
+		.forEach((raw, line) => {
+			const text = raw.trim();
+			if (text === "") {
+				flushParagraph();
+				return;
+			}
+			const heading = headingOf(text);
+			if (heading !== null) {
+				flushParagraph();
 				flushList();
-			pending.list ??= {
-				line,
-				ordered: item.ordered,
-				start: item.number,
-				items: [],
-			};
-			pending.list.items.push({ line, text: item.text });
-			return;
-		}
-		flushList();
-		pending.paragraph ??= { line, texts: [] };
-		pending.paragraph.texts.push(text);
-	});
+				if (heading.text !== "")
+					blocks.push({
+						kind: "heading",
+						line,
+						level: heading.level,
+						inlines: markdownInlines(heading.text),
+					});
+				return;
+			}
+			const item = listItemOf(text);
+			if (item !== null) {
+				flushParagraph();
+				if (pending.list !== null && pending.list.ordered !== item.ordered)
+					flushList();
+				pending.list ??= {
+					line,
+					ordered: item.ordered,
+					start: item.number,
+					items: [],
+				};
+				pending.list.items.push({ line, text: item.text });
+				return;
+			}
+			flushList();
+			pending.paragraph ??= { line, texts: [] };
+			pending.paragraph.texts.push(text);
+		});
 	flushParagraph();
 	flushList();
 	return blocks;

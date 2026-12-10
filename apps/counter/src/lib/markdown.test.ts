@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	headingLevels,
+	hostToShow,
 	LINK_MAX_LENGTH,
 	MAX_NESTING,
 	type MarkdownBlock,
@@ -8,6 +9,7 @@ import {
 	markdownBlocks,
 	markdownInlines,
 	safeLinkOf,
+	withoutDirectionControls,
 } from "./markdown";
 
 // counter:unit/markdown: the Markdown subset the counter draws (the staff notice the owner writes on the management
@@ -134,9 +136,21 @@ describe("the blocks of a notice", () => {
 	});
 
 	// boundary values: six hashes are the deepest heading, seven are text
-	it("drops a heading with no words, so its hashes are never shown", () => {
-		expect(markdownBlocks("##\n## ##\n#   \n######")).toEqual([]);
+	it("shows hashes with nothing after them as the text they are, as the preview does, so nothing typed is lost", () => {
+		expect(outline(markdownBlocks("##"))).toEqual(["p ##"]);
+		expect(outline(markdownBlocks("#"))).toEqual(["p #"]);
+		expect(outline(markdownBlocks("## "))).toEqual(["p ##"]);
+		expect(outline(markdownBlocks("######"))).toEqual(["p ######"]);
 		expect(outline(markdownBlocks("#######"))).toEqual(["p #######"]);
+		expect(outline(markdownBlocks("Trên\n\n###\n\nDưới"))).toEqual([
+			"p Trên",
+			"p ###",
+			"p Dưới",
+		]);
+	});
+	it("drops only a heading whose words are closing hashes alone", () => {
+		expect(markdownBlocks("## ##")).toEqual([]);
+		expect(markdownBlocks("# #")).toEqual([]);
 	});
 
 	// equivalence partitioning: the list markers; boundary values: the digits of a list number
@@ -248,9 +262,10 @@ describe("the inlines of a line", () => {
 		["**a*", "*<i>a</i>"],
 		["*a**", "*a**"],
 		["****", "****"],
-		["** **", "** **"],
-		["**  đậm**", "**  đậm**"],
-		["**đậm  **", "**đậm  **"],
+		["** chưa đóng", "** chưa đóng"],
+		["chưa mở **", "chưa mở **"],
+		["__ gạch dưới __", "__ gạch dưới __"],
+		["* nghiêng *", "* nghiêng *"],
 		["snake_case_name và __init__.py", "snake_case_name và <b>init</b>.py"],
 		["ten_bien_dai", "ten_bien_dai"],
 		["_", "_"],
@@ -260,6 +275,35 @@ describe("the inlines of a line", () => {
 		["`hai\ndòng`", "`hai⏎dòng`"],
 	])("reads the stray marks of %j as %j", (text, expected) => {
 		expect(read(text)).toBe(expected);
+	});
+
+	// The management site's preview is what the owner saw when writing the notice, so the three marks its hint names
+	// (##, - and **) must draw the same here. Each row is what the preview's own reader draws for the text (compared
+	// with apps/web/src/settings/legal/markdown.ts when this table was written; that app's markdown test holds the
+	// same rows). Decision table for bold: a space after the opening pair x a space before the closing pair x what
+	// follows; boundary values: one space as the only words, a third asterisk at the close.
+	it.each([
+		["**chữ đậm** ở đây", "<b>chữ đậm</b> ở đây"],
+		["** chữ đậm ** ở đây", "<b> chữ đậm </b> ở đây"],
+		["**chữ đậm ** ở đây", "<b>chữ đậm </b> ở đây"],
+		["** chữ đậm** ở đây", "<b> chữ đậm</b> ở đây"],
+		["**  đậm**", "<b>  đậm</b>"],
+		["**đậm  **", "<b>đậm  </b>"],
+		["a ** b ** c", "a <b> b </b> c"],
+		["**a** và ** b **", "<b>a</b> và <b> b </b>"],
+		["** **", "<b> </b>"],
+		// the nearest closing pair ends the bold, as in the preview: what follows is text
+		["**a ** b**", "<b>a </b> b**"],
+		["**a***", "<b>a</b>*"],
+		["**a **b** c**", "<b>a </b>b<b> c</b>"],
+		["**hai\ndòng**", "<b>hai⏎dòng</b>"],
+	])("reads the hinted bold %j as the preview does: %j", (text, expected) => {
+		expect(read(text)).toBe(expected);
+	});
+	it("reads the hint itself as the preview does", () => {
+		expect(
+			outline(markdownBlocks("## Đề mục\n- mục\n- mục hai\n**chữ đậm**")),
+		).toEqual(["h2 Đề mục", "ul mục | mục hai", "p <b>chữ đậm</b>"]);
 	});
 
 	it("shows a mark after a backslash as the mark", () => {
@@ -553,7 +597,129 @@ describe("injection (security)", () => {
 	});
 
 	it("keeps control characters and odd spaces as text and reads on", () => {
-		const text = "a\u0000b\u0007c\u200bd\u202ee **đậm**";
-		expect(read(text)).toBe("a\u0000b\u0007c\u200bd\u202ee <b>đậm</b>");
+		const text = "a\u0000b\u0007c\u200bd\u00a0e **đậm**";
+		expect(read(text)).toBe("a\u0000b\u0007c\u200bd\u00a0e <b>đậm</b>");
+	});
+});
+
+describe("the direction of the text (security: a notice is shown in the order it is stored)", () => {
+	// decision table: each character that turns the direction of text around is dropped, wherever it stands
+	const CONTROLS = [
+		["ALM", "\u061c"],
+		["LRM", "\u200e"],
+		["RLM", "\u200f"],
+		["LRE", "\u202a"],
+		["RLE", "\u202b"],
+		["PDF", "\u202c"],
+		["LRO", "\u202d"],
+		["RLO", "\u202e"],
+		["LRI", "\u2066"],
+		["RLI", "\u2067"],
+		["FSI", "\u2068"],
+		["PDI", "\u2069"],
+	] as const;
+	it.each(CONTROLS)("drops %s from a text", (_name, control) => {
+		expect(withoutDirectionControls(`a${control}b`)).toBe("ab");
+		expect(read(`Lương: ${control}000.000.9 đồng`)).toBe(
+			"Lương: 000.000.9 đồng",
+		);
+	});
+	// boundary values: the characters next to the dropped ranges, and the invisible ones a script may need, stay
+	it.each([
+		["U+061B, before ALM", "\u061b"],
+		["U+061D, after ALM", "\u061d"],
+		["zero width space, before LRM", "\u200b"],
+		["zero width non-joiner", "\u200c"],
+		["zero width joiner", "\u200d"],
+		["U+2010, after RLM", "\u2010"],
+		["line separator, before LRE", "\u2028"],
+		["paragraph separator", "\u2029"],
+		["narrow no-break space, after RLO", "\u202f"],
+		["U+2065, before LRI", "\u2065"],
+		["U+206A, after PDI", "\u206a"],
+		["an Arabic letter (its own direction is the text's)", "\u0627"],
+	])("keeps %s", (_name, char) => {
+		expect(withoutDirectionControls(`a${char}b`)).toBe(`a${char}b`);
+	});
+	it("drops them in every block and inline, so no part of a notice is turned around", () => {
+		const rlo = "\u202e";
+		const blocks = markdownBlocks(
+			[
+				`## ${rlo}Đề mục`,
+				`- ${rlo}mục`,
+				`1. ${rlo}một`,
+				`chữ ${rlo}**đậm${rlo}** và \`m${rlo}ã\``,
+				`[${rlo}chữ](https://example.com/)`,
+			].join("\n\n"),
+		);
+		expect(JSON.stringify(blocks)).not.toContain(rlo);
+		expect(outline(blocks)).toEqual([
+			"h2 Đề mục",
+			"ul mục",
+			"ol@1 một",
+			"p chữ <b>đậm</b> và <c>mã</c>",
+			"p <a https://example.com/>chữ</a>",
+		]);
+	});
+	it("reads the words a turned-around link would have shown backwards as they are stored", () => {
+		// stored: the address written backwards after an override; shown before: a link reading https://example.com
+		const [link] = markdownInlines(
+			"[\u202emoc.elpmaxe//:sptth](https://other.example/)",
+		);
+		expect(link).toMatchObject({
+			kind: "link",
+			text: "moc.elpmaxe//:sptth",
+			href: "https://other.example/",
+			host: "other.example",
+		});
+	});
+	it("a mark split by a control is the mark again, and still only text and the subset come of it", () => {
+		expect(read("*\u200e*đậm*\u200f*")).toBe("<b>đậm</b>");
+		expect(read("<scr\u202eipt>")).toBe("<script>");
+	});
+});
+
+describe("where a link goes (security: words that read as one address never open another unseen)", () => {
+	// decision table: the words x the address -> the host shown beside the words, or none
+	it.each([
+		["chính sách", "https://example.com/chinh-sach", "example.com"],
+		["https://example.com", "https://other.example/", "other.example"],
+		["example.com", "https://other.example/", "other.example"],
+		[
+			"https://example.com/",
+			"https://example.com.other.example/",
+			"example.com.other.example",
+		],
+		["example.com", "https://example.com/dang-nhap", null],
+		["EXAMPLE.com", "https://example.com/", null],
+		["https://example.com", "https://example.com/", null],
+		["https://example.com/", "https://example.com/", null],
+		["example.com/noi-quy", "https://example.com/noi-quy", null],
+		["https://example.com/noi-quy", "https://example.com/noi-quy/", null],
+		["  example.com  ", "https://example.com/", null],
+		// another page of the same host is still said: the words name a page the link does not open
+		["https://example.com/a", "https://example.com/b", "example.com"],
+		// an international name is shown as the browser will ask for it
+		["quán", "https://xn--qun-fla.example.com/", "xn--qun-fla.example.com"],
+		["quán", "https://quán.example.com/", "xn--qun-fla.example.com"],
+		// a look-alike letter (U+0430, the Cyrillic one, for a): the words cannot pass for the host, which is shown as
+		// the browser asks for it
+		[
+			"ex\u0430mple.example",
+			"https://ex\u0430mple.example/",
+			"xn--exmple-4nf.example",
+		],
+		["example.com", "https://ex\u0430mple.example/", "xn--exmple-4nf.example"],
+	])("words %j, address %j: host %j", (words, href, host) => {
+		expect(hostToShow(words, href)).toBe(host);
+		expect(markdownInlines(`[${words}](${href})`)[0]).toMatchObject({
+			kind: "link",
+			host,
+		});
+	});
+	it("takes the host from the address the browser will open, not from how it was typed", () => {
+		expect(
+			markdownInlines("[bấm](HTTPS://EXAMPLE.COM:443/a)")[0],
+		).toMatchObject({ href: "https://example.com/a", host: "example.com" });
 	});
 });

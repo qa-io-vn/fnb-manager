@@ -11,7 +11,8 @@ import { E2E_FUNCTION_PORT } from "./support/ports";
 // - boundary values: a line of 2,000 characters with no space and a notice of 10,000 characters, on a tablet and at a
 //   phone's width: the box stays inside the screen and scrolls, and the agreement stays in reach;
 // - error guessing (security): raw HTML, an image, a javascript: link and a data: link in a notice run nothing, load
-//   nothing and add no element; the only link is an https one that opens without the opener.
+//   nothing and add no element; the only link is an https one that opens without the opener, and it shows the host it
+//   opens; words that read as another address and characters that turn the text around do not hide where it goes.
 
 const SUPABASE_URL = (
 	process.env.SUPABASE_URL ?? "http://127.0.0.1:54321"
@@ -168,6 +169,8 @@ test.describe("the staff notice the owner wrote as Markdown", () => {
 		// the one link is an https one that opens in a new tab without the opener (not followed here)
 		const link = body.getByRole("link", { name: "trang nội bộ" });
 		await expect(link).toHaveAttribute("href", "https://example.com/noi-quy");
+		// its words are not an address, so the host it opens is said beside them
+		await expect(link).toHaveText("trang nội bộ (example.com)");
 		await expect(link).toHaveAttribute("target", "_blank");
 		await expect(link).toHaveAttribute("rel", "noopener noreferrer");
 		// regression: the agreement works as before, and sends the version of the notice that was shown
@@ -255,6 +258,37 @@ test.describe("a notice that carries markup (security)", () => {
 		expect(dialogs).toEqual([]);
 		expect(asked).toEqual([]);
 		expect(new URL(page.url()).protocol).toBe("http:");
+	});
+
+	// error guessing (security): the box sits on the step where staff type an email and a PIN. Words that read as one
+	// address over a link to another, and characters that turn the text around, must not hide where a link goes.
+	test("a link shows the host it opens beside words that read as another address, and no character turns the text around", async ({
+		context,
+		page,
+	}) => {
+		const DISGUISED = [
+			"[https://example.com/dang-nhap](https://example.org/dang-nhap)",
+			"",
+			// stored backwards after an override: it read https://example.com on the screen
+			"[\u202emoc.elpmaxe//:sptth](https://example.org/)",
+			"",
+			"Lương tháng: \u202e000.000.9\u202c đồng",
+			"",
+			"[example.com](https://example.com/)",
+		].join("\n");
+		await withNotice(context, DISGUISED);
+		const body = await openNotice(page);
+		await expect(body.getByRole("link")).toHaveText([
+			"https://example.com/dang-nhap (example.org)",
+			"moc.elpmaxe//:sptth (example.org)",
+			"example.com",
+		]);
+		const hosts = body.locator("a [data-link-host]");
+		await expect(hosts).toHaveText(["(example.org)", "(example.org)"]);
+		for (const host of await hosts.all()) await expect(host).toBeVisible();
+		const text = (await body.textContent()) ?? "";
+		expect(text).not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+		expect(text).toContain("Lương tháng: 000.000.9 đồng");
 	});
 });
 

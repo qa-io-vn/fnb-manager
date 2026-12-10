@@ -11,6 +11,9 @@ import {
  * subset of lib/markdown.ts drawn as elements, in the small scrolling box the notice has on the sign-in screen. The
  * text only ever becomes text nodes and the elements below, so a tag, a script or an image typed into a notice is
  * shown as the characters it is; a link is drawn only for an `https` address and opens in a new tab without the opener.
+ * A link shows the host it opens beside its words, unless the words are that address (lib/markdown.ts, hostToShow): this
+ * box sits on the step where staff type an email and a PIN, so words that read as one address never open another
+ * unseen. The reader drops the characters that turn text around, so the words are shown in the order they are stored.
  */
 
 /** the notice's title is the section's h2: the body's top heading is drawn one level below it */
@@ -55,7 +58,15 @@ function Inlines({
 						rel="noopener noreferrer"
 						className="underline underline-offset-2"
 					>
-						{inline.text}
+						{inline.host === null ? (
+							inline.text
+						) : (
+							// where the link goes, read from its address, never from its words
+							<>
+								{`${inline.text} `}
+								<span data-link-host={inline.host}>({inline.host})</span>
+							</>
+						)}
 					</a>
 				);
 			default:

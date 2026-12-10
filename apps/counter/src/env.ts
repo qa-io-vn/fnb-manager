@@ -11,7 +11,11 @@ export interface CounterEnvironment {
 	readonly publishableKey: string;
 	readonly sessionUrl: string;
 	readonly checkoutUrl: string;
-	/** the brand the sign-in function is asked for; it is also in the name of every storage key (lib/counter-keys.ts) */
+	/**
+	 * the brand the sign-in function is asked for; it is also in the name of every key the counter keeps of a sign-in:
+	 * the session, the member, the chosen store, and a Zalo sign-in that was started and has not come back
+	 * (lib/counter-keys.ts). Only the language of the screen (`fnb-counter-lang`) is the origin's, whichever counter set it
+	 */
 	readonly brand: string;
 	/** the system the counter belongs to: its storage keys are this system's and this brand's (lib/counter-keys.ts) */
 	readonly systemId?: string;

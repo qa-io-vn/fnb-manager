@@ -16,7 +16,12 @@ import {
 	type SavedKeys,
 	systemKeys,
 } from "./counter-keys";
-import { type CounterDevice, SessionProvider, useSession } from "./session";
+import {
+	type CounterDevice,
+	createCounterClient,
+	SessionProvider,
+	useSession,
+} from "./session";
 
 // counter:component/session-two-shops: two shops' counters served from two folders of ONE origin share the origin's
 // storage. The real session provider and the real supabase-js client start on one storage, as two tills of the two
@@ -26,10 +31,12 @@ import { type CounterDevice, SessionProvider, useSession } from "./session";
 //   device shows of the counters installed on the origin. A till starts signed in only as the member its own brand's
 //   counter saved, or the one a counter of before saved on a device that shows no other counter of before;
 // - state transitions: a sign-in of before is taken over at the first start and is still there at the next; one that
-//   was not taken over is never taken over later; signing out at one counter leaves the other signed in;
+//   was not taken over is never taken over later, and is removed once both counters of the device have settled or
+//   its person signs out; signing out at one counter leaves the other signed in; the keys of before are settled
+//   before the worker may keep the app shell and before the session is read;
 // - error guessing (security): a member value forged under this counter's name for another brand, a session of
 //   another system's Auth under this counter's names (two systems that both left their id out), a member of another
-//   person than the session's.
+//   person than the session's; an API address that is no address (the start says it failed, it does not wait).
 
 const ORIGIN = "https://shops.example.com";
 const FOLDER_A = "/shop-a-quay/";
@@ -452,6 +459,8 @@ describe("two counters on one origin: a sign-in saved under the names of before"
 		await expect(startTill(SHOP_B, deviceOf(FOLDER_B, both))).resolves.toBe(
 			"signed-out",
 		);
+		// the first shop's till has still to settle: the sign-in of before may be its own, and stays
+		expect(window.localStorage.getItem(systemKeys("p1").auth)).not.toBeNull();
 		await expect(startTill(SHOP_A, deviceOf(FOLDER_A, both))).resolves.toBe(
 			"signed-out",
 		);
@@ -459,7 +468,222 @@ describe("two counters on one origin: a sign-in saved under the names of before"
 		await expect(
 			startTill(SHOP_B, deviceOf(FOLDER_B, [FOLDER_B])),
 		).resolves.toBe("signed-out");
-		expect(window.localStorage.getItem(systemKeys("p1").auth)).not.toBeNull();
+	});
+});
+
+describe("a sign-in of before that neither till takes over (security: its session does not stay on the device)", () => {
+	const before = systemKeys("p1");
+	const both = [FOLDER_A, FOLDER_B];
+	const leftOfBefore = () =>
+		Object.keys({ ...window.localStorage })
+			.filter(
+				(key) => !/^fnb-counter-(auth|member|store|keys)\.p1\.brand-/.test(key),
+			)
+			.sort();
+
+	// state transitions: saved, left alone while a counter has still to settle, removed once both have
+	it("is removed once both counters of the device have settled, and each till still starts signed out", async () => {
+		saveSignInOfBefore(before, "p1", "user-a", "Nhân viên A");
+		await expect(startTill(SHOP_B, deviceOf(FOLDER_B, both))).resolves.toBe(
+			"signed-out",
+		);
+		// a second start of the same till changes nothing: the first shop's has still to settle
+		await expect(startTill(SHOP_B, deviceOf(FOLDER_B, both))).resolves.toBe(
+			"signed-out",
+		);
+		expect(leftOfBefore()).toEqual([before.auth, before.member, before.store]);
+		await expect(startTill(SHOP_A, deviceOf(FOLDER_A, both))).resolves.toBe(
+			"signed-out",
+		);
+		await waitFor(() => expect(leftOfBefore()).toEqual([]));
+		expect(Object.keys({ ...window.localStorage }).sort()).toEqual([
+			counterKeys("p1", "brand-1").settled,
+			counterKeys("p1", "brand-2").settled,
+		]);
+		for (const [shop, folder] of [
+			[SHOP_A, FOLDER_A],
+			[SHOP_B, FOLDER_B],
+		] as const) {
+			await expect(startTill(shop, deviceOf(folder, both))).resolves.toBe(
+				"signed-out",
+			);
+		}
+		expect(sent).not.toHaveBeenCalled();
+	});
+
+	it("is removed at a later start of the till that settled first, once the other has settled", async () => {
+		saveSignInOfBefore(before, "p1", "user-a", "Nhân viên A");
+		await expect(startTill(SHOP_A, deviceOf(FOLDER_A, both))).resolves.toBe(
+			"signed-out",
+		);
+		// the second shop's till settles in another tab, which this one never sees start
+		window.localStorage.setItem(
+			counterKeys("p1", "brand-2").settled,
+			JSON.stringify({ keys: "shared", folder: FOLDER_B, fresh: false }),
+		);
+		expect(leftOfBefore()).toHaveLength(3);
+		await expect(startTill(SHOP_A, deviceOf(FOLDER_A, both))).resolves.toBe(
+			"signed-out",
+		);
+		await waitFor(() => expect(leftOfBefore()).toEqual([]));
+	});
+
+	it("is never removed from under a till that took it over, nor is a till's own sign-in", async () => {
+		saveSignInOfBefore(before, "p1", "user-a", "Nhân viên A");
+		saveSignIn(SHOP_B, "p1", "user-b", "Nhân viên B");
+		// the second shop's counter is new to the device (its shell is not kept yet), the first shop's is of before
+		await expect(
+			startTill(SHOP_B, deviceOf(FOLDER_B, [FOLDER_A])),
+		).resolves.toBe("signed in: Nhân viên B");
+		await expect(startTill(SHOP_A, deviceOf(FOLDER_A, both))).resolves.toBe(
+			"signed in: Nhân viên A",
+		);
+		for (const [shop, folder, member] of [
+			[SHOP_B, FOLDER_B, "Nhân viên B"],
+			[SHOP_A, FOLDER_A, "Nhân viên A"],
+		] as const) {
+			await expect(startTill(shop, deviceOf(folder, both))).resolves.toBe(
+				`signed in: ${member}`,
+			);
+		}
+	});
+
+	// decision table: the person of the sign-in of before x the person who signs out, on a device with no record (where
+	// no start ever removes it)
+	it("goes when its person signs out of the counter, and another person's stays", async () => {
+		saveSignIn(SHOP_A, "p1", "user-a", "Nhân viên A");
+		saveSignInOfBefore(before, "p1", "user-a", "Nhân viên A");
+		saveSignInOfBefore(LEGACY_KEYS, "p1", "user-b", "Nhân viên B");
+		await expect(startTill(SHOP_A, deviceOf(FOLDER_A, null))).resolves.toBe(
+			"signed in: Nhân viên A",
+		);
+		expect(window.localStorage.getItem(before.auth)).not.toBeNull();
+		fireEvent.click(screen.getByTestId("leave"));
+		await waitFor(() =>
+			expect(screen.getByTestId("till")).toHaveTextContent("signed-out"),
+		);
+		expect(leftOfBefore()).toEqual([
+			LEGACY_KEYS.auth,
+			LEGACY_KEYS.member,
+			LEGACY_KEYS.store,
+		]);
+	});
+});
+
+describe("the start of the counter's session", () => {
+	/** a device whose cache storage counts how often it is asked */
+	function countingDevice(folder: string, installed: readonly string[]) {
+		const device = deviceOf(folder, installed);
+		const caches = device.caches as NonNullable<CounterDevice["caches"]>;
+		const asked = vi.fn(() => caches.keys());
+		const counting: CounterDevice = {
+			...device,
+			caches: { ...caches, keys: asked },
+		};
+		return { device: counting, asked };
+	}
+
+	// state transition: the keys of before are settled first, then the worker may keep the app shell (which is the
+	// device's record of the counters that ran here), then the client is made
+	it("says once that the keys of before are settled, after they are and before the session is read, under strict mode too", async () => {
+		const settledKey = counterKeys("p1", "brand-2").settled;
+		const seen: (string | null)[] = [];
+		const onKeysSettled = vi.fn(() => {
+			seen.push(window.localStorage.getItem(settledKey));
+			seen.push(screen.getByTestId("till").textContent);
+		});
+		render(
+			<StrictMode>
+				<SessionProvider
+					environment={SHOP_B}
+					device={deviceOf(FOLDER_B, [FOLDER_A])}
+					loading={<p data-testid="till">loading</p>}
+					onKeysSettled={onKeysSettled}
+				>
+					<Probe />
+				</SessionProvider>
+			</StrictMode>,
+		);
+		await waitFor(() =>
+			expect(screen.getByTestId("till")).toHaveTextContent("signed-out"),
+		);
+		expect(onKeysSettled).toHaveBeenCalledTimes(1);
+		// a counter that is new to the device has said so by then: its own worker cannot have put its folder there first
+		expect(seen).toEqual([
+			JSON.stringify({ keys: "none", folder: FOLDER_B, fresh: true }),
+			"loading",
+		]);
+	});
+
+	it("asks the device once per start, whichever of its two questions needs the answer", async () => {
+		saveSignInOfBefore(systemKeys("p1"), "p1", "user-a", "Nhân viên A");
+		const first = countingDevice(FOLDER_A, [FOLDER_A, FOLDER_B]);
+		await expect(startTill(SHOP_A, first.device)).resolves.toBe("signed-out");
+		expect(first.asked).toHaveBeenCalledTimes(1);
+		// a later start asks only because a sign-in of before is still there
+		const later = countingDevice(FOLDER_A, [FOLDER_A, FOLDER_B]);
+		await expect(startTill(SHOP_A, later.device)).resolves.toBe("signed-out");
+		await waitFor(() => expect(later.asked).toHaveBeenCalledTimes(1));
+		window.localStorage.clear();
+		window.localStorage.setItem(
+			counterKeys("p1", "brand-1").settled,
+			JSON.stringify({ keys: "none", folder: FOLDER_A, fresh: false }),
+		);
+		const clean = countingDevice(FOLDER_A, [FOLDER_A]);
+		await expect(startTill(SHOP_A, clean.device)).resolves.toBe("signed-out");
+		expect(clean.asked).not.toHaveBeenCalled();
+	});
+
+	// error guessing: a build whose API address is no address (the client cannot be made)
+	it.each(["not an address", "ftp//x", " "])(
+		"draws that it failed, not the loading line for ever, when the client cannot be made (API address %j)",
+		async (supabaseUrl) => {
+			const onKeysSettled = vi.fn();
+			const unhandled = vi.fn();
+			process.on("unhandledRejection", unhandled);
+			try {
+				render(
+					<SessionProvider
+						environment={{ ...SHOP_A, supabaseUrl }}
+						device={deviceOf(FOLDER_A, [FOLDER_A])}
+						loading={<p data-testid="till">loading</p>}
+						failed={<p data-testid="till">failed</p>}
+						onKeysSettled={onKeysSettled}
+					>
+						<Probe />
+					</SessionProvider>,
+				);
+				await waitFor(() =>
+					expect(screen.getByTestId("till")).toHaveTextContent("failed"),
+				);
+				// the keys of before were settled all the same, so the worker may keep the shell
+				expect(onKeysSettled).toHaveBeenCalledTimes(1);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(unhandled).not.toHaveBeenCalled();
+			} finally {
+				process.off("unhandledRejection", unhandled);
+			}
+		},
+	);
+
+	it("a client that is given is used as it is: nothing is settled and nothing is said", async () => {
+		const onKeysSettled = vi.fn();
+		saveSignInOfBefore(systemKeys("p1"), "p1", "user-a", "Nhân viên A");
+		const saved = { ...window.localStorage };
+		render(
+			<SessionProvider
+				environment={SHOP_A}
+				client={createCounterClient(SHOP_A)}
+				onKeysSettled={onKeysSettled}
+			>
+				<Probe />
+			</SessionProvider>,
+		);
+		await waitFor(() =>
+			expect(screen.getByTestId("till")).toHaveTextContent("signed-out"),
+		);
+		expect(onKeysSettled).not.toHaveBeenCalled();
+		expect({ ...window.localStorage }).toEqual(saved);
 	});
 });
 

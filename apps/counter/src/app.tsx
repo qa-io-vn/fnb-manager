@@ -88,9 +88,12 @@ function languageOfPage(): "vi" | "en" {
 export function App({
 	environment,
 	copy = null,
+	onKeysSettled,
 	children,
 }: {
 	readonly environment: CounterEnvironment | null;
+	/** called once the keys of before are settled (lib/session.tsx): from then on the worker may keep the app shell */
+	readonly onKeysSettled?: () => void;
 	/** the brand's own words for the counter (ADR-077 point 8), from the build's configuration; null keeps the catalogue's */
 	readonly copy?: BrandCopy | null;
 	readonly children?: ReactNode;
@@ -111,7 +114,12 @@ export function App({
 			) : (
 				<QueryClientProvider client={queryClient}>
 					<ToastProvider>
-						<SessionProvider environment={environment} loading={<Starting />}>
+						<SessionProvider
+							environment={environment}
+							loading={<Starting />}
+							failed={<NotConfigured />}
+							onKeysSettled={onKeysSettled}
+						>
 							{children ?? <Gate />}
 						</SessionProvider>
 					</ToastProvider>

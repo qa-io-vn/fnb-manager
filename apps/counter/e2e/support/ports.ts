@@ -25,5 +25,14 @@ export const PAGES_COUNTER_PATH = `${PAGES_REPOSITORY_PATH}counter/`;
  */
 export const PAGES_SECOND_COUNTER_PATH = `${PAGES_REPOSITORY_PATH}counter-two/`;
 export const PAGES_SECOND_BRAND = "brand-2";
+/**
+ * a browser that carries this cookie with the value "before" is answered, in the second counter's folder, with a build
+ * of before: the worker as it was shipped until the storage keys carried the brand, and a page of its own
+ * (pages-site.ts). Taking the cookie away is the deploy of the build of today, at the same addresses.
+ */
+export const PAGES_BUILD_COOKIE = "counter_build";
+export const PAGES_BUILD_OF_BEFORE = "before";
+/** the mark of the page of the build of before */
+export const PAGES_BEFORE_MARK = "build-of-before";
 export const E2E_PAGES_ORIGIN = `http://127.0.0.1:${E2E_PAGES_PORT}`;
 export const SEEDED_FILE = "seeded.json";

@@ -3,6 +3,9 @@ import { expect, test } from "./support/fixtures";
 import {
 	E2E_FUNCTION_PORT,
 	E2E_PAGES_ORIGIN,
+	PAGES_BEFORE_MARK,
+	PAGES_BUILD_COOKIE,
+	PAGES_BUILD_OF_BEFORE,
 	PAGES_COUNTER_PATH,
 	PAGES_SECOND_BRAND,
 	PAGES_SECOND_COUNTER_PATH,
@@ -16,10 +19,14 @@ import {
 //   the other shop's) x the names the sign-in is saved under (the build's own, or the names of before, which carry no
 //   brand) x the counters the device installed (one or both). A till starts signed in only as its own shop's member;
 // - state transitions: the names of before are settled at the first start; the till that took them over is still
-//   signed in at the next start, and the other shop's till never is;
+//   signed in at the next start, and the other shop's till never is; a sign-in of before that neither till takes is
+//   removed once both have settled; a counter that is new to the device says so before its own worker keeps its
+//   shell; a device that kept the page of a build of before starts the build of today without its network, once it
+//   has started it with the network (the stand-in answers a browser that carries a cookie with the deploy of before);
 // - security: the other shop's till shows the sign-in screen, never the first shop's member, and what the first
 //   shop's till saved is untouched by it.
-// Chromium runs the cases that read the service worker's caches (the record of the counters a device installed).
+// Chromium runs the cases that read the screen of a page a worker controls; the cases that read only what a start left
+// in the storage run in every browser.
 
 const SUPABASE_URL = (
 	process.env.SUPABASE_URL ?? "http://127.0.0.1:54321"
@@ -272,7 +279,7 @@ test.describe("a sign-in saved under the names of before, which carry no brand",
 		expect(await start(page, SECOND)).toBe("signed out");
 	});
 
-	test("on a device that installed both shops' counters, neither till takes the sign-in of before", async ({
+	test("on a device that installed both shops' counters, neither till takes the sign-in of before, and it does not stay", async ({
 		page,
 	}) => {
 		await install(page, FIRST);
@@ -280,18 +287,183 @@ test.describe("a sign-in saved under the names of before, which carry no brand",
 		await save(page, signInOfBefore("system"));
 		const saved = await stored(page);
 		expect(await start(page, SECOND)).toBe("signed out");
+		// the first shop's till has still to settle: the sign-in of before may be its own, and is left as it is
+		expect(await stored(page)).toMatchObject(saved);
 		expect(await start(page, FIRST)).toBe("signed out");
+		// both have settled: nobody takes it over any more, so its session is removed from the device
+		await expect
+			.poll(async () => Object.keys(await stored(page)).sort())
+			.toEqual([
+				"fnb-counter-keys.default.brand-1",
+				"fnb-counter-keys.default.brand-2",
+			]);
+		// state transition: settled, so a later start of either takes nothing
+		expect(await start(page, FIRST)).toBe("signed out");
+		expect(await start(page, SECOND)).toBe("signed out");
+	});
+});
+
+/** What a build left under its settled key at its first start, once it is there. */
+async function settledAs(page: Page, counter: Counter): Promise<unknown> {
+	const key = `fnb-counter-keys.${SYSTEM}.${counter.brand}`;
+	await expect
+		.poll(() => page.evaluate((name) => window.localStorage.getItem(name), key))
+		.not.toBeNull();
+	return JSON.parse(
+		(await page.evaluate((name) => window.localStorage.getItem(name), key)) ??
+			"null",
+	);
+}
+
+/** Waits until the counter's own worker has kept its shell (the device's record of the counters that ran here). */
+async function shellKept(page: Page, counter: Counter): Promise<void> {
+	await expect
+		.poll(
+			() =>
+				page.evaluate(async (folder) => {
+					for (const name of await caches.keys()) {
+						const kept = await (await caches.open(name)).keys();
+						if (
+							kept.some(
+								(entry) =>
+									new URL(entry.url).pathname === `${folder}index.html`,
+							)
+						)
+							return true;
+					}
+					return false;
+				}, counter.folder),
+			{ timeout: 30_000 },
+		)
+		.toBe(true);
+}
+
+// These read what a start left in the origin's storage, not the screen, so they run in every browser: in WebKit a page
+// a worker controls is not seen by the routes that stand for the backend.
+test.describe("a counter that is new to the device says so before its own worker keeps its shell", () => {
+	test("a first start settles as new to the device, and its worker is asked for only after", async ({
+		page,
+	}) => {
+		await page.goto(addressOf(SECOND));
+		// state transition: not settled -> settled as new (no shell of this counter was kept when it looked)
+		expect(await settledAs(page, SECOND)).toEqual({
+			keys: "none",
+			folder: SECOND.folder,
+			fresh: true,
+		});
+		// the worker comes after, and what the counter said of itself stays
+		await shellKept(page, SECOND);
+		await page.goto(addressOf(SECOND));
+		await expect(page.locator("#root")).not.toBeEmpty();
+		expect(await settledAs(page, SECOND)).toEqual({
+			keys: "none",
+			folder: SECOND.folder,
+			fresh: true,
+		});
+	});
+
+	test("a new shop's counter opened first does not cost the first shop's till its sign-in of before", async ({
+		page,
+	}) => {
+		// the first shop's counter ran here before: its shell is kept, and its sign-in is under the names of before
+		await page.goto(addressOf(FIRST));
+		await shellKept(page, FIRST);
+		await save(page, signInOfBefore("system"));
+		// the second shop's counter is opened for the first time, and its worker keeps its shell
+		await page.goto(addressOf(SECOND));
+		expect(await settledAs(page, SECOND)).toEqual({
+			keys: "shared",
+			folder: SECOND.folder,
+			fresh: true,
+		});
+		await shellKept(page, SECOND);
+		// the first shop's till starts its build of today: the other counter was new here, so the sign-in is its own
+		await page.goto(addressOf(FIRST));
+		expect(await settledAs(page, FIRST)).toEqual({
+			keys: "moved",
+			folder: FIRST.folder,
+			fresh: false,
+		});
 		const now = await stored(page);
-		expect(now).toMatchObject(saved);
-		expect(
-			Object.keys(now)
-				.filter((key) => /\.brand-[12](-|$)/.test(key))
-				.sort(),
-		).toEqual([
+		expect(Object.keys(now).sort()).toEqual([
+			"fnb-counter-auth.default.brand-1",
 			"fnb-counter-keys.default.brand-1",
 			"fnb-counter-keys.default.brand-2",
+			"fnb-counter-member.default.brand-1",
+			"fnb-counter-store.default.brand-1",
 		]);
-		// state transition: settled, so a later start does not take it either
-		expect(await start(page, FIRST)).toBe("signed out");
+	});
+});
+
+test.describe("a device that kept the page of a build of before", () => {
+	test.beforeEach(({ browserName }) => {
+		test.skip(
+			browserName !== "chromium",
+			"the service worker's offline start is read in Chromium",
+		);
+	});
+
+	const keptPage = (page: Page, counter: Counter) =>
+		page.evaluate(async (folder) => {
+			const kept = await caches.match(`${folder}index.html`);
+			return kept === undefined ? null : await kept.text();
+		}, counter.folder);
+
+	test("after the update and one start with the network, a start without it runs the build of today, never the one of before", async ({
+		page,
+		context,
+	}) => {
+		// the deploy of before: the worker as it was shipped then keeps that build's page
+		await context.addCookies([
+			{
+				name: PAGES_BUILD_COOKIE,
+				value: PAGES_BUILD_OF_BEFORE,
+				url: E2E_PAGES_ORIGIN,
+			},
+		]);
+		await page.goto(addressOf(SECOND));
+		await expect(page.locator(`#${PAGES_BEFORE_MARK}`)).toBeVisible();
+		await page.evaluate(async () => {
+			await navigator.serviceWorker.ready;
+		});
+		await expect
+			.poll(async () =>
+				(await keptPage(page, SECOND))?.includes(PAGES_BEFORE_MARK),
+			)
+			.toBe(true);
+		// a start without the network is that build, as it was meant then
+		await context.setOffline(true);
+		await page.goto(addressOf(SECOND));
+		await expect(page.locator(`#${PAGES_BEFORE_MARK}`)).toBeVisible();
+		await context.setOffline(false);
+
+		// the deploy of today, at the same addresses, and one start with the network
+		await context.clearCookies();
+		expect(await start(page, SECOND)).toBe("signed out");
+		await expect
+			.poll(
+				async () => {
+					const kept = await keptPage(page, SECOND);
+					return kept !== null && !kept.includes(PAGES_BEFORE_MARK);
+				},
+				{
+					message:
+						"the page kept for a start without the network is still the build of before's",
+					timeout: 30_000,
+				},
+			)
+			.toBe(true);
+
+		// the tablet loses its network: the build of today starts, with the storage keys of today
+		await context.setOffline(true);
+		await page.goto(addressOf(SECOND));
+		await expect(
+			page.getByTestId("pin-form").or(page.getByTestId("sign-in-zalo")).first(),
+		).toBeVisible();
+		await expect(page.locator(`#${PAGES_BEFORE_MARK}`)).toHaveCount(0);
+		expect(await settledAs(page, SECOND)).toMatchObject({
+			folder: SECOND.folder,
+		});
+		await context.setOffline(false);
 	});
 });

@@ -10,7 +10,8 @@ import { NoticeBody } from "./notice-body";
 // - decision table: a link's address decides an anchor (https, a host, no credentials) or its words alone;
 // - error guessing (security): the injection classes. Raw HTML, javascript: and data: addresses, images, nested
 //   emphasis, a very long line and 10,000 characters only ever become text and the elements listed in SUBSET, with no
-//   attribute but the ones listed, and nothing of them runs.
+//   attribute but the ones listed, and nothing of them runs. Words that read as one address beside a link to another,
+//   and characters that turn the text around, never hide where a link goes.
 
 /** Every element the notice may hold, and the attributes each may carry. */
 const SUBSET: Readonly<Record<string, readonly string[]>> = {
@@ -27,6 +28,8 @@ const SUBSET: Readonly<Record<string, readonly string[]>> = {
 	EM: [],
 	CODE: ["class"],
 	A: ["class", "href", "rel", "target"],
+	// only inside a link: the host the link opens
+	SPAN: ["data-link-host"],
 	BR: [],
 };
 
@@ -56,6 +59,17 @@ function expectOnlyTheSubset(box: HTMLElement): void {
 		expect(link.getAttribute("href")).toMatch(/^https:\/\/[^\s@]+$/);
 		expect(link.getAttribute("target")).toBe("_blank");
 		expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+	}
+	// a span is only ever the host of the link it stands in, read from the link's own address
+	for (const span of box.querySelectorAll("span")) {
+		const link = span.parentElement;
+		expect(link?.tagName).toBe("A");
+		const host = new URL(link?.getAttribute("href") ?? "").hostname;
+		expect(span.getAttribute("data-link-host")).toBe(host);
+		expect(span.textContent).toBe(`(${host})`);
+		expect(span.previousSibling?.textContent).toMatch(/ $/);
+		expect(span.children).toHaveLength(0);
+		expect(link?.lastElementChild).toBe(span);
 	}
 }
 
@@ -126,7 +140,9 @@ describe("the notice the management site's hint describes", () => {
 
 	it("draws an https link that opens in a new tab without the opener", () => {
 		const box = body(NOTICE);
-		const link = screen.getByRole("link", { name: "trang nội bộ" });
+		const link = screen.getByRole("link", {
+			name: "trang nội bộ (example.com)",
+		});
 		expect(link).toHaveAttribute("href", "https://example.com/noi-quy");
 		expect(link).toHaveAttribute("target", "_blank");
 		expect(link).toHaveAttribute("rel", "noopener noreferrer");
@@ -171,13 +187,19 @@ describe("lists and an empty notice (boundary values)", () => {
 		expect(box.querySelectorAll("ol > li")).toHaveLength(2);
 	});
 
-	it.each(["", "   ", "\n\n\n", "##", "## ##"])(
+	it.each(["", "   ", "\n\n\n", "## ##"])(
 		"draws nothing for the notice %j",
 		(markdown) => {
 			const box = body(markdown);
 			expect(box).toBeEmptyDOMElement();
 		},
 	);
+
+	it("shows hashes with nothing after them as the characters they are, as the management site's preview does", () => {
+		const box = body("##");
+		expect(tags(box)).toEqual(["p"]);
+		expect(box.textContent).toBe("##");
+	});
 
 	it("draws the notice it is given next (state transition)", () => {
 		const view = render(<NoticeBody markdown="## Bản một" />);
@@ -207,7 +229,9 @@ describe("nested emphasis (error guessing)", () => {
 	});
 
 	it("draws ten thousand marks with nothing to close them without hanging", () => {
-		const marks = `${"*".repeat(5000)} ${"**a ".repeat(1250)}`;
+		// none of these can close: a run of 5,000, an underscore pair after a space, and a pair with a single mark after it
+		const marks = `${"*".repeat(5000)} ${"__a ".repeat(625)}${"**a *b ".repeat(357)}`;
+		expect(marks.length).toBeGreaterThanOrEqual(10_000);
 		const started = performance.now();
 		const box = body(marks);
 		expect(box.textContent).toBe(marks.trim());
@@ -254,7 +278,7 @@ describe("raw HTML (security)", () => {
 			'<b onclick="window.noticeRan = true">đậm</b>',
 		);
 		expect(box.querySelector("a")?.textContent).toBe(
-			"<img src=x onerror=alert`1`>",
+			"<img src=x onerror=alert`1`> (example.com)",
 		);
 		expect(box.querySelector("script, img, b, u, iframe, svg")).toBeNull();
 		expectOnlyTheSubset(box);
@@ -286,7 +310,7 @@ describe("links and images (security)", () => {
 			expect(link).toBeNull();
 		} else {
 			expect(link).toHaveAttribute("href", href);
-			expect(link).toHaveTextContent("chữ của liên kết");
+			expect(link?.textContent).toBe("chữ của liên kết (example.com)");
 		}
 		expect(box.textContent).toContain("chữ của liên kết");
 		expectOnlyTheSubset(box);
@@ -356,5 +380,107 @@ describe("long notices (boundary values)", () => {
 		const box = body(notice);
 		expect(box.querySelector("script, img")).toBeNull();
 		expectOnlyTheSubset(box);
+	});
+});
+
+describe("where a link goes (security: the notice sits beside the email and PIN boxes)", () => {
+	// decision table: the link's words x its address -> the whole text of the link, and the host shown or not
+	it.each([
+		// words that are not an address: the host is said after them
+		[
+			"[chính sách](https://example.com/chinh-sach)",
+			"chính sách (example.com)",
+			"example.com",
+		],
+		// words that read as one address, a link that opens another: the true host is said
+		[
+			"[https://example.com/dang-nhap](https://other.example/dang-nhap)",
+			"https://example.com/dang-nhap (other.example)",
+			"other.example",
+		],
+		[
+			"[example.com](https://example.com.other.example/)",
+			"example.com (example.com.other.example)",
+			"example.com.other.example",
+		],
+		// a look-alike letter (U+0430 for a) in the address: the host is shown as the browser asks for it
+		[
+			"[example.com](https://ex\u0430mple.example/)",
+			"example.com (xn--exmple-4nf.example)",
+			"xn--exmple-4nf.example",
+		],
+		// the words are the address already: nothing is added
+		["[example.com](https://example.com/)", "example.com", null],
+		[
+			"[https://example.com/noi-quy](https://example.com/noi-quy)",
+			"https://example.com/noi-quy",
+			null,
+		],
+	])("draws %j as %j", (markdown, text, host) => {
+		const box = body(markdown);
+		const link = box.querySelector("a");
+		expect(link?.textContent).toBe(text);
+		expect(
+			link?.querySelector("span")?.getAttribute("data-link-host") ?? null,
+		).toBe(host);
+		expect(screen.getByRole("link")).toHaveAccessibleName(text);
+		expectOnlyTheSubset(box);
+	});
+
+	it("takes the host from the address, whatever the words hold: marks, a tag, a second address", () => {
+		const box = body(
+			"[**https://example.com** <span data-link-host=example.com>(example.com)</span>](https://other.example/)",
+		);
+		const link = box.querySelector("a");
+		expect(link).toHaveAttribute("href", "https://other.example/");
+		expect(link?.querySelectorAll("span")).toHaveLength(1);
+		expect(link?.lastElementChild?.textContent).toBe("(other.example)");
+		expect(link?.textContent?.endsWith(" (other.example)")).toBe(true);
+		expectOnlyTheSubset(box);
+	});
+
+	it("shows no host for words a refused address leaves behind", () => {
+		const box = body("[https://example.com](javascript:alert`1`)");
+		expect(box.querySelector("a, span")).toBeNull();
+		expect(box.textContent).toBe("https://example.com");
+	});
+});
+
+describe("characters that turn the text around (security)", () => {
+	const CONTROLS =
+		"\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069";
+
+	it("draws a link whose words were stored backwards after an override as they are stored, with its true host", () => {
+		// before: the override made the stored words read https://example.com on the screen
+		const box = body("[\u202emoc.elpmaxe//:sptth](https://other.example/)");
+		const link = box.querySelector("a");
+		expect(link?.textContent).toBe("moc.elpmaxe//:sptth (other.example)");
+		expect(link).toHaveAttribute("href", "https://other.example/");
+		expectOnlyTheSubset(box);
+	});
+
+	it("draws none of them, in any block or inline", () => {
+		const box = body(
+			[
+				`## Đề ${CONTROLS}mục`,
+				`Lương tháng này: \u202e000.000.9\u202c đồng, **đậm${CONTROLS}** và \`m${CONTROLS}ã\``,
+				`- mục ${CONTROLS}một`,
+				`1. [chữ${CONTROLS}](https://example.com/)`,
+			].join("\n\n"),
+		);
+		for (const control of CONTROLS) {
+			expect(box.textContent).not.toContain(control);
+		}
+		expect(tags(box)).toEqual(["h3", "p", "ul", "ol"]);
+		expect(box.querySelector("p")?.textContent).toBe(
+			"Lương tháng này: 000.000.9 đồng, đậm và mã",
+		);
+		expectOnlyTheSubset(box);
+	});
+
+	it("keeps the letters of a right-to-left script and the joiners a script needs", () => {
+		const text = "\u0645\u0631\u062d\u0628\u0627 a\u200db\u200cc";
+		const box = body(text);
+		expect(box.textContent).toBe(text);
 	});
 });

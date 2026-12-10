@@ -14,9 +14,14 @@
  * taken over only when the saved session was issued by this system's Auth and the device shows that no other counter
  * can have saved it: the service worker keeps each counter's app shell in a cache of the origin (public/sw.js), so the
  * folders in it are the counters that ran here. A counter whose folder was not there when its build with the new names
- * first started is new to the device: no build of before of it ever ran here, and it is not counted. With another
- * counter's folder left, without this one's, or without the cache, the keys of before stay where they are, the person
+ * first started is new to the device: no build of before of it ever ran here, and it is not counted (the build asks
+ * for its worker only after this question is answered, so its own start never puts its folder there first). With
+ * another counter's folder left, without this one's, or without the cache, the keys of before are not taken, the person
  * signs in once more, and nobody takes them over later.
+ *
+ * A sign-in nobody takes over does not stay on the device for good. It is removed once every counter the device shows
+ * has settled (each with the new names has looked, so no build still reads the names of before), and when the person it
+ * belongs to signs out of this counter (forgetKeysOfBefore, forgetSignInOfBefore).
  */
 
 export const SYSTEM_ID = /^[a-z0-9-]{1,16}$/;
@@ -30,10 +35,13 @@ export const LEGACY_KEYS = {
 } as const;
 
 const SETTLED_KEY = "fnb-counter-keys";
+const LOGIN_KEY = "fnb-counter-login";
 
 /** The family of the service worker's caches (public/sw.js) and the page each counter keeps in it. */
 export const SHELL_CACHE_FAMILY = "fnb-counter-shell-";
 const SHELL_PAGE = "index.html";
+/** How long a start waits for the device to say which counters it installed, before it goes on without the answer. */
+export const DEVICE_ANSWER_MS = 2_000;
 
 export interface SavedKeys {
 	readonly auth: string;
@@ -42,8 +50,10 @@ export interface SavedKeys {
 }
 
 export interface CounterKeys extends SavedKeys {
-	/** set once the keys of before were looked at (they are never looked at again): what was decided, and how */
+	/** set once the keys of before were looked at (they are never taken over later): what was decided, and how */
 	readonly settled: string;
+	/** the tab's storage: a Zalo sign-in that was started and has not come back yet (lib/zalo-login.ts) */
+	readonly login: string;
 }
 
 /** Whose counter a saved value is: the system and the brand of the build that saved it. */
@@ -78,25 +88,31 @@ export function counterKeys(systemId: string, brand: string): CounterKeys {
 		member: `${LEGACY_KEYS.member}.${owner}`,
 		store: `${LEGACY_KEYS.store}.${owner}`,
 		settled: `${SETTLED_KEY}.${owner}`,
+		login: `${LOGIN_KEY}.${owner}`,
 	};
 }
 
 /** The keys supabase-js derives from a storage key: the user and the PKCE verifier. */
 const AUTH_SUFFIXES = ["", "-user", "-code-verifier"] as const;
 
-/** The issuer of a JWT (decoded, never verified), or null for anything else. */
-export function tokenIssuer(token: string): string | null {
+/** A claim of a JWT that is a text (decoded, never verified), or null for anything else. */
+function tokenClaim(token: string, name: "iss" | "sub"): string | null {
 	const parts = token.split(".");
 	if (parts.length !== 3) return null;
 	try {
 		const value: unknown = JSON.parse(
 			atob((parts[1] ?? "").replace(/-/g, "+").replace(/_/g, "/")),
 		);
-		const iss = (value as { iss?: unknown } | null)?.iss;
-		return typeof iss === "string" ? iss : null;
+		const claim = (value as Record<string, unknown> | null)?.[name];
+		return typeof claim === "string" ? claim : null;
 	} catch {
 		return null;
 	}
+}
+
+/** The issuer of a JWT (decoded, never verified), or null for anything else. */
+export function tokenIssuer(token: string): string | null {
+	return tokenClaim(token, "iss");
 }
 
 /** The Auth issuer of a system: `<its API address>/auth/v1`. */
@@ -104,15 +120,25 @@ export function issuerOf(supabaseUrl: string): string {
 	return `${supabaseUrl.replace(/\/+$/, "")}/auth/v1`;
 }
 
-function sessionIssuer(raw: string): string | null {
+/** Who a saved session says it is: its issuer and its person, read from its access token; null when it is no session. */
+function sessionOwner(
+	raw: string,
+): { readonly issuer: string | null; readonly userId: string | null } | null {
 	try {
 		const value = JSON.parse(raw) as { access_token?: unknown } | null;
 		return typeof value?.access_token === "string"
-			? tokenIssuer(value.access_token)
+			? {
+					issuer: tokenClaim(value.access_token, "iss"),
+					userId: tokenClaim(value.access_token, "sub"),
+				}
 			: null;
 	} catch {
 		return null;
 	}
+}
+
+function sessionIssuer(raw: string): string | null {
+	return sessionOwner(raw)?.issuer ?? null;
 }
 
 /** What the member key holds: the member of the last sign-in, bound to the system and the brand that saved it. */
@@ -178,12 +204,28 @@ function folderOfShellPage(address: string): string | null {
  * The folders of the counters this device installed on the origin, read from the app shells the service worker keeps
  * (each counter's worker puts `<its folder>index.html` in a cache of the family, and removes no other counter's).
  * Null when the device has no such record to read: no cache storage (an address that is not secure, a browser without
- * it) or a storage that refuses.
+ * it), a storage that refuses, or one that has not answered within `limitMs` (a start never waits on it for longer:
+ * without the answer nothing of before is taken, which is the careful side).
  */
 export async function installedCounterFolders(
 	caches: Pick<CacheStorage, "keys" | "open"> | undefined,
+	limitMs: number = DEVICE_ANSWER_MS,
 ): Promise<string[] | null> {
 	if (caches === undefined) return null;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), limitMs);
+	});
+	try {
+		return await Promise.race([shellFolders(caches), late]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+async function shellFolders(
+	caches: Pick<CacheStorage, "keys" | "open">,
+): Promise<string[] | null> {
 	try {
 		const folders = new Set<string>();
 		for (const name of await caches.keys()) {
@@ -230,29 +272,66 @@ interface Settled {
 	readonly fresh: boolean;
 }
 
-/** The folders of the counters that were new to the device when they settled: they saved nothing under the names of before. */
-function newcomers(storage: Storage): Set<string> {
-	const folders = new Set<string>();
+/**
+ * The folders of the counters that settled on this device, each with whether it was new to the device then. A value
+ * that is not a settled record, or names no folder, counts for nothing.
+ */
+function settledCounters(storage: Storage): Map<string, boolean> {
+	const folders = new Map<string, boolean>();
 	for (let index = 0; index < storage.length; index += 1) {
 		const key = storage.key(index);
 		if (key === null || !key.startsWith(`${SETTLED_KEY}.`)) continue;
 		try {
 			const value = JSON.parse(storage.getItem(key) ?? "") as Partial<Settled>;
-			if (value?.fresh === true && typeof value.folder === "string")
-				folders.add(value.folder);
+			if (typeof value?.folder === "string")
+				folders.set(
+					value.folder,
+					value.fresh === true || folders.get(value.folder) === true,
+				);
 		} catch {
-			// not a settled value: it names no newcomer
+			// not a settled value: it names no counter
 		}
 	}
 	return folders;
 }
 
+/** The folders of the counters that were new to the device when they settled: they saved nothing under the names of before. */
+function newcomers(storage: Storage): Set<string> {
+	return new Set(
+		[...settledCounters(storage)]
+			.filter(([, fresh]) => fresh)
+			.map(([folder]) => folder),
+	);
+}
+
+/** The names of before that hold a session of this build's system, each with the person the session says it is. */
+function sessionsOfBefore(
+	storage: Storage,
+	build: Pick<CounterBuild, "systemId" | "issuer">,
+): { readonly names: SavedKeys; readonly userId: string | null }[] {
+	return [systemKeys(build.systemId), LEGACY_KEYS].flatMap((names) => {
+		const saved = storage.getItem(names.auth);
+		const owner = saved === null ? null : sessionOwner(saved);
+		return owner !== null && owner.issuer === build.issuer
+			? [{ names, userId: owner.userId }]
+			: [];
+	});
+}
+
+/** Removes a saved sign-in: the session with the keys supabase-js derives from it, its member and its chosen store. */
+function removeSaved(storage: Storage, names: SavedKeys): void {
+	for (const suffix of AUTH_SUFFIXES)
+		storage.removeItem(`${names.auth}${suffix}`);
+	storage.removeItem(names.member);
+	storage.removeItem(names.store);
+}
+
 /**
- * Settles the keys of before for this build, once: its first start decides, and no later start looks again. They are
+ * Settles the keys of before for this build, once: its first start decides, and no later start takes them. They are
  * taken over (the session with its member and chosen store, the member bound to this system and brand) only when this
  * counter has no session yet, the saved session was issued by this system's Auth, and `installed` answers this build's
  * folder and, apart from counters that were new to the device, no other. Otherwise nothing of them is read, changed or
- * removed: they may be another counter's, whose own build still reads them.
+ * removed here: they may be another counter's, which has still to settle (forgetKeysOfBefore removes them once none has).
  */
 export async function adoptKeysOfBefore(
 	storage: Storage | null,
@@ -298,13 +377,64 @@ export async function adoptKeysOfBefore(
 			);
 		const store = storage.getItem(before.store);
 		if (store !== null) storage.setItem(keys.store, store);
-		for (const suffix of AUTH_SUFFIXES)
-			storage.removeItem(`${before.auth}${suffix}`);
-		storage.removeItem(before.member);
-		storage.removeItem(before.store);
+		removeSaved(storage, before);
 		return settle("moved");
 	} catch {
 		return "unavailable";
+	}
+}
+
+/**
+ * Removes a sign-in of before that nobody will take over any more, so a session (with its refresh token) does not
+ * stay on the device under a name no build reads. That is so once this build has settled and every counter the device
+ * shows has settled too: each looked at the names of before at its first start and never takes them later, and a
+ * counter that is not there cannot take them at all. Only a session this system's Auth issued is removed, with its
+ * member and its chosen store; another system's is that system's counters' to remove. Without a record of the device
+ * (`installed` answers null) nothing is removed. Answers whether anything was.
+ */
+export async function forgetKeysOfBefore(
+	storage: Storage | null,
+	build: CounterBuild,
+	installed: () => Promise<readonly string[] | null>,
+): Promise<boolean> {
+	if (storage === null) return false;
+	try {
+		const keys = counterKeys(build.systemId, build.brand);
+		// until this build has settled, the sign-in of before may be its own to take
+		if (storage.getItem(keys.settled) === null) return false;
+		if (sessionsOfBefore(storage, build).length === 0) return false;
+		const folders = await installed();
+		if (folders === null) return false;
+		const settled = settledCounters(storage);
+		if (folders.some((folder) => !settled.has(folder))) return false;
+		// read again after the wait: what is there now is what is removed
+		const left = sessionsOfBefore(storage, build);
+		for (const { names } of left) removeSaved(storage, names);
+		return left.length > 0;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Removes the sign-in of before of the person who signs out of this counter: a session this system's Auth issued for
+ * that person, under the names of before, with its member and its chosen store. Signing out leaves no session of
+ * that person on the device, whichever build saved it and whatever the device shows; another person's stays.
+ */
+export function forgetSignInOfBefore(
+	storage: Storage | null,
+	build: Pick<CounterBuild, "systemId" | "issuer">,
+	userId: string,
+): boolean {
+	if (storage === null) return false;
+	try {
+		const own = sessionsOfBefore(storage, build).filter(
+			(saved) => saved.userId === userId,
+		);
+		for (const { names } of own) removeSaved(storage, names);
+		return own.length > 0;
+	} catch {
+		return false;
 	}
 }
 
