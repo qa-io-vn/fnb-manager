@@ -138,12 +138,17 @@ values ('66666666-6666-4666-8666-000000000030', '66666666-6666-4666-8666-0000000
 select is(pg_temp.targets_at('2026-11-06 19:30+00'), array['S10', 'S3'], 'a store whose hours hold no span is dispatched around the clock like one with unknown hours');
 delete from public.stores where id = '66666666-6666-4666-8666-000000000030';
 
-select is(app.dispatch_incremental_sync('2026-11-06 03:00+00'), 0, 'dispatch does nothing while the schedule is disabled');
+-- The dispatch prunes the schedule's history against the real clock (a succeeded incremental run after 35 days),
+-- so the dispatch scenario ticks at 10:00 store time on a Friday about 10 to 17 days ago, never at a fixed date that ages out of that window.
+create temp table tick as
+select (date_trunc('week', now() at time zone 'UTC') - interval '10 days' + interval '3 hours') at time zone 'UTC' as t0;
+
+select is(app.dispatch_incremental_sync((select t0 from tick)), 0, 'dispatch does nothing while the schedule is disabled');
 select is((select count(*)::int from app.incremental_sync_tickets where tenant_id = '66666666-6666-4666-8666-000000000001'), 0, 'and issues no ticket');
 select throws_ok($$select app.enable_incremental_sync('ftp://example.com/sync')$$, '22023', 'enable_incremental_sync needs the http(s) URL of the sync-incremental function', 'enabling refuses a URL that is not http(s)');
 
 insert into public.sync_runs (tenant_id, pos_account_id, store_id, store_ids, kind, range_start, range_end, started_at, finished_at, status)
-values ('66666666-6666-4666-8666-000000000001', '66666666-6666-4666-8666-000000000011', '66666666-6666-4666-8666-000000000021', array['66666666-6666-4666-8666-000000000021'::uuid], 'incremental', '2026-11-04', '2026-11-06', '2026-11-06 00:29+00', '2026-11-06 00:30+00', 'succeeded');
+values ('66666666-6666-4666-8666-000000000001', '66666666-6666-4666-8666-000000000011', '66666666-6666-4666-8666-000000000021', array['66666666-6666-4666-8666-000000000021'::uuid], 'incremental', ((select t0 from tick) - interval '2 days')::date, (select t0 from tick)::date, (select t0 from tick) - interval '151 minutes', (select t0 from tick) - interval '150 minutes', 'succeeded');
 
 select isnt(app.enable_incremental_sync('http://kong:8000/functions/v1/sync-incremental'), null::bigint, 'enabling schedules a pg_cron job');
 select results_eq(
@@ -151,12 +156,12 @@ select results_eq(
   $$values ('*/30 * * * *'::text, 'select app.dispatch_incremental_sync()'::text)$$,
   'the job dispatches every 30 minutes'
 );
-select ok(app.dispatch_incremental_sync('2026-11-06 03:00+00') >= 2, 'an enabled dispatch posts one ticket per due store');
+select ok(app.dispatch_incremental_sync((select t0 from tick)) >= 2, 'an enabled dispatch posts one ticket per due store');
 select results_eq(
   $$select s.external_id, t.source, t.due_at, t.request_id is not null, t.expires_at > now()
     from app.incremental_sync_tickets t join public.stores s on s.id = t.store_id
     where t.tenant_id = '66666666-6666-4666-8666-000000000001' order by s.external_id$$,
-  $$values ('S1'::text, 'schedule'::text, '2026-11-06 03:00+00'::timestamptz, true, true), ('S3', 'schedule', '2026-11-06 03:00+00'::timestamptz, true, true)$$,
+  $$values ('S1'::text, 'schedule'::text, (select t0 from tick), true, true), ('S3', 'schedule', (select t0 from tick), true, true)$$,
   'each due store gets one scheduled ticket stamped with the tick and its pg_net request'
 );
 select is(
@@ -188,20 +193,20 @@ select is((select count(*)::int from app.incremental_sync_tickets where store_id
 
 select results_eq(
   $$select kind, minutes, opened_at, occurrences, resolved_at is null from app.sync_alerts where store_id = '66666666-6666-4666-8666-000000000021'$$,
-  $$values ('sync_stale'::text, 150, '2026-11-06 03:00+00'::timestamptz, 1, true)$$,
+  $$values ('sync_stale'::text, 150, (select t0 from tick), 1, true)$$,
   'the tick itself opened a sync_stale alert for the store that went 150 minutes of opening time without a sync, whatever the function does'
 );
 select is((select count(*)::int from app.sync_alerts a join public.stores s on s.id = a.store_id where s.tenant_id = '66666666-6666-4666-8666-000000000001' and a.store_id <> '66666666-6666-4666-8666-000000000021'), 0, 'stores never synced raise nothing');
-select ok(app.evaluate_incremental_sync_alerts('2026-11-06 03:05+00') >= 1, 'the next evaluation finds the store still stale');
+select ok(app.evaluate_incremental_sync_alerts((select t0 from tick) + interval '5 minutes') >= 1, 'the next evaluation finds the store still stale');
 select results_eq(
   $$select minutes, occurrences, last_seen_at from app.sync_alerts where store_id = '66666666-6666-4666-8666-000000000021' and resolved_at is null$$,
-  $$values (155, 2, '2026-11-06 03:05+00'::timestamptz)$$,
+  $$values (155, 2, (select t0 from tick) + interval '5 minutes')$$,
   'and refreshes the one open alert instead of opening another'
 );
 insert into public.sync_runs (tenant_id, pos_account_id, store_id, store_ids, kind, range_start, range_end, started_at, finished_at, status)
-values ('66666666-6666-4666-8666-000000000001', '66666666-6666-4666-8666-000000000011', '66666666-6666-4666-8666-000000000021', array['66666666-6666-4666-8666-000000000021'::uuid], 'incremental', '2026-11-04', '2026-11-06', '2026-11-06 03:09+00', '2026-11-06 03:10+00', 'succeeded');
-select lives_ok($$select app.evaluate_incremental_sync_alerts('2026-11-06 03:30+00')$$, 'after a successful run a later tick evaluates the store again');
-select is((select resolved_at from app.sync_alerts where store_id = '66666666-6666-4666-8666-000000000021'), '2026-11-06 03:30+00'::timestamptz, 'and its alert is resolved at that tick');
+values ('66666666-6666-4666-8666-000000000001', '66666666-6666-4666-8666-000000000011', '66666666-6666-4666-8666-000000000021', array['66666666-6666-4666-8666-000000000021'::uuid], 'incremental', ((select t0 from tick) - interval '2 days')::date, (select t0 from tick)::date, (select t0 from tick) + interval '9 minutes', (select t0 from tick) + interval '10 minutes', 'succeeded');
+select lives_ok($$select app.evaluate_incremental_sync_alerts((select t0 from tick) + interval '30 minutes')$$, 'after a successful run a later tick evaluates the store again');
+select is((select resolved_at from app.sync_alerts where store_id = '66666666-6666-4666-8666-000000000021'), (select t0 from tick) + interval '30 minutes', 'and its alert is resolved at that tick');
 
 update app.incremental_sync_tickets set expires_at = now() - interval '1 second' where store_id = '66666666-6666-4666-8666-000000000023';
 insert into app.incremental_sync_tickets (tenant_id, store_id, due_at, expires_at, source)
@@ -264,7 +269,7 @@ select throws_ok($$select app.issue_incremental_sync_ticket('66666666-6666-4666-
 
 select lives_ok($$select app.disable_incremental_sync()$$, 'disabling the schedule works');
 select is((select count(*)::int from cron.job where jobname = 'sync-incremental'), 0, 'disabling removes the pg_cron job');
-select is(app.dispatch_incremental_sync('2026-11-06 03:00+00'), 0, 'a dispatch after disabling posts nothing');
+select is(app.dispatch_incremental_sync((select t0 from tick)), 0, 'a dispatch after disabling posts nothing');
 
 select is(
   (
