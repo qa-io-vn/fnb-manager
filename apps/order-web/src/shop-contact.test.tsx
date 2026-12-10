@@ -1,14 +1,17 @@
 import { I18nProvider } from "@fnb/zalo-mini/i18n";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { NO_CONTACT, type ShopHours, type WebContact } from "./contact";
-import { ShopContact } from "./shop-contact";
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NO_CONTACT, type WebContact } from "./contact";
+import { HOURS_TICK_MS, ShopContact } from "./shop-contact";
+import type { ShopHours } from "./shop-hours";
 import { testCatalogs } from "./test/catalogs";
 
 // The shop's contact under a delivery refusal (ISTQB): a decision table over the three fields (each present or absent:
 // eight rows), equivalence partitioning of the hours a refusal tells (a next opening today, tomorrow or later, a closing
 // time, none), and the security cases (error guessing): what a link that leaves the page must carry, and a value that
-// did not pass the rules never drawn as an address.
+// did not pass the rules never drawn as an address. The line of hours names an instant, so it has state transitions
+// over the clock of a page left open (said, said another way after midnight, gone once passed), with the boundary at
+// the instant and the negative case of a closure that still holds on the day the server names.
 
 const FULL: WebContact = {
 	zalo: "https://zalo.me/0900000000",
@@ -191,6 +194,30 @@ describe("ShopContact", () => {
 		expect(screen.queryByTestId("shop-contact-hours")).not.toBeInTheDocument();
 		expect(screen.getByTestId("shop-contact-zalo")).toBeInTheDocument();
 	});
+	// decision table (shop-hours.test.ts holds every row): a closure that still holds on the day of the opening named
+	it.each([
+		["a closure of five more days", "2026-12-15", null],
+		["a closure whose last day is not told", null, null],
+		["a day off that ends today", "2026-12-10", "Mở lại lúc 07:00 ngày mai"],
+	])(
+		"during %s the opening is told only when it is true",
+		(_name, closureEndsOn, words) => {
+			show({
+				contact: FULL,
+				hours: {
+					opensAt: "2026-12-11T00:00:00Z",
+					closesAt: "2026-12-10T16:59:00Z",
+					reason: "closed_today",
+					closureEndsOn,
+				},
+			});
+			const line = screen.queryByTestId("shop-contact-hours");
+			if (words === null) expect(line).not.toBeInTheDocument();
+			else expect(line).toHaveTextContent(words);
+			// the contact itself is offered either way
+			expect(screen.getByTestId("shop-contact-zalo")).toBeInTheDocument();
+		},
+	);
 	it("says the hours in English", () => {
 		show(
 			{
@@ -227,5 +254,104 @@ describe("ShopContact", () => {
 		expect(screen.getByTestId("shop-contact-zalo").className).not.toContain(
 			"bg-accent",
 		);
+	});
+});
+
+describe("the line of hours on a page left open (state transitions over the page's clock; boundary at the instant)", () => {
+	/** 07:00 on 11 December 2026 at the shop (UTC+7) */
+	const OPENS = "2026-12-11T00:00:00Z";
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+	/** Opens the block at an instant with the page's own clock (no fixed `now`), every timer in the test's hands. */
+	function leaveOpen(at: string, hours: ShopHours) {
+		vi.useFakeTimers({ now: Date.parse(at) });
+		return render(
+			<I18nProvider language="vi" catalogs={testCatalogs} copy={null}>
+				<ShopContact contact={FULL} hours={hours} />
+			</I18nProvider>,
+		);
+	}
+	const pass = (ms: number) =>
+		act(() => {
+			vi.advanceTimersByTime(ms);
+		});
+	const line = () => screen.queryByTestId("shop-contact-hours");
+
+	it("says tomorrow at night, today after the shop's midnight, and nothing once the opening has passed", () => {
+		// 23:00 on 10 December at the shop
+		leaveOpen("2026-12-10T16:00:00Z", { opensAt: OPENS, closesAt: null });
+		expect(line()).toHaveTextContent("Mở lại lúc 07:00 ngày mai");
+		// 01:00 on 11 December: the same opening is today's now
+		pass(2 * 3_600_000);
+		expect(line()).toHaveTextContent("Mở lại lúc 07:00 hôm nay");
+		// one tick before 07:00 it is still said
+		pass(6 * 3_600_000 - HOURS_TICK_MS);
+		expect(line()).toHaveTextContent("Mở lại lúc 07:00 hôm nay");
+		// at 07:00 it is gone, and stays gone at 08:30 (the page a guest comes back to in the morning)
+		pass(HOURS_TICK_MS);
+		expect(line()).not.toBeInTheDocument();
+		pass(90 * 60_000);
+		expect(line()).not.toBeInTheDocument();
+		// the contact is still offered
+		expect(screen.getByTestId("shop-contact-zalo")).toBeInTheDocument();
+	});
+	it("stops saying until when the shop is open once it has closed", () => {
+		// 21:00 at the shop, open until 22:00
+		leaveOpen("2026-12-10T14:00:00Z", {
+			opensAt: null,
+			closesAt: "2026-12-10T15:00:00Z",
+		});
+		expect(line()).toHaveTextContent("Quán đang mở cửa đến 22:00");
+		pass(3_600_000 - HOURS_TICK_MS);
+		expect(line()).toBeInTheDocument();
+		pass(HOURS_TICK_MS);
+		expect(line()).not.toBeInTheDocument();
+	});
+	it.each([
+		[
+			"the tab is shown again",
+			() => document.dispatchEvent(new Event("visibilitychange")),
+		],
+		[
+			"the page comes back from the browser's memory",
+			() => window.dispatchEvent(new Event("pageshow")),
+		],
+	])(
+		"reads the clock at once when %s (a phone holds a hidden tab's timers back)",
+		(_name, comeBack) => {
+			leaveOpen("2026-12-10T16:00:00Z", { opensAt: OPENS, closesAt: null });
+			expect(line()).toHaveTextContent("ngày mai");
+			// the night passes without one timer of the page running
+			vi.setSystemTime(Date.parse("2026-12-11T01:30:00Z"));
+			expect(line()).toHaveTextContent("ngày mai");
+			act(() => {
+				comeBack();
+			});
+			expect(line()).not.toBeInTheDocument();
+		},
+	);
+	it("keeps no timer and no listener once the block is gone", () => {
+		const { unmount } = leaveOpen("2026-12-10T16:00:00Z", {
+			opensAt: OPENS,
+			closesAt: null,
+		});
+		expect(vi.getTimerCount()).toBe(1);
+		unmount();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+	it("a block without hours, and a brand without a contact, keep no clock at all", () => {
+		vi.useFakeTimers({ now: Date.parse("2026-12-10T16:00:00Z") });
+		const { unmount } = render(
+			<I18nProvider language="vi" catalogs={testCatalogs} copy={null}>
+				<ShopContact contact={FULL} />
+				<ShopContact
+					contact={NO_CONTACT}
+					hours={{ opensAt: OPENS, closesAt: null }}
+				/>
+			</I18nProvider>,
+		);
+		expect(vi.getTimerCount()).toBe(0);
+		unmount();
 	});
 });

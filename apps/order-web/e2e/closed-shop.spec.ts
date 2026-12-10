@@ -7,6 +7,9 @@ import { brandKeys } from "./support/site";
 // e2e/fixtures/web-ordering.delivery.json (webOrdering.contact); the gate's answer is the test's own, so these cases
 // need no stack: every request of the browser is answered or refused here, and one that goes anywhere but the site,
 // the gate or the two stubbed pages a link opens fails the test. Nothing reaches Zalo, the example site or a project.
+// Added with the review's findings: a closure of several days (decision table: the closure's last day against the
+// opening the server names), a landing without a store (equivalence partitioning of the address), and a state
+// transition over the page's clock (a refused landing left open overnight asks the gate again once, in the morning).
 
 const SESSION_ORIGIN = `http://127.0.0.1:${E2E_SESSION_PORT}`;
 const ZALO_CHAT = "https://zalo.me/0900000000";
@@ -32,20 +35,30 @@ interface Gate {
 }
 
 interface Watch {
+	/** how many times the gate was asked (its POSTs) */
+	asked: number;
 	/** requests that went anywhere but the site, the gate or a stubbed page */
 	readonly outside: string[];
 	/** the referrers the stubbed pages were asked with */
 	readonly referrers: (string | undefined)[];
 }
 
-/** Answers every request of the context itself: the site's files go on, the gate answers as told, the rest never leaves. */
-async function standIn(context: BrowserContext, gate: Gate): Promise<Watch> {
-	const watch: Watch = { outside: [], referrers: [] };
+/**
+ * Answers every request of the context itself: the site's files go on, the gate answers as told (one answer, or one
+ * for each time it is asked), the rest never leaves.
+ */
+async function standIn(
+	context: BrowserContext,
+	answer: Gate | ((asked: number) => Gate),
+): Promise<Watch> {
+	const watch: Watch = { asked: 0, outside: [], referrers: [] };
 	await context.route("**/*", async (route) => {
 		const request = route.request();
 		const url = new URL(request.url());
 		if (url.origin === SITE_ORIGIN) return route.continue();
-		if (url.origin === SESSION_ORIGIN)
+		if (url.origin === SESSION_ORIGIN) {
+			if (request.method() === "POST") watch.asked += 1;
+			const gate = typeof answer === "function" ? answer(watch.asked) : answer;
 			return route.fulfill({
 				status: request.method() === "OPTIONS" ? 204 : gate.status,
 				contentType: "application/json",
@@ -61,6 +74,7 @@ async function standIn(context: BrowserContext, gate: Gate): Promise<Watch> {
 				},
 				body: request.method() === "OPTIONS" ? "" : JSON.stringify(gate.body),
 			});
+		}
 		if (request.url() === ZALO_CHAT || request.url() === WEBSITE) {
 			watch.referrers.push(request.headers().referer);
 			return route.fulfill({
@@ -260,4 +274,163 @@ test("without a network the page offers a retry and no contact (the gate was nev
 	);
 	await expect(page.getByTestId("landing-retry")).toBeVisible();
 	await expect(page.getByTestId("shop-contact")).toHaveCount(0);
+});
+
+/** the shop's date (UTC+7) a number of days from today, YYYY-MM-DD */
+function shopDate(daysAhead: number): string {
+	const today = new Intl.DateTimeFormat("en-CA", {
+		timeZone: "Asia/Ho_Chi_Minh",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).format(new Date());
+	return new Date(Date.parse(`${today}T00:00:00Z`) + daysAhead * 86_400_000)
+		.toISOString()
+		.slice(0, 10);
+}
+
+// decision table: a closure's last day against the opening the server names from the regular hours alone
+for (const row of [
+	{ name: "a closure of five more days", lastDay: 5, hours: false },
+	{ name: "a closure whose last day is tomorrow", lastDay: 1, hours: false },
+	{ name: "a day off that ends today", lastDay: 0, hours: true },
+] as const)
+	test(`${row.name}: the opening named for tomorrow is ${row.hours ? "told" : "not told"}`, async ({
+		page,
+		context,
+	}) => {
+		const watch = await standIn(context, {
+			status: 422,
+			body: {
+				state: "refused",
+				refusal: "not_accepting",
+				ordering: {
+					accepting: false,
+					reason: "closed_today",
+					opens_at: tomorrowAtSeven(),
+					closes_at: `${shopDate(0)}T23:59:00+07:00`,
+					closure_reason: "a day off",
+					closure_ends_on: shopDate(row.lastDay),
+				},
+			},
+		});
+		await page.goto(`/#/giao-hang/${STORE}`);
+		await expect(
+			page.getByTestId("landing-refused").getByRole("alert"),
+		).toHaveText("Quán chưa nhận đơn giao lúc này");
+		await expect(
+			page.getByTestId("shop-contact").getByRole("link"),
+		).toHaveCount(3);
+		if (row.hours)
+			await expect(page.getByTestId("shop-contact-hours")).toHaveText(
+				"Mở lại lúc 07:00 ngày mai",
+			);
+		else {
+			await expect(page.getByTestId("shop-contact-hours")).toHaveCount(0);
+			// neither an opening nor "open until": the shop is closed for the day
+			await expect(page.getByText("Mở lại lúc")).toHaveCount(0);
+			await expect(page.getByText("Quán đang mở cửa")).toHaveCount(0);
+		}
+		expect(watch.outside).toEqual([]);
+	});
+
+// equivalence partitioning of the address: no store named (the build names none), and a code that is no code
+for (const address of ["/", "/#/giao-hang", "/#/giao-hang/bad!code"])
+	test(`a landing without a store (${address}) shows the way to the shop and asks nothing of the gate`, async ({
+		page,
+		context,
+	}) => {
+		const watch = await standIn(context, {
+			status: 500,
+			body: { state: "failed" },
+		});
+		await watchPolicy(page);
+		await page.goto(address);
+		await expect(page.getByTestId("landing-no-store")).toHaveText(
+			"Mở trang đặt món từ đường dẫn của quán.",
+		);
+		const contact = page.getByTestId("shop-contact");
+		await expect(contact.getByRole("link")).toHaveCount(3);
+		await expect(page.getByTestId("shop-contact-zalo")).toHaveAttribute(
+			"href",
+			ZALO_CHAT,
+		);
+		await expect(page.getByTestId("shop-contact-zalo")).toHaveAttribute(
+			"rel",
+			"noopener noreferrer",
+		);
+		await expect(page.getByTestId("shop-contact-website")).toHaveAttribute(
+			"href",
+			WEBSITE,
+		);
+		await expect(page.getByTestId("shop-contact-hours")).toHaveCount(0);
+		for (const link of await contact.getByRole("link").all()) {
+			const box = await link.boundingBox();
+			expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+		}
+		// no store, so no gate: nothing was asked, kept or broken
+		expect(watch.asked).toBe(0);
+		expect(await brandKeys(page)).toEqual([]);
+		expect(await violations(page)).toEqual([]);
+		expect(watch.outside).toEqual([]);
+	});
+
+test("a refused landing left open overnight: the opening is today's after midnight, and once it has passed the gate is asked again, once", async ({
+	page,
+	context,
+}) => {
+	// state transition over the page's clock: 23:00 at the shop, the shop opens at 07:00
+	await page.clock.install({ time: new Date("2026-12-10T23:00:00+07:00") });
+	const watch = await standIn(context, (asked) =>
+		asked <= 1
+			? {
+					status: 422,
+					body: {
+						state: "refused",
+						refusal: "not_accepting",
+						ordering: {
+							accepting: false,
+							reason: "closed_now",
+							opens_at: "2026-12-11T07:00:00+07:00",
+							closes_at: null,
+						},
+					},
+				}
+			: {
+					// the morning's answer: the shop is open, its counter not signed in yet
+					status: 422,
+					body: {
+						state: "refused",
+						refusal: "not_accepting",
+						ordering: {
+							accepting: false,
+							reason: "no_staff_online",
+							opens_at: null,
+							closes_at: "2026-12-11T22:00:00+07:00",
+						},
+					},
+				},
+	);
+	await page.goto(`/#/giao-hang/${STORE}`);
+	const hours = page.getByTestId("shop-contact-hours");
+	await expect(hours).toHaveText("Mở lại lúc 07:00 ngày mai");
+	expect(watch.asked).toBe(1);
+
+	// 01:00: the same opening is today's, and nothing was asked
+	await page.clock.fastForward("02:00:00");
+	await expect(hours).toHaveText("Mở lại lúc 07:00 hôm nay");
+	expect(watch.asked).toBe(1);
+
+	// 08:30, the guest looks at the tab again: the night's answer is not on the screen any more
+	await page.clock.fastForward("07:30:00");
+	await expect(hours).toHaveText("Quán đang mở cửa đến 22:00");
+	await expect(page.getByText("ngày mai")).toHaveCount(0);
+	await expect(page.getByText("Mở lại lúc")).toHaveCount(0);
+	expect(watch.asked).toBe(2);
+
+	// the morning goes on: the new answer names no opening, so nothing more is asked
+	await page.clock.fastForward("01:00:00");
+	await expect(hours).toHaveText("Quán đang mở cửa đến 22:00");
+	expect(watch.asked).toBe(2);
+	expect(watch.outside).toEqual([]);
 });

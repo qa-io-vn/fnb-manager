@@ -305,6 +305,56 @@ describe("the confirm screen of a brand with a contact", () => {
 		// the store takes orders: no hours are told
 		expect(screen.queryByTestId("shop-contact-hours")).not.toBeInTheDocument();
 	});
+	// decision table, the row the one above cannot tell: the store is open AND its state names a closing time (as an
+	// open store's does), and the refusal is the gate's or the device's, not the store's. The contact is offered; "open
+	// until 22:00" would be true and beside the point, so no hours are told.
+	it.each([
+		"blocked",
+		"rate_limited",
+		"busy_try_later",
+		"too_many_open_orders",
+	])(
+		"a placement refused %s at a store that is open until 22:00 shows the contact and no hours (negative)",
+		async (refusal) => {
+			check = checkOf({
+				ordering: orderingState({
+					accepting: true,
+					closesAt: "2026-12-10T15:00:00Z",
+					lastOrderAt: "2026-12-10T14:45:00Z",
+				}),
+			});
+			placed = { state: "refused", refusal, order: null };
+			open();
+			const submit = await screen.findByTestId("confirm-submit");
+			await waitFor(() => expect(submit).toBeEnabled());
+			await userEvent.click(submit);
+			await waitFor(() =>
+				expect(screen.getByTestId("confirm-problem")).toHaveAttribute(
+					"data-refusal",
+					refusal,
+				),
+			);
+			expect(contactHrefs()).toHaveLength(3);
+			expect(
+				screen.queryByTestId("shop-contact-hours"),
+			).not.toBeInTheDocument();
+		},
+	);
+	it("a store closed by a closure of several days tells no opening at confirm either", async () => {
+		check = checkOf({
+			ordering: orderingState({
+				accepting: false,
+				reason: "closed_today",
+				opensAt: "2026-12-11T00:00:00Z",
+				closesAt: "2026-12-10T16:59:00Z",
+				closureReason: "a day off",
+				closureEndsOn: "2026-12-15",
+			}),
+		});
+		open();
+		expect(await problemParts()).toEqual(["P", "shop-contact"]);
+		expect(screen.queryByTestId("shop-contact-hours")).not.toBeInTheDocument();
+	});
 	it("a basket below the zone's minimum goes back to the basket, without the contact", async () => {
 		check = checkOf({
 			delivery: {

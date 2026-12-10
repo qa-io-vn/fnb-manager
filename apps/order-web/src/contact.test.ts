@@ -3,8 +3,6 @@ import {
 	CONTACT_URL_MAX,
 	contactLinks,
 	hasContact,
-	hoursLine,
-	hoursOfRefusal,
 	NO_CONTACT,
 	shopPhone,
 	shownContactPhone,
@@ -67,6 +65,8 @@ describe("zaloChatUrl (equivalence partitioning, boundary values, error guessing
 		["zalo.me as the user name", "https://zalo.me@example.com/0900000000"],
 		["a user name before zalo.me", `https://user@${ZALO}/0900000000`],
 		["a password before zalo.me", `https://user:pass@${ZALO}/0900000000`],
+		// error guessing: a password with no user name is credentials all the same
+		["a password alone before zalo.me", `https://:pass@${ZALO}/0900000000`],
 		["a port", "https://zalo.me:8443/0900000000"],
 		["a trailing dot on the host", "https://zalo.me./0900000000"],
 		["no chat named", "https://zalo.me/"],
@@ -88,6 +88,17 @@ describe("zaloChatUrl (equivalence partitioning, boundary values, error guessing
 		expect(zaloChatUrl(addressOf(prefix, CONTACT_URL_MAX))).not.toBeNull();
 		expect(zaloChatUrl(addressOf(prefix, CONTACT_URL_MAX + 1))).toBeNull();
 	});
+	it("refuses 201 characters as written even when the browser would shorten them to 200 or fewer (boundary)", () => {
+		// the default port is dropped when the address is normalised: 201 as written, 197 as stored
+		const written = addressOf("https://zalo.me:443/", CONTACT_URL_MAX + 1);
+		expect(written).toHaveLength(CONTACT_URL_MAX + 1);
+		expect(new URL(written).href.length).toBeLessThanOrEqual(CONTACT_URL_MAX);
+		expect(zaloChatUrl(written)).toBeNull();
+		// one character fewer is taken, and stored without the port
+		expect(
+			zaloChatUrl(addressOf("https://zalo.me:443/", CONTACT_URL_MAX)),
+		).toBe(addressOf("https://zalo.me/", CONTACT_URL_MAX - ":443".length));
+	});
 });
 
 describe("websiteUrl (equivalence partitioning, boundary values, error guessing)", () => {
@@ -101,8 +112,35 @@ describe("websiteUrl (equivalence partitioning, boundary values, error guessing)
 		],
 		["a port", "https://example.com:8443/", "https://example.com:8443/"],
 		["an upper-case host", "https://EXAMPLE.com/", "https://example.com/"],
+		[
+			"a host of three labels with a hyphen",
+			"https://my-shop.example.com/",
+			"https://my-shop.example.com/",
+		],
+		[
+			"a host whose first label is a number",
+			"https://24.example.com/",
+			"https://24.example.com/",
+		],
 	])("takes %s", (_name, value, normalised) => {
 		expect(websiteUrl(value)).toBe(normalised);
+	});
+	// equivalence partitioning of the host: a name a guest's browser can find, or a typing mistake. None of these is
+	// a security problem (https, no credentials); each ships a link that leads nowhere, and the build is the only
+	// check a brand gets.
+	it.each([
+		["a lone dot", "https://./"],
+		["two dots", "https://../"],
+		["a single label", "https://a/"],
+		["localhost", "https://localhost/"],
+		["an IPv4 address", "https://127.0.0.1/"],
+		["a number a browser reads as an IPv4 address", "https://2130706433/"],
+		["an IPv6 address", "https://[::1]/"],
+		["a dot at the end of the host", "https://example.com./"],
+		["an empty label", "https://example..com/"],
+		["an underscore in the host", "https://my_shop.example.com/"],
+	])("refuses a host that can only be a mistake: %s", (_name, value) => {
+		expect(websiteUrl(value)).toBeNull();
 	});
 	it.each([
 		["javascript:", "javascript:alert(1)"],
@@ -118,6 +156,7 @@ describe("websiteUrl (equivalence partitioning, boundary values, error guessing)
 		["only a path", "/menu"],
 		["credentials", "https://user:pass@example.com/"],
 		["a user name", "https://user@example.com/"],
+		["a password alone", "https://:pass@example.com/"],
 		["a space", "https://example.com/a b"],
 		["a backslash", "https://example.com\\menu"],
 		["a non-ASCII host", "https://quán.example.com/"],
@@ -134,6 +173,10 @@ describe("websiteUrl (equivalence partitioning, boundary values, error guessing)
 		const bare = `https://${"a".repeat(CONTACT_URL_MAX - "https://".length - 4)}.com`;
 		expect(bare).toHaveLength(CONTACT_URL_MAX);
 		expect(websiteUrl(bare)).toBeNull();
+		// and 201 as written is refused although the browser stores it shorter (the default port is dropped)
+		const written = addressOf("https://example.com:443/", CONTACT_URL_MAX + 1);
+		expect(new URL(written).href.length).toBeLessThanOrEqual(CONTACT_URL_MAX);
+		expect(websiteUrl(written)).toBeNull();
 	});
 	it("what it answers passes again unchanged (the page checks what the build checked)", () => {
 		for (const value of [
@@ -154,8 +197,20 @@ describe("shopPhone (equivalence partitioning and boundary values)", () => {
 		["8 digits, the shortest", "19001234"],
 		["15 digits, the longest", "123456789012345"],
 		["15 digits after a +", "+123456789012345"],
+		["8 digits after a +, the shortest", "+12345678"],
+		["zeros with one other digit", "00000001"],
 	])("takes %s", (_name, value) => {
 		expect(shopPhone(value)).toBe(value);
+	});
+	// error guessing: numbers that pass a count of digits and can only be a typing mistake
+	it.each([
+		["a 0 after the + (no country code starts with it)", "+0900000000"],
+		["7 digits after a +", "+1234567"],
+		["16 digits after a +", "+1234567890123456"],
+		["8 zeros", "00000000"],
+		["15 zeros", "000000000000000"],
+	])("refuses %s", (_name, value) => {
+		expect(shopPhone(value)).toBeNull();
 	});
 	it.each([
 		["7 digits", "1234567"],
@@ -243,73 +298,5 @@ describe("contactLinks (decision table: each field present or absent; error gues
 			phone: { href: "tel:0900000000", shown: "0900 000 000" },
 			website: null,
 		});
-	});
-});
-
-describe("hoursOfRefusal (equivalence partitioning of the gate's ordering state)", () => {
-	it("reads the next opening and the closing time the server sent", () => {
-		expect(
-			hoursOfRefusal({
-				accepting: false,
-				reason: "closed_now",
-				opens_at: "2026-12-11T00:00:00+00:00",
-				closes_at: null,
-			}),
-		).toEqual({ opensAt: "2026-12-11T00:00:00+00:00", closesAt: null });
-		expect(
-			hoursOfRefusal({
-				accepting: false,
-				reason: "no_staff_online",
-				opens_at: null,
-				closes_at: "2026-12-10T15:00:00+00:00",
-			}),
-		).toEqual({ opensAt: null, closesAt: "2026-12-10T15:00:00+00:00" });
-	});
-	it.each([
-		["no state", null],
-		["a state without hours", { accepting: false, reason: "hours_unknown" }],
-		["hours that are not instants", { opens_at: "soon", closes_at: 22 }],
-		["empty hours", { opens_at: "", closes_at: "" }],
-	])("tells none for %s", (_name, ordering) => {
-		expect(hoursOfRefusal(ordering)).toBeNull();
-	});
-});
-
-describe("hoursLine (decision table over the two instants; boundary at the instant itself)", () => {
-	const NOW = Date.parse("2026-12-10T13:00:00Z");
-	const later = "2026-12-10T15:00:00Z";
-	const tomorrow = "2026-12-11T00:00:00Z";
-	const earlier = "2026-12-10T12:00:00Z";
-	it.each([
-		// opensAt, closesAt, the line
-		[tomorrow, null, { kind: "reopens", at: tomorrow }],
-		// last orders passed: still open, yet the next opening is what matters
-		[tomorrow, later, { kind: "reopens", at: tomorrow }],
-		[null, later, { kind: "open_until", at: later }],
-		[null, null, null],
-		// a page left open: both have passed
-		[earlier, null, null],
-		[null, earlier, null],
-		// a next opening that has passed says nothing of the closing time either (the state is stale)
-		[earlier, later, null],
-	] as const)("opens %s, closes %s", (opensAt, closesAt, line) => {
-		expect(hoursLine({ opensAt, closesAt }, NOW)).toEqual(line);
-	});
-	it("tells nothing at the instant itself, and one millisecond before it still does (boundary)", () => {
-		expect(
-			hoursLine({ opensAt: later, closesAt: null }, Date.parse(later)),
-		).toBe(null);
-		expect(
-			hoursLine({ opensAt: later, closesAt: null }, Date.parse(later) - 1),
-		).toEqual({ kind: "reopens", at: later });
-		expect(
-			hoursLine({ opensAt: null, closesAt: later }, Date.parse(later)),
-		).toBe(null);
-		expect(
-			hoursLine({ opensAt: null, closesAt: later }, Date.parse(later) - 1),
-		).toEqual({ kind: "open_until", at: later });
-	});
-	it("tells nothing without hours", () => {
-		expect(hoursLine(null, NOW)).toBeNull();
 	});
 });

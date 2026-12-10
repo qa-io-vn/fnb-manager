@@ -223,6 +223,8 @@ describe("readWebOrdering: contact", () => {
 		["phone: a tel: address", { phone: "tel:0900000000" }],
 		["phone: a number, not a text", { phone: 900000000 }],
 		["phone: empty", { phone: "" }],
+		["phone: a 0 after the +", { phone: "+0900000000" }],
+		["phone: zeros alone", { phone: "00000000" }],
 		["website: javascript:", { website: "javascript:alert(1)" }],
 		["website: data:", { website: "data:text/html;base64,PHA+" }],
 		["website: vbscript:", { website: "vbscript:msgbox(1)" }],
@@ -234,6 +236,10 @@ describe("readWebOrdering: contact", () => {
 			"website: 201 characters",
 			{ website: `https://example.com/${"a".repeat(181)}` },
 		],
+		["website: an IP address", { website: "https://127.0.0.1/" }],
+		["website: localhost", { website: "https://localhost/" }],
+		["website: a host of one label", { website: "https://shop/" }],
+		["website: a password alone", { website: "https://:pass@example.com/" }],
 		["website: not a text", { website: true }],
 		["website: empty", { website: "" }],
 	])("refuses %s", (_name, contact) => {
@@ -257,6 +263,46 @@ describe("readWebOrdering: contact", () => {
 		expect(told).not.toContain("secret-marker");
 		expect(told).not.toContain("0900 000 000");
 	});
+	// error guessing (security): the error is printed to the build's log, so a key or a word of the file never starts a
+	// line of its own there (a line that starts with :: is a command to a GitHub Actions log) and never floods it
+	it.each([
+		[
+			"an unknown key of the contact",
+			{ ...delivery, contact: { "x\n::error::forged": 1 } },
+		],
+		[
+			"an unknown key of the section",
+			{ ...delivery, "x\r\n::error::forged": 1 },
+		],
+		["an unknown mode", { modes: ["x\n::error::forged"] }],
+		[
+			"a mode that is not a text",
+			{ modes: [{ toString: (): string => "x\n::error::forged" }] },
+		],
+		[
+			"a key with a Unicode line separator",
+			{ ...delivery, "x\u2028::error::forged": 1 },
+		],
+	])("%s is shown quoted, on the error's one line", (_name, section) => {
+		let message = "";
+		try {
+			readWebOrdering(section);
+		} catch (error) {
+			message = (error as Error).message;
+		}
+		expect(message).toMatch(/^webOrdering: /);
+		// one line of printable ASCII: the break is written out as an escape, so no line starts with the marker
+		expect(message).toMatch(/^[ -~]+$/);
+		expect(message).toMatch(/"x\\(n|r\\n|u2028)::error::forged"/);
+	});
+	it("names an unknown key quoted, and cuts a long one", () => {
+		expect(problemsOf({ email: "shop" })).toEqual([
+			'contact: unknown key "email"',
+		]);
+		const long = problemsOf({ ["k".repeat(500)]: 1 });
+		expect(long).toHaveLength(1);
+		expect(long[0]).toBe(`contact: unknown key "${"k".repeat(39)}...`);
+	});
 	it("a wrong contact is told with the section's other problems", () => {
 		try {
 			readWebOrdering({ modes: ["drone"], contact: { phone: "x" } });
@@ -264,7 +310,7 @@ describe("readWebOrdering: contact", () => {
 		} catch (error) {
 			expect(error).toBeInstanceOf(WebOrderingError);
 			const problems = (error as WebOrderingError).problems.join("; ");
-			expect(problems).toContain("unknown mode drone");
+			expect(problems).toContain('unknown mode "drone"');
 			expect(problems).toContain("contact.phone must be");
 		}
 	});
@@ -275,7 +321,7 @@ describe("readWebOrdering: contact", () => {
 				website: "http://example.com/",
 			}),
 		).toEqual([
-			"contact.website must be an https address without credentials (at most 200 characters)",
+			"contact.website must be an https address on a host with a name (not an IP address, not localhost), without credentials (at most 200 characters)",
 		]);
 	});
 });

@@ -4828,7 +4828,7 @@ Built (ADR-086; Deno 25 tests in `handler.test.ts` against a fake database and a
 | 400 | `invalid_request`, `invalid_json`, `invalid_body` | an unknown field, a field out of its rule, a body that is not a JSON object |
 | 403 | `origin_not_allowed` | an origin not in `WEB_ORDER_ORIGINS`, or none; no CORS header |
 | 405 / 413 / 415 | `method_not_allowed` / `body_too_large` / `unsupported_media_type` | |
-| 422 | `{"state": "refused", "refusal": "<code>"}` | `mode_not_offered`, `store_unknown`, `table_unknown`, `blocked`, `not_accepting` (with `ordering`, the store's ordering state; the ordering page reads its `opens_at` and `closes_at` for the line of hours it shows with the shop's contact, [apps/order-web](../apps/order-web/README.md#the-shops-contact)) |
+| 422 | `{"state": "refused", "refusal": "<code>"}` | `mode_not_offered`, `store_unknown`, `table_unknown`, `blocked`, `not_accepting` (with `ordering`, the store's ordering state; the ordering page reads its `opens_at`, `closes_at`, `reason` and `closure_ends_on` for the line of hours it shows with the shop's contact, and asks again once `opens_at` has passed, [apps/order-web](../apps/order-web/README.md#the-shops-contact)) |
 | 429 | `{"state": "refused", "refusal": "rate_limited" \| "busy_try_later" \| "over_capacity"}` with `Retry-After` (seconds) | a limit of the device, the network, the store or the project |
 | 500 | `not_configured` | `WEB_ORDER_KEY` or the service key missing, or `WEB_ORDER_PROXY_HOPS` not 0 to 5 |
 | 502 / 503 | `unexpected_answer` / `backend_unavailable` | the database answered something unknown, or Auth or the database did not answer |

@@ -32,7 +32,6 @@ import { PriceText } from "@fnb/zalo-mini/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { requestFor, spendRequest } from "../basket";
-import type { ShopHours } from "../contact";
 import {
 	type RefusalOutcome,
 	refusalOffersContact,
@@ -40,6 +39,7 @@ import {
 } from "../refusals";
 import { useGuest } from "../session/guest-provider";
 import { ShopContact } from "../shop-contact";
+import type { ShopHours } from "../shop-hours";
 import { useTabStorage } from "../tab-storage";
 import type { DetailsLocationState } from "./details-screen";
 

@@ -12,7 +12,7 @@
  *
  * `contact` is the shop's own contact, shown under a delivery refusal that tells the guest to reach the shop (the shop
  * is not taking deliveries now, the gate is busy): `zalo` an https address on zalo.me that opens the shop's chat,
- * `phone` digits with an optional leading +, `website` an https address. Each is optional and public; each is checked
+ * `phone` digits with an optional leading +, `website` an https address on a named host. Each is optional and public; each is checked
  * here (src/contact.ts holds the rules, which the page applies again before drawing an address), so another scheme
  * (javascript:, data:, http:), another host for the chat, or credentials in an address fail the build. Without the
  * section, or without a field, the page shows nothing for it.
@@ -75,7 +75,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const CONTACT_KEYS = ["zalo", "phone", "website"] as const;
 
-/** Reads and checks `contact`; absent or null (the section or a field) means none. A problem names the field, never its value. */
+const SHOWN_MAX = 40;
+
+/**
+ * A key or a word of the file as a build error may show it: quoted, with every character outside printable ASCII
+ * written as an escape, and cut short. The error is printed to the build's log, where a line break would start a line
+ * of the writer's own (a line that starts with `::` is a command to a GitHub Actions log).
+ */
+function shown(value: unknown): string {
+	const text = JSON.stringify(String(value)).replace(
+		/[^ -~]/g,
+		(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
+	return text.length > SHOWN_MAX ? `${text.slice(0, SHOWN_MAX)}...` : text;
+}
+
+/**
+ * Reads and checks `contact`; absent or null (the section or a field) means none. A problem names the field, never its
+ * value; an unknown key is shown quoted and cut (`shown`).
+ */
 function readContact(value: unknown, problems: string[]): WebContact {
 	if (value === undefined || value === null) return NO_CONTACT;
 	if (!isRecord(value)) {
@@ -84,7 +102,7 @@ function readContact(value: unknown, problems: string[]): WebContact {
 	}
 	for (const key of Object.keys(value))
 		if (!(CONTACT_KEYS as readonly string[]).includes(key))
-			problems.push(`contact: unknown key ${key}`);
+			problems.push(`contact: unknown key ${shown(key)}`);
 	const field = (
 		key: (typeof CONTACT_KEYS)[number],
 		read: (raw: unknown) => string | null,
@@ -104,12 +122,12 @@ function readContact(value: unknown, problems: string[]): WebContact {
 		phone: field(
 			"phone",
 			shopPhone,
-			"8 to 15 digits with an optional leading + (no space, dot or dash)",
+			"8 to 15 digits with an optional leading + (no space, dot or dash; no 0 right after the +, not zeros alone)",
 		),
 		website: field(
 			"website",
 			websiteUrl,
-			`an https address without credentials (at most ${CONTACT_URL_MAX} characters)`,
+			`an https address on a host with a name (not an IP address, not localhost), without credentials (at most ${CONTACT_URL_MAX} characters)`,
 		),
 	};
 }
@@ -121,18 +139,18 @@ export function readWebOrdering(value: unknown): WebOrdering {
 	if (!isRecord(value)) throw new WebOrderingError(["must be an object"]);
 	for (const key of Object.keys(value))
 		if (!["modes", "entry", "stores", "darkFrom", "contact"].includes(key))
-			problems.push(`unknown key ${key}`);
+			problems.push(`unknown key ${shown(key)}`);
 	const modes: WebMode[] = [];
 	if (!Array.isArray(value.modes) || value.modes.length === 0) {
 		problems.push("modes must be a non-empty list");
 	} else {
 		for (const mode of value.modes) {
 			if (!(WEB_MODES as readonly unknown[]).includes(mode)) {
-				problems.push(`unknown mode ${String(mode)}`);
+				problems.push(`unknown mode ${shown(mode)}`);
 			} else if (!BUILT_MODES.includes(mode as WebMode)) {
-				problems.push(`mode ${String(mode)} has no screens in this build yet`);
+				problems.push(`mode ${shown(mode)} has no screens in this build yet`);
 			} else if (modes.includes(mode as WebMode)) {
-				problems.push(`mode ${String(mode)} named twice`);
+				problems.push(`mode ${shown(mode)} named twice`);
 			} else {
 				modes.push(mode as WebMode);
 			}
