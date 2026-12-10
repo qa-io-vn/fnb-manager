@@ -3,12 +3,16 @@
 // network. Both hand the work to the steps here.
 //
 // The backup is decrypted in this process and streamed straight into the database container, where it is unpacked
-// under /restore: the plain dump never touches this machine's disk, and it goes away with the container. Everything
-// that reads the dump (scripts/restore-drill/*.sh and verify.sql) runs inside that container.
+// under /restore: no plain file is written outside Docker's own disk, and what is inside goes away with the
+// container. (Docker keeps a container's files on the machine's disk, under Docker Desktop in its virtual disk
+// file, and removing a container deletes them without wiping the blocks: disk encryption on the machine is what
+// protects those.) Everything that reads the dump (scripts/restore-drill/*.sh and verify.sql) runs inside that
+// container. The restore itself runs as role postgres, the role a recovery into a cloud project has.
 //
 // Nothing here prints a row. psql runs with VERBOSITY=terse and its output stays in a log inside the container; of
-// that log only ERROR and FATAL lines come out, with a quoted value at their end hidden. Counts and table names are
-// printed; the key file is read by the decryption only, and no line of it is ever repeated.
+// that log only ERROR and FATAL lines come out, and of those only the names of catalog objects: every other quoted
+// piece is a value of the input and is hidden (errorLines). Counts and table names are printed; the key file is
+// read by the decryption only, and no line of it is ever repeated.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -27,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import {
 	AgeError,
 	decryptChunks,
+	identityFingerprints,
 	openInput,
 	parseIdentities,
 	readIdentityFile,
@@ -37,6 +42,13 @@ import {
 export const CONTAINER = "fnb_restore_drill";
 export const STACK_CONTAINER = "supabase_db_fnb_restore_drill";
 export const ARCHIVE_FILES = ["roles.sql", "schema.sql", "data.sql"];
+/** The pieces only the workflow that also writes manifest.json packs (scripts/backup-manifest.mjs EXTRA_FILES). */
+export const MANIFEST_ERA_FILES = [
+	"migrations.sql",
+	"storage-schema.sql",
+	"platform-schema.sql",
+	"cron-jobs.sql",
+];
 export const SYSTEM_ID = /^p[1-9][0-9]?$/;
 
 const ASSETS = fileURLToPath(new URL("./restore-drill/", import.meta.url));
@@ -113,7 +125,8 @@ export function bytesOf(parts) {
 export function expectText(text) {
 	let value;
 	try {
-		value = JSON.parse(text);
+		// An editor on Windows may save the file with a byte-order mark, which is not part of the JSON.
+		value = JSON.parse(`${text}`.replace(/^\uFEFF/, ""));
 	} catch {
 		throw new Error("--expect is not JSON");
 	}
@@ -138,10 +151,71 @@ export function expectText(text) {
 
 // ---- what may be printed ---------------------------------------------------------------------------------------------
 
+/** The words after which a quoted piece of a database message names a catalog object, not a value of a row. */
+const CATALOG_NOUNS = new Set([
+	"column",
+	"constraint",
+	"database",
+	"domain",
+	"enum",
+	"extension",
+	"function",
+	"index",
+	"language",
+	"policy",
+	"procedure",
+	"publication",
+	"relation",
+	"role",
+	"schema",
+	"sequence",
+	"table",
+	"trigger",
+	"type",
+	"view",
+]);
+const CATALOG_NAME =
+	/^[A-Za-z_][A-Za-z0-9_$]{0,62}(?:\.[A-Za-z_][A-Za-z0-9_$]{0,62})?$/;
+/** What may follow a hidden value: the rest of the few messages that put the value in their middle. */
+const AFTER_A_VALUE =
+	/^(?: is out of range for type [a-z][a-z ]{0,40}| not recognized)?(?: at character \d{1,9})?$/;
+const HIDDEN = '"<value hidden>"';
+
+/**
+ * One message with every value of the input hidden. A quoted piece stays only where it names a catalog object: it
+ * follows one of CATALOG_NOUNS (or the dot of a qualified name) and reads like an identifier. The first other quote
+ * starts a value: it is hidden to the last quote of the line, because a value may hold quotes itself, and what
+ * follows that last quote stays only when it is one of the endings a message is known to have. A value that holds a
+ * line break leaves its quote open on this line; it is hidden to the end of the line.
+ */
+function hideValues(message) {
+	let shown = "";
+	let rest = message;
+	let named = false;
+	for (;;) {
+		const open = rest.indexOf('"');
+		if (open === -1) return shown + rest;
+		const before = rest.slice(0, open);
+		const close = rest.indexOf('"', open + 1);
+		const piece = close === -1 ? null : rest.slice(open + 1, close);
+		const noun = /([A-Za-z]+)\s$/.exec(before)?.[1].toLowerCase();
+		const follows = CATALOG_NOUNS.has(noun) || (named && before === ".");
+		if (piece === null || !follows || !CATALOG_NAME.test(piece)) {
+			const tail = rest.slice(rest.lastIndexOf('"') + 1);
+			return `${shown}${before}${HIDDEN}${close !== -1 && AFTER_A_VALUE.test(tail) ? tail : ""}`;
+		}
+		shown += `${before}"${piece}"`;
+		rest = rest.slice(close + 1);
+		named = true;
+	}
+}
+
 /**
  * The ERROR and FATAL lines of a psql log, safe to print: nothing else of the log (no DETAIL, no CONTEXT, no LINE),
- * and a quoted piece of the input at the end of a message hidden (invalid input syntax for type uuid: "…", syntax
- * error at or near "…"). Names of tables, columns and constraints stay. At most `limit` lines of 300 characters.
+ * and of each message only its own words and the names of catalog objects (hideValues). Names of tables, columns
+ * and constraints stay; a value of the input never does, wherever the message puts it (invalid input syntax for type
+ * uuid: "…", value "…" is out of range for type integer, syntax error at or near "…" at character 1, time zone "…"
+ * not recognized). At most `limit` lines of 300 characters.
  */
 export function errorLines(text, limit = 5) {
 	return `${text ?? ""}`
@@ -150,11 +224,24 @@ export function errorLines(text, limit = 5) {
 		.filter((line) => line !== undefined)
 		.slice(0, limit)
 		.map((line) =>
-			line
-				.replace(/(:\s+| at or near )".*"\s*$/, '$1"<value hidden>"')
+			hideValues(line)
 				.replace(/[^\x20-\x7e]/g, "?")
 				.slice(0, 300),
 		);
+}
+
+/**
+ * Why psql stopped when its log holds no ERROR or FATAL line, from the class the script inside the container gave
+ * (a `CLASS|…` line: never the log's own line, which may hold a row).
+ */
+export function stopClass(text) {
+	const kind = tagged(text, "CLASS")[0]?.[0];
+	if (kind === undefined) return null;
+	if (kind === "command") {
+		return "psql read a line of the dump as one of its own commands: a rows block is damaged, or rows stand outside a block";
+	}
+	if (kind === "connection") return "psql could not connect to the database";
+	return "psql stopped without a database error";
 }
 
 /** The values of a `NAME|a|b` line protocol: every line that starts with `name|`, split at the bars. */
@@ -284,6 +371,38 @@ export function decrypted({ parts, identityFile, age }) {
 	};
 }
 
+/**
+ * The fingerprints of the key file's public keys (scripts/age-node.mjs recipientFingerprint), which is how a backup's
+ * summary and manifest name the keys it was encrypted to. Null with --age: then another program reads the key file,
+ * and this one does not open it.
+ */
+export function keyFingerprints({ identityFile, age }) {
+	if (age !== undefined) return null;
+	try {
+		return identityFingerprints(readIdentityFile(identityFile));
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * What the manifest says the backup was encrypted to, and whether this key file is one of those keys. Null when the
+ * manifest records no recipients. Only well-formed fingerprints are repeated: the manifest is part of the archive.
+ */
+export function recipientsLine(manifest, fingerprints) {
+	const recorded = manifest?.recipients?.fingerprints;
+	if (!Array.isArray(recorded) || recorded.length === 0) return null;
+	const shown = recorded.filter(
+		(fingerprint) =>
+			typeof fingerprint === "string" && /^[0-9a-f]{12}$/.test(fingerprint),
+	);
+	const line = `the manifest says it was encrypted to ${recorded.length} public key(s): ${shown.join(", ") || "(unreadable)"}`;
+	if (fingerprints === null) return line;
+	return fingerprints.some((fingerprint) => shown.includes(fingerprint))
+		? `${line}; this key file's is among them`
+		: `${line}; NOTE: this key file's is NOT among them, though it opens the backup`;
+}
+
 const WRONG_KEY =
 	"decryption failed: this key file does not open the backup (another key, or the file is damaged)";
 
@@ -380,6 +499,20 @@ export async function unpack({ docker, container, source, say }) {
 		if (files[needed] === undefined) {
 			throw new DrillFailure(`the backup has no ${needed}`);
 		}
+	}
+	// The workflow that packs these pieces always writes a manifest and removes its two snapshots. An archive that
+	// holds one of them and no manifest left the workflow without its manifest step: every guard of that step (the
+	// floor of tables, a dump cut short, the two schema versions) was skipped, so it is not a backup to trust.
+	const withManifest = [
+		...MANIFEST_ERA_FILES.filter((file) => files[file] !== undefined),
+		...tagged(scan.stdout, "SNAPSHOT").map(([file]) =>
+			file === "before.json" || file === "after.json" ? file : "a snapshot",
+		),
+	];
+	if (files["manifest.json"] === undefined && withManifest.length > 0) {
+		throw new DrillFailure(
+			`the archive holds ${withManifest.join(", ")} but no manifest.json: the workflow that packs these always writes a manifest, so this backup was made without its checks`,
+		);
 	}
 	if (tagged(scan.stdout, "UNFINISHED").length > 0) {
 		throw new DrillFailure(
@@ -576,9 +709,15 @@ export async function restore({ docker, container, flavour, say }) {
 		{ input: asset("restore.sh") },
 	);
 	if (result.status !== 0) {
-		for (const line of errorLines(result.stdout)) say(`  ${line}`);
+		const lines = errorLines(result.stdout);
+		for (const line of lines) say(`  ${line}`);
+		// A stop without an ERROR line still gets a reason: what kind of line stopped psql, never the line.
+		const kind = lines.length === 0 ? stopClass(result.stdout) : null;
+		if (lines.length === 0) {
+			say(`  ${kind ?? "psql stopped without a database error"}`);
+		}
 		throw new DrillFailure(
-			"the restore stopped with an error and was rolled back (the lines above; the whole log is /restore/restore.log inside the container)",
+			`the restore stopped with an error and was rolled back (the lines above). The whole log stays inside the container, and it may hold rows: to read it, run the drill again with ${flavour === "docker" ? "--keep-on-failure" : "--keep-stack"}, then: docker exec ${name} sh -c 'cat /restore/restore.log'`,
 		);
 	}
 	return { policies: Number(tagged(result.stdout, "POLICIES")[0]?.[0] ?? 0) };
@@ -622,7 +761,7 @@ export async function verify({
 	);
 	const lines = counted.stdout.split("\n");
 	for (const line of lines) {
-		if (line.startsWith("  ")) say(line.slice(0, 240));
+		if (line.startsWith("  ")) say(line.slice(0, 320));
 	}
 	const result = tagged(counted.stdout, "RESULT").at(-1);
 	if (tagged(counted.stdout, "PSQL_EXIT")[0]?.[0] !== "0" || !result) {
@@ -660,6 +799,7 @@ const number = (value) => (/^-?\d+$/.test(`${value}`) ? Number(value) : null);
 export function judge({ facts, archive, options, policies }) {
 	const reasons = [];
 	const compared = [];
+	const notes = [];
 	const { manifest, files } = archive;
 	if ((number(facts.tables) ?? 0) === 0)
 		reasons.push("the dump holds no table");
@@ -740,6 +880,25 @@ export function judge({ facts, archive, options, policies }) {
 		compared.push(
 			`the backup's manifest (counts taken when it was dumped): ${facts.manifest_compared} table(s), ${facts.manifest_diffs} different`,
 		);
+		// The rights of the API's roles. A dump restored over other default privileges comes back with other rights
+		// and the same rows, so this is the only comparison that shows it.
+		if (
+			typeof manifest.privileges === "object" &&
+			manifest.privileges !== null
+		) {
+			if (number(facts.privilege_diffs) !== 0) {
+				reasons.push(
+					`${/^\d+$/.test(facts.privilege_diffs ?? "") ? facts.privilege_diffs : "some"} of the API's roles (anon, authenticated, service_role) hold other rights on the application's objects than when the backup was made: the restored copy is not production's (the PRIVILEGES lines above)`,
+				);
+			}
+			compared.push(
+				`the rights of the API's roles the manifest recorded: ${facts.privilege_diffs} role(s) different`,
+			);
+		} else {
+			notes.push(
+				"the rights of the API's roles were NOT compared: this manifest records none (a backup made before they were recorded)",
+			);
+		}
 	}
 	if (options.expect !== undefined) {
 		if (number(facts.expect_diffs) !== 0) {
@@ -754,6 +913,7 @@ export function judge({ facts, archive, options, policies }) {
 	return {
 		reasons,
 		compared,
+		notes,
 		system: restoredSystem,
 		schemaVersion: /^\d+$/.test(facts.schema_version ?? "")
 			? facts.schema_version
@@ -762,17 +922,36 @@ export function judge({ facts, archive, options, policies }) {
 	};
 }
 
-/** The lines of the box that ends a drill. A PASS that was compared with nothing says so inside the box. */
+/** What a drill's process exits with: a restore that was compared with nothing is no PASS and has a code of its own. */
+export const EXIT_CODES = { pass: 0, fail: 1, uncompared: 3 };
+
+/**
+ * How a drill ended: "fail" for any reason to fail; "uncompared" when everything restored but there was nothing of
+ * production to compare with (no manifest, no --expect); "pass" otherwise.
+ */
+export function outcomeOf(verdict) {
+	if (verdict.reasons.length > 0) return "fail";
+	return verdict.compared !== undefined && verdict.compared.length === 0
+		? "uncompared"
+		: "pass";
+}
+
+/** The lines of the box that ends a drill. A restore that was compared with nothing is not called a PASS. */
 export function verdictBox({ verdict, seconds, cleanup }) {
 	const bar =
 		"================================================================";
-	const passed = verdict.reasons.length === 0;
+	const outcome = outcomeOf(verdict);
+	const headline = {
+		pass: "PASS",
+		fail: "FAIL",
+		uncompared: "RESTORED, NOT COMPARED",
+	}[outcome];
 	const lines = [
 		"",
 		bar,
-		`RESTORE DRILL: ${passed ? "PASS" : "FAIL"}   (${seconds} s; ${cleanup})`,
+		`RESTORE DRILL: ${headline}   (${seconds} s; ${cleanup})`,
 	];
-	if (!passed) {
+	if (outcome === "fail") {
 		for (const reason of verdict.reasons) lines.push(`  - ${reason}`);
 	}
 	if (verdict.system !== undefined) {
@@ -785,9 +964,9 @@ export function verdictBox({ verdict, seconds, cleanup }) {
 			lines.push(
 				"  NOT COMPARED WITH PRODUCTION: the archive has no manifest and no --expect was given.",
 			);
-			if (passed) {
+			if (outcome === "uncompared") {
 				lines.push(
-					"  This PASS shows only that the backup decrypts and restores, not that it is complete.",
+					`  This is no PASS (exit ${EXIT_CODES.uncompared}): it shows only that the backup decrypts and restores, not that it is complete.`,
 				);
 			}
 		} else {
@@ -795,6 +974,7 @@ export function verdictBox({ verdict, seconds, cleanup }) {
 				lines.push(`  compared with ${entry}`);
 		}
 	}
+	for (const note of verdict.notes ?? []) lines.push(`  note: ${note}`);
 	lines.push(bar);
 	return lines;
 }

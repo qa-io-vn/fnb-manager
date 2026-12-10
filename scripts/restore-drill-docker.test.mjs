@@ -15,12 +15,20 @@
 // number: the row's values never leave the container); and the steps of the stack drill (scripts/restore-drill.mjs)
 // run for real in the drill's own container. Every case ends with the container gone, and no case prints a key or a
 // row.
+// Since the review of 2026-12-10 also: a decision table of what a container of the drill's name is (foreign,
+// running and young, left over), without Docker; state transitions of two drills on one machine (a kept container
+// refuses the next drill, --replace removes it, a leftover is removed, a drill whose container was taken away says
+// so and removes nothing that is not its own); the rights of the API's roles after a restore, asked of the
+// restored database itself (security: anon and a signed-in user hold what the dump grants, never what the target
+// database gives by default), and their comparison with the manifest; the three exit codes (0, 1, and 3 for a
+// restore that was compared with nothing); an archive of the present workflow without its manifest (error
+// guessing); and a restore that psql stops without an ERROR line.
 //
 // RESTORE_DRILL_TEST_REFERENCE=<database container of a running local stack that is not this repository's own>
 // also runs the --reference case, which copies the platform's definitions out of that container (read-only).
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
 	existsSync,
@@ -38,9 +46,14 @@ import { gzipSync } from "node:zlib";
 import {
 	encryptChunks,
 	parseRecipients,
+	recipientFingerprint,
 	writeIdentityFile,
 } from "./age-node.mjs";
-import { buildManifest, copyBlocks } from "./backup-manifest.mjs";
+import {
+	buildManifest,
+	copyBlocks,
+	describeRecipients,
+} from "./backup-manifest.mjs";
 import {
 	CONTAINER,
 	decrypted,
@@ -53,7 +66,9 @@ import {
 } from "./restore-drill-core.mjs";
 import {
 	DEFAULT_MINUTES,
+	describeContainer,
 	LABEL,
+	MINUTES_LABEL,
 	ownStackId,
 	parseArgs,
 	Refusal,
@@ -217,6 +232,16 @@ function schemaSql({ cron = false } = {}) {
 		'CREATE TABLE "public"."drill_lines" ("line" "text");',
 		'CREATE TABLE "public"."drill_empty" ("id" integer NOT NULL PRIMARY KEY);',
 		'CREATE FUNCTION "public"."drill_allowed"() RETURNS boolean LANGUAGE "sql" STABLE AS $$ select true $$;',
+		// The rights as a dump carries them: what was taken from PUBLIC, and each grant the objects had. A dump never
+		// says "and nothing for anon": that is true only where the target database gives anon nothing by default.
+		'CREATE FUNCTION "public"."drill_service_only"() RETURNS boolean LANGUAGE "sql" STABLE SECURITY DEFINER AS $$ select true $$;',
+		'REVOKE ALL ON FUNCTION "public"."drill_service_only"() FROM PUBLIC;',
+		'GRANT ALL ON FUNCTION "public"."drill_service_only"() TO "service_role";',
+		'REVOKE ALL ON FUNCTION "public"."drill_allowed"() FROM PUBLIC;',
+		'GRANT ALL ON FUNCTION "public"."drill_allowed"() TO "authenticated";',
+		'GRANT ALL ON FUNCTION "public"."drill_allowed"() TO "service_role";',
+		'GRANT SELECT ON TABLE "public"."drill_items" TO "authenticated";',
+		'GRANT ALL ON TABLE "public"."drill_items" TO "service_role";',
 		'CREATE FUNCTION "public"."drill_refuse"() RETURNS "trigger" LANGUAGE "plpgsql" AS $$ begin raise exception \'a trigger ran during the restore\'; end $$;',
 		'CREATE TRIGGER "drill_refuse" BEFORE INSERT ON "public"."drill_items" FOR EACH ROW EXECUTE FUNCTION "public"."drill_refuse"();',
 		'CREATE FUNCTION "public"."app_capabilities"() RETURNS "jsonb" LANGUAGE "plpgsql" STABLE AS $$',
@@ -228,6 +253,8 @@ function schemaSql({ cron = false } = {}) {
 		"  return jsonb_build_object('schema_version', version, 'features', '[]'::jsonb,",
 		"    'system', jsonb_build_object('id', (select id from app.system_info limit 1)));",
 		"end $$;",
+		// The default privileges production had, which a dump carries at its end.
+		'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT SELECT ON TABLES TO "authenticated";',
 		"",
 	].join("\n");
 }
@@ -285,6 +312,13 @@ const STORAGE_SCHEMA = [
 	'CREATE POLICY "drill_read" ON "storage"."objects" FOR SELECT',
 	'  USING ((("bucket_id" = \'drill\'::"text") AND "public"."drill_allowed"()));',
 	'GRANT SELECT ON TABLE "storage"."objects" TO "authenticated";',
+	// As the platform has it: the tables belong to the storage service's role, and postgres, which is no superuser
+	// and restores the rows, holds rights on them by grant.
+	'ALTER TABLE "storage"."buckets" OWNER TO "supabase_storage_admin";',
+	'ALTER TABLE "storage"."objects" OWNER TO "supabase_storage_admin";',
+	'GRANT USAGE ON SCHEMA "storage" TO "postgres";',
+	'GRANT ALL ON TABLE "storage"."buckets" TO "postgres";',
+	'GRANT ALL ON TABLE "storage"."objects" TO "postgres";',
 	"",
 ].join("\n");
 /** The other platform schemas. One table belongs to a role that a bare database does not have. */
@@ -295,6 +329,10 @@ const PLATFORM_SCHEMA = [
 	'CREATE SCHEMA IF NOT EXISTS "supabase_migrations";',
 	'CREATE TABLE IF NOT EXISTS "supabase_migrations"."schema_migrations" ("version" "text" NOT NULL PRIMARY KEY, "statements" "text"[], "name" "text");',
 	'ALTER TABLE "supabase_migrations"."schema_migrations" OWNER TO "drill_platform_owner";',
+	'GRANT USAGE ON SCHEMA "auth" TO "postgres";',
+	'GRANT ALL ON TABLE "auth"."users" TO "postgres";',
+	'GRANT USAGE ON SCHEMA "supabase_migrations" TO "postgres";',
+	'GRANT ALL ON TABLE "supabase_migrations"."schema_migrations" TO "postgres";',
 	"",
 ].join("\n");
 const MIGRATIONS = [
@@ -319,10 +357,12 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 /**
  * A backup with every piece the workflow packs, and the manifest scripts/backup-manifest.mjs writes for it.
- * `counts` changes what the database is said to have held before and after the dump; `change` the finished manifest.
+ * `counts` changes what the database is said to have held before and after the dump; `privileges` is what the last
+ * snapshot read of the API roles' rights (null: a snapshot that recorded none); `change` the finished manifest.
  */
 async function fullEntries({
 	counts = {},
+	privileges = null,
 	change = (manifest) => manifest,
 } = {}) {
 	const files = {
@@ -359,6 +399,7 @@ async function fullEntries({
 		uncounted: [],
 		storage_policies: 1,
 		cron_jobs: 1,
+		privileges,
 	});
 	const manifest = buildManifest({
 		system: "p1",
@@ -373,6 +414,7 @@ async function fullEntries({
 		),
 		blocks: await copyBlocks(files["data.sql"].split("\n")),
 		tools: { supabase_cli: "0.0.0", age: "test", node: process.version },
+		recipients: describeRecipients(recipient),
 		minPublicTables: 1,
 	});
 	return [
@@ -415,6 +457,42 @@ const basic = (backup, system = "p1") => [
 ];
 const insideContainer = (script) =>
 	docker(["exec", CONTAINER, "sh", "-c", script]);
+/** One statement asked of the kept container's database as its superuser; the answer's lines. */
+function askInside(sql) {
+	const result = docker(
+		[
+			"exec",
+			"-i",
+			CONTAINER,
+			"psql",
+			"-U",
+			"supabase_admin",
+			"-d",
+			"postgres",
+			"-X",
+			"-q",
+			"-At",
+			"-v",
+			"ON_ERROR_STOP=1",
+		],
+		{ input: sql },
+	);
+	assert.equal(result.status, 0, result.stderr);
+	return result.stdout.replace(/\r\n/g, "\n").trim();
+}
+/** The statement verify.sql and the snapshot command read the API roles' rights with. */
+const PRIVILEGES_STATEMENT =
+	/\ncreate temp table drill_privileges as\n([\s\S]*?\) per_role);\n/.exec(
+		readFileSync(
+			join(ROOT, "scripts", "restore-drill", "verify.sql"),
+			"utf8",
+		).replace(/\r\n/g, "\n"),
+	)[1];
+const containerId = () =>
+	(
+		docker(["ps", "-a", "-q", "--no-trunc", "--filter", `name=^${CONTAINER}$`])
+			.stdout ?? ""
+	).trim();
 
 function assertGone(note) {
 	assert.equal(containerListed(), false, `${note}: the container is gone`);
@@ -431,9 +509,11 @@ test("the arguments (decision table, boundary values of --minutes and of the sys
 		"--system",
 		"p1",
 	];
+	assert.equal(parseArgs([...required, "--replace"]).replace, true);
 	assert.deepEqual(parseArgs(required), {
 		keep: false,
 		keepOnFailure: false,
+		replace: false,
 		minutes: DEFAULT_MINUTES,
 		backup: "b.age",
 		identity: "key.txt",
@@ -626,7 +706,7 @@ test("what may be a reference (decision table): a container name, never the stac
 	assert.equal(ownStackId(root), null);
 });
 
-test("the container the drill starts (security): no network, no published port, no volume, removed when it stops, never pulled, its password not on the command line", () => {
+test("decision table of the container the drill starts (security): no network, no published port, no volume, removed when it stops, never pulled, its password not on the command line", () => {
 	const args = runArgs("example.com/postgres:1");
 	const after = (flag) => args[args.indexOf(flag) + 1];
 	assert.equal(args[0], "run");
@@ -635,6 +715,12 @@ test("the container the drill starts (security): no network, no published port, 
 	assert.equal(after("--name"), CONTAINER);
 	assert.equal(CONTAINER, "fnb_restore_drill");
 	assert.equal(after("--label"), `${LABEL}=1`);
+	// The container says how long it may live, so another drill can tell a drill at work from one left behind.
+	assert.ok(args.includes(`${MINUTES_LABEL}=${DEFAULT_MINUTES}`));
+	assert.ok(
+		runArgs("example.com/postgres:1", 45).includes(`${MINUTES_LABEL}=45`),
+	);
+	assert.equal(args.filter((arg) => arg === "--label").length, 2);
 	assert.ok(args.includes("--rm"));
 	assert.ok(args.includes("-d"));
 	// The password is the caller's environment variable of that name: its value is no argument.
@@ -697,7 +783,53 @@ test("the container the drill starts (security): no network, no published port, 
 	assert.match(source, /docker\(\["rm", "-f", "-v", CONTAINER\]\)/);
 });
 
-test("the steps refuse every container but the drill's two (security): nothing is asked of Docker for another name", async () => {
+test("what a container of the drill's name is (decision table; boundary values of its age): foreign, a drill at work, or one left behind", () => {
+	const now = new Date("2026-12-10T10:30:00Z");
+	const at = (minutesAgo) =>
+		new Date(now.getTime() - minutesAgo * 60_000).toISOString();
+	// label | minutes label | running | started → kind
+	const cases = [
+		// not a drill's: no label, or another value
+		[`||true|${at(1)}`, "foreign"],
+		[`<no value>|30|true|${at(1)}`, "foreign"],
+		[`2|30|true|${at(1)}`, "foreign"],
+		// a drill's, running, younger than its own minutes: at work, or kept on request
+		[`1|30|true|${at(0)}`, "running"],
+		[`1|30|true|${at(29.9)}`, "running"],
+		[`1|1|true|${at(0.5)}`, "running"],
+		[`1|240|true|${at(239)}`, "running"],
+		// at its minutes and past them: its timer should have stopped it
+		[`1|30|true|${at(30)}`, "leftover"],
+		[`1|30|true|${at(31)}`, "leftover"],
+		[`1|1|true|${at(1)}`, "leftover"],
+		// not running: created and never started, or stopped
+		[`1|30|false|${at(1)}`, "leftover"],
+		[`1|30|false|0001-01-01T00:00:00Z`, "leftover"],
+		// a drill's container of before the minutes were recorded: the default applies
+		[`1|<no value>|true|${at(29)}`, "running"],
+		[`1||true|${at(31)}`, "leftover"],
+		[`1|9999|true|${at(31)}`, "leftover"],
+		// a start that cannot be read: the careful side is to take it as a drill at work
+		["1|30|true|not a date", "running"],
+		["1|30|true|", "running"],
+	];
+	for (const [inspected, kind] of cases) {
+		assert.equal(
+			describeContainer(`${inspected}\n`, now).kind,
+			kind,
+			inspected,
+		);
+	}
+	assert.deepEqual(describeContainer(`1|30|true|${at(12.7)}`, now), {
+		kind: "running",
+		ageMinutes: 12,
+		minutes: 30,
+	});
+	assert.equal(describeContainer("1|30|true|", now).ageMinutes, null);
+	assert.equal(MINUTES_LABEL, "fnb.restore-drill.minutes");
+});
+
+test("negative case, equivalence partitioning of the name: the steps refuse every container but the drill's two (security): nothing is asked of Docker for another name", async () => {
 	const never = "docker-must-not-be-called";
 	const say = () => {};
 	for (const container of [
@@ -774,7 +906,7 @@ test("without Docker the drill refuses and says so (error guessing): wrong usage
 
 // ---- with Docker -------------------------------------------------------------------------------------------------------
 
-test("the Docker cases run only where Docker and a Supabase Postgres image are (precondition)", (t) => {
+test("decision table of the precondition: the Docker cases run only where Docker and a Supabase Postgres image are", (t) => {
 	// A container of that name that was there before the tests is not theirs to remove: say so instead of skipping.
 	assert.equal(
 		occupied,
@@ -974,7 +1106,7 @@ test("the key and what it opens are checked before a container exists (equivalen
 	}
 });
 
-test("a backup without a manifest restores, is counted, and its PASS says what it was not compared with; in three parts with --expect it is compared (state transitions: kept, then replaced)", {
+test("a backup without a manifest restores, is counted, and is no PASS (exit 3: RESTORED, NOT COMPARED); in three parts with --expect it is compared; and one drill at a time (state transitions: kept, the next refused, replaced on request)", {
 	skip: SKIP,
 }, () => {
 	const bytes = sealed(tarGz(plainEntries()));
@@ -983,11 +1115,20 @@ test("a backup without a manifest restores, is counted, and its PASS says what i
 	const first = drill([...basic(backupFile(bytes)), "--counts-out", counts], {
 		image: images.length !== 1,
 	});
-	assert.equal(first.status, 0, first.text);
+	// Restored and counted, but compared with nothing of production: its own exit code, and never the word PASS.
+	assert.equal(first.status, 3, first.text);
 	assert.match(
 		first.text,
-		/RESTORE DRILL: PASS {3}\(\d+ s; container removed, and the decrypted dump with it\)/,
+		/RESTORE DRILL: RESTORED, NOT COMPARED {3}\(\d+ s; container removed, and the decrypted dump with it\)/,
 	);
+	assert.doesNotMatch(first.text, /RESTORE DRILL: PASS/);
+	// Which key opened it, as the backup's summary names keys: a fingerprint of the public key, never a key.
+	assert.ok(
+		first.text.includes(
+			`the key file's public key(s) have the fingerprint: ${recipientFingerprint(recipient)}`,
+		),
+	);
+	assert.ok(!first.text.includes(recipient));
 	assert.match(
 		first.text,
 		/1\/6 start the throwaway database \(fnb_restore_drill, no network, no published port\)/,
@@ -1016,9 +1157,9 @@ test("a backup without a manifest restores, is counted, and its PASS says what i
 	);
 	assert.match(
 		first.text,
-		/This PASS shows only that the backup decrypts and restores, not that it is complete\./,
+		/This is no PASS \(exit 3\): it shows only that the backup decrypts and restores, not that it is complete\./,
 	);
-	assertGone("after a PASS");
+	assertGone("after a restore that was not compared");
 	const counted = JSON.parse(readFileSync(counts, "utf8"));
 	for (const [table, rows] of [
 		["app.system_info", 1],
@@ -1048,6 +1189,8 @@ test("a backup without a manifest restores, is counted, and its PASS says what i
 	assert.equal(second.status, 0, second.text);
 	assert.match(second.text, /and 2 more part\(s\)/);
 	assert.match(second.text, /decrypt with: {2}age-node\.mjs/);
+	// With --age another program reads the key file, and this one does not open it.
+	assert.doesNotMatch(second.text, /have the fingerprint/);
 	assert.match(
 		second.text,
 		/compared with the production counts given with --expect: 0 different/,
@@ -1077,20 +1220,185 @@ test("a backup without a manifest restores, is counted, and its PASS says what i
 	);
 	assert.equal(existsSync(join(scratch, "data.sql")), false);
 
-	// The next drill finds the container an earlier one left, removes it, and starts its own.
-	const third = drill([...basic(backupFile(bytes)), "--expect", counts]);
+	// The restore ran as role postgres, which is no superuser, so the tables are postgres's as after a recovery.
+	assert.equal(
+		askInside(
+			"select string_agg(distinct pg_get_userbyid(c.relowner), ',') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'app') and c.relkind = 'r';",
+		),
+		"postgres",
+	);
+	assert.equal(
+		askInside("select rolsuper from pg_roles where rolname = 'postgres';"),
+		"f",
+	);
+
+	// The next drill finds a drill's container that is running and young: a drill at work, or one kept on request.
+	// It refuses (exit 2) and touches nothing.
+	const kept = containerId();
+	assert.match(kept, /^[0-9a-f]{64}$/);
+	const refused = drill([...basic(backupFile(bytes)), "--expect", counts]);
+	assert.equal(refused.status, 2, refused.text);
+	assert.match(
+		refused.text,
+		/restore-drill: refused: a drill's container is running on this machine \(started \d+ min ago, it removes itself after 30\): another drill is at work, or one was kept on request\. Wait for it, or give --replace to remove it and the plain dump inside; nothing was touched/,
+	);
+	assert.doesNotMatch(refused.text, /RESTORE DRILL:/);
+	assert.equal(
+		containerId(),
+		kept,
+		"the running drill's container is untouched",
+	);
+	assert.match(
+		insideContainer("ls -l /restore/data.sql").stdout,
+		/^-rw-------/,
+	);
+
+	// With --replace it is removed, and the drill starts its own.
+	const third = drill([
+		...basic(backupFile(bytes)),
+		"--expect",
+		counts,
+		"--replace",
+	]);
 	assert.equal(third.status, 0, third.text);
 	assert.match(
 		third.text,
-		/restore-drill: removing the container an earlier drill left behind/,
+		/restore-drill: removing a drill's running container, as --replace says/,
 	);
 	assert.match(third.text, /RESTORE DRILL: PASS/);
 	assertGone("after the drill that replaced a kept container");
+
+	// A drill's container that is not running (created, never started) is one left behind: removed without a flag.
+	const left = docker([
+		"create",
+		"--pull",
+		"never",
+		"--name",
+		CONTAINER,
+		"--label",
+		`${LABEL}=1`,
+		"--label",
+		`${MINUTES_LABEL}=30`,
+		"--network",
+		"none",
+		IMAGE,
+		"true",
+	]);
+	assert.equal(left.status, 0, left.stderr);
+	const fourth = drill([...basic(backupFile(bytes)), "--expect", counts]);
+	assert.equal(fourth.status, 0, fourth.text);
+	assert.match(
+		fourth.text,
+		/restore-drill: removing the container an earlier drill left behind/,
+	);
+	assertGone("after the drill that removed a leftover");
 });
 
-test("a backup with a manifest and every piece (the workflow's archive): platform schemas from the archive, history, policies and jobs come back, counts lie within what the manifest recorded", {
+test("a drill whose container is taken away says so, and removes only the container it started (state transition, error guessing): another drill's container of the same name stays", {
 	skip: SKIP,
-}, async () => {
+}, async (t) => {
+	t.after(() => docker(["rm", "-f", "-v", CONTAINER]));
+	const child = spawn(
+		process.execPath,
+		[
+			SCRIPT,
+			"--image",
+			IMAGE,
+			...basic(backupFile(sealed(tarGz(plainEntries())))),
+		],
+		{ windowsHide: true },
+	);
+	let text = "";
+	child.stdout.on("data", (chunk) => {
+		text += chunk;
+	});
+	child.stderr.on("data", (chunk) => {
+		text += chunk;
+	});
+	const ended = new Promise((resolve) => child.on("close", resolve));
+	// Wait for the drill's container, then take it away as a second drill with --replace would.
+	let own = "";
+	for (let tries = 0; tries < 600 && own === ""; tries += 1) {
+		own = containerId();
+		if (own === "") await new Promise((done) => setTimeout(done, 100));
+	}
+	assert.match(own, /^[0-9a-f]{64}$/, text);
+	assert.equal(docker(["rm", "-f", "-v", own]).status, 0);
+	// Another drill's container takes the name at once.
+	const other = docker([
+		"create",
+		"--pull",
+		"never",
+		"--name",
+		CONTAINER,
+		"--label",
+		`${LABEL}=1`,
+		"--label",
+		`${MINUTES_LABEL}=30`,
+		"--network",
+		"none",
+		IMAGE,
+		"true",
+	]);
+	assert.equal(other.status, 0, other.stderr);
+	const otherId = containerId();
+	assert.notEqual(otherId, own);
+	const status = await ended;
+	text = text.replace(/\r\n/g, "\n");
+	assert.equal(status, 1, text);
+	assert.match(text, /RESTORE DRILL: FAIL/);
+	assert.match(
+		text,
+		/\n {2}- this drill's container was gone before the end: another drill removed it \(--replace\), or its own timer stopped it after --minutes\n/,
+	);
+	assert.ok(!text.includes(MARKER) && !text.includes(EMAIL));
+	// What the first drill cleaned up was its own container, by its id: the other one is still there.
+	assert.equal(containerId(), otherId, "the other drill's container stays");
+});
+
+test("an archive of the present workflow without its manifest is no backup to trust (error guessing; decision table of what it holds): FAIL, whatever restores", {
+	skip: SKIP,
+}, () => {
+	const cases = [
+		[{ "migrations.sql": MIGRATIONS }, "migrations.sql"],
+		[{ "cron-jobs.sql": CRON_JOBS }, "cron-jobs.sql"],
+		[
+			{
+				"platform-schema.sql": PLATFORM_SCHEMA,
+				"storage-schema.sql": STORAGE_SCHEMA,
+			},
+			"storage-schema.sql, platform-schema.sql",
+		],
+		// The two snapshots the manifest step removes: one that is still there says that step did not run.
+		[
+			{ "before.json": "{}\n", "after.json": "{}\n" },
+			"before.json, after.json",
+		],
+	];
+	for (const [extra, named] of cases) {
+		const { status, text } = drill(
+			basic(backupFile(sealed(tarGz(plainEntries(extra))))),
+		);
+		assert.equal(status, 1, text);
+		assert.ok(
+			text.includes(
+				`- the archive holds ${named} but no manifest.json: the workflow that packs these always writes a manifest, so this backup was made without its checks`,
+			),
+			text,
+		);
+		assert.doesNotMatch(text, /4\/6 restore roles/);
+		assert.match(text, /RESTORE DRILL: FAIL/);
+		assertGone(named);
+	}
+});
+
+test("a backup with a manifest and every piece (the workflow's archive; state transitions of what is compared; security: the rights after a restore): platform schemas from the archive, history, policies and jobs come back, counts lie within what the manifest recorded, and the API's roles hold what the dump grants", {
+	skip: SKIP,
+}, async (t) => {
+	// Whatever fails below, the kept container does not stay for the next case.
+	t.after(() => {
+		if (containerListed()) docker(["rm", "-f", "-v", CONTAINER]);
+	});
 	// drill_notes held 1 row before the dump and 3 after it: the 2 in the dump lie between (boundary: a range).
 	const entries = await fullEntries({
 		counts: { "public.drill_notes": { before: 1, after: 3 } },
@@ -1100,8 +1408,25 @@ test("a backup with a manifest and every piece (the workflow's archive): platfor
 		...basic(backupFile(sealed(tarGz(entries)))),
 		"--counts-out",
 		counts,
+		"--keep",
 	]);
 	assert.equal(passed.status, 0, passed.text);
+	// Which key the manifest says the backup was encrypted to, beside the key file's own.
+	assert.ok(
+		passed.text.includes(
+			`the manifest says it was encrypted to 1 public key(s): ${recipientFingerprint(recipient)}; this key file's is among them`,
+		),
+		passed.text,
+	);
+	// This manifest records no rights (a backup of before they were recorded): said inside the box, and still a PASS.
+	assert.match(
+		passed.text,
+		/\n {2}note: the rights of the API's roles were NOT compared: this manifest records none/,
+	);
+	assert.match(
+		passed.text,
+		/rights of the API's roles on public and app \(objects each holds a right on\):\n {4}anon +\d+ function\(s\) +0 relation\(s\)/,
+	);
 	assert.match(
 		passed.text,
 		/manifest: system p1, schema 20260102000000, stamp 20260103T000000Z/,
@@ -1135,9 +1460,91 @@ test("a backup with a manifest and every piece (the workflow's archive): platfor
 		passed.text,
 		/compared with the backup's manifest \(counts taken when it was dumped\): 8 table\(s\), 0 different/,
 	);
-	assert.doesNotMatch(passed.text, /NOT COMPARED|shows only/);
+	assert.doesNotMatch(passed.text, /NOT COMPARED WITH PRODUCTION|shows only/);
 	assert.match(
 		passed.text,
+		/RESTORE DRILL: PASS {3}\(\d+ s; container KEPT on request/,
+	);
+
+	// The restored copy is asked itself (security). The dump grants drill_allowed() to signed-in users and
+	// drill_service_only() to the service role, takes both from PUBLIC, grants SELECT on drill_items to signed-in
+	// users and nothing on drill_notes; it says nothing about anon. So anon holds none of these, and a signed-in
+	// user only what was granted: the rights of the database the backup was made from, not what a new database
+	// gives these roles on every new object of schema public.
+	assert.equal(
+		askInside(
+			[
+				"select concat_ws('|',",
+				"  has_function_privilege('anon', 'public.drill_service_only()', 'execute'),",
+				"  has_function_privilege('authenticated', 'public.drill_service_only()', 'execute'),",
+				"  has_function_privilege('service_role', 'public.drill_service_only()', 'execute'),",
+				"  has_function_privilege('anon', 'public.drill_allowed()', 'execute'),",
+				"  has_function_privilege('authenticated', 'public.drill_allowed()', 'execute'),",
+				"  has_table_privilege('anon', 'public.drill_items', 'select'),",
+				"  has_table_privilege('authenticated', 'public.drill_items', 'select'),",
+				"  has_table_privilege('authenticated', 'public.drill_items', 'insert'),",
+				"  has_table_privilege('anon', 'public.drill_notes', 'select'),",
+				"  has_table_privilege('authenticated', 'public.drill_notes', 'select'),",
+				"  has_table_privilege('service_role', 'public.drill_items', 'delete'),",
+				"  has_table_privilege('service_role', 'public.drill_notes', 'select'));",
+			].join("\n"),
+		),
+		"f|f|t|f|t|f|t|f|f|f|t|f",
+	);
+	// The default privileges are the dump's again afterwards: what production had, and nothing for anon.
+	assert.equal(
+		askInside(
+			"select coalesce(string_agg(defaclobjtype::text || ' ' || defaclacl::text, '; ' order by defaclobjtype), 'none') from pg_default_acl where defaclrole = 'postgres'::regrole and defaclnamespace = 'public'::regnamespace and defaclacl::text ~ '(anon|authenticated|service_role)=';",
+		),
+		"r {postgres=arwdDxtm/postgres,authenticated=r/postgres}",
+	);
+	// The pg_cron jobs belong to postgres, as after a recovery, not to the drill's superuser.
+	assert.equal(
+		askInside("select string_agg(distinct username, ',') from cron.job;"),
+		"postgres",
+	);
+	// The rights as the snapshot command would have recorded them in production, read from this copy.
+	const rights = JSON.parse(askInside(`${PRIVILEGES_STATEMENT};`));
+	assert.deepEqual(Object.keys(rights), [
+		"anon",
+		"authenticated",
+		"service_role",
+	]);
+	for (const facts of Object.values(rights)) {
+		assert.match(facts.digest, /^[0-9a-f]{32}$/);
+	}
+	assert.equal(rights.anon.relations, 0);
+	assert.equal(rights.authenticated.relations, 1);
+	assert.equal(rights.service_role.relations, 1);
+	assert.equal(rights.authenticated.functions, rights.anon.functions + 1);
+	assert.equal(rights.service_role.functions, rights.anon.functions + 2);
+	assert.notEqual(rights.anon.digest, rights.authenticated.digest);
+	assert.equal(docker(["rm", "-f", "-v", CONTAINER]).status, 0);
+	assertGone("after the kept PASS was removed");
+
+	// A manifest that recorded those rights: the drill compares them, and says so.
+	const withRights = drill(
+		basic(
+			backupFile(
+				sealed(
+					tarGz(
+						await fullEntries({
+							counts: { "public.drill_notes": { before: 1, after: 3 } },
+							privileges: rights,
+						}),
+					),
+				),
+			),
+		),
+	);
+	assert.equal(withRights.status, 0, withRights.text);
+	assert.match(
+		withRights.text,
+		/compared with the rights of the API's roles the manifest recorded: 0 role\(s\) different/,
+	);
+	assert.doesNotMatch(withRights.text, /note: the rights|PRIVILEGES /);
+	assert.match(
+		withRights.text,
 		/RESTORE DRILL: PASS {3}\(\d+ s; container removed, and the decrypted dump with it\)/,
 	);
 	assertGone("after a PASS");
@@ -1153,9 +1560,21 @@ test("a backup with a manifest and every piece (the workflow's archive): platfor
 
 	// Everything that can differ, at once (decision table of the verdict, end to end): another system is asked for,
 	// the manifest recorded 4 rows where the dump holds 3, a file is not the one the manifest recorded, the job count
-	// is another, and production counted one row more.
+	// is another, production counted one row more, and when the backup was made anon held nothing at all while a
+	// signed-in user held the same number of rights on other objects.
 	const wrong = await fullEntries({
 		counts: { "public.drill_items": { before: 4, after: 4 } },
+		privileges: {
+			...rights,
+			anon: {
+				functions: 0,
+				relations: 0,
+				sequences: 0,
+				schemas: 0,
+				digest: createHash("md5").update("").digest("hex"),
+			},
+			authenticated: { ...rights.authenticated, digest: "0".repeat(32) },
+		},
 		change: (manifest) => ({
 			...manifest,
 			cron_jobs: 2,
@@ -1193,10 +1612,22 @@ test("a backup with a manifest and every piece (the workflow's archive): platfor
 		"- the restored migration history ends at 20260102000000, the manifest says 20260105000000",
 		"- 1 polic(ies) on storage tables after the restore, 3 when the backup was made",
 		"- 1 pg_cron job(s) after cron-jobs.sql, 2 when the backup was made",
+		"- 2 of the API's roles (anon, authenticated, service_role) hold other rights on the application's objects than when the backup was made: the restored copy is not production's (the PRIVILEGES lines above)",
 		"- 2 table(s) differ from the production counts given with --expect",
 	]) {
 		assert.ok(failed.text.includes(reason), `${reason}\n${failed.text}`);
 	}
+	assert.ok(
+		failed.text.includes(
+			`PRIVILEGES anon: when the backup was made 0 function(s), 0 relation(s), 0 sequence(s), 0 schema(s); after the restore ${rights.anon.functions} function(s), 0 relation(s), 0 sequence(s), ${rights.anon.schemas} schema(s)`,
+		),
+		failed.text,
+	);
+	assert.match(
+		failed.text,
+		/PRIVILEGES authenticated: when the backup was made (\d+ function\(s\), 1 relation\(s\), 0 sequence\(s\), \d+ schema\(s\)); after the restore \1 \(the same numbers, but not the same objects or rights\)/,
+	);
+	assert.doesNotMatch(failed.text, /PRIVILEGES service_role/);
 	assert.match(
 		failed.text,
 		/MANIFEST public\.drill_items: 4 when it was dumped, restored 3/,
@@ -1216,7 +1647,7 @@ test("a backup with a manifest and every piece (the workflow's archive): platfor
 	assertGone("after a FAIL");
 });
 
-test("an archive that does not define a platform schema its data needs (a backup made before the definitions were packed): FAIL with the way out, and --platform-sql is that way", {
+test("negative case, error guessing: an archive that does not define a platform schema its data needs (a backup made before the definitions were packed): FAIL with the way out, and --platform-sql is that way", {
 	skip: SKIP,
 }, () => {
 	const bytes = sealed(
@@ -1237,7 +1668,8 @@ test("an archive that does not define a platform schema its data needs (a backup
 	const given = join(scratch, "platform given.sql");
 	writeFileSync(given, STORAGE_SCHEMA);
 	const saved = join(scratch, "platform saved.sql");
-	// --keep-on-failure keeps no drill that passed.
+	// --keep-on-failure keeps no drill that did not fail. This one restored and was compared with nothing (no
+	// manifest, no --expect): exit 3.
 	const withFile = drill([
 		...basic(backupFile(bytes)),
 		"--platform-sql",
@@ -1246,10 +1678,10 @@ test("an archive that does not define a platform schema its data needs (a backup
 		saved,
 		"--keep-on-failure",
 	]);
-	assert.equal(withFile.status, 0, withFile.text);
+	assert.equal(withFile.status, 3, withFile.text);
 	assert.match(
 		withFile.text,
-		/RESTORE DRILL: PASS {3}\(\d+ s; container removed, and the decrypted dump with it\)/,
+		/RESTORE DRILL: RESTORED, NOT COMPARED {3}\(\d+ s; container removed, and the decrypted dump with it\)/,
 	);
 	assert.match(
 		withFile.text,
@@ -1265,7 +1697,7 @@ test("an archive that does not define a platform schema its data needs (a backup
 		/6 tables, 11 rows in the dump, 11 rows restored, 0 table\(s\) different/,
 	);
 	assert.match(withFile.text, /NOT COMPARED WITH PRODUCTION/);
-	assertGone("after a PASS");
+	assertGone("after a restore that was not compared");
 
 	// A definition that creates a schema which is not the platform's is refused: the drill drops what it defines.
 	const hostile = join(scratch, "platform hostile.sql");
@@ -1314,14 +1746,16 @@ test("archives that are not what the workflow makes (equivalence partitions, err
 		/3\tthird\ty\n$/,
 		"the fixture ends inside the rows of drill_items",
 	);
+	// The kept container is a drill's, running and young: the next drill needs --replace to take its place.
 	const cutDump = drill([
 		...basic(backupFile(sealed(tarGz(plainEntries({ "data.sql": open }))))),
 		"--keep",
+		"--replace",
 	]);
 	assert.equal(cutDump.status, 1, cutDump.text);
 	assert.match(
 		cutDump.text,
-		/restore-drill: removing the container an earlier drill left behind/,
+		/restore-drill: removing a drill's running container, as --replace says/,
 	);
 	assert.match(
 		cutDump.text,
@@ -1356,7 +1790,7 @@ test("archives that are not what the workflow makes (equivalence partitions, err
 	assertGone("a file cut short");
 });
 
-test("a member that names a place outside the archive writes nothing there (security), and a drill can be kept to look at", {
+test("error guessing: a member that names a place outside the archive writes nothing there (security), and a drill can be kept to look at", {
 	skip: SKIP,
 }, (t) => {
 	t.after(() => docker(["rm", "-f", "-v", CONTAINER]));
@@ -1388,7 +1822,7 @@ test("a member that names a place outside the archive writes nothing there (secu
 	);
 	// The image's tar takes the leading "../" and "/" off such names (another tar refuses the archive): either way the
 	// members stay under /restore, where nothing reads them, and the drill says that they are there.
-	if (result.status === 0) {
+	if (result.status === 3) {
 		assert.match(
 			result.text,
 			/note: 3 other member\(s\) of the archive are not pieces the workflow packs; nothing reads them/,
@@ -1399,6 +1833,56 @@ test("a member that names a place outside the archive writes nothing there (secu
 		);
 	} else {
 		assert.match(result.text, /- the decrypted archive could not be unpacked/);
+	}
+});
+
+test("a restore psql stops without an ERROR line still gets a reason, and never the line (error guessing; security): rows that stand outside a block", {
+	skip: SKIP,
+}, () => {
+	// After the last block's end marker a row stands alone: psql reads its \N as a command of its own.
+	const data = `${dataSql()}\\N\t${MARKER}\n`;
+	const { status, text } = drill(
+		basic(backupFile(sealed(tarGz(plainEntries({ "data.sql": data }))))),
+	);
+	assert.equal(status, 1, text);
+	assert.doesNotMatch(text, /ERROR:/);
+	assert.match(
+		text,
+		/\n {2}psql read a line of the dump as one of its own commands: a rows block is damaged, or rows stand outside a block\n/,
+	);
+	assert.match(
+		text,
+		/- the restore stopped with an error and was rolled back \(the lines above\)\. The whole log stays inside the container, and it may hold rows: to read it, run the drill again with --keep-on-failure, then: docker exec fnb_restore_drill sh -c 'cat \/restore\/restore\.log'/,
+	);
+	assert.doesNotMatch(text, /invalid command/);
+	assertGone("after the stop");
+});
+
+test("equivalence partitioning of where the value stands: a value of a failing row never reaches the terminal, in the shapes the review found (security): a number out of range, a value with a line break in it", {
+	skip: SKIP,
+}, () => {
+	const digits = "900000000077700042";
+	const cases = [
+		[
+			dataSql({ items: [...ITEMS, `${digits}\tfourth\t\\N`] }),
+			/ERROR: {2}value "<value hidden>" is out of range for type integer\n/,
+		],
+		// A line break inside a value is written as \n in a dump; psql's message then holds a real line break, and the
+		// value's quote does not close on the ERROR line.
+		[
+			dataSql({ items: [...ITEMS, `LEAKA9\\nLEAKB7\tfourth\t\\N`] }),
+			/ERROR: {2}invalid input syntax for type integer: "<value hidden>"\n/,
+		],
+	];
+	for (const [data, line] of cases) {
+		const { status, text } = drill(
+			basic(backupFile(sealed(tarGz(plainEntries({ "data.sql": data }))))),
+		);
+		assert.equal(status, 1, text);
+		assert.match(text, line);
+		assert.doesNotMatch(text, /LEAKA9|LEAKB7/);
+		assert.ok(!text.includes(digits), "the number is not printed");
+		assertGone(`${line}`);
 	}
 });
 
@@ -1442,17 +1926,25 @@ test("a restore that fails prints the error and never the row (security, error g
 	}
 });
 
-test("the stack drill's steps, run in the drill's own container: the history's tables are made when the stack has none, the archive's policies are applied, its jobs are not", {
+test("use case of the stack drill's steps, run in the drill's own container: the history's tables are made when the stack has none, the archive's policies are applied, its jobs are not", {
 	skip: SKIP,
 }, async (t) => {
 	t.after(() => removeContainer());
 	const said = [];
 	const say = (line) => said.push(line);
-	const answer = await startContainer(IMAGE, 5);
-	assert.match(answer, /^PostgreSQL \d+.*, scheduled jobs off$/);
-	// What a stack's storage service makes when it starts. The login tables are in the image.
+	let heard;
+	const answer = await startContainer(IMAGE, 5, (id) => {
+		heard = id;
+	});
+	assert.match(answer.server, /^PostgreSQL \d+.*, scheduled jobs off$/);
+	// The caller hears of the container's id as soon as it exists: it is what the drill removes at its end.
+	assert.match(answer.id, /^[0-9a-f]{64}$/);
+	assert.equal(heard, answer.id);
+	assert.equal(containerId(), answer.id);
+	// What a stack's storage service makes when it starts, with the rights role postgres has on it in a stack. The
+	// login tables are in the image.
 	const service = insideContainer(
-		"psql -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1 -c 'create schema if not exists storage; create table storage.buckets (id text primary key, name text not null); create table storage.objects (id uuid primary key, bucket_id text, name text); alter table storage.objects enable row level security;'",
+		"psql -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1 -c 'create schema if not exists storage; create table storage.buckets (id text primary key, name text not null); create table storage.objects (id uuid primary key, bucket_id text, name text); alter table storage.objects enable row level security; grant usage on schema storage to postgres; grant all on all tables in schema storage to postgres; grant usage on schema auth to postgres; grant all on all tables in schema auth to postgres;'",
 	);
 	assert.equal(service.status, 0, service.stderr);
 	const file = backupFile(sealed(tarGz(await fullEntries())));
@@ -1507,11 +1999,14 @@ test("the stack drill's steps, run in the drill's own container: the history's t
 	assert.equal(verdict.compared.length, 1);
 	const text = said.join("\n");
 	assert.ok(!text.includes(MARKER) && !text.includes(EMAIL));
-	assert.equal(await removeContainer(), true);
+	// Removed by its id, and only that: an id that is not this container's removes nothing.
+	assert.equal(await removeContainer("0".repeat(64)), true);
+	assert.equal(containerId(), answer.id, "another id leaves this container");
+	assert.equal(await removeContainer(answer.id), true);
 	assertGone("after the steps");
 });
 
-test("the --reference case: the platform's definitions are copied out of another local stack, read-only", {
+test("equivalence partitioning, the --reference case: the platform's definitions are copied out of another local stack, read-only", {
 	skip:
 		SKIP ||
 		(process.env.RESTORE_DRILL_TEST_REFERENCE
@@ -1552,7 +2047,8 @@ test("a container nobody removed removes itself (state transition): the timer in
 		"--minutes",
 		"1",
 	]);
-	assert.equal(status, 0, text);
+	// A backup without a manifest: restored, not compared (exit 3). It is kept all the same, as --keep says.
+	assert.equal(status, 3, text);
 	assert.match(
 		text,
 		/it stops and removes itself after 1 minutes whatever happens to this script/,

@@ -19,6 +19,10 @@ for entry in * .[!.]*; do
 	esac
 done
 echo "OTHER|$other"
+# The workflow's two snapshots. Its manifest step removes them, so one that is still here says that step did not run.
+for file in before.json after.json; do
+	if [ -e "$file" ]; then echo "SNAPSHOT|$file"; fi
+done
 [ -f data.sql ] || exit 0
 # An older backup kept the auth rows apart; they are restored only when the data dump has none.
 sources="data.sql"

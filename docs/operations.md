@@ -2,7 +2,7 @@
 
 This runbook is for whoever runs FNB Manager day to day: the owner, a manager the owner trusts with operations, and the developer on call. It lists the environments and who holds which credential, what runs when, how to see that everything is healthy, what to do when something breaks, the maintenance calendar and whom to call. It builds on [sync.md](sync.md) (sync engine and CLI reference), [go-live.md](go-live.md) (first deployment) and [secrets.md](secrets.md) (secrets contract); [security.md](security.md) describes the threats and controls, [development.md](development.md) the local setup and checks, and [requirements.md](requirements.md) the operational requirements behind this runbook (FR-OPS, NFR-AVL and NFR-OBS). Phase 12 parts are marked as verified locally (12a), in build (12b) or planned (12c).
 
-Last updated 2026-12-10 (backups: the secrets the workflows really read in 1.2, what a backup run refuses and the weekly freshness check in 2.1, and 4.10 rewritten: what the archive holds, both restore drills and a recovery piece by piece)
+Last updated 2026-12-10 (backups: the secrets the workflows really read in 1.2, what a backup run refuses and the weekly freshness check in 2.1, and 4.10 rewritten: what the archive holds, both restore drills and a recovery piece by piece; then, after its review the same day: the rights of the API's roles in the restore, the drill and the manifest, the key's fingerprint, an incomplete data dump, the time limits, the drills' three endings, and the commands written for Git Bash with full paths, outside the repository)
 
 ## 0. Read first: the state on 2026-11-12
 
@@ -477,7 +477,7 @@ Run the drill each quarter once backups exist, for each system, and record the r
 | `storage-schema.sql` | the `storage` schema as it was, with the application's policies on its tables | only its `CREATE POLICY` statements, after the schema |
 | `platform-schema.sql` | the definitions of `auth`, `supabase_functions` and `supabase_migrations` as they were | never applied to a Supabase project, whose own services make these schemas; the drill builds its bare database from it |
 | `cron-jobs.sql` | one `cron.schedule` call per `pg_cron` job, exported by a query, since no dump carries the jobs | last, once the functions and their secrets are back |
-| `manifest.json` | the system id, the stamp, the schema version, the row count of every table taken before the first dump and after the last, the number of storage policies and of jobs, every file's size and SHA-256, the pieces that are missing, and the versions of the Supabase CLI, `age` and Node | read by the drill; it holds counts and names, never a row |
+| `manifest.json` | the system id, the stamp, the schema version, the row count of every table taken before the first dump and after the last, the tables that held rows but have no rows block in the data dump (`tables_without_rows_block`), the rights of `anon`, `authenticated` and `service_role` on the application's objects as counts and one digest per role (`privileges`), the number of storage policies and of jobs, every file's size and SHA-256, the pieces that are missing, how many public keys the archive is encrypted to with a short fingerprint of each (`recipients`), and the versions of the Supabase CLI, `age` and Node | read by the drill; it holds counts, names and fingerprints, never a row or a key |
 
 **What no backup holds**, and a recovery must bring from elsewhere: the files in Storage (only their rows are in the dump); Vault secrets, such as the nightly dispatcher's `github_dispatch_token` (go-live 6a); the Edge Functions and their secrets; the project's own settings (the access-token hook, sign-in providers, redirect addresses, SSL enforcement); and every GitHub secret and variable.
 
@@ -485,15 +485,27 @@ Run the drill each quarter once backups exist, for each system, and record the r
 
 - some, but not all, of the four secrets are set (the error names the missing ones; names are not secret);
 - the database names another system than the leg's, or none (`--require-id`), or `BACKUP_REPO` is public, archived or the code repository;
-- a dump runs longer than 20 minutes (the job itself ends after 30 as cancelled, which the listener reports for a scheduled run);
-- a migration landed between the first dump and the last (the dumps are taken again, three times at most);
-- the data dump carries fewer than 100 tables of `public` (a dump of an empty or the wrong database), or lacks a core file;
-- a piece beyond the three core files could not be dumped: the backup is still stored, and the leg then fails and names the piece;
+- a call to the database outlasts its limit: 5 minutes for each of the three core dumps (schema, data, roles) and 1 minute for each of the two snapshots. Whatever hangs, the step ends by itself within 28 minutes 20 seconds, as a failure, which the listener reports for a run started by hand too. The job's own limit of 40 minutes is only the net under it (a job that reaches it ends as cancelled, which the listener reports for a scheduled run only);
+- a migration landed between the first dump and the last (the dumps are taken again, three times at most, and a new try starts only within the step's first 5 minutes);
+- the data dump carries fewer than 100 tables of `public`, or lacks a core file. The floor stops a dump of the wrong database. It counts tables, not rows, so it does not stop an emptied database: the half-size rule below does, once a backup is stored;
+- the manifest was not written, so nothing checked the dump;
+- a piece beyond the three core files could not be dumped, or its dump outlasted 1 minute: the backup is still stored, and the leg then fails and names the piece;
+- the data dump has no rows block for a table that held rows while it ran (a table of `public` or `app`, or one of `auth.users`, `auth.identities`, `storage.buckets` and `storage.objects`): the backup is still stored, and the leg then fails and names up to 12 of the tables. Do not rely on that backup: it restores without those rows. Run the leg again, and when it repeats, look at the dump step's log and the version of the Supabase CLI;
+- `BACKUP_KEEP` is not a whole number of 1 to 52: the backup is still stored and no older one is removed, and the leg then fails until the repository variable is corrected;
+- the branch `backups` exists but holds no backup (somebody created it by hand, with a README for instance): delete the branch in the backup repository, and run again; the first push makes it;
 - the encrypted file is empty or does not start like an `age` file;
 - the backup repository holds another system's backups (its `SYSTEM` file or its folders say so);
 - the new file is under half the size of the newest stored one, unless the manual run's `allow_smaller` is ticked (use it only when the data really shrank);
 - the new backup would itself be removed by the retention (a stored backup carries a later stamp);
-- another run pushed to the branch in between (the push carries a lease on the branch as it was fetched).
+- another run pushed to the branch in between (the push carries a lease on the branch as it was fetched): the message says "The branch changed while this run worked", nothing stored is lost, and the leg can be run again.
+
+**Which key a backup was encrypted to.** An `age` file does not say, and a valid public key that is not the owner's gives green runs and backups nobody can open. So each leg's summary ends with "encrypted to 1 public key(s), fingerprint: `<12 hex digits>`", and the manifest records the same. A fingerprint is the first 12 hex digits of the SHA-256 of the public key's line; it is no secret. Compare it with the key file's after the first run and after every change of `BACKUP_AGE_RECIPIENT`:
+
+```sh
+node "<full path of the repository>/scripts/age-node.mjs" fingerprint -i "<private key file>"
+```
+
+Both must print the same fingerprint. The drills print the key file's fingerprint too, and say whether it is among those the manifest recorded.
 
 One run never removes more than one stored backup: after lowering `BACKUP_KEEP`, a manual run with `allow_prune` removes the rest. A failed push says why in git's own words, with the repository's name and every credential removed. The plain dump is deleted on every way out of the step.
 
@@ -503,12 +515,21 @@ One run never removes more than one stored backup: after lowering `BACKUP_KEEP`,
 
 #### The drill
 
-Two scripts restore a backup into something that is thrown away afterwards. Both read the manifest, both print table names and counts and never a row, and both end with `RESTORE DRILL: PASS` (exit 0) or `FAIL` with the reasons (exit 1).
+Two scripts restore a backup into something that is thrown away afterwards. Both restore as role `postgres`, the role a recovery into a cloud project has, both read the manifest, and both print table names and counts and never a row. Each ends in one of three ways:
+
+| The box says | Exit | Meaning |
+|---|---|---|
+| `RESTORE DRILL: PASS` | 0 | restored, and everything compared (step 3) held |
+| `RESTORE DRILL: FAIL`, with the reasons | 1 | something did not restore or differs |
+| `RESTORE DRILL: RESTORED, NOT COMPARED` | 3 | the archive has no manifest and no `--expect` was given: the backup decrypts and restores, and nothing says it is complete. This is no PASS |
+
+A refusal before anything started (wrong usage, a missing file, a drill that is already running) is exit 2 in the Docker drill and exit 1 in the stack drill.
 
 | | `scripts/restore-drill-docker.mjs` | `scripts/restore-drill.mjs` |
 |---|---|---|
 | Restores into | one Postgres container, `fnb_restore_drill`, with no network and no published port | a throwaway Supabase stack it starts and stops (`supabase start`) |
-| Use it | **on a PC where a second stack must not be started**, such as the build machine, whose own stack holds the real tenant; it is also the faster one (under a minute) | where a second stack may run; its `auth` and `storage` schemas come from the real services |
+| Use it | **for every real backup**, and on a PC where a second stack must not be started, such as the build machine, whose own stack holds the real tenant; it is also the faster one (under a minute) | on a trusted network only, where a second stack may run; its `auth` and `storage` schemas come from the real services |
+| Who can reach the restored copy | nobody: the script talks to the container through `docker exec` | the Supabase CLI publishes a stack's database and API on every network interface of the PC, with passwords and keys that are the same on every installation. Before anything of the backup enters the stack, the script gives every database login a random password of that run and stops the API gateway; when either fails, nothing is restored |
 | Needs | Docker with a Supabase Postgres image already on the machine (any local stack brought it; the drill never pulls one) and Node. No `age`, no `pnpm install` | Docker, the repository's `pnpm install`, ten free ports |
 | Applies the `pg_cron` jobs | yes; the container starts with scheduled jobs off, so none runs | no, a stack would run them |
 
@@ -516,67 +537,99 @@ Neither needs `age`: `scripts/age-node.mjs` decrypts (the `age` v1 format with N
 
 **Never restore into the build machine's own stack:** it holds the real tenant. The stack drill refuses its port base 543 and any folder inside the repository; the Docker drill writes to no container but its own and refuses that stack as a reference.
 
-1. Fetch the newest backup of the system from its private repository, outside this repository (the owner's own login; read access is enough):
+**The commands below are for Git Bash** (on Windows: "Git Bash" from the Start menu, not PowerShell, which changes the bytes of a pipe). Set two names once per window, and every command works from any folder:
 
 ```sh
-git clone --depth 1 --branch backups https://github.com/<organisation>/<backup repository of the system>.git backups
-cat backups/SYSTEM
-ls backups/database/<system id>
+REPO="<full path of this repository's clone>"
+CLONE="<full path of a new folder outside the repository>"
+```
+
+1. Fetch the newest backup of the system from its private repository into that folder (the owner's own login; read access is enough):
+
+```sh
+git clone --depth 1 --branch backups https://github.com/<organisation>/<backup repository of the system>.git "$CLONE"
+cat "$CLONE/SYSTEM"
+ls "$CLONE/database/<system id>"
 ```
 
 2. Run the drill with the private key's file and the system the backup must be of:
 
 ```sh
-node scripts/restore-drill-docker.mjs --backup backups/database/<system id>/<file>.tar.gz.age \
-  --identity <private key file> --system <system id>
+node "$REPO/scripts/restore-drill-docker.mjs" --backup "$CLONE/database/<system id>/<file>.tar.gz.age" \
+  --identity "<private key file>" --system <system id>
 ```
 
-For a backup stored in parts, give its first part (`.part-000`) or a folder holding only that backup's parts. The script checks that the key opens the backup before anything starts, then starts the container, decrypts straight into it (the plain dump never touches the PC's disk), builds the platform's schemas from the archive, restores roles, schema, data, the migration history and the storage policies in one transaction with triggers off, applies the jobs, counts every table and removes the container. A container nobody removed stops and removes itself after `--minutes` (default 30); `docker rm -f -v fnb_restore_drill` removes it at once. `--keep` and `--keep-on-failure` leave it for a look.
+For a backup stored in parts, give its first part (`.part-000`) or a folder holding only that backup's parts. The script checks that the key opens the backup before anything starts and prints the key's fingerprint, then starts the container, decrypts straight into it, builds the platform's schemas from the archive, restores roles, schema, data, the migration history and the storage policies in one transaction with triggers off, applies the jobs, counts every table, compares the rights of the API's roles and removes the container.
 
-Where a second stack may run:
+- **Where the plain dump is.** No plain file is written outside Docker's own disk, and what is inside is deleted with the container. Docker keeps a container's files on the PC's disk (under Docker Desktop in its virtual disk file), and deleting does not wipe the blocks: disk encryption on the PC is what protects those.
+- **One drill at a time.** While a drill's container is running, a second drill refuses (exit 2) instead of removing it. `--replace` removes the running one first; use it only when that drill is known to be dead. At its end a drill removes only the container it started.
+- **A container nobody removed** stops and removes itself after `--minutes` (default 30); `docker rm -f -v fnb_restore_drill` removes it at once. `--keep` and `--keep-on-failure` leave it for a look.
+- **A restore that fails** prints the database's `ERROR` line with the names of the table, column or constraint, never a value of the row that failed. The whole log stays inside the container and may hold rows. To read it, run the drill again with `--keep-on-failure`, then:
 
 ```sh
-node scripts/restore-drill.mjs --backup backups/database/<system id>/<file>.tar.gz.age \
-  --identity <private key file> --system <system id> \
-  --stack-dir <new folder outside the repository> --port-base 569
+docker exec fnb_restore_drill sh -c 'cat /restore/restore.log'
+docker rm -f -v fnb_restore_drill
 ```
 
-It needs ports `<port base>20` to `<port base>29` free and stops the stack without keeping its volume. `--keep-stack` leaves it running; stop it with `supabase stop --no-backup --workdir <stack folder>`.
+Where a second stack may run, on a trusted network:
+
+```sh
+node "$REPO/scripts/restore-drill.mjs" --backup "$CLONE/database/<system id>/<file>.tar.gz.age" \
+  --identity "<private key file>" --system <system id> \
+  --stack-dir "<full path of another new folder outside the repository>" --port-base 569
+```
+
+It needs ports `<port base>20` to `<port base>29` free and stops the stack without keeping its volume, also when it is interrupted with Ctrl+C. `--keep-stack` leaves it running. A drill that was killed outright leaves its stack running with the restored copy inside; the next run with the same folder refuses and names the command that stops it, which is, from the repository's folder:
+
+```sh
+cd "$REPO" && pnpm exec supabase stop --no-backup --workdir "<the stack folder>"
+```
 
 3. Read the verdict. A PASS means all of this held:
 
 - every table holds exactly the rows of its block in the dump;
 - the restored copy says it is the system given with `--system` (`public.app_capabilities()`): another system's backup fails;
-- with a manifest, which every backup of the present workflow has: the manifest names the same system; each table's count lies within what production held just before and just after the dump, so nothing has to be counted in production afterwards; the files are the ones the manifest recorded (size and SHA-256); the restored migration history ends at the manifest's schema version; and the storage policies and (in the Docker drill) the `pg_cron` jobs number what the manifest says.
+- with a manifest, which every backup of the present workflow has: the manifest names the same system; each table's count lies within what production held just before and just after the dump, so nothing has to be counted in production afterwards; no table that held rows lacks its rows block; the files are the ones the manifest recorded (size and SHA-256); the restored migration history ends at the manifest's schema version; the storage policies and (in the Docker drill) the `pg_cron` jobs number what the manifest says; and `anon`, `authenticated` and `service_role` hold exactly the rights on the application's tables, functions, sequences and schemas that they held in production (a difference prints a `PRIVILEGES` line per role with the counts on both sides). A manifest written before the rights were recorded gives a `note:` in the box instead, and those rights are then not compared.
 
-A backup made before the manifest existed has nothing of production to compare with. Its result then says `NOT COMPARED WITH PRODUCTION` inside the verdict, and its PASS shows only that the backup decrypts and restores. To compare such a backup, or to compare with production as it is now, take the counts yourself: `node scripts/restore-drill.mjs --count-query` prints a query; run it in the system's SQL editor, save its one JSON value as `expected.json` and add `--expect expected.json` to either drill (tables written since the backup differ by those writes). `--counts-out <file>` saves the restored copy's counts in the same form. An archive made before the platform definitions were packed also needs `--reference <the database container of another running local stack>` or `--platform-sql <file>` in the Docker drill; the script says so when it meets one.
+A backup made before the manifest existed has nothing of production to compare with. Its box says `RESTORED, NOT COMPARED` and the script exits 3: that shows only that the backup decrypts and restores. An archive that holds a piece only the present workflow packs (the migration history, the storage or platform definitions, the jobs) but no manifest is a `FAIL`: the workflow always writes one, so that backup was made without its checks. To compare a backup without a manifest, or to compare with production as it is now, take the counts yourself: `node "$REPO/scripts/restore-drill.mjs" --count-query` prints a query; run it in the system's SQL editor, save its one JSON value as `expected.json` and add `--expect <full path>/expected.json` to either drill (tables written since the backup differ by those writes; a file saved with a byte-order mark, as Windows editors do, is read too). `--counts-out <file>` saves the restored copy's counts in the same form. An archive made before the platform definitions were packed also needs `--reference <the database container of another running local stack>` or `--platform-sql <file>` in the Docker drill; the script says so when it meets one.
 
-A restore that fails prints the database's `ERROR` line only (the table, the column, the constraint), never the row that failed.
+4. Delete the clone (`rm -rf "$CLONE"`), the `expected.json` if one was made, and the private key's copy if one was made for the drill.
 
-4. Delete the clone, and the private key's copy if one was made for the drill.
-
-**Rehearsed** on 2026-12-10 with a backup that the workflow's own "Dump and encrypt" step made from a scratch stack: 254 tables and 8,159 rows in the dump, every table equal after the restore, all 254 within the manifest's counts; 215 tables by the count of `--count-query`; 220 migrations, 6 storage policies and 7 `pg_cron` jobs came back. That was the Docker drill, once with a throwaway key and once with the owner's own key file. The stack drill's own steps ran in the same container; its `supabase start` did not run on the build machine. No cloud backup has been restored yet: the first real run of "Backup database" is followed by a drill of what it stored.
+**Rehearsed** on 2026-12-10 with a backup that the workflow's own "Dump and encrypt" step made from a scratch stack: 254 tables and 8,159 rows in the dump, every table equal after the restore, all 254 within the manifest's counts; 215 tables by the count of `--count-query`; 220 migrations, 6 storage policies and 7 `pg_cron` jobs came back. That was the Docker drill, once with a throwaway key and once with the owner's own key file. The stack drill's own steps ran in the same container; its `supabase start` did not run on the build machine. After the review of the same day the Docker drill ran again on that backup with the restore as role `postgres` and the three default-privilege lines: PASS, the same 254 tables and 8,159 rows. That backup's manifest was written before the rights were recorded, so its drill did not compare them; the comparison of rights has run only on the synthetic backups of `scripts/restore-drill-docker.test.mjs`, never yet on a backup of a real database. No cloud backup has been restored yet: the first real run of "Backup database" is followed by a drill of what it stored, which is then also the first comparison of real rights.
 
 #### A real recovery into a new cloud project
 
-Not rehearsed against a cloud project; the order is the one both drills use (`scripts/restore-drill/restore.sh`).
+Not rehearsed against a cloud project. The statements and their order are the ones both drills run as role `postgres` (`scripts/restore-drill/restore.sh`; a test keeps this block and that script alike), so what the drill passes is what this block does. The commands are for Git Bash, as above.
 
-1. Create the project (go-live step 1) and take its session-pooler connection string. On the owner's machine, decrypt and unpack the newest backup that passes a drill, and read `manifest.json` (its `missing` list must be empty):
+**Work in a new folder outside the repository.** The files this makes are the plain dump: every customer row and login hash. The repository is public and work in it is committed routinely, so nothing of a recovery may lie in its folder. (`.gitignore` names `backup*.tar.gz`, `restore/`, `dump/`, `backups/` and `policies.sql` as a net under a mistake, not as a place to work.)
+
+1. Create the project (go-live step 1) and take its session-pooler connection string. On the owner's machine, decrypt and unpack the newest backup that passes a drill, and read `manifest.json` (its `missing` and `tables_without_rows_block` lists must be empty):
 
 ```sh
-cat <file>.tar.gz.age* | node scripts/age-node.mjs --decrypt -i <private key file> -o backup.tar.gz
+REPO="<full path of this repository's clone>"
+WORK="<full path of a new folder outside the repository>"
+mkdir -p "$WORK" && cd "$WORK"
+cat "<full path of the backup>/<file>.tar.gz.age"* | node "$REPO/scripts/age-node.mjs" --decrypt -i "<private key file>" -o backup.tar.gz
 mkdir restore && tar -xzf backup.tar.gz -C restore
 ```
 
-2. **Roles, schema, data, history, policies**, in one transaction, so that a failure leaves the project empty:
+   A decryption that fails removes `backup.tar.gz` again, so no half file is left.
+
+2. **Roles, schema, data, history, policies**, in one transaction, so that a failure leaves the project empty. `psql` need not be installed: the Supabase Postgres image that any local stack brought has one, and `docker images` names it (`public.ecr.aws/supabase/postgres:<version>`). The connection string is the session pooler's, whose user is `postgres.<project reference>`: role `postgres`.
 
 ```sh
-cd restore
+cd "$WORK/restore"
 awk '/^CREATE POLICY / { keep = 1 } keep { print; if ($0 ~ /;[[:space:]]*$/) keep = 0 }' storage-schema.sql > policies.sql
+rows() {
+  awk 'r { print; if ($0 == "\\.") r = 0; next } h != "" { if ($0 == "\\.") { h = ""; next } print h; h = ""; r = 1; print; next } /^COPY "[^"]+"\."[^"]+" \(.*\) FROM stdin;$/ { if ($0 ~ /^COPY "(public|app)"\./) { r = 1; print } else h = $0; next } { print }' "$1"
+}
 {
+  echo 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON TABLES FROM "anon", "authenticated", "service_role";'
+  echo 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON FUNCTIONS FROM "anon", "authenticated", "service_role";'
+  echo 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON SEQUENCES FROM "anon", "authenticated", "service_role";'
   cat roles.sql schema.sql
   echo 'SET session_replication_role = replica;'
-  cat data.sql
+  rows data.sql
   echo 'RESET ALL;'
   echo 'CREATE SCHEMA IF NOT EXISTS "supabase_migrations";'
   echo 'CREATE TABLE IF NOT EXISTS "supabase_migrations"."schema_migrations" ("version" "text" NOT NULL PRIMARY KEY, "statements" "text"[], "name" "text");'
@@ -585,11 +638,14 @@ awk '/^CREATE POLICY / { keep = 1 } keep { print; if ($0 ~ /;[[:space:]]*$/) kee
   cat migrations.sql
   echo 'RESET ALL;'
   cat policies.sql
-} | psql "<connection string>" -X -v ON_ERROR_STOP=1 -v VERBOSITY=terse --single-transaction
+} | docker run --rm -i "<the Supabase Postgres image>" psql "<connection string>" -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse --single-transaction > "$WORK/restore.log" 2>&1
+echo "psql ended with $?"
 ```
 
-   `VERBOSITY=terse` keeps the values of a failing row out of the terminal.
+   It must end with 0. The output goes to `restore.log` in the work folder, not to the terminal: `VERBOSITY=terse` keeps a failing row's `DETAIL` and `CONTEXT` out of it, but an `ERROR` line can still quote one value of the row, so do not paste that file anywhere.
 
+   - **The three `ALTER DEFAULT PRIVILEGES` lines come first and are not optional.** A new project gives `anon`, `authenticated` and `service_role` every right on each new table, function and sequence of `public`. A dump records the rights each object had, not the defaults of the database it is restored into, so without these lines every table and function comes back open to the API's roles: a visitor without a login could then call functions that production keeps to the server. `schema.sql` ends with the default privileges production had, so they are production's again afterwards. The drill checks the result against the manifest's `privileges`.
+   - **`rows` leaves out a rows block without rows for the platform's tables** (`auth`, `storage` and the like). Role `postgres` may not write every one of them (`storage.buckets_vectors`, for one), and an empty block restores nothing; with the blocks left in, the whole transaction is refused. The application's own blocks stay, empty or not.
    - **The migration history** (`migrations.sql`): a new project has no history tables until the CLI's first push, hence the three `CREATE … IF NOT EXISTS` lines (the columns the pinned CLI makes; `platform-schema.sql` holds the definition the rows were dumped from, should a column differ). Afterwards `supabase db push --remote=<connection string> --dry-run` must list no migration up to the manifest's `schema_version`. A backup without this file would make the push try every migration again on tables that exist.
    - **The storage policies** (`storage-schema.sql`): only the `CREATE POLICY` statements are applied, and after `schema.sql`, because they call the application's functions; the rest of the file describes tables that belong to the project's storage service. Check: `select count(*) from pg_policies where schemaname = 'storage';` equals the manifest's `storage_policies`. Without them the menu and checklist photos are refused.
    - `platform-schema.sql` is not applied. If a data block fails on a column of `auth` or `storage`, the file shows the definition the rows were dumped from.
@@ -597,7 +653,8 @@ awk '/^CREATE POLICY / { keep = 1 } keep { print; if ($0 ~ /;[[:space:]]*$/) kee
 4. Update the system's Environment secrets and variables (1.2), deploy the functions, set their secrets, store the Vault secrets again (go-live 6a), and run `fnb doctor`.
 5. **The scheduled jobs** (`cron-jobs.sql`), last, in the SQL editor as the database owner: one `cron.schedule` call per job that existed, and `cron.alter_job` for a job that was switched off. They call the functions and read the Vault secrets of step 4, which is why they come last. Check: `select count(*) from cron.job;` equals the manifest's `cron_jobs`. Without them nothing that the database schedules runs (2.1): the incremental sync, the nightly dispatcher, the purges.
 6. Upload the Storage files again from their sources; the dump holds only their rows.
-7. Run "Backup database" by hand for the system and drill what it stored.
+7. Run "Backup database" by hand for the system and drill what it stored: the drill's comparison of the rights (`PRIVILEGES`) is the check that step 2 left the API's roles what they were.
+8. **Delete the plain dump**: `cd / && rm -rf "$WORK"` (the archive, `restore/` with every `.sql` file, `policies.sql` and `restore.log`), and the private key's copy if one was made. Then, in the repository's folder, `git status --short` must show none of these files.
 
 ### 4.11 A failed Pages, function or Mini App deploy
 

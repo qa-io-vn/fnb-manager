@@ -144,7 +144,7 @@ function listenerCondition(condition) {
 	return new Function("event", "conclusion", `return (${source});`);
 }
 
-test("a cancelled scheduled run is recorded as timed_out, a conclusion fnb notify job-failed accepts", () => {
+test("equivalence partitioning of a run's end: a cancelled scheduled run is recorded as timed_out, a conclusion fnb notify job-failed accepts", () => {
 	const text = read(LISTENER);
 	assert.match(
 		text,
@@ -348,7 +348,7 @@ test("Scheduled workflows active exits 1 after re-enabling a workflow and keeps 
 	assert.doesNotMatch(active.calls, /enable/);
 });
 
-test("Scheduled workflows active then checks the week's backups, whatever its first step did, with the workflow's own token only", () => {
+test("decision table of the first step's end: Scheduled workflows active then checks the week's backups, whatever its first step did, with the workflow's own token only", () => {
 	const text = read("workflows-active.yml");
 	const steps = stepsOf(text, "check");
 	assert.deepEqual(

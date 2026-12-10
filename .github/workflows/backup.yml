@@ -57,9 +57,10 @@ jobs:
     name: Encrypted weekly dump to a private repository (${{ matrix.id }})
     needs: plan
     runs-on: ubuntu-latest
-    # The net under the dumps' own limit ("timeout 20m" below): GitHub ends a job at this limit as cancelled, which the
-    # failure listener reports for a scheduled run.
-    timeout-minutes: 30
+    # The net under the limits of "Dump and encrypt", which add up to 28 minutes 20 seconds at most (see there), so a
+    # hung dump ends its step as a failure of its own and the other steps keep more than 10 minutes. GitHub ends a
+    # job at this limit as cancelled, which the failure listener reports for a scheduled run only.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -144,29 +145,36 @@ jobs:
           # The plain dump leaves the runner on every way out of this step, a failure included.
           trap 'rm -rf dump backup-*.tar.gz recipient.txt' EXIT
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-          dump() { timeout --kill-after=30s 20m pnpm exec supabase db dump --remote="$SUPABASE_DB_URL" "$@"; }
-          snapshot() { node apps/jobs/bin/fnb.mjs system snapshot --system "$SYSTEM" "$@"; }
+          # Every call that waits for the database has a limit of its own, and the limits add up to less than the
+          # job's 40 minutes: 5 minutes for each of the three core dumps, 1 minute for each of the three extra pieces
+          # and the two snapshots (20 minutes, and 23 minutes 20 seconds with the time `timeout` gives a process to
+          # end), and a new try starts only within the step's first 5 minutes: 28 minutes 20 seconds at most. So
+          # whatever hangs, the step ends by itself, as a failure the listener reports.
+          dump() { local limit="$1"; shift; timeout --kill-after=30s "$limit" pnpm exec supabase db dump --remote="$SUPABASE_DB_URL" "$@"; }
+          snapshot() { timeout --kill-after=10s 1m node apps/jobs/bin/fnb.mjs system snapshot --system "$SYSTEM" "$@"; }
           attempt=1
           while true; do
             rm -rf dump
             mkdir dump
             snapshot --out dump/before.json
-            dump -f dump/schema.sql
-            dump --data-only --use-copy -f dump/data.sql
-            dump --role-only -f dump/roles.sql
-            # The extra pieces. One that cannot be made is left out: the backup is stored without it, and the leg
-            # then fails in its last step, so a problem here never costs the backup itself.
-            dump --data-only --use-copy --schema supabase_migrations -f dump/migrations.sql || rm -f dump/migrations.sql
-            dump --schema storage -f dump/storage-schema.sql || rm -f dump/storage-schema.sql
-            dump --schema auth,supabase_functions,supabase_migrations -f dump/platform-schema.sql || rm -f dump/platform-schema.sql
+            dump 5m -f dump/schema.sql
+            dump 5m --data-only --use-copy -f dump/data.sql
+            dump 5m --role-only -f dump/roles.sql
+            # The extra pieces. One that cannot be made, or that hangs past its minute, is left out: the backup is
+            # stored without it, and the leg then fails in its last step, so a problem here costs neither the
+            # backup itself nor more than a minute.
+            dump 1m --data-only --use-copy --schema supabase_migrations -f dump/migrations.sql || rm -f dump/migrations.sql
+            dump 1m --schema storage -f dump/storage-schema.sql || rm -f dump/storage-schema.sql
+            dump 1m --schema auth,supabase_functions,supabase_migrations -f dump/platform-schema.sql || rm -f dump/platform-schema.sql
             snapshot --out dump/after.json --cron-jobs dump/cron-jobs.sql
             # The dumps are separate connections. A migration that landed between the first and the last makes them
-            # moments of two schemas, which do not restore together: take them again.
+            # moments of two schemas, which do not restore together: take them again, while the step is young
+            # enough for another round of limits (bash counts the step's seconds in SECONDS).
             status=0
             node scripts/backup-manifest.mjs same-schema dump/before.json dump/after.json || status=$?
             if [ "$status" -eq 0 ]; then break; fi
-            if [ "$status" -ne 3 ] || [ "$attempt" -ge 3 ]; then
-              echo "::error::The dumps are not of one schema version (attempt $attempt of 3); nothing was stored."
+            if [ "$status" -ne 3 ] || [ "$attempt" -ge 3 ] || [ "$SECONDS" -ge 300 ]; then
+              echo "::error::The dumps are not of one schema version (attempt $attempt of 3, $SECONDS s into the step; a new try starts only within 300 s); nothing was stored."
               exit 1
             fi
             echo "::warning::A migration landed while the dumps ran; dumping again."
@@ -174,15 +182,25 @@ jobs:
           done
           AGE_VERSION="$(age --version)" SUPABASE_CLI_VERSION="$(pnpm exec supabase --version)" \
             node scripts/backup-manifest.mjs write --dir dump --system "$SYSTEM" --stamp "$stamp"
+          # The manifest step is what checks the dump: an archive is never packed without what that step wrote, or
+          # with the two snapshots it removes.
+          if [ ! -s dump/manifest.json ] || [ -e dump/before.json ] || [ -e dump/after.json ]; then
+            echo "::error::The manifest was not written, so the dump was not checked; nothing was stored."
+            exit 1
+          fi
+          recipients="$(node scripts/backup-manifest.mjs recipients)"
           (cd dump && tar -czf "../backup-${stamp}.tar.gz" -- *)
           printf '%s\n' "$BACKUP_AGE_RECIPIENT" > recipient.txt
           age -R recipient.txt -o "backup-${stamp}.tar.gz.age" "backup-${stamp}.tar.gz"
           rm -rf dump "backup-${stamp}.tar.gz" recipient.txt
           size_bytes="$(stat -c %s "backup-${stamp}.tar.gz.age")"
           echo "file=backup-${stamp}.tar.gz.age" >> "$GITHUB_OUTPUT"
-          echo "Backup ${stamp} of system ${SYSTEM}: ${size_bytes} bytes encrypted" >> "$GITHUB_STEP_SUMMARY"
+          # The fingerprints say which key opens this backup (an age file does not): compare them with the key file's,
+          # `node scripts/age-node.mjs fingerprint -i <key file>` (docs/operations.md 4.10).
+          echo "Backup ${stamp} of system ${SYSTEM}: ${size_bytes} bytes encrypted to ${recipients}" >> "$GITHUB_STEP_SUMMARY"
       # The step's name is read by scripts/backup-freshness.mjs: a leg whose push succeeded stored a backup.
       - name: Push to the backup repository
+        id: push
         if: steps.config.outputs.configured == 'true'
         env:
           BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
@@ -195,10 +213,22 @@ jobs:
         run: |
           node scripts/backup-repo.mjs push "$BACKUP_FILE" --system "$SYSTEM"
           rm -f "$BACKUP_FILE"
-      - name: Fail when a piece of the archive is missing
-        if: steps.config.outputs.configured == 'true' && steps.dump.outputs.missing != ''
+      # What must not cost the backup, and must not pass as a good one either: the backup is stored first, and then
+      # the leg is red.
+      - name: Fail when the stored backup is not whole
+        if: steps.config.outputs.configured == 'true' && (steps.dump.outputs.missing != '' || steps.dump.outputs.incomplete != '' || steps.push.outputs.keep_problem != '')
         env:
           MISSING: ${{ steps.dump.outputs.missing }}
+          INCOMPLETE: ${{ steps.dump.outputs.incomplete }}
+          KEEP_PROBLEM: ${{ steps.push.outputs.keep_problem }}
         run: |
-          echo "::error::The backup was stored, but without: $MISSING (docs/operations.md 4.10 says what each piece is for)."
+          if [ -n "$MISSING" ]; then
+            echo "::error::The backup was stored, but without: $MISSING (docs/operations.md 4.10 says what each piece is for)."
+          fi
+          if [ -n "$INCOMPLETE" ]; then
+            echo "::error::The backup was stored, but its data dump lacks the rows of $INCOMPLETE. It restores without them: do not rely on it (docs/operations.md 4.10)."
+          fi
+          if [ -n "$KEEP_PROBLEM" ]; then
+            echo "::error::The backup was stored and no older one was removed: $KEEP_PROBLEM. Correct the repository variable BACKUP_KEEP."
+          fi
           exit 1

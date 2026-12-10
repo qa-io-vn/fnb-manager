@@ -7,24 +7,29 @@
 //                                         [--expect <counts.json>] [--counts-out <counts.json>]
 //                                         [--image <image>] [--reference <container>] [--platform-sql <file>]
 //                                         [--save-platform-sql <file>] [--age <age command>] [--minutes <n>]
-//                                         [--keep] [--keep-on-failure]
+//                                         [--keep] [--keep-on-failure] [--replace]
 //
 // It joins the parts, decrypts (with scripts/age-node.mjs, or the command named by --age), starts the container
 // `fnb_restore_drill` from the Supabase Postgres image that is already on this machine, unpacks the archive inside
 // it, gives the bare database the platform's schemas from the archive, restores roles, schema, data, the migration
 // history and the storage policies in one transaction with triggers off, applies the backup's pg_cron jobs, counts
-// every table, compares, and removes the container. Exit 0 = PASS, 1 = FAIL, 2 = refused or wrong usage.
+// every table, compares, and removes the container. Exit 0 = PASS, 1 = FAIL, 2 = refused or wrong usage, 3 = restored
+// but compared with nothing (an archive without a manifest, and no --expect), which is no PASS.
 //
 // What keeps it apart from everything else on the machine:
 //   - the container has no network (--network none) and no published port: this script talks to it through
 //     `docker exec` only, nothing on the machine can connect to it, and the restored copy can call nothing;
-//   - the plain dump exists only inside that container, never on this disk, and goes away with it;
+//   - the plain dump exists only inside that container, so no plain file is written outside Docker's own disk, and
+//     it goes away with the container (scripts/restore-drill-core.mjs says what that does and does not protect);
 //   - pg_cron starts with cron.launch_active_jobs=off, so no restored job can run;
 //   - the image is never pulled, and no container but the drill's own is written to. --reference reads the schema
 //     of a running local stack's database (never the stack of supabase/config.toml, which holds real data);
 //   - the container removes itself: `docker run --rm`, and a timer inside it stops it after --minutes (default 30)
 //     even when this script was killed. Until then a killed drill leaves the container with the plain dump inside:
-//     remove it with `docker rm -f -v fnb_restore_drill`.
+//     remove it with `docker rm -f -v fnb_restore_drill`;
+//   - one drill at a time: while a drill's container is running and younger than its own --minutes, another drill
+//     refuses (exit 2) instead of removing it, unless --replace says so. At its end a drill removes the container it
+//     started, by its id, and never one that another drill started under the same name.
 // It prints table names and counts, never a row: see scripts/restore-drill-core.mjs.
 //
 // The check without production access: every table must hold exactly the rows its COPY block in the dump holds, the
@@ -32,10 +37,17 @@
 // hardening), each count must lie within what the database held just before and just after the dump, the files
 // must have the recorded hashes, and the migration history, the storage policies and the pg_cron jobs must be what
 // the manifest recorded. --expect adds the comparison with production counts (restore-drill.mjs --count-query).
-// An archive without a manifest and without --expect is restored and reported as NOT COMPARED WITH PRODUCTION.
+// An archive without a manifest and without --expect is restored and reported as RESTORED, NOT COMPARED (exit 3). An
+// archive that holds a piece only the present workflow packs, but no manifest, fails: its checks never ran.
 
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -46,11 +58,15 @@ import {
 	CONTAINER,
 	DrillFailure,
 	decrypted,
+	EXIT_CODES,
 	execute,
 	expectText,
 	judge,
+	keyFingerprints,
 	keyProblem,
+	outcomeOf,
 	platform,
+	recipientsLine,
 	restore,
 	SYSTEM_ID,
 	unpack,
@@ -60,6 +76,8 @@ import {
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const LABEL = "fnb.restore-drill";
+/** The label that carries a container's own --minutes, so a later drill can tell a running drill from a leftover. */
+export const MINUTES_LABEL = "fnb.restore-drill.minutes";
 export const DEFAULT_MINUTES = 30;
 const IMAGE_REPOSITORY = "public.ecr.aws/supabase/postgres";
 
@@ -69,6 +87,7 @@ export function parseArgs(argv) {
 	const options = {
 		keep: false,
 		keepOnFailure: false,
+		replace: false,
 		minutes: DEFAULT_MINUTES,
 	};
 	const valued = {
@@ -88,6 +107,7 @@ export function parseArgs(argv) {
 		const argument = argv[index];
 		if (argument === "--keep") options.keep = true;
 		else if (argument === "--keep-on-failure") options.keepOnFailure = true;
+		else if (argument === "--replace") options.replace = true;
 		else if (argument in valued) {
 			const value = argv[index + 1];
 			if (value === undefined || value.startsWith("--")) {
@@ -142,7 +162,7 @@ export function referenceProblem(reference, stackId) {
 }
 
 /** `docker run` for the drill's container. No -p and --network none: it is reached through docker exec only. */
-export function runArgs(image) {
+export function runArgs(image, minutes = DEFAULT_MINUTES) {
 	return [
 		"run",
 		"-d",
@@ -153,6 +173,8 @@ export function runArgs(image) {
 		CONTAINER,
 		"--label",
 		`${LABEL}=1`,
+		"--label",
+		`${MINUTES_LABEL}=${minutes}`,
 		"--network",
 		"none",
 		"-e",
@@ -180,6 +202,28 @@ export function timerArgs(minutes) {
 
 const docker = (args, options) => execute("docker", args, options);
 
+/**
+ * What a container of the drill's name is, from `docker inspect`'s answer "label|minutes|running|started at":
+ * "foreign" (not a drill's), "running" (a drill's, running, and younger than its own --minutes: a drill is at work,
+ * or one was kept on request) or "leftover" (a drill's that should be gone already). `ageMinutes` is for the message.
+ */
+export function describeContainer(inspected, now = new Date()) {
+	const [label, minutes, running, startedAt] = inspected.trim().split("|");
+	if (label !== "1") return { kind: "foreign" };
+	const started = new Date(startedAt ?? "");
+	const limit = /^\d{1,3}$/.test(minutes ?? "")
+		? Number(minutes)
+		: DEFAULT_MINUTES;
+	const ageMinutes = (now - started) / 60_000;
+	// A container whose start cannot be read is taken as running: the careful side is not to remove it.
+	const young = Number.isNaN(ageMinutes) || ageMinutes < limit;
+	return {
+		kind: running === "true" && young ? "running" : "leftover",
+		ageMinutes: Number.isNaN(ageMinutes) ? null : Math.floor(ageMinutes),
+		minutes: limit,
+	};
+}
+
 async function containerState() {
 	const listed = await docker([
 		"ps",
@@ -189,19 +233,33 @@ async function containerState() {
 		"--format",
 		"{{.Names}}",
 	]);
-	if (listed.stdout.trim() === "") return "absent";
-	const label = await docker([
+	if (listed.stdout.trim() === "") return { kind: "absent" };
+	const inspected = await docker([
 		"inspect",
 		CONTAINER,
 		"--format",
-		`{{index .Config.Labels "${LABEL}"}}`,
+		`{{index .Config.Labels "${LABEL}"}}|{{index .Config.Labels "${MINUTES_LABEL}"}}|{{.State.Running}}|{{.State.StartedAt}}`,
 	]);
-	return label.stdout.trim() === "1" ? "drill" : "foreign";
+	if (inspected.status !== 0) {
+		// It went away between the two calls.
+		return (await docker(["container", "inspect", CONTAINER])).status === 0
+			? { kind: "foreign" }
+			: { kind: "absent" };
+	}
+	return describeContainer(inspected.stdout);
 }
 
-export async function removeContainer() {
-	await docker(["rm", "-f", "-v", CONTAINER]);
-	return (await containerState()) === "absent";
+/**
+ * Removes a drill's container and answers whether it is gone. With `id` (what `docker run` answered) it removes that
+ * very container and nothing else: a container another drill started under the same name is left alone.
+ */
+export async function removeContainer(id) {
+	if (id === undefined) {
+		await docker(["rm", "-f", "-v", CONTAINER]);
+		return (await containerState()).kind === "absent";
+	}
+	await docker(["rm", "-f", "-v", id]);
+	return (await docker(["container", "inspect", id])).status !== 0;
 }
 
 async function chooseImage(options) {
@@ -294,14 +352,21 @@ async function prepare(options) {
 		);
 	}
 	const state = await containerState();
-	if (state === "foreign") {
+	if (state.kind === "foreign") {
 		throw new Refusal(
 			`a container named ${CONTAINER} exists and is not a drill's; nothing was touched`,
 		);
 	}
-	if (state === "drill") {
+	if (state.kind === "running" && !options.replace) {
+		throw new Refusal(
+			`a drill's container is running on this machine (started ${state.ageMinutes ?? "some"} min ago, it removes itself after ${state.minutes}): another drill is at work, or one was kept on request. Wait for it, or give --replace to remove it and the plain dump inside; nothing was touched`,
+		);
+	}
+	if (state.kind !== "absent") {
 		console.log(
-			"restore-drill: removing the container an earlier drill left behind",
+			state.kind === "running"
+				? "restore-drill: removing a drill's running container, as --replace says"
+				: "restore-drill: removing the container an earlier drill left behind",
 		);
 		if (!(await removeContainer())) {
 			throw new Refusal("the earlier drill's container could not be removed");
@@ -310,17 +375,27 @@ async function prepare(options) {
 	return { parts, expect, platformSql, image };
 }
 
-export async function startContainer(image, minutes) {
-	const started = await docker(runArgs(image), {
+/** Starts the drill's container and waits for its database. Answers the server's line and the container's id. */
+export async function startContainer(image, minutes, started = () => {}) {
+	const run = await docker(runArgs(image, minutes), {
 		// This run's only, never printed; the container is reached through its own socket, not with it.
 		env: {
 			...process.env,
 			POSTGRES_PASSWORD: randomBytes(24).toString("hex"),
 		},
 	});
-	if (started.status !== 0) {
-		throw new DrillFailure("the container did not start");
+	if (run.status !== 0) {
+		throw new DrillFailure(
+			/is already in use/.test(run.stderr)
+				? "the container did not start: another drill took the name at the same moment"
+				: "the container did not start",
+		);
 	}
+	// From here on the caller owns a container: it hears of the id before anything else can fail.
+	const id = /^[0-9a-f]{12,64}$/.test(run.stdout.trim())
+		? run.stdout.trim()
+		: undefined;
+	started(id);
 	await docker(timerArgs(minutes));
 	for (let second = 0; second < 120; second += 1) {
 		const running = await docker([
@@ -363,7 +438,7 @@ export async function startContainer(image, minutes) {
 			"select split_part(version(), ' on ', 1) || ', scheduled jobs ' || current_setting('cron.launch_active_jobs')",
 		]);
 		if (answer.status === 0 && answer.stdout.trim() !== "") {
-			return answer.stdout.trim();
+			return { server: answer.stdout.trim(), id };
 		}
 		await new Promise((done) => setTimeout(done, 1000));
 	}
@@ -387,17 +462,30 @@ export async function drill(options, say = console.log) {
 		`decrypt with:  ${options.age === undefined ? "scripts/age-node.mjs" : basename(options.age)}`,
 	);
 
-	let created = false;
+	// What `docker run` answered: undefined until this drill started a container, then that container's id (null when
+	// the answer could not be read). Only that container is ever removed at the end.
+	let containerId;
 	let verdict = { reasons: ["no verdict was reached"] };
 	const finish = async () => {
 		let cleanup = "no container was started";
-		const passed = verdict.reasons.length === 0;
-		if (created) {
+		const failed = verdict.reasons.length > 0;
+		if (containerId !== undefined) {
+			const id = containerId ?? undefined;
+			// A drill whose container was taken away under it fails at whatever it did next; this is the real reason.
+			if (
+				failed &&
+				id !== undefined &&
+				(await docker(["container", "inspect", id])).status !== 0
+			) {
+				verdict.reasons.unshift(
+					"this drill's container was gone before the end: another drill removed it (--replace), or its own timer stopped it after --minutes",
+				);
+			}
 			const keep =
-				(passed && options.keep) || (!passed && options.keepOnFailure);
+				(!failed && options.keep) || (failed && options.keepOnFailure);
 			if (keep) {
 				cleanup = `container KEPT on request, with the plain dump inside; it stops itself ${options.minutes} min after its start (remove it now: docker rm -f -v ${CONTAINER})`;
-			} else if (await removeContainer()) {
+			} else if (await removeContainer(id)) {
 				cleanup = "container removed, and the decrypted dump with it";
 			} else {
 				cleanup = `container NOT removed (docker rm -f -v ${CONTAINER})`;
@@ -407,7 +495,7 @@ export async function drill(options, say = console.log) {
 		for (const line of verdictBox({ verdict, seconds: seconds(), cleanup })) {
 			say(line);
 		}
-		return verdict.reasons.length === 0;
+		return outcomeOf(verdict);
 	};
 	const interrupted = () => {
 		verdict = { reasons: ["interrupted before the end"] };
@@ -422,12 +510,21 @@ export async function drill(options, say = console.log) {
 		const locked = await keyProblem(source);
 		if (locked !== null) throw new DrillFailure(locked);
 		say("  yes: the key opens it and a gzip archive is inside");
+		// Which key this is, as the backup's summary and manifest name it: a fingerprint of the public key.
+		const fingerprints = keyFingerprints(source);
+		if (fingerprints !== null) {
+			say(
+				`  the key file's public key(s) have the fingerprint: ${fingerprints.join(", ")}`,
+			);
+		}
 
 		step(
 			`1/6 start the throwaway database (${CONTAINER}, no network, no published port)`,
 		);
-		created = true;
-		say(`  ${await startContainer(image, options.minutes)}`);
+		const { server } = await startContainer(image, options.minutes, (id) => {
+			containerId = id ?? null;
+		});
+		say(`  ${server}`);
 		say(
 			`  it stops and removes itself after ${options.minutes} minutes whatever happens to this script`,
 		);
@@ -446,6 +543,8 @@ export async function drill(options, say = console.log) {
 				? "  no manifest in this archive (a backup made before the manifest existed)"
 				: `  manifest: system ${archive.manifest.system_id}, schema ${/^\d+$/.test(archive.manifest.schema_version ?? "") ? archive.manifest.schema_version : "unknown"}, stamp ${/^\d{8}T\d{6}Z$/.test(archive.manifest.stamp ?? "") ? archive.manifest.stamp : "unknown"}`,
 		);
+		const encryptedTo = recipientsLine(archive.manifest, fingerprints);
+		if (encryptedTo !== null) say(`  ${encryptedTo}`);
 
 		step(
 			"3/6 give the database the platform's schemas the dump expects (auth, storage, ...)",
@@ -536,7 +635,20 @@ export async function drill(options, say = console.log) {
 	return finish();
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+/** Whether this file is the program that was started, also when it was reached through a linked folder. */
+function startedDirectly() {
+	if (!process.argv[1]) return false;
+	try {
+		return (
+			realpathSync(process.argv[1]) ===
+			realpathSync(fileURLToPath(import.meta.url))
+		);
+	} catch {
+		return false;
+	}
+}
+
+if (startedDirectly()) {
 	let options;
 	try {
 		options = parseArgs(process.argv.slice(2));
@@ -545,7 +657,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
 		process.exit(2);
 	}
 	drill(options).then(
-		(passed) => process.exit(passed ? 0 : 1),
+		(outcome) => process.exit(EXIT_CODES[outcome] ?? 1),
 		(error) => {
 			if (error instanceof Refusal) {
 				console.error(`restore-drill: refused: ${error.message}`);

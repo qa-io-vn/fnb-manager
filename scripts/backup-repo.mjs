@@ -26,7 +26,9 @@
 //   - a file under half the size of the newest stored backup, unless BACKUP_ALLOW_SMALLER (a dump of an empty database);
 //   - a new backup that its own retention would remove (a stored backup with a later stamp than the new one).
 // It never removes more than one backup per run unless BACKUP_ALLOW_PRUNE, so a wrong BACKUP_KEEP cannot empty the
-// branch at once. The push carries a lease on the branch as it was fetched ("no branch" on a first run): when another
+// branch at once. A BACKUP_KEEP that is no whole number of 1 to 52 does not cost the week's backup: the file is
+// stored, no older backup is removed, and the command writes `keep_problem=…` to $GITHUB_OUTPUT, which the workflow's
+// last step turns into a red leg. The push carries a lease on the branch as it was fetched ("no branch" on a first run): when another
 // run pushed in between, git refuses and nothing is overwritten. A failed git call names git's own reason, with the
 // repository and every credential removed.
 
@@ -412,8 +414,10 @@ export function pushBackup({
 			);
 		}
 		if (listed.status === 0 && entries.length === 0) {
+			// A push replaces the branch, so a branch this run cannot read backups from is never replaced: it may be a
+			// new repository whose branch somebody made by hand, or one whose backups were not read.
 			throw new Error(
-				`the branch ${BRANCH} exists but holds no backup; nothing was pushed`,
+				`the branch ${BRANCH} exists but holds no backup, and a push would replace it; nothing was pushed. If the branch really holds no backup, delete the branch ${BRANCH} in the backup repository by hand (the first run makes it again), then run the workflow again`,
 			);
 		}
 		const size = statSync(file).size;
@@ -440,11 +444,16 @@ export function pushBackup({
 		mkdirSync(folder, { recursive: true });
 		const added = writeParts(file, folder, partBytes);
 		const { entries: all } = storedBackups(workDir, system);
-		const { remove, heldBack } = guardedRetention(
-			all.map((entry) => entry.name),
-			keep,
-			{ stamp, allowPrune },
-		);
+		// Without a readable retention (keep === null) nothing is removed: a typing mistake in a number must neither
+		// cost this week's backup nor remove an older one.
+		const { remove, heldBack } =
+			keep === null
+				? { remove: [], heldBack: 0 }
+				: guardedRetention(
+						all.map((entry) => entry.name),
+						keep,
+						{ stamp, allowPrune },
+					);
 		const doomed = new Set(remove);
 		for (const entry of all) {
 			if (doomed.has(entry.name)) rmSync(join(entry.dir, entry.name));
@@ -460,7 +469,7 @@ export function pushBackup({
 			"commit",
 			"--quiet",
 			"--message",
-			`Backup ${stamp} of system ${system} (kept ${keep}, ${now.toISOString().slice(0, 10)})`,
+			`Backup ${stamp} of system ${system} (kept ${keep ?? "all"}, ${now.toISOString().slice(0, 10)})`,
 		]);
 		const pushed = call([
 			"push",
@@ -475,8 +484,10 @@ export function pushBackup({
 				token,
 				remoteUrl,
 			});
+			// What git says when the lease did not hold: its own check ("stale info"), or the server's when two pushes
+			// arrive at the same moment ("cannot lock ref … but expected …", "failed to update ref").
 			const moved =
-				/stale info|already exists|fetch first|non-fast-forward/.test(
+				/stale info|already exists|fetch first|non-fast-forward|cannot lock ref|failed to update ref|but expected/.test(
 					pushed.stderr,
 				)
 					? " The branch changed while this run worked (another run pushed first); nothing was overwritten."
@@ -505,6 +516,12 @@ export function pushReport(result, keep) {
 	const lines = [
 		`Stored ${result.added.length} file(s) for system ${result.system}; removed ${result.removed.length} past the retention; ${result.kept.length} backup(s) kept, oldest ${result.kept[0]}.`,
 	];
+	if (keep === null) {
+		lines.push(
+			"No older backup was removed: BACKUP_KEEP is not a whole number of 1 to 52. Correct the repository variable; until then every run adds a backup and removes none.",
+		);
+		return { lines, warning: null };
+	}
 	if (result.heldBack === 0) return { lines, warning: null };
 	lines.push(
 		`The retention of ${keep} would remove ${result.heldBack} more backup(s). One run removes only the oldest: run the workflow by hand with allow_prune to remove the rest.`,
@@ -518,6 +535,39 @@ export function pushReport(result, keep) {
 function option(argv, name) {
 	const at = argv.indexOf(name);
 	return at === -1 ? undefined : argv[at + 1];
+}
+
+/**
+ * The push as the command runs it: the checks that need no network, the retention read from BACKUP_KEEP, the push,
+ * and what to report. A BACKUP_KEEP that cannot be read is no reason to lose the week's backup: the file is stored
+ * without removing anything, and `keepProblem` says what is wrong (the caller reports it after the backup is safe).
+ */
+export function runPush({ file, system, env, push = pushBackup }) {
+	const problem = targetProblem(env.BACKUP_REPO, env.GITHUB_REPOSITORY);
+	if (problem !== null) throw new Error(problem);
+	let keep = null;
+	let keepProblem = null;
+	try {
+		keep = parseKeep(env.BACKUP_KEEP);
+	} catch (error) {
+		keepProblem = error.message;
+	}
+	const result = push({
+		file,
+		repo: env.BACKUP_REPO,
+		token: env.BACKUP_REPO_TOKEN,
+		keep,
+		system,
+		allowSmaller: env.BACKUP_ALLOW_SMALLER === "true",
+		allowPrune: env.BACKUP_ALLOW_PRUNE === "true",
+	});
+	const report = pushReport(result, keep);
+	return {
+		result,
+		lines: report.lines,
+		warnings: report.warning === null ? [] : [report.warning],
+		keepProblem,
+	};
 }
 
 async function main() {
@@ -538,21 +588,22 @@ async function main() {
 		return;
 	}
 	if (command === "push" && file) {
-		const problem = targetProblem(env.BACKUP_REPO, env.GITHUB_REPOSITORY);
-		if (problem !== null) throw new Error(problem);
-		const keep = parseKeep(env.BACKUP_KEEP);
-		const result = pushBackup({
+		const { warnings, lines, keepProblem } = runPush({
 			file,
-			repo: env.BACKUP_REPO,
-			token: env.BACKUP_REPO_TOKEN,
-			keep,
 			system: option(rest, "--system"),
-			allowSmaller: env.BACKUP_ALLOW_SMALLER === "true",
-			allowPrune: env.BACKUP_ALLOW_PRUNE === "true",
+			env,
 		});
-		const report = pushReport(result, keep);
-		if (report.warning !== null) console.log(`::warning::${report.warning}`);
-		for (const line of report.lines) summary(line);
+		for (const warning of warnings) console.log(`::warning::${warning}`);
+		for (const line of lines) summary(line);
+		if (keepProblem !== null) {
+			// The backup is stored. The workflow's last step fails the leg for this, after the push step succeeded.
+			console.log(
+				`::error::${keepProblem}: the backup was stored and no older one was removed`,
+			);
+			if (env.GITHUB_OUTPUT) {
+				appendFileSync(env.GITHUB_OUTPUT, `keep_problem=${keepProblem}\n`);
+			}
+		}
 		return;
 	}
 	throw new Error(

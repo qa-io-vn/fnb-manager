@@ -13,17 +13,28 @@
 // Steps: check that the key opens the backup (the owner's private key, kept offline; scripts/age-node.mjs decrypts,
 // or the age-compatible command named by --age), write the stack's config.toml from supabase/config.toml with its own
 // project id and ports <port base>20 to <port base>29 and no migrations or seed, start it, stream the decrypted
-// archive into the stack's database container (the plain dump never touches this disk), restore the roles, the
-// schema and the data in one transaction with triggers off, then the migration history and the storage policies
-// when the archive has them, count every table, compare, and stop the stack without keeping its volume.
+// archive into the stack's database container (no plain file is written outside Docker's own disk, and the stack's
+// volume is deleted with it), restore as role postgres the roles, the schema and the data in one transaction with
+// triggers off, then the migration history and the storage policies when the archive has them, count every table,
+// compare, and stop the stack without keeping its volume.
 //
 // What is compared: every table with the rows of its own COPY block; the restored copy's system id with --system;
 // the archive's manifest when it has one (the counts taken when the backup was made, the files' hashes, the
 // migration history, the storage policies); and the production counts of --expect. Without a manifest and without
 // --expect the result says NOT COMPARED WITH PRODUCTION. The backup's pg_cron jobs are not applied here, because a
 // stack would run them; the Docker drill applies them. It prints table names and counts, never a row
-// (scripts/restore-drill-core.mjs). Exit 1 on any refusal, failure or difference.
+// (scripts/restore-drill-core.mjs). Exit 1 on any refusal, failure or difference, and exit 3 when everything
+// restored but there was nothing of production to compare with (the box then says RESTORED, NOT COMPARED).
+//
+// On a trusted network only, and the Docker drill is the one to prefer for a real backup: the Supabase CLI publishes
+// a stack's database and API on every network interface of the machine, with passwords and API keys that are the
+// same on every installation. So right after the start, and before anything of the backup enters the stack, this
+// script gives every database login a random password of this run and stops the API gateway (lockStack); when
+// either fails, nothing is restored. An interrupt (Ctrl+C) stops the stack before the script ends. A drill that is
+// killed outright leaves its stack running with the restored copy: the next run with the same folder refuses and
+// names the command that stops it.
 
+import { randomBytes } from "node:crypto";
 import {
 	existsSync,
 	mkdirSync,
@@ -39,13 +50,18 @@ import {
 	backupProblem,
 	DrillFailure,
 	decrypted,
+	EXIT_CODES,
 	execute,
 	expectText,
 	judge,
+	keyFingerprints,
 	keyProblem,
+	outcomeOf,
+	recipientsLine,
 	restore,
 	STACK_CONTAINER,
 	SYSTEM_ID,
+	tagged,
 	unpack,
 	verdictBox,
 	verify,
@@ -118,10 +134,69 @@ export function refusal(options, root = ROOT) {
 	}
 	if (existsSync(stackDir)) {
 		if (!statSync(stackDir).isDirectory()) return "--stack-dir is not a folder";
-		if (readdirSync(stackDir).length > 0)
-			return "--stack-dir must be new or empty";
+		if (readdirSync(stackDir).length > 0) {
+			// A drill that was killed leaves its folder, and may have left its stack running with the restored copy.
+			return existsSync(join(stackDir, "supabase", "config.toml"))
+				? `--stack-dir holds the stack of an earlier drill, which may still be running with a restored copy inside: stop it first (${STOP_COMMAND} <that folder>), then delete the folder or name a new one`
+				: "--stack-dir must be new or empty";
+		}
 	}
 	return null;
+}
+
+/** The signals that end a drill early: Ctrl+C, a polite kill, a closed terminal. */
+const INTERRUPTS = ["SIGINT", "SIGTERM", "SIGHUP"];
+/** How a person stops a drill's stack that this script did not stop, from the repository's folder. */
+export const STOP_COMMAND = "pnpm exec supabase stop --no-backup --workdir";
+/** The stack's API gateway, the only container beside the database that publishes a port. */
+export const GATEWAY_CONTAINER = `supabase_kong_${PROJECT_ID}`;
+
+/**
+ * Closes what a started stack offers the network, before anything is restored into it. The CLI publishes the
+ * database and the API on every interface of the machine, with passwords and API keys that are the same on every
+ * installation. So every role that can log in gets a random password of this run (never printed; the drill itself
+ * talks to the database through `docker exec` and its local socket, which asks for none), and the API gateway is
+ * stopped. Either one failing stops the drill before the backup is unpacked.
+ */
+export async function lockStack({ docker, password, run = execute }) {
+	if (!/^[0-9a-f]{32,}$/.test(password ?? "")) {
+		throw new DrillFailure("no password to lock the stack with");
+	}
+	const locked = await run(
+		docker,
+		[
+			"exec",
+			"-i",
+			STACK_CONTAINER,
+			"psql",
+			"-U",
+			"supabase_admin",
+			"-d",
+			"postgres",
+			"-X",
+			"-q",
+			"-At",
+			"-v",
+			"ON_ERROR_STOP=1",
+		],
+		{
+			// On standard input, so the password is on no command line.
+			input: `do $lock$ declare r record; begin for r in select rolname from pg_roles where rolcanlogin loop execute format('alter role %I password %L', r.rolname, '${password}'); end loop; end $lock$;\nselect 'LOCKED|' || count(*) from pg_roles where rolcanlogin;\n`,
+		},
+	);
+	const roles = Number(tagged(locked.stdout, "LOCKED")[0]?.[0] ?? 0);
+	if (locked.status !== 0 || roles === 0) {
+		throw new DrillFailure(
+			"the stack's default database passwords could not be replaced, so nothing was restored into it",
+		);
+	}
+	const stopped = await run(docker, ["stop", GATEWAY_CONTAINER]);
+	if (stopped.status !== 0) {
+		throw new DrillFailure(
+			"the stack's API gateway could not be stopped, so nothing was restored into it",
+		);
+	}
+	return { roles };
 }
 
 /** supabase/config.toml for the drill stack: its own project id, ports <base>xx, no seed. */
@@ -149,11 +224,20 @@ where t.table_type = 'BASE TABLE' and (t.table_schema in ('public', 'app') or (t
 
 /**
  * The drill. `stack(args)` runs the Supabase CLI for the drill's stack folder and answers `{ status }`, `docker` is
- * the docker command, `say` prints a line. Answers whether it passed.
+ * the docker command, `say` prints a line, `lock` closes the started stack to the network, `signals` is where an
+ * interrupt arrives and `exit` ends the process after one. Answers "pass", "fail" or "uncompared"
+ * (restore-drill-core.mjs, EXIT_CODES).
  */
 export async function drill(
 	options,
-	{ stack, docker = "docker", say = console.log } = {},
+	{
+		stack,
+		docker = "docker",
+		say = console.log,
+		lock = lockStack,
+		signals = process,
+		exit = process.exit,
+	} = {},
 ) {
 	const problem = refusal(options);
 	if (problem !== null) throw new Error(problem);
@@ -186,6 +270,27 @@ export async function drill(
 	let verdict = { reasons: ["no verdict was reached"] };
 	let up = false;
 	let cleanup = "no stack was started";
+	// A drill that is interrupted stops what it started: a stack left running would keep the restored copy.
+	let interrupting = false;
+	const interrupted = () => {
+		if (interrupting) return;
+		interrupting = true;
+		say("restore-drill: interrupted; stopping the drill's stack");
+		(up ? supabase(["stop", "--no-backup"]) : Promise.resolve({ status: 0 }))
+			.then(
+				(stop) => stop.status === 0,
+				() => false,
+			)
+			.then((stopped) => {
+				if (!stopped) {
+					say(
+						`restore-drill: the stack did NOT stop, and may hold the restored copy: ${STOP_COMMAND} ${stackDir}`,
+					);
+				}
+				exit(130);
+			});
+	};
+	for (const signal of INTERRUPTS) signals.once(signal, interrupted);
 	try {
 		mkdirSync(join(stackDir, "supabase", "migrations"), { recursive: true });
 		writeFileSync(
@@ -202,12 +307,29 @@ export async function drill(
 				`the drill's stack did not start (supabase start, exit ${start.status})`,
 			);
 		}
+		if (interrupting) throw new DrillFailure("the drill was interrupted");
+		// Before anything of the backup enters the stack: nobody on the network may reach what it publishes.
+		const { roles } = await lock({
+			docker,
+			password: randomBytes(24).toString("hex"),
+		});
+		say(
+			`restore-drill: ${roles} database login(s) got a random password and the API gateway was stopped; the copy is reached through docker exec only`,
+		);
+		const fingerprints = keyFingerprints(source);
+		if (fingerprints !== null) {
+			say(
+				`restore-drill: the key file's public key(s) have the fingerprint: ${fingerprints.join(", ")}`,
+			);
+		}
 		const archive = await unpack({
 			docker,
 			container: STACK_CONTAINER,
 			source: decrypted(source),
 			say,
 		});
+		const encryptedTo = recipientsLine(archive.manifest, fingerprints);
+		if (encryptedTo !== null) say(`restore-drill: ${encryptedTo}`);
 		const restored = await restore({
 			docker,
 			container: STACK_CONTAINER,
@@ -243,15 +365,19 @@ export async function drill(
 		if (!(error instanceof DrillFailure)) throw error;
 		verdict = { reasons: [error.message] };
 	} finally {
-		if (up && !options.keepStack) {
+		for (const signal of INTERRUPTS) {
+			signals.removeListener(signal, interrupted);
+		}
+		if (interrupting) {
+			cleanup = "interrupted: the stack is being stopped";
+		} else if (up && !options.keepStack) {
 			const stop = await supabase(["stop", "--no-backup"]);
 			cleanup =
 				stop.status === 0
 					? "stack stopped, and the decrypted dump gone with its volume"
-					: "the stack did NOT stop: run supabase stop --no-backup in the stack folder";
+					: `the stack did NOT stop: ${STOP_COMMAND} ${stackDir}`;
 		} else if (up) {
-			cleanup =
-				"stack KEPT on request, with the plain dump inside its database container";
+			cleanup = `stack KEPT on request, with the plain dump inside its database container (stop it: ${STOP_COMMAND} ${stackDir})`;
 		}
 	}
 	for (const line of verdictBox({
@@ -261,7 +387,7 @@ export async function drill(
 	})) {
 		say(line);
 	}
-	return verdict.reasons.length === 0;
+	return outcomeOf(verdict);
 }
 
 if (process.argv[1]?.endsWith("restore-drill.mjs")) {
@@ -274,7 +400,7 @@ if (process.argv[1]?.endsWith("restore-drill.mjs")) {
 			console.log(COUNT_QUERY);
 		} else {
 			drill(parseArgs(process.argv.slice(2))).then(
-				(passed) => process.exit(passed ? 0 : 1),
+				(outcome) => process.exit(EXIT_CODES[outcome] ?? 1),
 				fail,
 			);
 		}

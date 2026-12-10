@@ -17,6 +17,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,10 +33,13 @@ import {
 	encryptChunks,
 	encryptFile,
 	generateIdentity,
+	identityFingerprints,
 	identityToRecipient,
 	openInput,
 	parseIdentities,
 	parseRecipients,
+	recipientFingerprint,
+	recipientFingerprints,
 	VERSION_LINE,
 	writeIdentityFile,
 } from "./age-node.mjs";
@@ -187,7 +191,7 @@ test("what is encrypted comes back, at every size around a chunk (boundary value
 	}
 });
 
-test("any of several recipients opens the file, and a key file may hold several keys", () => {
+test("equivalence partitioning: any of several recipients opens the file, and a key file may hold several keys", () => {
 	const [first, second, stranger] = [
 		generateIdentity(),
 		generateIdentity(),
@@ -385,7 +389,7 @@ test("a damaged file, a cut one and another key are refused, and nothing of a ch
 	assert.equal(attempt(sealed, identity).error, null);
 });
 
-test("files and parts: a new key file is never overwritten, and a backup stored in parts is read as one file", () => {
+test("boundary values of files and parts: a new key file is never overwritten, and a backup stored in parts is read as one file", () => {
 	const dir = mkdtempSync(join(tmpdir(), "age node "));
 	try {
 		const key = join(dir, "key file.txt");
@@ -459,7 +463,7 @@ function command(args, options = {}) {
 	});
 }
 
-test("the command: a key is made, a file goes through it and back, and no secret key is ever printed (security)", () => {
+test("use case of the command: a key is made, a file goes through it and back, and no secret key is ever printed (security)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "age node cli "));
 	try {
 		const key = join(dir, "the key.txt");
@@ -566,16 +570,199 @@ test("the command: a key is made, a file goes through it and back, and no secret
 			);
 			for (const secret of secrets) assert.ok(!said.includes(secret), label);
 		}
-		// A refused decryption leaves no plain bytes: the damaged file's last chunk is the only one, so nothing is written.
-		assert.equal(readFileSync(join(dir, "r2")).length, 0);
-		assert.ok(
-			!existsSync(join(dir, "r3")) ||
-				readFileSync(join(dir, "r3")).length === 0,
-		);
+		// A refused run leaves no output file at all, not even an empty one that would look like a result.
+		for (const left of ["r1", "r2", "r3"]) {
+			assert.ok(!existsSync(join(dir, left)), `${left} was left behind`);
+		}
 		assert.match(
 			command(["--version"]).stdout,
 			/^age-node 1 \(age-encryption\.org\/v1, X25519/,
 		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a decryption that fails part way leaves no plain file (error guessing; security): damage in a later chunk, a cut file, another key", () => {
+	const dir = mkdtempSync(join(tmpdir(), "age node partial "));
+	try {
+		const key = join(dir, "key.txt");
+		const recipient = writeIdentityFile(key);
+		const otherKey = join(dir, "other.txt");
+		writeIdentityFile(otherKey);
+		// Three chunks, so two whole plain chunks are written before a damaged third one is found.
+		const plain = randomBytes(2 * CHUNK_BYTES + 100);
+		writeFileSync(join(dir, "plain.bin"), plain);
+		const sealed = join(dir, "sealed.age");
+		encryptFile({
+			input: join(dir, "plain.bin"),
+			output: sealed,
+			recipients: recipient,
+		});
+		const bytes = readFileSync(sealed);
+		const damaged = Buffer.from(bytes);
+		damaged[damaged.length - 5] ^= 1;
+		writeFileSync(join(dir, "damaged.age"), damaged);
+		writeFileSync(join(dir, "cut.age"), bytes.subarray(0, bytes.length - 50));
+		const cases = [
+			["damaged.age", key, /a chunk does not verify/],
+			["cut.age", key, /a chunk does not verify|is cut|truncated/],
+			["sealed.age", otherKey, /encrypted to another key/],
+		];
+		for (const [input, identityFile, refusal] of cases) {
+			const output = join(dir, `out of ${input}.bin`);
+			// The function a drill's helper would call.
+			assert.throws(
+				() => decryptFile({ input: join(dir, input), output, identityFile }),
+				refusal,
+				input,
+			);
+			assert.ok(!existsSync(output), `${input}: decryptFile left a file`);
+			// And the command the documents name.
+			const result = command([
+				"--decrypt",
+				"-i",
+				identityFile,
+				"-o",
+				output,
+				join(dir, input),
+			]);
+			assert.equal(result.status, 1, input);
+			assert.ok(!existsSync(output), `${input}: the command left a file`);
+		}
+		// The good file still comes out whole, and an encryption to a refused recipient leaves nothing either.
+		const good = join(dir, "good.bin");
+		decryptFile({ input: sealed, output: good, identityFile: key });
+		assert.ok(readFileSync(good).equals(plain));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a key's fingerprint (equivalence partitions): the same for a public key, its key file and a recipients file, and never the key itself", () => {
+	const fingerprint = recipientFingerprint(REFERENCE_RECIPIENT);
+	assert.match(fingerprint, /^[0-9a-f]{12}$/);
+	assert.equal(
+		fingerprint,
+		createHash("sha256").update(REFERENCE_RECIPIENT).digest("hex").slice(0, 12),
+	);
+	// Spaces around it and capitals are the same key; one changed letter is another.
+	assert.equal(
+		recipientFingerprint(`  ${REFERENCE_RECIPIENT.toUpperCase()}\r\n`),
+		fingerprint,
+	);
+	assert.notEqual(
+		recipientFingerprint(`${REFERENCE_RECIPIENT.slice(0, -1)}6`),
+		fingerprint,
+	);
+	assert.deepEqual(identityFingerprints(`# a comment\n${FIXED_IDENTITY}\n`), [
+		fingerprint,
+	]);
+	const second = generateIdentity();
+	assert.deepEqual(
+		recipientFingerprints(
+			`# the owner\n${REFERENCE_RECIPIENT}\n\n${identityToRecipient(second)}\n`,
+		),
+		[fingerprint, recipientFingerprint(identityToRecipient(second))],
+	);
+	assert.deepEqual(recipientFingerprints(""), []);
+	assert.deepEqual(recipientFingerprints(undefined), []);
+	// Negative cases: no key, and a line that is no secret key.
+	assert.throws(
+		() => identityFingerprints("# only a comment\n"),
+		/holds no key/,
+	);
+	assert.throws(
+		() => identityFingerprints(`${REFERENCE_RECIPIENT}\n`),
+		/entry 1 is not an age secret key/,
+	);
+});
+
+test("the fingerprint command (decision table): -i, -r and -R agree, a wrong line is refused, and no key is printed (security)", () => {
+	const dir = mkdtempSync(join(tmpdir(), "age node fingerprint "));
+	try {
+		const key = join(dir, "the key.txt");
+		const recipient = command(["keygen", "-o", key])
+			.stdout.trim()
+			.split(" ")
+			.at(-1);
+		const secret = readFileSync(key, "utf8").split("\n")[2];
+		const expected = `1 public key(s), fingerprint: ${recipientFingerprint(recipient)}\n`;
+		writeFileSync(join(dir, "recipients.txt"), `# the owner\n${recipient}\n`);
+		const calls = [
+			["fingerprint", "-i", key],
+			["fingerprint", "-r", recipient],
+			["fingerprint", "-R", join(dir, "recipients.txt")],
+		];
+		for (const args of calls) {
+			const result = command(args);
+			assert.equal(result.status, 0, result.stderr);
+			assert.equal(result.stdout, expected, args[1]);
+			const said = `${result.stdout}${result.stderr}`;
+			assert.ok(!said.includes(secret) && !said.includes(SECRET_PREFIX));
+			assert.ok(
+				!said.includes(recipient),
+				"the public key is not printed either",
+			);
+		}
+		const both = command(["fingerprint", "-i", key, "-r", REFERENCE_RECIPIENT]);
+		assert.equal(
+			both.stdout,
+			`2 public key(s), fingerprint: ${recipientFingerprint(recipient)}, ${recipientFingerprint(REFERENCE_RECIPIENT)}\n`,
+		);
+		const refusals = [
+			[["fingerprint"], /fingerprint needs -i/],
+			[
+				["fingerprint", "-r", "age1notakey"],
+				/recipient 1 is not an age public key/,
+			],
+			[
+				["fingerprint", "-R", join(dir, "none.txt")],
+				/recipients file could not be read/,
+			],
+			[
+				["fingerprint", "-i", join(dir, "none.txt")],
+				/identity file could not be read/,
+			],
+			[
+				["fingerprint", "-i", join(dir, "recipients.txt")],
+				/entry 1 is not an age secret key/,
+			],
+		];
+		for (const [args, refusal] of refusals) {
+			const result = command(args);
+			assert.equal(result.status, 1, args.join(" "));
+			assert.match(result.stderr, refusal);
+			assert.equal(result.stdout, "");
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("the command still runs when its folder is reached through a link (error guessing): a linked checkout must not exit 0 having done nothing", () => {
+	const dir = mkdtempSync(join(tmpdir(), "age node link "));
+	try {
+		const linked = join(dir, "linked scripts");
+		symlinkSync(
+			fileURLToPath(new URL(".", import.meta.url)),
+			linked,
+			"junction",
+		);
+		const result = spawnSync(
+			process.execPath,
+			[join(linked, "age-node.mjs"), "--version"],
+			{ encoding: "utf8" },
+		);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /^age-node 1 /);
+		const refused = spawnSync(
+			process.execPath,
+			[join(linked, "age-node.mjs"), "--frobnicate"],
+			{ encoding: "utf8" },
+		);
+		assert.equal(refused.status, 1);
+		assert.match(refused.stderr, /unknown option/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

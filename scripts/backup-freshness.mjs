@@ -14,7 +14,7 @@
 // It reads GH_TOKEN (the workflow's own token, actions: read) and GH_REPO or GITHUB_REPOSITORY, calls the Actions
 // API of this repository only, and prints system ids, run ids and ages, never the token.
 
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseSystems, planMatrix } from "./system-plan.mjs";
 
@@ -188,7 +188,20 @@ async function main() {
 	}
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+/** Whether this file is the program that was started, also when it was reached through a linked folder. */
+function startedDirectly() {
+	if (!process.argv[1]) return false;
+	try {
+		return (
+			realpathSync(process.argv[1]) ===
+			realpathSync(fileURLToPath(import.meta.url))
+		);
+	} catch {
+		return false;
+	}
+}
+
+if (startedDirectly()) {
 	main().catch((error) => {
 		console.error(`backup-freshness: could not be checked: ${error.message}`);
 		process.exit(1);

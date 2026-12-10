@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { recipientFingerprint } from "./age-node.mjs";
 import { MIN_PUBLIC_TABLES } from "./backup-manifest.mjs";
 import {
 	AGE_HEADER,
@@ -42,6 +43,7 @@ import {
 	planRetention,
 	pushBackup,
 	pushReport,
+	runPush,
 	targetProblem,
 	writeParts,
 } from "./backup-repo.mjs";
@@ -74,7 +76,7 @@ function ageFile(dir, stamp, size, fill) {
 	return file;
 }
 
-test("a backup's stamp is read from its file and part names only", () => {
+test("a backup's stamp is read from its file and part names only (equivalence partitions)", () => {
 	assert.equal(
 		backupStampOf("backup-20261203T050000Z.tar.gz.age"),
 		"20261203T050000Z",
@@ -94,7 +96,7 @@ test("a backup's stamp is read from its file and part names only", () => {
 	}
 });
 
-test("BACKUP_KEEP: empty is the default, 1 and 52 are the bounds, anything else is refused", () => {
+test("BACKUP_KEEP (boundary values): empty is the default, 1 and 52 are the bounds, anything else is refused", () => {
 	assert.equal(parseKeep(undefined), DEFAULT_KEEP);
 	assert.equal(parseKeep(""), DEFAULT_KEEP);
 	assert.equal(parseKeep("1"), 1);
@@ -104,7 +106,7 @@ test("BACKUP_KEEP: empty is the default, 1 and 52 are the bounds, anything else 
 	}
 });
 
-test("the retention keeps the newest backups whole, parts included, and leaves other files alone", () => {
+test("the retention keeps the newest backups whole, parts included, and leaves other files alone (equivalence partitions)", () => {
 	const names = [
 		"README.md",
 		"backup-20261101T192300Z.tar.gz.age",
@@ -187,7 +189,7 @@ test("a file is split only above the part size (boundaries)", () => {
 	assert.throws(() => partNames(name, 100_000, 100), /too large/);
 });
 
-test("the parts join back to the same bytes", () => {
+test("the parts join back to the same bytes (equivalence partitions: one part, several)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "backup-parts-"));
 	try {
 		const file = join(dir, "backup-20261203T050000Z.tar.gz.age");
@@ -273,7 +275,7 @@ test("only a file that starts with the age header is a backup (boundary values a
 	}
 });
 
-test("the target must be owner/name and not the repository holding the code", () => {
+test("the target must be owner/name and not the repository holding the code (decision table)", () => {
 	assert.equal(targetProblem(REPO, "example-org/app"), null);
 	for (const repo of [
 		undefined,
@@ -304,7 +306,7 @@ function answer(status, body) {
 	});
 }
 
-test("checkTarget accepts only a private, unarchived repository it can read", async () => {
+test("checkTarget accepts only a private, unarchived repository it can read (decision table)", async () => {
 	const base = { repo: REPO, source: "example-org/app", token: TOKEN };
 	let seen;
 	await checkTarget({
@@ -404,7 +406,7 @@ const earlierBackup = (cwd) => {
 	);
 };
 
-test("git gets the token as a header for github.com through the environment, never in an argument (security)", () => {
+test("error guessing (security): git gets the token as a header for github.com through the environment, never in an argument", () => {
 	const env = gitAuthEnv(TOKEN, {});
 	assert.equal(env.GIT_CONFIG_KEY_0, "http.https://github.com/.extraheader");
 	assert.equal(
@@ -458,7 +460,7 @@ test("the push carries a lease, never a bare --force: the fetched commit, or 'no
 	}
 });
 
-test("an absent branch is a first run: no fetch, one push, the system's folder and marker", () => {
+test("an absent branch is a first run: no fetch, one push, the system's folder and marker (decision table of the remote branch, 1 of 4)", () => {
 	const { names, result, error } = pushWith({ "ls-remote": 2 });
 	assert.equal(error, undefined);
 	assert.ok(!names.includes("fetch"));
@@ -469,14 +471,14 @@ test("an absent branch is a first run: no fetch, one push, the system's folder a
 	assert.equal(result.heldBack, 0);
 });
 
-test("a present branch is fetched and its backups kept beside the new one", () => {
+test("a present branch is fetched and its backups kept beside the new one (decision table of the remote branch, 2 of 4)", () => {
 	const { names, result, error } = pushWith({ "ls-remote": 0 }, earlierBackup);
 	assert.equal(error, undefined);
 	assert.ok(names.indexOf("fetch") < names.indexOf("push"));
 	assert.deepEqual(result.kept, ["20261213T050000Z", "20261220T050000Z"]);
 });
 
-test("a present branch whose fetch fails pushes nothing, so the earlier backups stay (data loss guard)", () => {
+test("a present branch whose fetch fails pushes nothing, so the earlier backups stay (decision table of the remote branch, 3 of 4; data loss guard)", () => {
 	const { names, error } = pushWith({
 		"ls-remote": 0,
 		fetch: { status: 128, stderr: "fatal: early EOF\n" },
@@ -489,13 +491,28 @@ test("a present branch whose fetch fails pushes nothing, so the earlier backups 
 	assert.ok(!names.includes("commit"));
 });
 
-test("a present branch holding no backup pushes nothing", () => {
+test("a present branch holding no backup pushes nothing, and says the way out (decision table of the remote branch, 4 of 4)", () => {
 	const { names, error } = pushWith({ "ls-remote": 0 });
-	assert.match(error?.message ?? "", /holds no backup/);
+	assert.equal(
+		error?.message,
+		`the branch ${BRANCH} exists but holds no backup, and a push would replace it; nothing was pushed. If the branch really holds no backup, delete the branch ${BRANCH} in the backup repository by hand (the first run makes it again), then run the workflow again`,
+	);
 	assert.ok(!names.includes("push"));
+	assert.ok(!names.includes("commit"));
+	// With real git: a branch that holds only a note. It stays as it is, run after run.
+	withRemote((dir, remote) => {
+		const tip = seedBranch(remote, dir, { "README.md": "backups\n" });
+		for (let round = 0; round < 2; round += 1) {
+			assert.match(
+				refusal(() => store(dir, remote, WEEKS[0], 64)) ?? "",
+				/holds no backup, and a push would replace it; nothing was pushed\. .*delete the branch backups in the backup repository by hand/,
+			);
+			assert.equal(tipOf(remote), tip);
+		}
+	});
 });
 
-test("ls-remote failing for any other reason (network, rate limit, a token that cannot read) pushes nothing and says why", () => {
+test("ls-remote failing for any other reason (network, rate limit, a token that cannot read) pushes nothing and says why (equivalence partitions of the exit code)", () => {
 	for (const status of [1, 128, -1]) {
 		const { names, error } = pushWith({
 			"ls-remote": {
@@ -577,6 +594,23 @@ test("git's reason for a failure is told without the repository, the account or 
 			"fatal: unable to access 'https://proxy.example.com:8443/path?key=abc': SSL certificate problem\n",
 			/^fatal: unable to access '<url>': SSL certificate problem$/,
 		],
+		// The token and its base64 form on their own, where no URL and no header name stands before them: only the
+		// replacement of the two values themselves hides these.
+		[
+			"the bare token in a message",
+			`fatal: could not use ${TOKEN} here\n`,
+			/^fatal: could not use <credential> here$/,
+		],
+		[
+			"the token stuck to other text",
+			`error: bad value 'x${TOKEN}y'\n`,
+			/^error: bad value 'x<credential>y'$/,
+		],
+		[
+			"the bare base64 credential",
+			`error: header ${basic} was refused\nfatal: ${basic}\n`,
+			/^error: header <credential> was refused; fatal: <credential>$/,
+		],
 		["nothing said", "", /^$/],
 		[
 			"only progress lines",
@@ -616,7 +650,7 @@ test("git's reason for a failure is told without the repository, the account or 
 	assert.equal(gitFailureReason(undefined), "");
 });
 
-test("a finished push reports what was stored, and warns when the retention was held back", () => {
+test("a finished push reports what was stored, and warns when the retention was held back (decision table)", () => {
 	const result = {
 		system: "p2",
 		added: ["backup-20261220T050000Z.tar.gz.age"],
@@ -638,6 +672,14 @@ test("a finished push reports what was stored, and warns when the retention was 
 	assert.match(
 		held.lines[1],
 		/retention of 2 would remove 3 more backup\(s\).*allow_prune/,
+	);
+	// Without a readable retention (null) the report says that nothing was removed, and why.
+	const unread = pushReport({ ...result, removed: [], heldBack: 0 }, null);
+	assert.equal(unread.warning, null);
+	assert.equal(unread.lines.length, 2);
+	assert.match(
+		unread.lines[1],
+		/^No older backup was removed: BACKUP_KEEP is not a whole number of 1 to 52\. Correct the repository variable/,
 	);
 });
 
@@ -988,6 +1030,48 @@ test("a backup under half the size of the newest stored one is refused unless al
 	});
 });
 
+test("a second push of one stamp is measured against the backup before it, never against itself (decision table: smaller or larger than each)", () => {
+	// The stored file of the same stamp is much larger than the new one, the backup before it is not: stored.
+	withRemote((dir, remote) => {
+		store(dir, remote, WEEKS[0], 100);
+		store(dir, remote, WEEKS[1], 400);
+		const again = store(dir, remote, WEEKS[1], 60);
+		assert.deepEqual(again.kept, WEEKS.slice(0, 2));
+		assert.equal(
+			blobOf(remote, `database/p1/backup-${WEEKS[1]}.tar.gz.age`).length,
+			60,
+			"the second push replaced the first",
+		);
+		// One byte under half of the backup before it (100 bytes) is refused, at half it passes.
+		assert.match(
+			refusal(() => store(dir, remote, WEEKS[1], 49)) ?? "",
+			new RegExp(
+				`under half the size of the newest stored one \\(100 bytes, ${WEEKS[0]}\\)`,
+			),
+		);
+		assert.equal(store(dir, remote, WEEKS[1], 50).added.length, 1);
+	});
+	// The other way round: the stored file of the same stamp is small, the backup before it large: refused, and the
+	// message names the earlier backup, not the one being replaced.
+	withRemote((dir, remote) => {
+		store(dir, remote, WEEKS[0], 700);
+		store(dir, remote, WEEKS[1], 200, { allowSmaller: true });
+		const tip = tipOf(remote);
+		assert.match(
+			refusal(() => store(dir, remote, WEEKS[1], 150)) ?? "",
+			new RegExp(
+				`the new backup \\(150 bytes\\) is under half the size of the newest stored one \\(700 bytes, ${WEEKS[0]}\\)`,
+			),
+		);
+		assert.equal(tipOf(remote), tip);
+	});
+	// Only one stamp stored at all: a second push of it has nothing to be measured against.
+	withRemote((dir, remote) => {
+		store(dir, remote, WEEKS[0], 700);
+		assert.deepEqual(store(dir, remote, WEEKS[0], 30).kept, [WEEKS[0]]);
+	});
+});
+
 test("a new backup the retention would remove at once is refused, and the stored ones stay (error guessing)", () => {
 	withRemote((dir, remote) => {
 		store(dir, remote, WEEKS[2], 64, { keep: 2 });
@@ -1033,6 +1117,201 @@ test("one run removes one backup past the retention unless the dispatch input al
 			MARKER,
 			`database/p1/backup-${WEEKS[5]}.tar.gz.age`,
 		]);
+	});
+});
+
+test("a BACKUP_KEEP that cannot be read costs neither this week's backup nor an older one (decision table: unreadable, readable, empty)", () => {
+	const env = (keep) => ({
+		BACKUP_REPO: REPO,
+		BACKUP_REPO_TOKEN: TOKEN,
+		GITHUB_REPOSITORY: "example-org/app",
+		BACKUP_KEEP: keep,
+	});
+	withRemote((dir, remote) => {
+		for (const stamp of WEEKS.slice(0, 3)) store(dir, remote, stamp, 64);
+		const pushTo = (options) => {
+			serial += 1;
+			return pushBackup({
+				...options,
+				remoteUrl: remote,
+				workDir: join(dir, `work-${serial}`),
+			});
+		};
+		// Every value parseKeep refuses: the backup is stored, nothing is removed, and the problem is handed back.
+		let stored = 3;
+		for (const keep of ["0", "53", "1000", " 8", "8\n", "1e1", "-1", "eight"]) {
+			const fileOfRun = ageFile(
+				join(dir, `keep-${stored}`),
+				WEEKS[stored],
+				64,
+				7,
+			);
+			const run = runPush({
+				file: fileOfRun,
+				system: "p1",
+				env: env(keep),
+				push: pushTo,
+			});
+			stored += 1;
+			if (stored === WEEKS.length) stored = 3;
+			assert.equal(
+				run.keepProblem,
+				"BACKUP_KEEP must be a whole number of 1 to 52",
+				JSON.stringify(keep),
+			);
+			assert.deepEqual(run.result.removed, [], JSON.stringify(keep));
+			assert.equal(run.result.heldBack, 0);
+			assert.ok(
+				run.result.kept.includes(WEEKS[0]),
+				"the oldest backup is still there",
+			);
+			assert.deepEqual(run.warnings, []);
+			assert.match(
+				run.lines.at(-1),
+				/^No older backup was removed: BACKUP_KEEP is not a whole number/,
+			);
+			// security: the value itself (it could hold a line break) is in no line that reaches a file of the run
+			assert.ok(run.lines.every((line) => !/\n/.test(line)));
+			assert.doesNotMatch(run.keepProblem, /\n|eight|1000/);
+		}
+		assert.equal(
+			filesOf(remote).length,
+			1 + WEEKS.length,
+			"the marker and all six backups",
+		);
+		assert.match(
+			git(["log", "--format=%s", BRANCH], remote),
+			/^Backup \d{8}T\d{6}Z of system p1 \(kept all, /,
+		);
+		// A readable value works as before: 2 keeps two, and one run removes one (the guard still holds).
+		const readable = runPush({
+			file: ageFile(join(dir, "keep-readable"), WEEKS[5], 64, 9),
+			system: "p1",
+			env: env("2"),
+			push: pushTo,
+		});
+		assert.equal(readable.keepProblem, null);
+		assert.deepEqual(readable.result.removed, [
+			`backup-${WEEKS[0]}.tar.gz.age`,
+		]);
+		assert.equal(readable.result.heldBack, 3);
+		assert.equal(readable.warnings.length, 1);
+		// Empty is the default of 8, and no problem.
+		const empty = runPush({
+			file: ageFile(join(dir, "keep-empty"), WEEKS[5], 64, 9),
+			system: "p1",
+			env: env(""),
+			push: pushTo,
+		});
+		assert.equal(empty.keepProblem, null);
+		assert.deepEqual(empty.result.removed, []);
+	});
+	// Negative: the target is still checked before anything, whatever BACKUP_KEEP holds.
+	let pushed = false;
+	assert.throws(
+		() =>
+			runPush({
+				file: "backup-20261220T050000Z.tar.gz.age",
+				system: "p1",
+				env: { ...env("0"), GITHUB_REPOSITORY: REPO },
+				push: () => {
+					pushed = true;
+				},
+			}),
+		/must not be the repository holding the code/,
+	);
+	assert.equal(pushed, false);
+});
+
+test("the push command as the workflow runs it, against a local repository (state transitions; security): a wrong BACKUP_KEEP stores the backup, exits 0 and writes keep_problem= for the last step", () => {
+	withRemote((dir, remote) => {
+		store(dir, remote, WEEKS[0], 64);
+		store(dir, remote, WEEKS[1], 64);
+		// github.com's address of the backup repository is rewritten to the local one by a git configuration of this
+		// run only; the machine's own configuration and credential helper are not read, and nothing can connect.
+		const gitConfig = join(dir, "run-gitconfig");
+		writeFileSync(
+			gitConfig,
+			[
+				`[url "${remote.replaceAll("\\", "/")}"]`,
+				`\tinsteadOf = https://github.com/${REPO}.git`,
+				"[user]",
+				"\tname = test",
+				"\temail = test@example.com",
+				"",
+			].join("\n"),
+		);
+		const command = (keep, stamp) => {
+			const output = join(dir, `output-${stamp}`);
+			const summary = join(dir, `summary-${stamp}`);
+			writeFileSync(output, "");
+			writeFileSync(summary, "");
+			const env = offlineEnv(dir, {
+				PATH: process.env.PATH,
+				GIT_CONFIG_GLOBAL: gitConfig,
+				BACKUP_REPO: REPO,
+				BACKUP_REPO_TOKEN: TOKEN,
+				GITHUB_REPOSITORY: "example-org/app",
+				BACKUP_KEEP: keep,
+				GITHUB_OUTPUT: output,
+				GITHUB_STEP_SUMMARY: summary,
+			});
+			const result = spawnSync(
+				process.execPath,
+				[
+					SCRIPT,
+					"push",
+					ageFile(join(dir, `cli-${stamp}`), stamp, 64, 5),
+					"--system",
+					"p1",
+				],
+				{ encoding: "utf8", env, timeout: 60_000 },
+			);
+			return {
+				status: result.status,
+				said: `${result.stdout}${result.stderr}`,
+				output: readFileSync(output, "utf8"),
+				summary: readFileSync(summary, "utf8"),
+			};
+		};
+		const wrong = command("0", WEEKS[2]);
+		assert.equal(wrong.status, 0, wrong.said);
+		assert.equal(
+			wrong.output,
+			"keep_problem=BACKUP_KEEP must be a whole number of 1 to 52\n",
+		);
+		assert.match(
+			wrong.said,
+			/^::error::BACKUP_KEEP must be a whole number of 1 to 52: the backup was stored and no older one was removed$/m,
+		);
+		assert.match(
+			wrong.summary,
+			/Stored 1 file\(s\) for system p1; removed 0 past the retention; 3 backup\(s\) kept/,
+		);
+		assert.match(
+			wrong.summary,
+			/No older backup was removed: BACKUP_KEEP is not a whole number/,
+		);
+		assert.deepEqual(filesOf(remote), [
+			MARKER,
+			...WEEKS.slice(0, 3).map(
+				(stamp) => `database/p1/backup-${stamp}.tar.gz.age`,
+			),
+		]);
+		// A right value: no output line, the retention applied.
+		const right = command("3", WEEKS[3]);
+		assert.equal(right.status, 0, right.said);
+		assert.equal(right.output, "");
+		assert.doesNotMatch(right.said, /::error::/);
+		assert.deepEqual(filesOf(remote), [
+			MARKER,
+			...WEEKS.slice(1, 4).map(
+				(stamp) => `database/p1/backup-${stamp}.tar.gz.age`,
+			),
+		]);
+		for (const run of [wrong, right]) {
+			assert.ok(!`${run.said}${run.output}${run.summary}`.includes("TESTONLY"));
+		}
 	});
 });
 
@@ -1091,6 +1370,48 @@ test("a push that raced this one is not overwritten: the lease refuses, on a lat
 	});
 });
 
+test("a lost race as the server words it (decision table of git's reasons): every wording of a lease that did not hold gets the sentence, any other refusal does not", () => {
+	const lost = [
+		"error: cannot lock ref 'refs/heads/backups': is at 1111111111111111111111111111111111111111 but expected 2222222222222222222222222222222222222222\n ! [remote rejected] next -> backups (failed to update ref)\n",
+		" ! [remote rejected] next -> backups (cannot lock ref 'refs/heads/backups': reference already exists)\n",
+		" ! [remote rejected] next -> backups (failed to update ref)\n",
+		"error: remote said: is at 1111 but expected 2222\n",
+		" ! [rejected] next -> backups (stale info)\n",
+		" ! [rejected] next -> backups (fetch first)\n",
+		" ! [rejected] next -> backups (non-fast-forward)\n",
+	];
+	for (const stderr of lost) {
+		const { error } = pushWith(
+			{ "ls-remote": 0, push: { status: 1, stderr } },
+			earlierBackup,
+		);
+		assert.match(error?.message ?? "", /^git push failed \(exit 1\): /, stderr);
+		assert.match(
+			error?.message ?? "",
+			/ The branch changed while this run worked \(another run pushed first\); nothing was overwritten\.$/,
+			stderr,
+		);
+	}
+	const other = [
+		" ! [remote rejected] next -> backups (pre-receive hook declined)\n",
+		"remote: Permission to example-org/db-backups.git denied to example-bot.\n",
+		"fatal: the remote end hung up unexpectedly\n",
+		"",
+	];
+	for (const stderr of other) {
+		const { error } = pushWith(
+			{ "ls-remote": 0, push: { status: 1, stderr } },
+			earlierBackup,
+		);
+		assert.match(error?.message ?? "", /^git push failed \(exit 1\)/, stderr);
+		assert.doesNotMatch(
+			error?.message ?? "",
+			/nothing was overwritten/,
+			stderr,
+		);
+	}
+});
+
 test("a push the repository refuses says git's reason, without naming the repository (error guessing)", () => {
 	withRemote((dir, remote) => {
 		store(dir, remote, WEEKS[0], 64);
@@ -1113,7 +1434,7 @@ test("a push the repository refuses says git's reason, without naming the reposi
 	});
 });
 
-test("an unreachable remote with real git pushes nothing, says why and leaves no work folder", () => {
+test("an unreachable remote with real git pushes nothing, says why and leaves no work folder (error guessing)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "backup-unreachable-"));
 	try {
 		const file = ageFile(dir, "20261220T050000Z", 64);
@@ -1139,7 +1460,7 @@ test("an unreachable remote with real git pushes nothing, says why and leaves no
 	}
 });
 
-test("a file not named as a backup is refused before any git call", () => {
+test("a file not named as a backup is refused before any git call (negative case)", () => {
 	let called = false;
 	assert.throws(
 		() =>
@@ -1159,6 +1480,40 @@ test("a file not named as a backup is refused before any git call", () => {
 	);
 	assert.equal(called, false);
 });
+
+/**
+ * The environment of a command that must not reach anything: no git is found (the PATH is an empty folder), and
+ * should one be found all the same it can neither connect (a proxy on a closed local port), nor read the machine's
+ * configuration or credential helper, nor ask. A guard that is broken then shows as a failed test, never as a
+ * request to GitHub.
+ */
+function offlineEnv(dir, extra = {}) {
+	const empty = join(dir, "no-commands");
+	mkdirSync(empty, { recursive: true });
+	const gitConfig = join(dir, "empty-gitconfig");
+	writeFileSync(gitConfig, "");
+	const env = { ...process.env };
+	for (const name of Object.keys(env)) {
+		if (/^(path|https?_proxy|all_proxy|no_proxy)$/i.test(name))
+			delete env[name];
+	}
+	return {
+		...env,
+		PATH: empty,
+		HTTPS_PROXY: "http://127.0.0.1:9",
+		HTTP_PROXY: "http://127.0.0.1:9",
+		ALL_PROXY: "http://127.0.0.1:9",
+		GIT_CONFIG_NOSYSTEM: "1",
+		GIT_CONFIG_GLOBAL: gitConfig,
+		GCM_INTERACTIVE: "never",
+		GIT_TERMINAL_PROMPT: "0",
+		GIT_ASKPASS: "",
+		GITHUB_OUTPUT: "",
+		GITHUB_STEP_SUMMARY: "",
+		BACKUP_KEEP: "",
+		...extra,
+	};
+}
 
 test("the command refuses a bad call before it reaches the network, and never prints the token (negative cases)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "backup-cli-"));
@@ -1192,11 +1547,6 @@ test("the command refuses a bad call before it reaches the network, and never pr
 			],
 			[
 				["push", good, "--system", "p1"],
-				{ ...base, BACKUP_KEEP: "0" },
-				/BACKUP_KEEP must be a whole number of 1 to 52/,
-			],
-			[
-				["push", good, "--system", "p1"],
 				{ ...base, GITHUB_REPOSITORY: REPO },
 				/must not be the repository holding the code/,
 			],
@@ -1211,16 +1561,31 @@ test("the command refuses a bad call before it reaches the network, and never pr
 		for (const [args, env, problem] of cases) {
 			const result = spawnSync(process.execPath, [SCRIPT, ...args], {
 				encoding: "utf8",
-				env: { ...process.env, BACKUP_KEEP: "", ...env },
+				env: offlineEnv(dir, env),
+				timeout: 30_000,
 			});
 			const label = args.join(" ");
 			assert.equal(result.status, 1, label);
 			assert.match(result.stderr, problem, label);
+			assert.doesNotMatch(
+				result.stderr,
+				/git \w[\w-]* failed/,
+				`${label}: git was reached`,
+			);
 			assert.ok(
 				!`${result.stdout}${result.stderr}`.includes("TESTONLY"),
 				label,
 			);
 		}
+		// The control: a call with nothing wrong goes on to git, which this environment does not have. So the cases
+		// above were stopped by their guard, and not by the missing git.
+		const reached = spawnSync(
+			process.execPath,
+			[SCRIPT, "push", good, "--system", "p1"],
+			{ encoding: "utf8", env: offlineEnv(dir, base), timeout: 30_000 },
+		);
+		assert.equal(reached.status, 1);
+		assert.match(reached.stderr, /^backup-repo: git init failed \(exit -1\)$/m);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -1236,7 +1601,7 @@ const stepNamed = (name) => {
 	return step;
 };
 
-test("backup.yml dumps by the database URL, checks the target, encrypts and pushes with step-level secrets", () => {
+test("backup.yml dumps by the database URL, checks the target, encrypts and pushes with step-level secrets (decision table of where each secret may be read)", () => {
 	assert.match(workflow, /supabase db dump --remote="\$SUPABASE_DB_URL"/);
 	assert.doesNotMatch(workflow, /supabase link/);
 	assert.doesNotMatch(workflow, /BACKUP_S3_|aws s3/);
@@ -1253,6 +1618,8 @@ test("backup.yml dumps by the database URL, checks the target, encrypts and push
 		push.run,
 		/^node scripts\/backup-repo\.mjs push "\$BACKUP_FILE" --system "\$SYSTEM"$/m,
 	);
+	// The last step reads the push step's output by this id.
+	assert.equal(push.id, "push");
 	assert.deepEqual(push.env, {
 		BACKUP_REPO: expression("secrets.BACKUP_REPO"),
 		BACKUP_REPO_TOKEN: expression("secrets.BACKUP_REPO_TOKEN"),
@@ -1264,7 +1631,7 @@ test("backup.yml dumps by the database URL, checks the target, encrypts and push
 	});
 });
 
-test("the two switches that loosen a guard are dispatch inputs that default to off, so a scheduled run never has them", () => {
+test("the two switches that loosen a guard are dispatch inputs that default to off, so a scheduled run never has them (equivalence partitions: a schedule, a dispatch)", () => {
 	for (const input of ["allow_smaller", "allow_prune"]) {
 		assert.match(
 			workflow,
@@ -1280,9 +1647,68 @@ test("the two switches that loosen a guard are dispatch inputs that default to o
 	assert.match(source, /allowPrune: env\.BACKUP_ALLOW_PRUNE === "true"/);
 });
 
-test("the dump job is bounded and quiet: a job limit, a limit on every dump, no stored checkout token, no CLI calls home, TLS", () => {
+/** "30s", "5m": seconds. */
+function secondsOf(limit) {
+	const [, amount, unit] = /^(\d+)([sm])$/.exec(limit);
+	return Number(amount) * (unit === "m" ? 60 : 1);
+}
+
+test("the time limits add up to less than the job's (boundary values): whatever hangs, the step ends by itself and the other steps keep 10 minutes", () => {
 	const job = workflow.slice(workflow.indexOf("\n  dump:\n"));
-	assert.match(job, /\n {4}timeout-minutes: 30\n/);
+	const jobSeconds = Number(/\n {4}timeout-minutes: (\d+)\n/.exec(job)[1]) * 60;
+	const run = stepNamed("Dump and encrypt").run;
+	const dumpLimit =
+		/^dump\(\) \{ local limit="\$1"; shift; timeout --kill-after=(\d+[sm]) "\$limit" /m.exec(
+			run,
+		);
+	const snapshotLimit =
+		/^snapshot\(\) \{ timeout --kill-after=(\d+[sm]) (\d+[sm]) /m.exec(run);
+	assert.notEqual(dumpLimit, null);
+	assert.notEqual(snapshotLimit, null);
+	// Every call of the two functions inside the loop, with the limit it is given.
+	const loop = run.slice(
+		run.indexOf("while true; do"),
+		run.indexOf("\ndone\n"),
+	);
+	const dumps = [...loop.matchAll(/^\s+dump (\d+[sm]) /gm)].map(
+		(match) => match[1],
+	);
+	const snapshots = loop.match(/^\s+snapshot --out /gm) ?? [];
+	assert.deepEqual(dumps, ["5m", "5m", "5m", "1m", "1m", "1m"]);
+	assert.equal(snapshots.length, 2);
+	// No call that waits for the database is outside the two functions.
+	assert.equal(run.match(/supabase db dump/g)?.length, 1);
+	assert.equal(run.match(/fnb\.mjs system snapshot/g)?.length, 1);
+	const round =
+		dumps.reduce(
+			(sum, limit) => sum + secondsOf(limit) + secondsOf(dumpLimit[1]),
+			0,
+		) +
+		snapshots.length *
+			(secondsOf(snapshotLimit[2]) + secondsOf(snapshotLimit[1]));
+	assert.equal(round, 23 * 60 + 20, "one round of dumps, every call hanging");
+	// A new round starts only while the step is younger than this many seconds, so the last round starts by then.
+	const window = Number(/\[ "\$SECONDS" -ge (\d+) \]; then/.exec(run)[1]);
+	assert.equal(window, 300);
+	assert.match(run, new RegExp(`a new try starts only within ${window} s\\)`));
+	const worst = window + round;
+	assert.equal(worst, 28 * 60 + 20);
+	assert.ok(
+		worst + 10 * 60 <= jobSeconds,
+		`the step's worst case (${worst} s) leaves the other steps 10 minutes of the job's ${jobSeconds} s`,
+	);
+	// The comments say the same numbers.
+	assert.match(job, /add up to 28 minutes 20 seconds at most/);
+	assert.match(
+		run,
+		/23 minutes 20 seconds with the time `timeout` gives a process to\n# end/,
+	);
+	assert.match(run, /28 minutes 20 seconds at most/);
+});
+
+test("the dump job is bounded and quiet (decision table of its settings): a job limit, a limit on every dump and snapshot, no stored checkout token, no CLI calls home, TLS", () => {
+	const job = workflow.slice(workflow.indexOf("\n  dump:\n"));
+	assert.match(job, /\n {4}timeout-minutes: 40\n/);
 	assert.match(
 		job,
 		/\n {4}env:\n(?:\s+#[^\n]*\n)*\s+SUPABASE_NO_UPDATE_NOTIFIER: "1"\n\s+SUPABASE_TELEMETRY_DISABLED: "1"\n\s+DO_NOT_TRACK: "1"\n {4}steps:/,
@@ -1300,8 +1726,19 @@ test("the dump job is bounded and quiet: a job limit, a limit on every dump, no 
 	assert.equal(dump.run.match(/supabase db dump/g)?.length, 1);
 	assert.match(
 		dump.run,
-		/^dump\(\) \{ timeout --kill-after=30s 20m pnpm exec supabase db dump --remote="\$SUPABASE_DB_URL" "\$@"; \}$/m,
+		/^dump\(\) \{ local limit="\$1"; shift; timeout --kill-after=30s "\$limit" pnpm exec supabase db dump --remote="\$SUPABASE_DB_URL" "\$@"; \}$/m,
 	);
+	// The snapshot waits for the database too, and has its limit as well.
+	assert.match(
+		dump.run,
+		/^snapshot\(\) \{ timeout --kill-after=10s 1m node apps\/jobs\/bin\/fnb\.mjs system snapshot --system "\$SYSTEM" "\$@"; \}$/m,
+	);
+	// An archive is packed only after the manifest step wrote its file and removed the two snapshots.
+	const guard = dump.run.indexOf(
+		"if [ ! -s dump/manifest.json ] || [ -e dump/before.json ] || [ -e dump/after.json ]; then",
+	);
+	assert.ok(guard > dump.run.indexOf("backup-manifest.mjs write"));
+	assert.ok(guard < dump.run.indexOf("tar -czf"));
 	// The trap is set before the first file is written.
 	const lines = dump.run.split("\n");
 	const trap = lines.findIndex((line) => line.startsWith("trap "));
@@ -1335,7 +1772,7 @@ test("the leg's system check needs a system id, and runs before the dump (decisi
 		"Check the backup repository",
 		"Dump and encrypt",
 		"Push to the backup repository",
-		"Fail when a piece of the archive is missing",
+		"Fail when the stored backup is not whole",
 	];
 	assert.deepEqual(
 		names.filter((name) => order.includes(name)),
@@ -1349,10 +1786,55 @@ test("the leg's system check needs a system id, and runs before the dump (decisi
 			step.name ?? step.uses ?? step.run,
 		);
 	}
+	const last = stepNamed("Fail when the stored backup is not whole");
 	assert.equal(
-		stepNamed("Fail when a piece of the archive is missing").if,
-		"steps.config.outputs.configured == 'true' && steps.dump.outputs.missing != ''",
+		last.if,
+		"steps.config.outputs.configured == 'true' && (steps.dump.outputs.missing != '' || steps.dump.outputs.incomplete != '' || steps.push.outputs.keep_problem != '')",
 	);
+	assert.deepEqual(last.env, {
+		MISSING: expression("steps.dump.outputs.missing"),
+		INCOMPLETE: expression("steps.dump.outputs.incomplete"),
+		KEEP_PROBLEM: expression("steps.push.outputs.keep_problem"),
+	});
+	// It is the last step: nothing runs after the leg was made red.
+	assert.equal(dumpSteps.at(-1), last);
+});
+
+test("Fail when the stored backup is not whole (decision table of its three reasons): each one is named, and the step always ends red", {
+	skip: !bashAvailable,
+}, () => {
+	const step = stepNamed("Fail when the stored backup is not whole");
+	const said = {
+		MISSING:
+			/^::error::The backup was stored, but without: cron-jobs\.sql \(docs\/operations\.md 4\.10 says what each piece is for\)\.$/m,
+		INCOMPLETE:
+			/^::error::The backup was stored, but its data dump lacks the rows of 1 table\(s\): auth\.users\. It restores without them: do not rely on it \(docs\/operations\.md 4\.10\)\.$/m,
+		KEEP_PROBLEM:
+			/^::error::The backup was stored and no older one was removed: BACKUP_KEEP must be a whole number of 1 to 52\. Correct the repository variable BACKUP_KEEP\.$/m,
+	};
+	const values = {
+		MISSING: "cron-jobs.sql",
+		INCOMPLETE: "1 table(s): auth.users",
+		KEEP_PROBLEM: "BACKUP_KEEP must be a whole number of 1 to 52",
+	};
+	const names = Object.keys(values);
+	// Every combination of the three but "none" (the step's condition does not start it then).
+	for (let mask = 1; mask < 8; mask += 1) {
+		const set = names.filter(
+			(_, index) => Math.floor(mask / 2 ** index) % 2 === 1,
+		);
+		const env = Object.fromEntries(
+			names.map((name) => [name, set.includes(name) ? values[name] : ""]),
+		);
+		const result = runStep(step.run, env, {}, { strict: true });
+		assert.equal(result.status, 1, set.join(" "));
+		for (const name of names) {
+			if (set.includes(name))
+				assert.match(result.stdout, said[name], set.join(" "));
+			else assert.doesNotMatch(result.stdout, said[name], set.join(" "));
+		}
+		assert.equal(result.stdout.trim().split("\n").length, set.length);
+	}
 });
 
 const SECRET_OF = {
@@ -1434,11 +1916,14 @@ function dataDump(count) {
 
 // The commands the step calls, replaced: each logs its call, none reaches a database.
 const DUMP_FAKES = {
-	// `timeout --kill-after=30s 20m <command>`: logs its limits, then runs the command (or ends it as a hang would).
+	// `timeout --kill-after=30s 5m <command>`: logs its limits, then runs the command, or ends it as a hang would
+	// when the command names one of the words of $HANG_ON.
 	timeout: [
 		'echo "timeout $1 $2" >> "$CALLS"',
 		"shift 2",
-		'case " $* " in *" $HANG_ON "*) exit 124 ;; esac',
+		"for word in $HANG_ON; do",
+		'  case " $* " in *" $word "*) exit 124 ;; esac',
+		"done",
 		'exec "$@"',
 	].join("\n"),
 	pnpm: [
@@ -1457,6 +1942,11 @@ const DUMP_FAKES = {
 		'echo "pnpm$shown" >> "$CALLS"',
 		'name="$(basename "$out")"',
 		'case " $FAIL_DUMPS " in *" $name "*) echo "pg_dump: error: connection to server failed" >&2; exit 1 ;; esac',
+		// A dump that wrote a file before it failed: a readable one, so only the exit code tells.
+		'case " $WRITE_THEN_FAIL " in *" $name "*)',
+		'  if [ "$name" = "data.sql" ]; then cat "$DATA_SQL" > "$out"; else echo "-- the first half of $name" > "$out"; fi',
+		'  echo "pg_dump: error: connection to server was lost" >&2; exit 1 ;;',
+		"esac",
 		'if [ "$name" = "data.sql" ]; then cat "$DATA_SQL" > "$out"; else echo "-- $name" > "$out"; fi',
 	].join("\n"),
 	age: [
@@ -1498,11 +1988,13 @@ const DUMP_FAKES = {
 		'      echo "error: this database is system p9, not $system; nothing was written" >&2',
 		"      exit 1",
 		"    fi",
-		'    printf \'{"system_id":"%s","schema_version":"%s","server_version":"17.6","taken_at":"2026-12-07T19:23:00.000Z","counts":{"public.t000":1},"uncounted":[],"storage_policies":6,"cron_jobs":7}\\n\' "$system" "$version" > "$out"',
+		'    printf \'{"system_id":"%s","schema_version":"%s","server_version":"17.6","taken_at":"2026-12-07T19:23:00.000Z","counts":%s,"uncounted":[],"storage_policies":6,"cron_jobs":7}\\n\' "$system" "$version" "$COUNTS" > "$out"',
 		'    if [ -n "$cron" ] && [ -z "$NO_CRON" ]; then echo "-- cron jobs" > "$cron"; fi',
 		"    exit 0 ;;",
 		"  scripts/backup-manifest.mjs)",
 		"    shift",
+		// A manifest step that does nothing and answers 0, as the script once did when started through a link.
+		'    if [ -n "$MANIFEST_SILENT" ] && [ "$1" = "write" ]; then exit 0; fi',
 		'    exec "$REAL_NODE" "$MANIFEST_SCRIPT" "$@" ;;',
 		'  *) exec "$REAL_NODE" "$@" ;;',
 		"esac",
@@ -1514,9 +2006,12 @@ function runDump(setup = {}) {
 	const side = mkdtempSync(join(tmpdir(), "backup-dump-"));
 	try {
 		const data = join(side, "data-source.sql");
-		writeFileSync(data, dataDump(setup.tables ?? MIN_PUBLIC_TABLES));
+		writeFileSync(
+			data,
+			setup.data ?? dataDump(setup.tables ?? MIN_PUBLIC_TABLES),
+		);
 		const result = runStep(
-			stepNamed("Dump and encrypt").run,
+			`${setup.prefix ?? ""}${stepNamed("Dump and encrypt").run}`,
 			{
 				SUPABASE_DB_URL: DB_URL,
 				BACKUP_AGE_RECIPIENT: RECIPIENT,
@@ -1528,9 +2023,12 @@ function runDump(setup = {}) {
 				MANIFEST_SCRIPT,
 				VERSIONS: "20261207100000",
 				FAIL_DUMPS: "",
-				HANG_ON: "never",
+				WRITE_THEN_FAIL: "",
+				HANG_ON: "",
 				AGE_FAILS: "",
 				NO_CRON: "",
+				MANIFEST_SILENT: "",
+				COUNTS: '{"public.t000":1}',
 				...setup.env,
 			},
 			DUMP_FAKES,
@@ -1565,7 +2063,7 @@ const ALL_MEMBERS = [
 	"storage-schema.sql",
 ];
 
-test("Dump and encrypt, a good run: every piece and the manifest are packed, only the encrypted file is left, the URL is never printed", {
+test("Dump and encrypt, a good run (equivalence partition: everything answers): every piece and the manifest are packed, only the encrypted file is left, the URL and the public key are never printed (security)", {
 	skip: !bashAvailable,
 }, () => {
 	const run = runDump();
@@ -1574,11 +2072,22 @@ test("Dump and encrypt, a good run: every piece and the manifest are packed, onl
 	const [file] = run.left;
 	assert.match(file, /^backup-\d{8}T\d{6}Z\.tar\.gz\.age$/);
 	assert.deepEqual(run.left, [file], "no plain file is left beside it");
-	assert.match(run.output, new RegExp(`^missing=\\nfile=${file}\\n$`));
+	assert.match(
+		run.output,
+		new RegExp(`^missing=\\nincomplete=\\nfile=${file}\\n$`),
+	);
+	// The summary says which key opens the backup, as a fingerprint: an age file does not say, and a wrong
+	// recipient would otherwise stay green until somebody drills.
 	assert.match(
 		run.summary,
-		/^Backup \d{8}T\d{6}Z of system p1: \d+ bytes encrypted\n$/,
+		new RegExp(
+			`^Backup \\d{8}T\\d{6}Z of system p1: \\d+ bytes encrypted to 1 public key\\(s\\), fingerprint: ${recipientFingerprint(RECIPIENT)}\\n$`,
+		),
 	);
+	assert.deepEqual(JSON.parse(run.manifest).recipients, {
+		count: 1,
+		fingerprints: [recipientFingerprint(RECIPIENT)],
+	});
 	assert.equal(run.recipient, `${RECIPIENT}\n`);
 	const manifest = JSON.parse(run.manifest);
 	assert.equal(manifest.system_id, "p1");
@@ -1594,20 +2103,29 @@ test("Dump and encrypt, a good run: every piece and the manifest are packed, onl
 		auth: 1,
 	});
 	assert.deepEqual(manifest.missing, []);
-	// The calls, in order: a snapshot, the three core dumps, the three extra ones, a snapshot with the cron jobs.
+	// The calls, in order: a snapshot, the three core dumps, the three extra ones, a snapshot with the cron jobs,
+	// each under its own limit.
 	assert.deepEqual(run.calls.trim().split("\n"), [
+		"timeout --kill-after=10s 1m",
 		"fnb system snapshot --system p1 --out dump/before.json",
 		...[
-			"-f dump/schema.sql",
-			"--data-only --use-copy -f dump/data.sql",
-			"--role-only -f dump/roles.sql",
-			"--data-only --use-copy --schema supabase_migrations -f dump/migrations.sql",
-			"--schema storage -f dump/storage-schema.sql",
-			"--schema auth,supabase_functions,supabase_migrations -f dump/platform-schema.sql",
-		].flatMap((flags) => [
-			"timeout --kill-after=30s 20m",
+			["5m", "-f dump/schema.sql"],
+			["5m", "--data-only --use-copy -f dump/data.sql"],
+			["5m", "--role-only -f dump/roles.sql"],
+			[
+				"1m",
+				"--data-only --use-copy --schema supabase_migrations -f dump/migrations.sql",
+			],
+			["1m", "--schema storage -f dump/storage-schema.sql"],
+			[
+				"1m",
+				"--schema auth,supabase_functions,supabase_migrations -f dump/platform-schema.sql",
+			],
+		].flatMap(([limit, flags]) => [
+			`timeout --kill-after=30s ${limit}`,
 			`pnpm exec supabase db dump --remote=URL ${flags}`,
 		]),
+		"timeout --kill-after=10s 1m",
 		"fnb system snapshot --system p1 --out dump/after.json --cron-jobs dump/cron-jobs.sql",
 		`age -R recipient.txt -o ${file} ${file.replace(/\.age$/, "")}`,
 	]);
@@ -1629,6 +2147,28 @@ test("Dump and encrypt, its ways out (decision table): a failure leaves no plain
 		["the data dump fails", { FAIL_DUMPS: "data.sql" }, 1, /pg_dump: error/],
 		["the roles dump fails", { FAIL_DUMPS: "roles.sql" }, 1, /pg_dump: error/],
 		["a dump hangs past its limit", { HANG_ON: "dump/data.sql" }, 124, /^$/],
+		// A core dump that wrote a file and then failed: the file reads well, so only the exit code stops the step.
+		[
+			"the schema dump fails after writing half a file",
+			{ WRITE_THEN_FAIL: "schema.sql" },
+			1,
+			/connection to server was lost/,
+		],
+		[
+			"the data dump fails after writing its file",
+			{ WRITE_THEN_FAIL: "data.sql" },
+			1,
+			/connection to server was lost/,
+		],
+		[
+			"the roles dump fails after writing half a file",
+			{ WRITE_THEN_FAIL: "roles.sql" },
+			1,
+			/connection to server was lost/,
+		],
+		// The snapshots wait for the database too: one that hangs ends the step at its own limit.
+		["the first snapshot hangs", { HANG_ON: "dump/before.json" }, 124, /^$/],
+		["the second snapshot hangs", { HANG_ON: "dump/after.json" }, 124, /^$/],
 		["age refuses the recipient", { AGE_FAILS: "1" }, 1, /malformed recipient/],
 		[
 			"the first snapshot refuses the database",
@@ -1663,7 +2203,87 @@ test("Dump and encrypt, its ways out (decision table): a failure leaves no plain
 	assert.match(refused.beside[0], /^backup-\d{8}T\d{6}Z\.tar\.gz$/);
 });
 
-test("Dump and encrypt, a missing extra piece: the backup is still made, and the missing piece is named for the last step", {
+test("Dump and encrypt, a manifest step that does nothing (error guessing): no archive is packed without the manifest, or with the two snapshots", {
+	skip: !bashAvailable,
+}, () => {
+	const run = runDump({ env: { MANIFEST_SILENT: "1" } });
+	assert.equal(run.status, 1, run.stderr);
+	assert.match(
+		run.stdout,
+		/^::error::The manifest was not written, so the dump was not checked; nothing was stored\.$/m,
+	);
+	assert.deepEqual(run.left, []);
+	assert.doesNotMatch(run.output, /file=/);
+	assert.doesNotMatch(run.calls, /\nage -R/);
+	// The same when the dump is one the manifest step would have refused: it never passes unchecked.
+	const unchecked = runDump({ tables: 3, env: { MANIFEST_SILENT: "1" } });
+	assert.equal(unchecked.status, 1);
+	assert.doesNotMatch(unchecked.output, /file=/);
+});
+
+test("Dump and encrypt, a dump that is not whole (decision table): the backup is stored, incomplete= names the tables, and the last step makes the leg red", {
+	skip: !bashAvailable,
+}, () => {
+	const whole = dataDump(MIN_PUBLIC_TABLES);
+	const withoutLogins = whole.slice(0, whole.indexOf('COPY "auth"."users"'));
+	const cases = [
+		// The logins held rows when the dump ran, and the data dump has no block for them.
+		[
+			"no rows of the logins",
+			withoutLogins,
+			'{"public.t000":1,"auth.users":50,"auth.sessions":9}',
+			"1 table(s): auth.users",
+		],
+		// A table of the application that held rows and is not in the dump: the stream ended between two blocks.
+		[
+			"a table of the application missing",
+			whole,
+			'{"public.t000":1,"public.zz_after_the_end":4,"storage.objects":300}',
+			"2 table(s): public.zz_after_the_end, storage.objects",
+		],
+	];
+	for (const [label, data, counts, incomplete] of cases) {
+		const run = runDump({ data, env: { COUNTS: counts } });
+		// Stored first: exit 0 and file= for the push.
+		assert.equal(run.status, 0, `${label}: ${run.stderr}`);
+		const lines = run.output.trim().split("\n");
+		assert.equal(lines[0], "missing=", label);
+		assert.equal(lines[1], `incomplete=${incomplete}`, label);
+		assert.match(lines[2], /^file=backup-\d{8}T\d{6}Z\.tar\.gz\.age$/, label);
+		assert.equal(run.left.length, 1, label);
+		assert.deepEqual(run.members, ALL_MEMBERS, label);
+		assert.match(
+			run.stdout,
+			/^::error::The data dump is not whole: \d table\(s\): /m,
+			label,
+		);
+		assert.deepEqual(
+			JSON.parse(run.manifest).tables_without_rows_block,
+			incomplete.replace(/^\d table\(s\): /, "").split(", "),
+			label,
+		);
+		// security: names and a count of tables, never a row count
+		assert.doesNotMatch(run.said, /\b(50|300)\b/, label);
+		// Then red: the condition of the last step reads this output, and the step names the tables.
+		const last = runStep(
+			stepNamed("Fail when the stored backup is not whole").run,
+			{ MISSING: "", INCOMPLETE: incomplete, KEEP_PROBLEM: "" },
+			{},
+			{ strict: true },
+		);
+		assert.equal(last.status, 1, label);
+		assert.ok(last.stdout.includes(`lacks the rows of ${incomplete}.`), label);
+	}
+	// The control: with the rows blocks there, nothing is called incomplete.
+	const complete = runDump({
+		env: { COUNTS: '{"public.t000":1,"auth.users":50}' },
+	});
+	assert.equal(complete.status, 0, complete.stderr);
+	assert.match(complete.output, /^missing=\nincomplete=\nfile=/);
+	assert.doesNotMatch(complete.stdout, /::error::/);
+});
+
+test("Dump and encrypt, a missing extra piece (decision table of the four pieces, failing or hanging): the backup is still made, and the missing piece is named for the last step", {
 	skip: !bashAvailable,
 }, () => {
 	const cases = [
@@ -1671,6 +2291,16 @@ test("Dump and encrypt, a missing extra piece: the backup is still made, and the
 		[{ FAIL_DUMPS: "storage-schema.sql" }, ["storage-schema.sql"]],
 		[{ FAIL_DUMPS: "platform-schema.sql" }, ["platform-schema.sql"]],
 		[{ NO_CRON: "1" }, ["cron-jobs.sql"]],
+		// An extra dump that hangs is ended at its own minute and left out like one that fails; all three hanging
+		// cost three minutes and not the backup.
+		[{ HANG_ON: "dump/storage-schema.sql" }, ["storage-schema.sql"]],
+		[
+			{
+				HANG_ON:
+					"dump/migrations.sql dump/storage-schema.sql dump/platform-schema.sql",
+			},
+			["migrations.sql", "storage-schema.sql", "platform-schema.sql"],
+		],
 		[
 			{
 				FAIL_DUMPS: "migrations.sql storage-schema.sql platform-schema.sql",
@@ -1690,7 +2320,7 @@ test("Dump and encrypt, a missing extra piece: the backup is still made, and the
 		assert.equal(run.status, 0, `${label}: ${run.stderr}`);
 		assert.match(
 			run.output,
-			new RegExp(`^missing=${label}\\nfile=backup-`),
+			new RegExp(`^missing=${label}\\nincomplete=\\nfile=backup-`),
 			label,
 		);
 		assert.deepEqual(
@@ -1702,10 +2332,10 @@ test("Dump and encrypt, a missing extra piece: the backup is still made, and the
 		assert.equal(run.left.length, 1, label);
 	}
 	// The last step turns that output into a red leg, after the push.
-	const step = stepNamed("Fail when a piece of the archive is missing");
+	const step = stepNamed("Fail when the stored backup is not whole");
 	const result = runStep(
 		step.run,
-		{ MISSING: "cron-jobs.sql" },
+		{ MISSING: "cron-jobs.sql", INCOMPLETE: "", KEEP_PROBLEM: "" },
 		{},
 		{ strict: true },
 	);
@@ -1742,12 +2372,41 @@ test("Dump and encrypt, a migration landing between the dumps (state transitions
 	assert.equal(always.status, 1);
 	assert.match(
 		always.stdout,
-		/::error::The dumps are not of one schema version \(attempt 3 of 3\); nothing was stored\./,
+		/::error::The dumps are not of one schema version \(attempt 3 of 3, \d+ s into the step; a new try starts only within 300 s\); nothing was stored\./,
 	);
 	assert.equal(always.calls.match(/-f dump\/schema\.sql/g).length, 3);
 	assert.deepEqual(always.left, []);
 	assert.doesNotMatch(always.output, /file=/);
 	assert.doesNotMatch(always.calls, /\nage -R/);
+});
+
+test("Dump and encrypt, the window for a new try (boundary values of the step's age): a migration landing in a step older than 300 s is not dumped again, a younger step tries again", {
+	skip: !bashAvailable,
+}, () => {
+	const landed = { VERSIONS: "20261207100000 20261208100000 20261208100000" };
+	// bash counts the step's seconds in SECONDS; setting it puts the step at that age. At 300 the window is over.
+	for (const age of [300, 301, 2000]) {
+		const late = runDump({ prefix: `SECONDS=${age}\n`, env: landed });
+		assert.equal(late.status, 1, `${age} s: ${late.stderr}`);
+		assert.match(
+			late.stdout,
+			/::error::The dumps are not of one schema version \(attempt 1 of 3, \d+ s into the step; a new try starts only within 300 s\); nothing was stored\./,
+			`${age} s`,
+		);
+		assert.equal(
+			late.calls.match(/-f dump\/schema\.sql/g).length,
+			1,
+			`${age} s`,
+		);
+		assert.doesNotMatch(late.stdout, /dumping again/, `${age} s`);
+		assert.deepEqual(late.left, [], `${age} s`);
+		assert.doesNotMatch(late.output, /file=/, `${age} s`);
+	}
+	// Well inside the window (the round itself takes some seconds on a busy machine): dumped again and stored.
+	const young = runDump({ prefix: "SECONDS=150\n", env: landed });
+	assert.equal(young.status, 0, young.stderr);
+	assert.equal(young.calls.match(/-f dump\/schema\.sql/g).length, 2);
+	assert.equal(JSON.parse(young.manifest).schema_version, "20261208100000");
 });
 
 test("Dump and encrypt, the floor of tables (boundary values): a data dump of fewer public tables than the floor is not stored", {

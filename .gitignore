@@ -14,3 +14,13 @@ docs/private/
 supabase/.temp/
 supabase/.branches/
 .DS_Store
+# A net under a recovery or a drill that was run inside this folder against the runbook (docs/operations.md 4.10
+# says to work in a folder outside the repository): the plain dump of a database, and an encrypted backup with its
+# parts, must never be staged. The folders are the ones the runbook and the backup workflow name, at the root only.
+backup*.tar.gz
+backup-*.age*
+/restore/
+/dump/
+/backups/
+/policies.sql
+/restore.log

@@ -6,11 +6,15 @@
 //   node scripts/age-node.mjs --decrypt -i <identity file> [-o <output>] [<input>]
 //   node scripts/age-node.mjs -r <age1…> | -R <recipients file> [-o <output>] [<input>]
 //   node scripts/age-node.mjs keygen -o <new identity file>     writes the key file, prints the public key only
+//   node scripts/age-node.mjs fingerprint -i <identity file> | -r <age1…> | -R <recipients file>
+//                                                                the short fingerprint of each public key, as the
+//                                                                backup's summary and manifest give it
 //   node scripts/age-node.mjs --version
 //
 // Without <input> it reads standard input, without -o it writes standard output. It never prints a secret key, a
 // file key or a line of an identity file: a message says what is wrong, not what was read. A file that was changed,
-// cut short or encrypted to another key is refused; nothing of a chunk is written before that chunk is verified.
+// cut short or encrypted to another key is refused; nothing of a chunk is written before that chunk is verified, and
+// an output file is removed again when the run fails, so no part of a plain file stays behind.
 //
 // The format, as its specification gives it: a text header (one stanza per recipient holding the file key wrapped
 // with X25519, HKDF-SHA256 and ChaCha20-Poly1305, then an HMAC-SHA256 over the header), a 16-byte nonce, and the
@@ -20,6 +24,7 @@
 import {
 	createCipheriv,
 	createDecipheriv,
+	createHash,
 	createHmac,
 	createPrivateKey,
 	createPublicKey,
@@ -34,6 +39,8 @@ import {
 	openSync,
 	readFileSync,
 	readSync,
+	realpathSync,
+	rmSync,
 	writeFileSync,
 	writeSync,
 } from "node:fs";
@@ -202,6 +209,37 @@ export function identityToRecipient(identity) {
 		RECIPIENT_PREFIX,
 		pointOf(createPublicKey(privateKeyOf(secret))),
 	);
+}
+
+/**
+ * The short fingerprint of a public key: the first 12 hex digits of the SHA-256 of its "age1…" line. A public key is
+ * no secret, and neither is this; it lets a backup say which key it was encrypted to (an age file does not), so the
+ * owner can compare it with the key file without trying to open anything.
+ */
+export function recipientFingerprint(recipient) {
+	return createHash("sha256")
+		.update(recipient.trim().toLowerCase())
+		.digest("hex")
+		.slice(0, 12);
+}
+
+/** The fingerprints of a recipients text (one public key per line; comments and empty lines are skipped). */
+export function recipientFingerprints(text) {
+	return meaningfulLines(`${text ?? ""}`).map(recipientFingerprint);
+}
+
+/** The fingerprints of the public keys that belong to an identity file's text. Never the keys themselves. */
+export function identityFingerprints(text) {
+	const lines = meaningfulLines(text);
+	if (lines.length === 0) throw new AgeError("the identity file holds no key");
+	return lines.map((line, index) => {
+		if (secretOf(line) === null) {
+			throw new AgeError(
+				`the identity file's entry ${index + 1} is not an age secret key (X25519)`,
+			);
+		}
+		return recipientFingerprint(identityToRecipient(line));
+	});
 }
 
 function meaningfulLines(text) {
@@ -516,6 +554,7 @@ export function* encryptChunks(read, recipients) {
 
 function drain(chunks, output) {
 	const descriptor = output === undefined ? 1 : openSync(output, "w", 0o600);
+	let finished = false;
 	try {
 		for (const chunk of chunks) {
 			let written = 0;
@@ -533,8 +572,14 @@ function drain(chunks, output) {
 				}
 			}
 		}
+		finished = true;
 	} finally {
-		if (descriptor !== 1) closeSync(descriptor);
+		if (descriptor !== 1) {
+			closeSync(descriptor);
+			// A run that failed leaves no file: with a wrong key it would be empty, and with a damaged input it would
+			// hold the plain chunks that came before the damage.
+			if (!finished) rmSync(output, { force: true });
+		}
 	}
 }
 
@@ -595,12 +640,14 @@ const USAGE = `usage:
   age-node.mjs --decrypt -i <identity file> [-o <output>] [<input>]
   age-node.mjs -r <recipient> | -R <recipients file> [-o <output>] [<input>]
   age-node.mjs keygen -o <new identity file>
+  age-node.mjs fingerprint -i <identity file> | -r <recipient> | -R <recipients file>
   age-node.mjs --version`;
 
 function parseCommand(argv) {
 	const options = {
 		decrypt: false,
 		keygen: false,
+		fingerprint: false,
 		version: false,
 		identities: [],
 		recipients: [],
@@ -621,6 +668,8 @@ function parseCommand(argv) {
 		if (argument === "--decrypt" || argument === "-d") options.decrypt = true;
 		else if (argument === "--version") options.version = true;
 		else if (argument === "keygen" && index === 0) options.keygen = true;
+		else if (argument === "fingerprint" && index === 0)
+			options.fingerprint = true;
 		else if (
 			argument === "-o" ||
 			argument === "--output" ||
@@ -653,6 +702,35 @@ function main(argv) {
 			throw new AgeError("keygen needs -o <new identity file>");
 		}
 		console.log(`Public key: ${writeIdentityFile(options.output)}`);
+		return;
+	}
+	if (options.fingerprint) {
+		const recipients = [
+			...options.recipients,
+			...options.recipientFiles.map((file) => {
+				try {
+					return readFileSync(file, "utf8");
+				} catch {
+					throw new AgeError("the recipients file could not be read");
+				}
+			}),
+		].join("\n");
+		// A line that is no public key is refused, not hashed: a fingerprint of a typing mistake would look like one.
+		if (recipients.trim() !== "") parseRecipients(recipients);
+		const fingerprints = [
+			...options.identities.flatMap((file) =>
+				identityFingerprints(readIdentityFile(file)),
+			),
+			...(recipients.trim() === "" ? [] : recipientFingerprints(recipients)),
+		];
+		if (fingerprints.length === 0) {
+			throw new AgeError(
+				"fingerprint needs -i <identity file>, -r <recipient> or -R <recipients file>",
+			);
+		}
+		console.log(
+			`${fingerprints.length} public key(s), fingerprint: ${fingerprints.join(", ")}`,
+		);
 		return;
 	}
 	const input =
@@ -691,7 +769,20 @@ function main(argv) {
 	}
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+/** Whether this file is the program that was started, also when it was reached through a linked folder. */
+function startedDirectly() {
+	if (!process.argv[1]) return false;
+	try {
+		return (
+			realpathSync(process.argv[1]) ===
+			realpathSync(fileURLToPath(import.meta.url))
+		);
+	} catch {
+		return false;
+	}
+}
+
+if (startedDirectly()) {
 	try {
 		main(process.argv.slice(2));
 	} catch (error) {

@@ -6,9 +6,24 @@
 // the weeks (not configured, partly configured, first backup, a missed week, secrets removed); error guessing for a
 // manual run that covered only another system and for a skip that hides behind a green run; and the reader of the
 // Actions API with a stubbed fetch (the calls it makes, an HTTP error, an unreachable API, no token in a message).
+// And the script started as a process, as workflows-active.yml starts it, with Node's fetch replaced by a canned
+// Actions API: a decision table of its exit code (the only thing that turns the Monday check red), and the two
+// schedules and the backup's concurrency rule pinned.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
 	freshnessVerdict,
 	legOf,
@@ -276,7 +291,7 @@ function api(routes, seen = []) {
 	};
 }
 
-test("the reader lists the backup workflow's runs and each run's jobs of the latest attempt, with the token as a header only", async () => {
+test("the reader lists the backup workflow's runs and each run's jobs of the latest attempt, with the token as a header only (equivalence partitions of a run's date; security)", async () => {
 	const seen = [];
 	const runs = await readRuns({
 		repo: "example-org/app",
@@ -374,7 +389,7 @@ test("the reader fails closed and never names the token: an HTTP error, an unrea
 	}
 });
 
-test("the step and the job this check reads are the ones backup.yml carries", () => {
+test("the step and the job this check reads are the ones backup.yml carries (decision table of the step's condition)", () => {
 	const text = readWorkflow("backup.yml");
 	const steps = stepsOf(text, "dump");
 	const push = steps.filter((entry) => entry.name === STORE_STEP);
@@ -384,4 +399,240 @@ test("the step and the job this check reads are the ones backup.yml carries", ()
 	assert.equal(push[0].if, "steps.config.outputs.configured == 'true'");
 	assert.match(text, /^ {4}name: .+ \(\$\{\{ matrix\.id \}\}\)$/m);
 	assert.equal(WORKFLOW_FILE, "backup.yml");
+});
+
+const SCRIPT = fileURLToPath(
+	new URL("./backup-freshness.mjs", import.meta.url),
+);
+
+/**
+ * Starts the script as the workflow does, with fetch replaced before it loads: the canned answers come from a file,
+ * every call is written to a log, and nothing can reach the network (an address that is not canned answers 404).
+ */
+function startScript(api, env = {}, script = SCRIPT) {
+	const directory = mkdtempSync(join(tmpdir(), "backup-freshness-"));
+	try {
+		const answers = join(directory, "answers.json");
+		const calls = join(directory, "calls.log");
+		const summary = join(directory, "summary.md");
+		const preload = join(directory, "preload.mjs");
+		writeFileSync(answers, JSON.stringify(api));
+		writeFileSync(calls, "");
+		writeFileSync(summary, "");
+		writeFileSync(
+			preload,
+			[
+				'import { appendFileSync, readFileSync } from "node:fs";',
+				"const api = JSON.parse(readFileSync(process.env.FRESHNESS_TEST_ANSWERS, 'utf8'));",
+				"globalThis.fetch = async (url, init) => {",
+				"\tappendFileSync(process.env.FRESHNESS_TEST_CALLS, url + ' ' + (init?.headers?.authorization === undefined ? 'no token' : 'token') + '\\n');",
+				"\tif (api.status !== undefined) return { ok: false, status: api.status, json: async () => ({}) };",
+				"\tconst path = String(url).replace('https://api.github.com/repos/example-org/app', '');",
+				"\tif (!(path in api.paths)) return { ok: false, status: 404, json: async () => ({}) };",
+				"\treturn { ok: true, status: 200, json: async () => api.paths[path] };",
+				"};",
+				"",
+			].join("\n"),
+		);
+		const result = spawnSync(
+			process.execPath,
+			["--import", pathToFileURL(preload).href, script],
+			{
+				encoding: "utf8",
+				env: {
+					...process.env,
+					GH_REPO: "example-org/app",
+					GITHUB_REPOSITORY: "",
+					GH_TOKEN: TOKEN,
+					GITHUB_STEP_SUMMARY: summary,
+					FRESHNESS_TEST_ANSWERS: answers,
+					FRESHNESS_TEST_CALLS: calls,
+					...env,
+				},
+			},
+		);
+		return {
+			status: result.status,
+			output: `${result.stdout}${result.stderr}`,
+			summary: readFileSync(summary, "utf8"),
+			calls: readFileSync(calls, "utf8").split("\n").filter(Boolean),
+		};
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+
+/** A canned Actions API: one backup run that started some hours ago, with these legs. */
+function cannedRun(legs) {
+	const started = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+	return {
+		paths: {
+			[`/actions/workflows/${WORKFLOW_FILE}/runs?per_page=${MAX_RUNS}`]: {
+				workflow_runs: [{ id: 77, run_started_at: started }],
+			},
+			"/actions/runs/77/jobs?per_page=100&filter=latest": { jobs: legs },
+		},
+	};
+}
+
+test("the script as the Monday check starts it (decision table of the exit code): 0 only when every system stored a backup; 1 for one system without, no run, a refused API and no token", () => {
+	// The systems are config/systems.json's: the script reads the file itself.
+	assert.ok(
+		existsSync(
+			fileURLToPath(new URL("../config/systems.json", import.meta.url)),
+		),
+	);
+	const stored = (system) => job(system, "success", [step("success")]);
+	const failed = (system) => job(system, "failure", [step("failure")]);
+
+	const both = startScript(cannedRun([stored("p1"), stored("p2")]));
+	assert.equal(both.status, 0, both.output);
+	assert.match(
+		both.output,
+		/^p1: a backup was stored 0 day\(s\) ago \(run 77\)$/m,
+	);
+	assert.match(
+		both.output,
+		/^p2: a backup was stored 0 day\(s\) ago \(run 77\)$/m,
+	);
+	assert.doesNotMatch(both.output, /::error::/);
+	assert.match(both.summary, /Backup of p1: a backup was stored/);
+	assert.match(both.summary, /Backup of p2: a backup was stored/);
+	assert.equal(both.calls.length, 2);
+	assert.ok(both.calls.every((call) => call.endsWith(" token")));
+
+	// Each system alone without a backup: the second one too, so a check of the first system only is told.
+	for (const [legs, missing, fine] of [
+		[[stored("p1"), failed("p2")], "p2", "p1"],
+		[[failed("p1"), stored("p2")], "p1", "p2"],
+		[[stored("p1")], "p2", "p1"],
+	]) {
+		const one = startScript(cannedRun(legs));
+		assert.equal(one.status, 1, one.output);
+		assert.match(one.output, new RegExp(`^${missing}: FAILED: `, "m"));
+		assert.match(one.output, new RegExp(`^${fine}: a backup was stored`, "m"));
+		assert.match(
+			one.output,
+			/::error::A system has no backup from the last 8 days/,
+		);
+		assert.match(one.summary, new RegExp(`Backup of ${missing}: FAILED`));
+	}
+
+	const none = startScript({
+		paths: {
+			[`/actions/workflows/${WORKFLOW_FILE}/runs?per_page=${MAX_RUNS}`]: {
+				workflow_runs: [],
+			},
+		},
+	});
+	assert.equal(none.status, 1, none.output);
+	assert.match(none.output, /p1: FAILED: no "Backup database" run/);
+
+	// Negative cases: what cannot be checked is a failure, never a pass.
+	const refused = startScript({ status: 403 });
+	assert.equal(refused.status, 1, refused.output);
+	assert.match(
+		refused.output,
+		/could not be checked: GitHub answered HTTP 403/,
+	);
+	const noToken = startScript(cannedRun([stored("p1"), stored("p2")]), {
+		GH_TOKEN: "",
+	});
+	assert.equal(noToken.status, 1, noToken.output);
+	assert.match(noToken.output, /could not be checked: GH_TOKEN is missing/);
+	assert.equal(noToken.calls.length, 0, "nothing is asked without a token");
+	const noRepo = startScript(cannedRun([stored("p1"), stored("p2")]), {
+		GH_REPO: "",
+	});
+	assert.equal(noRepo.status, 1, noRepo.output);
+	// security: the token is in no output of any case
+	for (const result of [both, none, refused, noToken, noRepo]) {
+		assert.doesNotMatch(`${result.output}${result.summary}`, /TESTONLY/);
+	}
+});
+
+test("the two schedules and the backup's concurrency rule (boundary values of the week): the backup on Sunday evening UTC, the check some hours later, and a run started by hand never cancels the weekly one", () => {
+	const backup = readWorkflow("backup.yml");
+	const check = readWorkflow("workflows-active.yml");
+	const scheduleOf = (text) =>
+		/^on:\n {2}schedule:\n {4}- cron: "([^"]+)"\n/m.exec(text)?.[1];
+	assert.equal(scheduleOf(backup), "23 19 * * 0");
+	assert.equal(scheduleOf(check), "17 2 * * 1");
+	// One schedule each: a second line would be another slot nobody documented.
+	assert.equal(backup.match(/- cron:/g).length, 1);
+	assert.equal(check.match(/- cron:/g).length, 1);
+	// The check runs after the backup's slot and within the 8 days the script allows.
+	const [backupMinute, backupHour, , , backupDay] = scheduleOf(backup)
+		.split(" ")
+		.map(Number);
+	const [checkMinute, checkHour, , , checkDay] = scheduleOf(check)
+		.split(" ")
+		.map(Number);
+	const hoursLater =
+		(checkDay - backupDay) * 24 +
+		checkHour -
+		backupHour +
+		(checkMinute - backupMinute) / 60;
+	assert.ok(
+		hoursLater > 1 && hoursLater < 24,
+		`${hoursLater} hours between the two`,
+	);
+	assert.match(
+		backup,
+		/^concurrency:\n {2}group: backup\n {2}cancel-in-progress: false\n/m,
+	);
+	assert.doesNotMatch(backup, /cancel-in-progress: true/);
+	const steps = stepsOf(check, "check");
+	const fresh = steps.find(
+		(entry) => entry.run === "node scripts/backup-freshness.mjs",
+	);
+	assert.notEqual(fresh, undefined, "the check starts the script");
+	assert.equal(fresh.if, expression("!cancelled()"));
+});
+
+// Error guessing: a checkout reached through a linked folder (a junction, a symlinked workspace). A script that
+// compares its own path with the path it was started by, as text, then does nothing and exits 0, and the Monday
+// check would be green without having looked. The state behind the link is the same script, so the answers must be.
+test("error guessing: started through a linked folder the check still runs: red for a system without a backup, green when every system stored one", () => {
+	const directory = mkdtempSync(join(tmpdir(), "backup-freshness-link-"));
+	try {
+		const linked = join(directory, "linked scripts");
+		symlinkSync(
+			fileURLToPath(new URL(".", import.meta.url)),
+			linked,
+			"junction",
+		);
+		const script = join(linked, "backup-freshness.mjs");
+		const stored = (system) => job(system, "success", [step("success")]);
+		const failed = (system) => job(system, "failure", [step("failure")]);
+
+		const red = startScript(
+			cannedRun([stored("p1"), failed("p2")]),
+			{},
+			script,
+		);
+		assert.equal(red.status, 1, red.output);
+		assert.match(red.output, /^p2: FAILED: /m);
+		assert.equal(red.calls.length, 2);
+
+		const green = startScript(
+			cannedRun([stored("p1"), stored("p2")]),
+			{},
+			script,
+		);
+		assert.equal(green.status, 0, green.output);
+		assert.match(green.output, /^p1: a backup was stored/m);
+		assert.equal(green.calls.length, 2);
+
+		// Negative case: without a token it is a failure here too, not silence.
+		const noToken = startScript(
+			cannedRun([stored("p1"), stored("p2")]),
+			{ GH_TOKEN: "" },
+			script,
+		);
+		assert.equal(noToken.status, 1, noToken.output);
+		assert.notEqual(noToken.output.trim(), "");
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
 });

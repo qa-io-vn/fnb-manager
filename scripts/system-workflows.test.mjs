@@ -364,7 +364,7 @@ test("the backup leg refuses a database without a system id, and names its own s
 	}
 	assert.match(
 		steps[dump],
-		/snapshot\(\) \{ node apps\/jobs\/bin\/fnb\.mjs system snapshot --system "\$SYSTEM" "\$@"; \}/,
+		/snapshot\(\) \{ timeout --kill-after=10s 1m node apps\/jobs\/bin\/fnb\.mjs system snapshot --system "\$SYSTEM" "\$@"; \}/,
 	);
 	assert.match(
 		steps[push],
@@ -379,9 +379,19 @@ test("the backup leg refuses a database without a system id, and names its own s
 });
 
 // The backup's own switches of the Supabase CLI and its limits sit on the leg that holds the database URL.
-test("the backup leg holds the database URL under a time limit, with the CLI's update check and telemetry off (security)", () => {
+test("decision table of which step holds which secret, and a boundary of the limits: the backup leg holds the database URL under a time limit, with the CLI's update check and telemetry off (security)", () => {
 	const leg = jobText(read("backup.yml"), "dump");
-	assert.match(leg, /\n {4}timeout-minutes: 30\n/);
+	// Boundary: the job's limit is above what the dump step's own limits add up to (scripts/backup-repo.test.mjs
+	// does the sum), so a hung dump ends as a failed step, which the failure listener reports for every trigger.
+	assert.match(leg, /\n {4}timeout-minutes: 40\n/);
+	const dumpStep = stepsOf(leg).find((step) =>
+		step.includes("- name: Dump and encrypt\n"),
+	);
+	assert.doesNotMatch(
+		dumpStep,
+		/^\s*(?!#).*(?<!timeout --kill-after=30s "\$limit" )pnpm exec supabase db dump/m,
+		"a dump without a time limit",
+	);
 	assert.deepEqual(
 		jobEnvOf(leg)
 			.split("\n")
@@ -416,7 +426,7 @@ test("the backup leg holds the database URL under a time limit, with the CLI's u
 });
 
 // The weekly check of the backups reads run histories with the workflow's own token: it is not a system job.
-test("the backup freshness check runs outside every Environment, with the repository's own token and no secret", () => {
+test("negative case (security): the backup freshness check runs outside every Environment, with the repository's own token and no secret", () => {
 	const text = read("workflows-active.yml");
 	assert.deepEqual(environmentsOf(text), { check: null });
 	assert.doesNotMatch(text, /secrets\./);
