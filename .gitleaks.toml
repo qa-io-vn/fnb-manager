@@ -14,6 +14,7 @@ description = "Obviously synthetic hex tokens"
 regexes = [
 	'''0123456789abcdef0123456789abcdef''',
 	'''f{32}''',
+	'''^0123456789abcdef$''',
 ]
 
 [[allowlists]]
