@@ -406,6 +406,50 @@ const earlierBackup = (cwd) => {
 	);
 };
 
+test("error guessing (security): git with the token's environment calls no credential helper, so a refused token erases no saved login", () => {
+	const dir = mkdtempSync(join(tmpdir(), "backup-helper-"));
+	try {
+		const marker = join(dir, "helper-called").split("\\").join("/");
+		const config = join(dir, "gitconfig");
+		writeFileSync(
+			config,
+			[
+				"[credential]",
+				`\thelper = "!f() { echo called >> '${marker}'; }; f"`,
+				"",
+			].join("\n"),
+		);
+		const base = {
+			...process.env,
+			GIT_CONFIG_GLOBAL: config,
+			GIT_CONFIG_NOSYSTEM: "1",
+			GIT_TERMINAL_PROMPT: "0",
+		};
+		const reject = (env) =>
+			spawnSync("git", ["credential", "reject"], {
+				env,
+				input: [
+					"protocol=https",
+					"host=example.invalid",
+					"username=x",
+					"password=y",
+					"",
+					"",
+				].join("\n"),
+				encoding: "utf8",
+			});
+		// control: the same call without the token's environment reaches the helper
+		reject(base);
+		assert.ok(existsSync(marker), "the control call reached the helper");
+		rmSync(marker);
+		reject(gitAuthEnv(TOKEN, base));
+		assert.ok(!existsSync(marker), "no helper was asked to erase a login");
+		assert.equal(gitAuthEnv(TOKEN, {}).GCM_INTERACTIVE, "never");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("error guessing (security): git gets the token as a header for github.com through the environment, never in an argument", () => {
 	const env = gitAuthEnv(TOKEN, {});
 	assert.equal(env.GIT_CONFIG_KEY_0, "http.https://github.com/.extraheader");

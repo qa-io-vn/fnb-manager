@@ -174,15 +174,22 @@ export async function checkTarget({ repo, source, token, fetchImpl = fetch }) {
 	return { repo };
 }
 
-/** The environment that gives git the token as an Authorization header for github.com only. */
+/**
+ * The environment that gives git the token as an Authorization header for github.com only, and no credential helper.
+ * Without the empty helper, a refused token (401) makes git ask the machine's helper for a stored login, and when that
+ * is refused as well, tell the helper to erase it: a run on a PC with a saved GitHub login would delete that login.
+ */
 export function gitAuthEnv(token, base = process.env) {
 	const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
 	return {
 		...base,
 		GIT_TERMINAL_PROMPT: "0",
-		GIT_CONFIG_COUNT: "1",
+		GCM_INTERACTIVE: "never",
+		GIT_CONFIG_COUNT: "2",
 		GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
 		GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+		GIT_CONFIG_KEY_1: "credential.helper",
+		GIT_CONFIG_VALUE_1: "",
 	};
 }
 
