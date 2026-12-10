@@ -59,3 +59,12 @@ targetRules = ["generic-api-key"]
 regexes = [
 	'''AbCdEfGh12345678''',
 ]
+
+[[allowlists]]
+description = "The word service_role at its three base64 alignments, which the web deploy's first step searches its variables for (a legacy service_role key carries it); a search pattern, not a key"
+targetRules = ["generic-api-key"]
+regexes = [
+	'''^c2VydmljZV9yb2xl$''',
+	'''^NlcnZpY2Vfcm9sZ$''',
+	'''^zZXJ2aWNlX3JvbG$''',
+]
