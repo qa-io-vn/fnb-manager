@@ -20,7 +20,11 @@ export const MAX_SYSTEMS = 16;
 export const MAX_LABEL_LENGTH = 40;
 export const DEFAULT_SYSTEM_ID = "default";
 export const SYSTEM_ID = /^[a-z0-9-]{1,16}$/;
-const RESERVED_IDS = new Set(["demo"]);
+/** `demo` is the demo build's scope; `default` is the id the page of one system saves its choices under. */
+export const RESERVED_IDS: ReadonlySet<string> = new Set([
+	"demo",
+	DEFAULT_SYSTEM_ID,
+]);
 export const TENANT_UUID =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCENT = /^#[0-9a-f]{6}$/i;
@@ -76,6 +80,28 @@ export function systemOrigin(url: unknown): string | null {
 	if (parsed.username !== "" || parsed.password !== "") return null;
 	if (url !== parsed.origin && url !== `${parsed.origin}/`) return null;
 	return parsed.origin;
+}
+
+/**
+ * The origin of the single project's URL (VITE_SUPABASE_URL) in whatever spelling the one-system page works with:
+ * supabase-js reads the URL with the browser's parser, so upper-case letters, the default port written out, a last
+ * slash or white space around it all name the same project, and the listed entry of that project must be found.
+ * A URL with a path, a query or credentials never worked as the single project and is none.
+ */
+export function singleProjectOrigin(url: string): string | null {
+	let parsed: URL;
+	try {
+		parsed = new URL(url.trim());
+	} catch {
+		return null;
+	}
+	return systemOrigin(`${parsed.origin}${parsed.pathname}`) !== null &&
+		parsed.username === "" &&
+		parsed.password === "" &&
+		parsed.search === "" &&
+		parsed.hash === ""
+		? parsed.origin
+		: null;
 }
 
 function parseEntry(value: unknown): SystemEntry | null {
@@ -153,7 +179,7 @@ export function systemsFromEnv(env: SystemsEnv): readonly SystemEntry[] {
 	if (raw !== "") {
 		const list = parseSystemsList(raw);
 		if (list === null) return [];
-		const legacyOrigin = oldUrl === "" ? null : systemOrigin(oldUrl);
+		const legacyOrigin = oldUrl === "" ? null : singleProjectOrigin(oldUrl);
 		return list.map((entry) =>
 			entry.url === legacyOrigin ? { ...entry, legacy: true } : entry,
 		);

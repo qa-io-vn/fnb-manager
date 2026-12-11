@@ -57,6 +57,8 @@ jobs:
         run: node --test scripts/rls-audit.test.mjs
       - name: Which jobs run in a system Environment, one matrix leg per system with the p1-only sync guard, the mask step of the system variables and the no-echo lint over every workflow
         run: node --test scripts/system-workflows.test.mjs scripts/system-plan.test.mjs scripts/mask-values.test.mjs
+      - name: How deploy-web hands the manager page its systems list (the guard against a secret key, the build's environment, the counter's one system)
+        run: node --test scripts/deploy-web-systems.test.mjs
       - name: The faked-clock pgTAP run's own rules (times, instants, TAP verdicts), without a database (#323)
         run: node --test scripts/pgtap-clock.test.mjs
 
@@ -94,6 +96,15 @@ jobs:
         env:
           VITE_SUPABASE_URL: ""
           VITE_SUPABASE_PUBLISHABLE_KEY: ""
+        run: pnpm --filter @fnb/web build
+      # deploy-web.yml builds the manager page over the systems of WEB_SYSTEMS_JSON, beside the two single-system
+      # variables; the same build here over two invented systems catches a break (the list, the policy, the bundle
+      # check, the size budget) before main
+      - name: Web build of two listed systems, the first one the single project of before
+        env:
+          VITE_SUPABASE_URL: https://system-one.example
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_AbCdEfGh12345678
+          VITE_SYSTEMS: '[{"id":"p1","label":"System 1","url":"https://system-one.example","publishableKey":"sb_publishable_AbCdEfGh12345678"},{"id":"p2","label":"System 2","url":"https://system-two.example","publishableKey":"sb_publishable_AbCdEfGh12345678two"}]'
         run: pnpm --filter @fnb/web build
       # deploy-web.yml builds the counter into the Pages folder counter/; the same build here catches a break before main
       - name: Counter build in a Pages folder with the bundle check
@@ -221,12 +232,12 @@ jobs:
             stack: true
           - part: demo and pages 1 of 2
             id: demo-1
-            projects: --project=demo --project=pages
+            projects: --project=demo --project=pages --project=listed
             shard: 1/2
             stack: false
           - part: demo and pages 2 of 2
             id: demo-2
-            projects: --project=demo --project=pages
+            projects: --project=demo --project=pages --project=listed
             shard: 2/2
             stack: false
     steps:

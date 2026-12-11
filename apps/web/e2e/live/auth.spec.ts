@@ -71,15 +71,30 @@ test("a password-reset request reaches the mail catcher", async ({
 		.toBe(true);
 });
 
-test("the new-password page explains an expired link when there is no session", async ({
+// Decision table of a signed-out visit: without a link the page sends the visitor to the sign-in and names no link
+// (none was opened); only after Auth's refusal in the address does it say that a link is no longer valid.
+test("the new-password page sends a signed-out visitor to the sign-in, and names a link only after one was refused", async ({
 	page,
 }) => {
 	await page.goto("/#/mat-khau-moi");
+	const signedOut = page.getByTestId("new-password-signed-out");
+	await expect(signedOut).toContainText(
+		"Hãy đăng nhập trước, rồi mở lại trang này để đổi mật khẩu.",
+	);
 	await expect(
 		page.getByText(
 			"Liên kết đặt lại không còn hiệu lực. Hãy yêu cầu liên kết mới.",
 		),
-	).toBeVisible();
+	).toHaveCount(0);
+	await checkPage(page);
+
+	await page.goto(
+		"/?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired#/mat-khau-moi",
+	);
+	await expect(signedOut).toContainText(
+		"Liên kết đặt lại không còn hiệu lực. Hãy yêu cầu liên kết mới.",
+	);
+	await expect(page).toHaveURL(/\/#\/mat-khau-moi$/);
 	await checkPage(page);
 });
 

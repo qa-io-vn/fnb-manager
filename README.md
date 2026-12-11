@@ -72,7 +72,7 @@ Onboarding, sync and health checks run through one CLI (`apps/jobs`), locally an
 ```sh
 pnpm --filter @fnb/jobs fnb -- --help
 pnpm --filter @fnb/jobs fnb -- tenant create --name "<company>" --slug <tenant-slug>
-pnpm --filter @fnb/jobs fnb -- tenant add-member --tenant <tenant-slug> --email <you@example.com> --role owner --invite
+FNB_MEMBER_PASSWORD='<a long password>' pnpm --filter @fnb/jobs fnb -- tenant add-member --tenant <tenant-slug> --email <you@example.com> --role owner
 pnpm --filter @fnb/jobs fnb -- onboard --tenant <tenant-slug> --account <account-key>
 pnpm --filter @fnb/jobs fnb -- sync window --account <account-key> --from <YYYY-MM-DD> --to <YYYY-MM-DD> [--kind backfill] [--dry-run]
 pnpm --filter @fnb/jobs fnb -- sync window --account-number <n> --from <YYYY-MM-DD> --to <YYYY-MM-DD>

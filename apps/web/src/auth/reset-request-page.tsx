@@ -7,9 +7,8 @@ import { TextLink } from "../components/ui/text-link";
 import { useT } from "../i18n";
 import { systemRedirectUrl } from "../lib/system-link";
 import { AuthLayout } from "./auth-layout";
+import { NEW_PASSWORD_ROUTE } from "./auth-routes";
 import { useSession } from "./session";
-
-export const NEW_PASSWORD_ROUTE = "/mat-khau-moi";
 
 /** The reset link returns to this page for this one system (`?system=<id>`, design 1.4). */
 export function recoveryRedirectUrl(
