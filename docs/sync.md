@@ -292,7 +292,8 @@ Every command of `fnb --help` on 2026-12-03 is in this table; the notes below co
 | `fnb shop check` | --shop <folder> [--shop <folder> …] ([shops.md](shops.md)) |
 | `fnb shop up` | --shop <folder> [--apply] [--only <step>[,…]]; refused when the connected database is not the shop's system |
 | `fnb system identify` | --system <id>; written once, another id refused |
-| `fnb system capabilities` | [--system <id>] [--expect <version>] [--strict] |
+| `fnb system capabilities` | [--system <id>] [--expect <version>] [--strict] [--require-id]; `--require-id` (the backup leg) fails on a database that names no system |
+| `fnb system snapshot` | --system <id> --out <facts.json> [--cron-jobs <jobs.sql>]; what a backup records about the database it dumps: id, schema version, row counts per table, the rights of `anon`, `authenticated` and `service_role` on the objects of `public` and `app` (counts and a digest per role, which a restore drill compares), and the pg_cron jobs as SQL ([operations.md, 4.10](operations.md#410-restoring-a-backup-drill)) |
 | `fnb system check-secrets` | [--system <id>] [--require-present] |
 | `fnb photos prune` | [--tenant <slug>] [--dry-run]; removes only the operations photos past the tenant's retention |
 | `fnb --help`, `fnb <command> --help`, `fnb help <command>` | |

@@ -31,9 +31,13 @@ jobs:
   # names the workflow and the run; the run's legs name their system.
   alert:
     name: Alert the owner about a failed workflow
+    # A scheduled run that ends "cancelled" is a failure too: GitHub ends a job at its time limit as cancelled, and a
+    # run pushed out of its concurrency queue ends the same way. Nobody cancels a scheduled run on purpose without
+    # knowing it, so the alert costs nothing; a cancelled manual run or push run stays silent.
     if: >-
       github.event.workflow_run.event != 'pull_request' &&
-      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+      (contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) ||
+      (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion == 'cancelled'))
     runs-on: ubuntu-latest
     environment: system-p1
     timeout-minutes: 10
@@ -42,7 +46,9 @@ jobs:
       RUN_ID: ${{ github.event.workflow_run.id }}
       RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
       RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
-      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      # fnb notify job-failed and the database know failure, timed_out and startup_failure; a cancelled scheduled run
+      # is recorded as timed_out, which is what it nearly always is.
+      CONCLUSION: ${{ github.event.workflow_run.conclusion == 'cancelled' && 'timed_out' || github.event.workflow_run.conclusion }}
     steps:
       - name: Check configuration
         id: config

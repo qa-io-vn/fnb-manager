@@ -47,8 +47,8 @@ jobs:
         run: node --test scripts/nightly-already-ran.test.mjs scripts/test-report.test.mjs
       - name: The failure listener, the notify check step and the digest revision in the workflows (12c)
         run: node --test scripts/notify-workflows.test.mjs
-      - name: The weekly backup's push to a private repository and the restore drill's rules, against a local bare repository (#352)
-        run: node --test scripts/backup-repo.test.mjs scripts/restore-drill.test.mjs
+      - name: The weekly backup's steps, push, manifest and freshness check and the restore drills' rules, against local bare repositories and fake commands (#352)
+        run: node --test scripts/backup-repo.test.mjs scripts/backup-manifest.test.mjs scripts/backup-freshness.test.mjs scripts/restore-drill.test.mjs scripts/restore-drill-docker.test.mjs scripts/age-node.test.mjs
       - name: The release check's own rules (where it runs, the throwaway stack, the report, this wiring)
         run: node --test scripts/release-check.test.mjs
       - name: The notification fixture check's own rules, without a database (#53, #67)
@@ -202,6 +202,11 @@ jobs:
           left=$(docker exec "$db" psql -U postgres -X -tA -c "select (select count(*) from public.tenants where slug like 'notify-it-%') || ':' || (select count(*) from app.bot_poll_state where right(secret_name, 3) = '_IT')")
           echo "notify-it- tenants and _IT poll rows left: $left"
           test "$left" = "0:0"
+      # #352: the stack's Postgres image is on the runner by now, so the drill that needs no second stack restores
+      # synthetic backups in its own container (no network, no published port). The secrets job runs this file too,
+      # without an image, where these cases are skipped.
+      - name: The restore drill in one throwaway container, on synthetic backups
+        run: node --test scripts/restore-drill-docker.test.mjs
       - if: always()
         run: pnpm exec supabase stop --no-backup
 

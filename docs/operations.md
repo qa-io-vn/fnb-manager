@@ -2,11 +2,11 @@
 
 This runbook is for whoever runs FNB Manager day to day: the owner, a manager the owner trusts with operations, and the developer on call. It lists the environments and who holds which credential, what runs when, how to see that everything is healthy, what to do when something breaks, the maintenance calendar and whom to call. It builds on [sync.md](sync.md) (sync engine and CLI reference), [go-live.md](go-live.md) (first deployment) and [secrets.md](secrets.md) (secrets contract); [security.md](security.md) describes the threats and controls, [development.md](development.md) the local setup and checks, and [requirements.md](requirements.md) the operational requirements behind this runbook (FR-OPS, NFR-AVL and NFR-OBS). Phase 12 parts are marked as verified locally (12a), in build (12b) or planned (12c).
 
-Last updated 2026-12-01 (4.26: the nightly sync's login retries when iPOS cannot be reached)
+Last updated 2026-12-10 (backups: the secrets the workflows really read in 1.2, what a backup run refuses and the weekly freshness check in 2.1, and 4.10 rewritten: what the archive holds, both restore drills and a recovery piece by piece; then, after its review the same day: the rights of the API's roles in the restore, the drill and the manifest, the key's fingerprint, an incomplete data dump, the time limits, the drills' three endings, and the commands written for Git Bash with full paths, outside the repository)
 
 ## 0. Read first: the state on 2026-11-12
 
-- **No cloud project exists yet.** Gate G1 waits for the owner ([go-live.md](go-live.md)). The workflows that need the cloud ("Sync", "Backup database", "Migrate database") skip themselves with a note in their summary, and nothing syncs in the cloud. The local stack on the build machine holds a tenant loaded with real data, for verification only.
+- **Two cloud systems are deployed (2026-12-10).** [config/systems.json](../config/systems.json) lists `p1` and `p2`: one Supabase project and one GitHub Environment each ([shops.md](shops.md)). The workflows that need the cloud run one leg per system (the POS sync on p1 only), and a leg whose secrets are not set skips itself with a note in its summary. "Backup database" skips only a system that has none of its four secrets; a system with some of them fails (2.1, 4.10). The local stack on the build machine holds a tenant loaded with real data, for verification only, and is never reset.
 - **GitHub runs the workflows on `main` (checked 2026-11-18).** All eleven workflow files are on GitHub, `deploy-functions.yml`, `notify.yml` and `deploy-mini-apps.yml` included; every one that needs the cloud project, its secrets or the Zalo configuration skips itself with a note in its summary. Pages serves the demo build that `deploy-web.yml` made from `main`.
 - **Phase 13 groundwork is built and not live.** The Zalo configuration tables with `fnb zalo config` and `fnb zalo bind`, the shared helpers of the Zalo Edge Functions, the Mini App sign-in (`zalo-session`, `zalo-phone`, the access-token hook), the two webhooks (`oa-webhook`, `bot-webhook`) and the two Mini App scaffolds exist (#203, #204, #205, #207, #208), tested against a mock of Zalo. No Zalo function is deployed, no token job runs (#206), and "Deploy Mini Apps" has never deployed. Everything real waits for the owner's Zalo accounts (#8) and the device check (#210).
 - **Phase 14a is built on the local stack.** The staff roster with Cài đặt → Nhân viên, pairing codes, the staff notice with its `staff_ops` consent, the staff revenue level and the staff app's home exist (#211, #212, #213, #214, #216, #217); the app's pairing screens are in progress (#215), and the device acceptance waits for the owner (#218). `pnpm zalo:dev` runs the staff app against the local backend, on this PC or a phone ([development.md](development.md)).
@@ -30,20 +30,23 @@ Last updated 2026-12-01 (4.26: the nightly sync's login retries when iPOS cannot
 
 The owner holds every production credential. The operator needs none for the daily checks (web app, digest, Actions tab); `fnb status` and `fnb doctor` against the cloud run only on a machine with the owner's `.env`. Names and contents are in [secrets.md](secrets.md).
 
+**Where a secret lives with several systems.** Each system has its own GitHub Environment (`system-p1`, `system-p2`; [shops.md](shops.md#github-environments-per-system)), and a job in an Environment sees the Environment's secrets and, where the Environment has no secret of that name, the repository's. A value that differs per system is therefore an Environment secret: `SUPABASE_DB_URL`, and `BACKUP_REPO`, since **each system has its own private backup repository** (a push refuses a repository that holds another system's backups). A value that is the same for every system can stay a repository secret: `BACKUP_AGE_RECIPIENT` (one key pair opens every backup) and `BACKUP_REPO_TOKEN` (one fine-grained token limited to the backup repositories). One token per Environment, each limited to its own repository, works as well and limits what a mistake in one leg can overwrite. While a repository-level `SUPABASE_DB_URL` still exists, an Environment that lost its own value would reach that database instead; the backup leg's first check refuses a database that names another system or none.
+
 | Credential | Lives in | Held by | Used by |
 |---|---|---|---|
 | Supabase organisation and project owner login | Supabase dashboard | owner | SQL editor, function secrets, plan, pause and restore |
 | GitHub repository admin | GitHub | owner | secrets, variables, Pages, enabling workflows |
-| `SUPABASE_ACCESS_TOKEN` | GitHub secret; the owner's `.env` or `supabase login` | owner | `migrate.yml`, `backup.yml`, `deploy-functions.yml`; setting function secrets |
-| `SUPABASE_DB_PASSWORD` | GitHub secret; `.env` | owner | `migrate.yml`, `backup.yml` |
-| `SUPABASE_PROJECT_ID` | GitHub secret; `.env` | owner | `migrate.yml`, `backup.yml`, `deploy-functions.yml` |
-| `SUPABASE_DB_URL` (session pooler; contains the database password) | GitHub secret; `.env` | owner | `sync.yml`, `notify.yml`, `deploy-mini-apps.yml`; the CLI against the cloud |
+| `SUPABASE_ACCESS_TOKEN` | GitHub secret; the owner's `.env` or `supabase login` | owner | `deploy-functions.yml`; setting function secrets. No other workflow reads it: migrations and backups connect with `SUPABASE_DB_URL` |
+| `SUPABASE_DB_PASSWORD` | the owner's `.env` only; no workflow reads it (the password is inside `SUPABASE_DB_URL`) | owner | the owner's own CLI steps |
+| `SUPABASE_PROJECT_ID` | GitHub secret; `.env` | owner | `deploy-functions.yml`; `deploy-mini-apps.yml` names it so that GitHub hides the project reference in its log |
+| `SUPABASE_DB_URL` (session pooler; contains the database password) | a secret of each system's GitHub Environment; `.env` | owner | `sync.yml`, `notify.yml`, `notify-on-failure.yml`, `zalo-tokens.yml`, `deploy-mini-apps.yml`, `migrate.yml` and `backup.yml`; the CLI against the cloud |
 | `SUPABASE_SECRET_KEY` | the owner's `.env` only; no workflow reads it | owner | `fnb tenant add-member` when it creates a login |
 | `POS_ACCOUNTS_JSON`, `IPOS_APP_KEY` | GitHub secrets; Edge Function secrets; `.env` | owner; the build machine keeps a copy for the local tenant | sync, onboarding, `fnb doctor`, live tests, `sync-incremental` |
 | `FNB_DB_URL`, `FNB_DB_CA_CERT`, `FNB_INCREMENTAL_WALL_MS`, `FNB_INCREMENTAL_CPU_MS` (optional) | Edge Function secrets | owner | `sync-incremental` |
-| `BACKUP_AGE_RECIPIENT`, `BACKUP_REPO`, `BACKUP_REPO_TOKEN` | GitHub secrets | owner | `backup.yml` |
-| `BACKUP_KEEP` | GitHub variable, optional | owner | `backup.yml`: backups kept, 1 to 52, default 8 |
-| The `age` private key | offline with the owner, never in GitHub or Supabase | owner | restoring a backup |
+| `BACKUP_REPO` | a secret of each system's GitHub Environment: one private backup repository per system | owner | `backup.yml` |
+| `BACKUP_AGE_RECIPIENT`, `BACKUP_REPO_TOKEN` | repository secrets that serve every system, or one of each per Environment. The token is a fine-grained personal access token limited to the backup repositories, with Contents read and write (and Metadata read) and nothing else | owner | `backup.yml` |
+| `BACKUP_KEEP` | GitHub variable, optional | owner | `backup.yml`: backups kept per system, 1 to 52, default 8 |
+| The `age` private key | offline with the owner, in two places, never in GitHub or Supabase | owner | restoring a backup (4.10). Without it no backup can be opened |
 | `NOTIFY_ZALO_BOT_TOKEN`, `NOTIFY_EMAIL_API_KEY`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_FROM_NAME`, `NOTIFY_TELEGRAM_BOT_TOKEN`, `NOTIFY_WEBHOOK_SECRET` | GitHub secrets; `.env`; Edge Function secrets from 12c | owner | the notification steps of `sync.yml` and `notify.yml` (in build); `fnb notify …` |
 | `ZALO_APP_SECRET_<BRAND>`, `ZALO_OA_SECRET_<BRAND>` (phase 13) | Edge Function secrets, named by `zalo_apps.secret_name` and `oas.secret_name` | owner | `zalo-session` and `zalo-phone` (the App secret, #205) and `oa-webhook` (the OA secret key, #207); built, not deployed |
 | The OA and Mini App developer token pairs (phase 13) | the `zalo_tokens` table, closed to every API role; not a secret anyone sets by hand | the token jobs (#206, not built yet) | the OA messages and `deploy-mini-apps.yml` |
@@ -74,9 +77,9 @@ Times are Asia/Ho_Chi_Minh (UTC+7). GitHub starts scheduled runs late, often by 
 | "Sync" (nightly) | dispatched at 03:23 by the database; the fallback schedule at 04:53 (`53 4 * * *` with the `Asia/Ho_Chi_Minh` time zone) skips a night already dispatched | `.github/workflows/sync.yml` | masks credentials; `fnb sync window --all-accounts --kind nightly` over the 14 business dates ending yesterday; then, even after a failure, `fnb digest --due`, `fnb notify tick` and `fnb status` | scheduled; skips until `SUPABASE_DB_URL` and `POS_ACCOUNTS_JSON` exist; its digest (`fnb digest --due`) and send (`fnb notify tick`) steps are in the workflow |
 | "Notify" | daily 06:07, 07:07, 08:07 (`7 6,7,8 * * *`, same time zone) | `.github/workflows/notify.yml` | `fnb notify tick --skip-if-scheduler-healthy --budget-seconds 300`: builds the digests that are due, polls bot links, sends what is due; exits at once while the Supabase dispatcher is healthy | scheduled (`.github/workflows/notify.yml`); skips until its secrets exist |
 | Notification dispatcher in Supabase | a `pg_cron` tick that wakes the `notify` Edge Function when work is due | `app.enable_notify` (migration `notification_schedule`) | the same cycle, inside Supabase | built; off until the owner enables it |
-| Failure alerts from Actions | when a watched workflow fails | `notify-on-failure.yml`, calling `fnb notify job-failed` | records a `job_failed` alert; a database-free fallback message when recording fails | the listener and the fallback are in build (12c); `scripts/notify-workflows.test.mjs` pins their wiring |
-| "Backup database" | Monday 02:23 (`23 19 * * 0`, UTC: Sunday 19:23) | `.github/workflows/backup.yml` | checks that `BACKUP_REPO` is private and not the code repository; dumps schema, data (the `auth` data included) and roles through `SUPABASE_DB_URL`; packs and encrypts them with `age`; stores `backup-<UTC stamp>.tar.gz.age` (in 50 MB parts when larger) under `database/` on the branch `backups` of the private repository, as one commit with no parent that keeps the newest `BACKUP_KEEP` backups (`scripts/backup-repo.mjs`; that forced push replaces the branch, so it runs only after `git ls-remote` found the branch absent, a first run, or after the branch was fetched and holds a backup: any failure to list or fetch it stops the job before a push); the summary logs the encrypted size and what was kept | scheduled; skips until `SUPABASE_DB_URL`, `BACKUP_AGE_RECIPIENT`, `BACKUP_REPO` and `BACKUP_REPO_TOKEN` exist |
-| "Scheduled workflows active" | Monday 09:17 (`17 2 * * 1`, UTC) | `.github/workflows/workflows-active.yml` | re-enables any workflow GitHub disabled after 60 days without repository activity, then exits 1 so the failure listener reports it | scheduled; **failing** (section 3.8) |
+| Failure alerts from Actions | when a watched workflow fails, and when a scheduled run of one ends cancelled (GitHub ends a job at its time limit as cancelled) | `notify-on-failure.yml`, calling `fnb notify job-failed` | records a `job_failed` alert; a database-free fallback message when recording fails | the listener and the fallback are in build (12c); `scripts/notify-workflows.test.mjs` pins their wiring |
+| "Backup database" | Monday 02:23 (`23 19 * * 0`, UTC: Sunday 19:23) | `.github/workflows/backup.yml` | one leg per system, in that system's Environment: checks that the database answers as the leg's system (`fnb system capabilities --system <id> --require-id`) and that `BACKUP_REPO` is private, not archived and not the code repository; dumps schema, data (the `auth` data included) and roles through `SUPABASE_DB_URL` with TLS required, then the migration history, the storage and platform definitions and the pg_cron jobs, and writes a manifest with the row counts taken before the first dump and after the last; packs and encrypts everything with `age`; stores `backup-<UTC stamp>.tar.gz.age` (in 50 MB parts when larger) under `database/<system id>/` on the branch `backups` of the system's private repository, as one commit with no parent that keeps the newest `BACKUP_KEEP` backups (`scripts/backup-repo.mjs`); the summary logs the tool versions, the encrypted size and what was kept. What a run refuses and what the archive holds is in [4.10](#410-restoring-a-backup-drill) | scheduled. A system with none of `SUPABASE_DB_URL`, `BACKUP_AGE_RECIPIENT`, `BACKUP_REPO` and `BACKUP_REPO_TOKEN` skips with a note; a system with one to three of them **fails** and names the missing ones |
+| "Scheduled workflows active" | Monday 09:17 (`17 2 * * 1`, UTC) | `.github/workflows/workflows-active.yml` | re-enables any workflow GitHub disabled after 60 days without repository activity, then exits 1 so the failure listener reports it; whatever that step did, it then asks GitHub whether each system of config/systems.json stored a backup within 8 days (`scripts/backup-freshness.mjs`) and fails when one did not. A leg that skipped stored nothing and does not count; a system that never stored a backup and still skips passes | scheduled |
 | Cron probes | every :00 and :30, and every :07 and :37 | `cron-probe-peak.yml`, `cron-probe-offpeak.yml` | write the actual start time into the job summary; `node scripts/cron-delay-report.mjs` reads them | running |
 | Sync retention | at every incremental tick | `app.prune_incremental_sync_history()` | keeps incremental `sync_runs` 35 days (90 when not succeeded), `cron.job_run_details` 7 days, resolved `app.sync_alerts` 90 days, `analytics_refreshes` 35 days (each tenant's newest kept) | runs only while the incremental schedule is enabled |
 | Storage maintenance | Sundays in the nightly run, and in the 02:00–05:59 window of any incremental tick at most once in 6 days | `app.maintain_storage()` (the nightly step passes `true` on Sundays) | rebuilds the indexes of up to ten tables whose indexes are at least 4 MiB and 3 times the table (sales, lines, ledger and so on), waiting 5 seconds per lock and skipping a locked table; one row in `app.storage_maintenance_runs`. Measured on the local database: 314 MB to 150 MB, indexes of invoices 43 MB to 2 MB | built; a failure never stops a sync tick |
@@ -87,7 +90,7 @@ Times are Asia/Ho_Chi_Minh (UTC+7). GitHub starts scheduled runs late, often by 
 | Workflow | Runs on | Does | Secrets |
 |---|---|---|---|
 | "CI" (`ci.yml`) | push to `main`, every pull request | secret and identifier scan; lint, typecheck, unit tests, the import maps and the Deno checks and tests of every Edge Function; migrations, pgTAP and the Postgres parity suite on a fresh stack; web end-to-end tests; the Mini App builds for two synthetic brands with their size budgets and browser checks | none |
-| "Migrate database" (`migrate.yml`) | push to `main` touching `supabase/migrations/**` or `supabase/config.toml`; pull requests touching migrations (dry run); manual dispatch | `supabase link`, then `supabase db push`; skips without `SUPABASE_PROJECT_ID` | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID` |
+| "Migrate database" (`migrate.yml`) | push to `main` touching `supabase/migrations/**` or `supabase/config.toml` (system p1); pull requests touching migrations (dry run); manual dispatch with a choice of system | `supabase db push --remote=<connection string>` straight to the database, one leg per system, then the skew check with `--strict`; no `supabase link` and no management token; skips without `SUPABASE_DB_URL` | `SUPABASE_DB_URL` |
 | "Deploy web app" (`deploy-web.yml`) | push to `main` touching `apps/web/**`, `apps/counter/**`, `packages/**` or the workflow; manual dispatch | refuses, as its first step, a systems list, a `SUPABASE_PUBLISHABLE_KEY` or a `SUPABASE_URL` that holds a secret key; builds the web app (the demo while the two variables are empty; over the listed systems when `WEB_SYSTEMS_JSON` is set) and the counter into the same site, and deploys it to Pages | none; variables `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and, optional, `WEB_SYSTEMS_JSON` |
 | "Deploy Edge Functions" (`deploy-functions.yml`) | push to `main` touching `supabase/functions`, `supabase/config.toml`, any package's `src/` or `package.json`, the lockfile or the import-map script; manual dispatch | checks the import maps, then deploys each function the push affects (every function on a manual run), keeps going after a failed one and fails at the end; skips without its two secrets, and deploys nothing when no function imports a changed file | `SUPABASE_PROJECT_ID`, `SUPABASE_ACCESS_TOKEN` |
 | "Deploy Mini Apps" (`deploy-mini-apps.yml`) | push to `main` touching the two Mini Apps, `packages/zalo-mini`, `packages/design-tokens`, the lockfile or the workflow (a Development version); a `mini-v*` tag (a Testing version); manual dispatch (Development) | builds each brand's staff and customer Mini Apps from the `mini_apps` rows, checks the size budgets and deploys them with `zmp-cli`; skips with a note until it is configured (4.17) and has never deployed | `SUPABASE_DB_URL`; variables `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` |
@@ -425,12 +428,12 @@ Rotate at launch and whenever a person with access leaves ([secrets.md](secrets.
 |---|---|---|
 | Secret API key (`SUPABASE_SECRET_KEY`) | create a new secret key in the project's API settings, put it in `.env`, delete the old one; no workflow holds it | the next `fnb tenant add-member` that creates a login |
 | Publishable key and URL | Every holder of the key, for the project whose key changes: (1) the GitHub variable `SUPABASE_PUBLISHABLE_KEY` (with `SUPABASE_URL`), which the counter, the Mini Apps and an ordering site are built with, and the manager page of one system; (2) when the variable `WEB_SYSTEMS_JSON` is set, the `publishableKey` of that project's entry in the list, because the manager page takes a listed system's key from the list and never from the variable; (3) for a system other than the single project, the same two variables of its GitHub Environment (`system-<id>`), where it has one; (4) locally `apps/web/.env.local`. Then build each of them again: dispatch "Deploy web app" (the manager page and the counter), "Deploy Mini Apps" (`deploy-mini-apps.yml`), and "Build an ordering site (manual)" (`order-web.yml`) for every ordering site that is published, and publish what they built. Delete the old key only after each of those is live and the tabs and tablets that were open have reloaded: until then a published Mini App or site still sends the old key | the last line of "Deploy web app"'s build step (`systems check: …`) is no warning; that line compares the single project's entry with the variable and nothing else, so for another system's key it proves nothing: sign in at `?system=<id>` on the manager page for each system whose key changed. Sign in on the Pages URL, on the counter under `counter/`, in each Mini App and on each ordering site |
-| Database password | reset it in the project's database settings; update `SUPABASE_DB_PASSWORD` and `SUPABASE_DB_URL` (GitHub secrets and `.env`) and the function secret `FNB_DB_URL` if it is set | dispatch "Backup database" or "Migrate database" (both link with the password; "Migrate database" also applies any migration not applied yet), and "Sync" with `dry_run` (the URL); a manual ticket with `"wait": true` (4.3) when `FNB_DB_URL` is set |
-| Access token (`SUPABASE_ACCESS_TOKEN`) | create a new personal access token with the scopes in secrets.md, update the GitHub secret and `.env`, revoke the old one | dispatch "Deploy Edge Functions" or "Migrate database" |
+| Database password | reset it in the project's database settings; update `SUPABASE_DB_URL` (the secret of that system's GitHub Environment, and `.env`) and the function secret `FNB_DB_URL` if it is set. No workflow reads `SUPABASE_DB_PASSWORD` | dispatch "Backup database" or "Migrate database" for that system (both connect with the connection string; "Migrate database" also applies any migration not applied yet), and "Sync" with `dry_run`; a manual ticket with `"wait": true` (4.3) when `FNB_DB_URL` is set |
+| Access token (`SUPABASE_ACCESS_TOKEN`) | create a new personal access token with the scopes in secrets.md, update the GitHub secret and `.env`, revoke the old one | dispatch "Deploy Edge Functions" |
 | POS password, `IPOS_APP_KEY` | 4.7 | 4.7 |
 | `NOTIFY_*` provider tokens and the e-mail sender | rotate at the provider; update all three places: the GitHub secrets, the Edge Function secrets (`pnpm exec supabase secrets set --env-file <file outside the repository> --remote=<ref>`, then delete the file) and `.env`. A changed sender in `NOTIFY_FALLBACK_TARGETS` goes into that secret too. If the Zalo Bot itself must be replaced, every member links again with `fnb notify link` or from Cài đặt → Cảnh báo | `CI=1 pnpm --filter @fnb/jobs fnb -- notify test --tenant <tenant-slug>` prints "sent" per destination |
-| Backup repository token | create a new fine-grained token limited to the backup repository with Contents read and write (and Metadata read), set `BACKUP_REPO_TOKEN`, then revoke the old one | dispatch "Backup database"; its summary logs the encrypted size |
-| Backup `age` key | create a new pair with `age-keygen -o <file kept offline>`, set `BACKUP_AGE_RECIPIENT` to the new public key; keep the old private key as long as backups made with it are kept | the next backup; a restore drill (4.10) |
+| Backup repository token | create a new fine-grained token limited to the backup repositories (one per system) with Contents read and write (and Metadata read) and nothing else, set `BACKUP_REPO_TOKEN`, then revoke the old one. Note its expiry date: an expired token turns the next backup red | dispatch "Backup database"; each leg's summary logs the encrypted size and what was kept |
+| Backup `age` key | create a new pair with `age-keygen -o <file kept offline in two places>` (or `node scripts/age-node.mjs keygen -o <file>` where no `age` is installed), set `BACKUP_AGE_RECIPIENT` to the new public key; keep the old private key as long as backups made with it are kept | the next backup; a restore drill (4.10) |
 
 Phase 20b plans the move to the new key scheme with the legacy keys disabled.
 
@@ -461,31 +464,197 @@ Retention runs only while the incremental schedule is enabled (2.1).
 
 ### 4.10 Restoring a backup (drill)
 
-Run the drill each quarter once backups exist, and record the result privately. `scripts/restore-drill.mjs` restores a backup into a throwaway local Supabase stack that it starts and stops itself; it was rehearsed on 2026-12-03 with a backup made by the workflow's commands from a scratch stack (205 tables and 5,404 rows, every count matching), not yet with a cloud backup.
+Run the drill each quarter once backups exist, for each system, and record the result privately. A backup that was never restored is not known to be one.
 
-**Never restore into the build machine's own stack:** it holds the real tenant. The script refuses its port base 543 and any folder inside the repository. It needs Docker, `age` (or another age-compatible command given with `--age`) and the repository's `pnpm install`.
+**What a run stores.** "Backup database" runs one leg per system (2.1). Each leg stores one file, `backup-<UTC stamp>.tar.gz.age`, encrypted to the owner's `age` public key before it leaves the runner. The archive holds:
 
-1. Fetch the newest backup from the private repository, outside this repository (the owner's own login, read access is enough):
+| File | Holds | In a recovery |
+|---|---|---|
+| `roles.sql` | role settings, without passwords | restored first |
+| `schema.sql` | the application's schemas `public` and `app`: tables, functions, triggers, policies, extensions | second |
+| `data.sql` | the rows of `public`, `app`, `auth` (the logins), `storage` (the rows about files) and `supabase_functions` | third, with triggers off |
+| `migrations.sql` | the migration history (`supabase_migrations`) | after the data, so that "Migrate database" applies nothing a second time |
+| `storage-schema.sql` | the `storage` schema as it was, with the application's policies on its tables | only its `CREATE POLICY` statements, after the schema |
+| `platform-schema.sql` | the definitions of `auth`, `supabase_functions` and `supabase_migrations` as they were | never applied to a Supabase project, whose own services make these schemas; the drill builds its bare database from it |
+| `cron-jobs.sql` | one `cron.schedule` call per `pg_cron` job, exported by a query, since no dump carries the jobs | last, once the functions and their secrets are back |
+| `manifest.json` | the system id, the stamp, the schema version, the row count of every table taken before the first dump and after the last, the tables that held rows but have no rows block in the data dump (`tables_without_rows_block`), the rights of `anon`, `authenticated` and `service_role` on the application's objects as counts and one digest per role (`privileges`), the number of storage policies and of jobs, every file's size and SHA-256, the pieces that are missing, how many public keys the archive is encrypted to with a short fingerprint of each (`recipients`), and the versions of the Supabase CLI, `age` and Node | read by the drill; it holds counts, names and fingerprints, never a row or a key |
+
+**What no backup holds**, and a recovery must bring from elsewhere: the files in Storage (only their rows are in the dump); Vault secrets, such as the nightly dispatcher's `github_dispatch_token` (go-live 6a); the Edge Functions and their secrets; the project's own settings (the access-token hook, sign-in providers, redirect addresses, SSL enforcement); and every GitHub secret and variable.
+
+**What a run refuses.** Each of these ends the leg red, and the failure listener reports it:
+
+- some, but not all, of the four secrets are set (the error names the missing ones; names are not secret);
+- the database names another system than the leg's, or none (`--require-id`), or `BACKUP_REPO` is public, archived or the code repository;
+- a call to the database outlasts its limit: 5 minutes for each of the three core dumps (schema, data, roles) and 1 minute for each of the two snapshots. Whatever hangs, the step ends by itself within 28 minutes 20 seconds, as a failure, which the listener reports for a run started by hand too. The job's own limit of 40 minutes is only the net under it (a job that reaches it ends as cancelled, which the listener reports for a scheduled run only);
+- a migration landed between the first dump and the last (the dumps are taken again, three times at most, and a new try starts only within the step's first 5 minutes);
+- the data dump carries fewer than 100 tables of `public`, or lacks a core file. The floor stops a dump of the wrong database. It counts tables, not rows, so it does not stop an emptied database: the half-size rule below does, once a backup is stored;
+- the manifest was not written, so nothing checked the dump;
+- a piece beyond the three core files could not be dumped, or its dump outlasted 1 minute: the backup is still stored, and the leg then fails and names the piece;
+- the data dump has no rows block for a table that held rows while it ran (a table of `public` or `app`, or one of `auth.users`, `auth.identities`, `storage.buckets` and `storage.objects`): the backup is still stored, and the leg then fails and names up to 12 of the tables. Do not rely on that backup: it restores without those rows. Run the leg again, and when it repeats, look at the dump step's log and the version of the Supabase CLI;
+- `BACKUP_KEEP` is not a whole number of 1 to 52: the backup is still stored and no older one is removed, and the leg then fails until the repository variable is corrected;
+- the branch `backups` exists but holds no backup (somebody created it by hand, with a README for instance): delete the branch in the backup repository, and run again; the first push makes it;
+- the encrypted file is empty or does not start like an `age` file;
+- the backup repository holds another system's backups (its `SYSTEM` file or its folders say so);
+- the new file is under half the size of the newest stored one, unless the manual run's `allow_smaller` is ticked (use it only when the data really shrank);
+- the new backup would itself be removed by the retention (a stored backup carries a later stamp);
+- another run pushed to the branch in between (the push carries a lease on the branch as it was fetched): the message says "The branch changed while this run worked", nothing stored is lost, and the leg can be run again.
+
+**Which key a backup was encrypted to.** An `age` file does not say, and a valid public key that is not the owner's gives green runs and backups nobody can open. So each leg's summary ends with "encrypted to 1 public key(s), fingerprint: `<12 hex digits>`", and the manifest records the same. A fingerprint is the first 12 hex digits of the SHA-256 of the public key's line; it is no secret. Compare it with the key file's after the first run and after every change of `BACKUP_AGE_RECIPIENT`:
 
 ```sh
-git clone --depth 1 --branch backups https://github.com/<organisation>/<backup repository>.git backups
-ls backups/database
+node "<full path of the repository>/scripts/age-node.mjs" fingerprint -i "<private key file>"
 ```
 
-2. Take the production counts to compare with: `node scripts/restore-drill.mjs --count-query` prints a query; run it in the cloud project's SQL editor close to the backup's time and save its one JSON value as `expected.json`.
-3. Run the drill (a new or empty folder for the stack, ports `<port base>20` to `<port base>29` free):
+Both must print the same fingerprint. The drills print the key file's fingerprint too, and say whether it is among those the manifest recorded.
+
+One run never removes more than one stored backup: after lowering `BACKUP_KEEP`, a manual run with `allow_prune` removes the rest. A failed push says why in git's own words, with the repository's name and every credential removed. The plain dump is deleted on every way out of the step.
+
+**Where the backups are.** One private repository per system, branch `backups`: a file `SYSTEM` with the system id, and the backups under `database/<system id>/`. A backup stored by an earlier version of the workflow lies directly under `database/`; such files are kept and counted until the retention removes them, and both drills read them. Each push is one commit with no parent, so a backup past the retention leaves the history too.
+
+**A week without a backup.** "Scheduled workflows active" (Monday 09:17) fails when a system stored no backup within 8 days. A leg that skipped does not count as a backup; only a system that never stored one and still has none of its secrets passes without. Because GitHub may start a schedule late, a week it never started shows at the following Monday's check: the longest gap before an alert is two weeks.
+
+#### The drill
+
+Two scripts restore a backup into something that is thrown away afterwards. Both restore as role `postgres`, the role a recovery into a cloud project has, both read the manifest, and both print table names and counts and never a row. Each ends in one of three ways:
+
+| The box says | Exit | Meaning |
+|---|---|---|
+| `RESTORE DRILL: PASS` | 0 | restored, and everything compared (step 3) held |
+| `RESTORE DRILL: FAIL`, with the reasons | 1 | something did not restore or differs |
+| `RESTORE DRILL: RESTORED, NOT COMPARED` | 3 | the archive has no manifest and no `--expect` was given: the backup decrypts and restores, and nothing says it is complete. This is no PASS |
+
+A refusal before anything started (wrong usage, a missing file, a drill that is already running) is exit 2 in the Docker drill and exit 1 in the stack drill.
+
+| | `scripts/restore-drill-docker.mjs` | `scripts/restore-drill.mjs` |
+|---|---|---|
+| Restores into | one Postgres container, `fnb_restore_drill`, with no network and no published port | a throwaway Supabase stack it starts and stops (`supabase start`) |
+| Use it | **for every real backup**, and on a PC where a second stack must not be started, such as the build machine, whose own stack holds the real tenant; it is also the faster one (under a minute) | on a trusted network only, where a second stack may run; its `auth` and `storage` schemas come from the real services |
+| Who can reach the restored copy | nobody: the script talks to the container through `docker exec` | the Supabase CLI publishes a stack's database and API on every network interface of the PC, with passwords and keys that are the same on every installation. Before anything of the backup enters the stack, the script gives every database login a random password of that run and stops the API gateway; when either fails, nothing is restored |
+| Needs | Docker with a Supabase Postgres image already on the machine (any local stack brought it; the drill never pulls one) and Node. No `age`, no `pnpm install` | Docker, the repository's `pnpm install`, ten free ports |
+| Applies the `pg_cron` jobs | yes; the container starts with scheduled jobs off, so none runs | no, a stack would run them |
+
+Neither needs `age`: `scripts/age-node.mjs` decrypts (the `age` v1 format with Node's own crypto). `--age <command>` names another `age`-compatible command instead.
+
+**Never restore into the build machine's own stack:** it holds the real tenant. The stack drill refuses its port base 543 and any folder inside the repository; the Docker drill writes to no container but its own and refuses that stack as a reference.
+
+**The commands below are for Git Bash** (on Windows: "Git Bash" from the Start menu, not PowerShell, which changes the bytes of a pipe). Set two names once per window, and every command works from any folder:
 
 ```sh
-node scripts/restore-drill.mjs --backup backups/database/<file>.tar.gz.age \
-  --identity <private key file> --stack-dir <new folder outside the repository> \
-  --port-base 569 --expect expected.json --counts-out restored.json
+REPO="<full path of this repository's clone>"
+CLONE="<full path of a new folder outside the repository>"
 ```
 
-For a backup stored in parts, give its first part (`.part-000`) or a folder holding only that backup's parts. The script joins the parts, decrypts, unpacks, starts the stack `fnb_restore_drill` with no migrations and no seed, restores roles, schema and data in one transaction with triggers off (as `supabase_admin`, since the data dump also holds the `storage` and `auth` tables; an older backup's separate `auth-data.sql` is added when the data dump lacks the `auth` data), counts every table of `public` and `app` and `auth.users`, compares them with `expected.json`, stops the stack without keeping its volume and deletes the decrypted files. It exits 1 on any refusal, failure or difference and names the tables that differ. `--keep-stack` leaves the stack running for a look; stop it with `supabase stop --no-backup --workdir <stack folder>`.
+1. Fetch the newest backup of the system from its private repository into that folder (the owner's own login; read access is enough):
 
-4. Delete the clone and the private key's copy if one was made for the drill.
+```sh
+git clone --depth 1 --branch backups https://github.com/<organisation>/<backup repository of the system>.git "$CLONE"
+cat "$CLONE/SYSTEM"
+ls "$CLONE/database/<system id>"
+```
 
-**Verify.** "every count matches" (the counts of tables written between the count and the backup differ by those writes). For a real recovery into a new cloud project, restore the same files with the project's session-pooler string and `psql --single-transaction` in the order the script uses, then update the GitHub secrets and variables of section 1.2, deploy the functions, set their secrets and enable the schedules again (go-live steps 2, 3 and 6). The file objects of Storage are not in the dump; only their rows are.
+2. Run the drill with the private key's file and the system the backup must be of:
+
+```sh
+node "$REPO/scripts/restore-drill-docker.mjs" --backup "$CLONE/database/<system id>/<file>.tar.gz.age" \
+  --identity "<private key file>" --system <system id>
+```
+
+For a backup stored in parts, give its first part (`.part-000`) or a folder holding only that backup's parts. The script checks that the key opens the backup before anything starts and prints the key's fingerprint, then starts the container, decrypts straight into it, builds the platform's schemas from the archive, restores roles, schema, data, the migration history and the storage policies in one transaction with triggers off, applies the jobs, counts every table, compares the rights of the API's roles and removes the container.
+
+- **Where the plain dump is.** No plain file is written outside Docker's own disk, and what is inside is deleted with the container. Docker keeps a container's files on the PC's disk (under Docker Desktop in its virtual disk file), and deleting does not wipe the blocks: disk encryption on the PC is what protects those.
+- **One drill at a time.** While a drill's container is running, a second drill refuses (exit 2) instead of removing it. `--replace` removes the running one first; use it only when that drill is known to be dead. At its end a drill removes only the container it started.
+- **A container nobody removed** stops and removes itself after `--minutes` (default 30); `docker rm -f -v fnb_restore_drill` removes it at once. `--keep` and `--keep-on-failure` leave it for a look.
+- **A restore that fails** prints the database's `ERROR` line with the names of the table, column or constraint, never a value of the row that failed. The whole log stays inside the container and may hold rows. To read it, run the drill again with `--keep-on-failure`, then:
+
+```sh
+docker exec fnb_restore_drill sh -c 'cat /restore/restore.log'
+docker rm -f -v fnb_restore_drill
+```
+
+Where a second stack may run, on a trusted network:
+
+```sh
+node "$REPO/scripts/restore-drill.mjs" --backup "$CLONE/database/<system id>/<file>.tar.gz.age" \
+  --identity "<private key file>" --system <system id> \
+  --stack-dir "<full path of another new folder outside the repository>" --port-base 569
+```
+
+It needs ports `<port base>20` to `<port base>29` free and stops the stack without keeping its volume, also when it is interrupted with Ctrl+C. `--keep-stack` leaves it running. A drill that was killed outright leaves its stack running with the restored copy inside; the next run with the same folder refuses and names the command that stops it, which is, from the repository's folder:
+
+```sh
+cd "$REPO" && pnpm exec supabase stop --no-backup --workdir "<the stack folder>"
+```
+
+3. Read the verdict. A PASS means all of this held:
+
+- every table holds exactly the rows of its block in the dump;
+- the restored copy says it is the system given with `--system` (`public.app_capabilities()`): another system's backup fails;
+- with a manifest, which every backup of the present workflow has: the manifest names the same system; each table's count lies within what production held just before and just after the dump, so nothing has to be counted in production afterwards; no table that held rows lacks its rows block; the files are the ones the manifest recorded (size and SHA-256); the restored migration history ends at the manifest's schema version; the storage policies and (in the Docker drill) the `pg_cron` jobs number what the manifest says; and `anon`, `authenticated` and `service_role` hold exactly the rights on the application's tables, functions, sequences and schemas that they held in production (a difference prints a `PRIVILEGES` line per role with the counts on both sides). A manifest written before the rights were recorded gives a `note:` in the box instead, and those rights are then not compared.
+
+A backup made before the manifest existed has nothing of production to compare with. Its box says `RESTORED, NOT COMPARED` and the script exits 3: that shows only that the backup decrypts and restores. An archive that holds a piece only the present workflow packs (the migration history, the storage or platform definitions, the jobs) but no manifest is a `FAIL`: the workflow always writes one, so that backup was made without its checks. To compare a backup without a manifest, or to compare with production as it is now, take the counts yourself: `node "$REPO/scripts/restore-drill.mjs" --count-query` prints a query; run it in the system's SQL editor, save its one JSON value as `expected.json` and add `--expect <full path>/expected.json` to either drill (tables written since the backup differ by those writes; a file saved with a byte-order mark, as Windows editors do, is read too). `--counts-out <file>` saves the restored copy's counts in the same form. An archive made before the platform definitions were packed also needs `--reference <the database container of another running local stack>` or `--platform-sql <file>` in the Docker drill; the script says so when it meets one.
+
+4. Delete the clone (`rm -rf "$CLONE"`), the `expected.json` if one was made, and the private key's copy if one was made for the drill.
+
+**Rehearsed** on 2026-12-10 with a backup that the workflow's own "Dump and encrypt" step made from a scratch stack: 254 tables and 8,159 rows in the dump, every table equal after the restore, all 254 within the manifest's counts; 215 tables by the count of `--count-query`; 220 migrations, 6 storage policies and 7 `pg_cron` jobs came back. That was the Docker drill, once with a throwaway key and once with the owner's own key file. The stack drill's own steps ran in the same container; its `supabase start` did not run on the build machine. After the review of the same day the Docker drill ran again on that backup with the restore as role `postgres` and the three default-privilege lines: PASS, the same 254 tables and 8,159 rows. That backup's manifest was written before the rights were recorded, so its drill did not compare them; the comparison of rights has run only on the synthetic backups of `scripts/restore-drill-docker.test.mjs`, never yet on a backup of a real database. No cloud backup has been restored yet: the first real run of "Backup database" is followed by a drill of what it stored, which is then also the first comparison of real rights.
+
+#### A real recovery into a new cloud project
+
+Not rehearsed against a cloud project. The statements and their order are the ones both drills run as role `postgres` (`scripts/restore-drill/restore.sh`; a test keeps this block and that script alike), so what the drill passes is what this block does. The commands are for Git Bash, as above.
+
+**Work in a new folder outside the repository.** The files this makes are the plain dump: every customer row and login hash. The repository is public and work in it is committed routinely, so nothing of a recovery may lie in its folder. (`.gitignore` names `backup*.tar.gz`, `restore/`, `dump/`, `backups/` and `policies.sql` as a net under a mistake, not as a place to work.)
+
+1. Create the project (go-live step 1) and take its session-pooler connection string. On the owner's machine, decrypt and unpack the newest backup that passes a drill, and read `manifest.json` (its `missing` and `tables_without_rows_block` lists must be empty):
+
+```sh
+REPO="<full path of this repository's clone>"
+WORK="<full path of a new folder outside the repository>"
+mkdir -p "$WORK" && cd "$WORK"
+cat "<full path of the backup>/<file>.tar.gz.age"* | node "$REPO/scripts/age-node.mjs" --decrypt -i "<private key file>" -o backup.tar.gz
+mkdir restore && tar -xzf backup.tar.gz -C restore
+```
+
+   A decryption that fails removes `backup.tar.gz` again, so no half file is left.
+
+2. **Roles, schema, data, history, policies**, in one transaction, so that a failure leaves the project empty. `psql` need not be installed: the Supabase Postgres image that any local stack brought has one, and `docker images` names it (`public.ecr.aws/supabase/postgres:<version>`). The connection string is the session pooler's, whose user is `postgres.<project reference>`: role `postgres`.
+
+```sh
+cd "$WORK/restore"
+awk '/^CREATE POLICY / { keep = 1 } keep { print; if ($0 ~ /;[[:space:]]*$/) keep = 0 }' storage-schema.sql > policies.sql
+rows() {
+  awk 'r { print; if ($0 == "\\.") r = 0; next } h != "" { if ($0 == "\\.") { h = ""; next } print h; h = ""; r = 1; print; next } /^COPY "[^"]+"\."[^"]+" \(.*\) FROM stdin;$/ { if ($0 ~ /^COPY "(public|app)"\./) { r = 1; print } else h = $0; next } { print }' "$1"
+}
+{
+  echo 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON TABLES FROM "anon", "authenticated", "service_role";'
+  echo 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON FUNCTIONS FROM "anon", "authenticated", "service_role";'
+  echo 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON SEQUENCES FROM "anon", "authenticated", "service_role";'
+  cat roles.sql schema.sql
+  echo 'SET session_replication_role = replica;'
+  rows data.sql
+  echo 'RESET ALL;'
+  echo 'CREATE SCHEMA IF NOT EXISTS "supabase_migrations";'
+  echo 'CREATE TABLE IF NOT EXISTS "supabase_migrations"."schema_migrations" ("version" "text" NOT NULL PRIMARY KEY, "statements" "text"[], "name" "text");'
+  echo 'CREATE TABLE IF NOT EXISTS "supabase_migrations"."seed_files" ("path" "text" NOT NULL PRIMARY KEY, "hash" "text" NOT NULL);'
+  echo 'SET session_replication_role = replica;'
+  cat migrations.sql
+  echo 'RESET ALL;'
+  cat policies.sql
+} | docker run --rm -i "<the Supabase Postgres image>" psql "<connection string>" -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse --single-transaction > "$WORK/restore.log" 2>&1
+echo "psql ended with $?"
+```
+
+   It must end with 0. The output goes to `restore.log` in the work folder, not to the terminal: `VERBOSITY=terse` keeps a failing row's `DETAIL` and `CONTEXT` out of it, but an `ERROR` line can still quote one value of the row, so do not paste that file anywhere.
+
+   - **The three `ALTER DEFAULT PRIVILEGES` lines come first and are not optional.** A new project gives `anon`, `authenticated` and `service_role` every right on each new table, function and sequence of `public`. A dump records the rights each object had, not the defaults of the database it is restored into, so without these lines every table and function comes back open to the API's roles: a visitor without a login could then call functions that production keeps to the server. `schema.sql` ends with the default privileges production had, so they are production's again afterwards. The drill checks the result against the manifest's `privileges`.
+   - **`rows` leaves out a rows block without rows for the platform's tables** (`auth`, `storage` and the like). Role `postgres` may not write every one of them (`storage.buckets_vectors`, for one), and an empty block restores nothing; with the blocks left in, the whole transaction is refused. The application's own blocks stay, empty or not.
+   - **The migration history** (`migrations.sql`): a new project has no history tables until the CLI's first push, hence the three `CREATE … IF NOT EXISTS` lines (the columns the pinned CLI makes; `platform-schema.sql` holds the definition the rows were dumped from, should a column differ). Afterwards `supabase db push --remote=<connection string> --dry-run` must list no migration up to the manifest's `schema_version`. A backup without this file would make the push try every migration again on tables that exist.
+   - **The storage policies** (`storage-schema.sql`): only the `CREATE POLICY` statements are applied, and after `schema.sql`, because they call the application's functions; the rest of the file describes tables that belong to the project's storage service. Check: `select count(*) from pg_policies where schemaname = 'storage';` equals the manifest's `storage_policies`. Without them the menu and checklist photos are refused.
+   - `platform-schema.sql` is not applied. If a data block fails on a column of `auth` or `storage`, the file shows the definition the rows were dumped from.
+3. **Check which system it is**: `fnb system capabilities --system <id> --require-id` against the new database must answer the system's id, which came back with the data.
+4. Update the system's Environment secrets and variables (1.2), deploy the functions, set their secrets, store the Vault secrets again (go-live 6a), and run `fnb doctor`.
+5. **The scheduled jobs** (`cron-jobs.sql`), last, in the SQL editor as the database owner: one `cron.schedule` call per job that existed, and `cron.alter_job` for a job that was switched off. They call the functions and read the Vault secrets of step 4, which is why they come last. Check: `select count(*) from cron.job;` equals the manifest's `cron_jobs`. Without them nothing that the database schedules runs (2.1): the incremental sync, the nightly dispatcher, the purges.
+6. Upload the Storage files again from their sources; the dump holds only their rows.
+7. Run "Backup database" by hand for the system and drill what it stored: the drill's comparison of the rights (`PRIVILEGES`) is the check that step 2 left the API's roles what they were.
+8. **Delete the plain dump**: `cd / && rm -rf "$WORK"` (the archive, `restore/` with every `.sql` file, `policies.sql` and `restore.log`), and the private key's copy if one was made. Then, in the repository's folder, `git status --short` must show none of these files.
 
 ### 4.11 A failed Pages, function or Mini App deploy
 
@@ -896,7 +1065,7 @@ Do not change the schedule or rotate the iPOS credentials for this: neither help
 | Daily | Open Hôm nay: a fresh freshness badge, yesterday "đã đối soát" | operator | web app |
 | Daily, once phase 12 runs | Read the digest; act on its attention lines and on alerts | owner, managers | Zalo Bot, e-mail |
 | Daily | Any red run in the Actions tab | operator | 4.1 |
-| Weekly, Monday | "Backup database" ran and logged its encrypted size | operator | Actions tab |
+| Weekly, Monday | Nothing to do while no alert came: "Scheduled workflows active" fails, and the failure listener reports it, when a system stored no backup within 8 days. Without the listener configured, open the run: each leg's summary must say "Stored 1 file(s)", not "skipping" | operator | Actions tab; 4.10 |
 | Weekly | `fnb doctor` all green, or every yellow understood | operator | 3.2 |
 | Weekly | `fnb status`: `unmatched 14d` 0 and `checked 14d` 14 for every store | operator | 3.1 |
 | Weekly, once phase 12 runs | `fnb notify status`: no `uncertain` message, no failing destination | operator | 3.6 |
@@ -908,7 +1077,7 @@ Do not change the schedule or rotate the iPOS credentials for this: neither help
 | Monthly | Zalo Bot messages this month against the 3,000 allowed | operator | `fnb notify status` |
 | Monthly, once Mini Apps deploy | Mini App deploys in the last 30 days against 300 Development and 60 Testing per Mini App | operator | "Deploy Mini Apps" runs in the Actions tab; 4.17 |
 | Monthly | At least one commit, so GitHub's 60-day inactivity rule never disables the schedules | owner | – |
-| Quarterly | Restore drill | operator, with the verifier | 4.10 |
+| Quarterly | Restore drill of each system's newest backup; note the fine-grained token's expiry date | operator, with the verifier | 4.10 |
 | Quarterly | Review who has access (members, the staff roster on Cài đặt → Nhân viên, GitHub collaborators, the Supabase team); rotate after anyone left | owner | 4.8, 4.14 |
 | Yearly, before 1 January | The seeded public holidays and Tết windows cover 2024 to 2028: add the next years before they start | delivery team | a migration |
 | Yearly | Legal watch (the Decree 91 replacement, personal-data decrees, the e-invoice decree) and the privacy notice | owner | the legal read |

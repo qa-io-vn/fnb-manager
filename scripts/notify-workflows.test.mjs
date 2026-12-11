@@ -4,91 +4,20 @@
 // are read as indented text, step by step; the listener's database step and the keep-alive step run for real under
 // bash with fake `node` and `gh` commands on the PATH, so no test reaches GitHub, a database or a provider.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import {
-	chmodSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+	bashAvailable,
+	expression,
+	readWorkflow as read,
+	runStep,
+	stepsOf,
+	WORKFLOWS,
+} from "./workflow-steps.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const WORKFLOWS = join(ROOT, ".github", "workflows");
-
-function read(file) {
-	return readFileSync(join(WORKFLOWS, file), "utf8").replace(/\r\n/g, "\n");
-}
-
-function indentOf(line) {
-	return line.length - line.trimStart().length;
-}
-
-/** The steps of one job as `{ name, uses, if, env, run, keys }`, read from the indented text. */
-function stepsOf(text, job) {
-	const lines = text.split("\n");
-	const jobLine = lines.indexOf(`  ${job}:`);
-	assert.notEqual(jobLine, -1, `job ${job} not found`);
-	let index = lines.findIndex(
-		(line, at) => at > jobLine && line === "    steps:",
-	);
-	assert.notEqual(index, -1, `job ${job} has no steps`);
-	const steps = [];
-	let step = null;
-	let block = null;
-	for (index += 1; index < lines.length; index += 1) {
-		const line = lines[index];
-		if (line.trim() === "") {
-			if (block?.key === "run") block.lines.push("");
-			continue;
-		}
-		const indent = indentOf(line);
-		if (indent < 6) break;
-		if (indent === 6 && line.startsWith("      - ")) {
-			step = { env: {}, keys: [], run: undefined };
-			steps.push(step);
-			block = null;
-			const rest = line.slice(8);
-			block = parseKey(step, rest);
-			continue;
-		}
-		if (block !== null && indent > 8) {
-			if (block.key === "env") {
-				const match = /^\s+([A-Z_][A-Z0-9_]*):\s*(.*)$/.exec(line);
-				if (match) step.env[match[1]] = match[2];
-			} else if (block.key === "run") {
-				block.lines.push(line.slice(10));
-				step.run = block.lines.join("\n");
-			}
-			continue;
-		}
-		if (indent === 8) {
-			block = parseKey(step, line.slice(8));
-		}
-	}
-	return steps;
-}
-
-function parseKey(step, text) {
-	if (text.trimStart().startsWith("#")) return null;
-	const match = /^([\w-]+):\s*(.*)$/.exec(text);
-	if (!match) return null;
-	const [, key, value] = match;
-	step.keys.push(key);
-	if (key === "env" && value === "") return { key: "env" };
-	if (key === "run" && (value === "|" || value === ">-")) {
-		const block = { key: "run", lines: [] };
-		step.run = "";
-		return block;
-	}
-	step[key] = value;
-	return null;
-}
 
 const SECRET = /\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}/;
 const TOKEN_SECRETS = new Set([
@@ -176,10 +105,60 @@ test("the listener runs only for a failed, timed-out or never-started run outsid
 	);
 	assert.match(text, /^permissions:\n {2}contents: read\n\n/m);
 	assert.doesNotMatch(text, /write/);
+	// Decision table of the condition itself: the event (schedule, manual, push, pull request) against the
+	// conclusion. A cancelled run alerts only when a schedule started it: GitHub ends a job at its time limit as
+	// cancelled, and nothing else would report a scheduled backup that hung.
+	const fires = listenerCondition(condition);
+	for (const event of ["schedule", "workflow_dispatch", "push"]) {
+		for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
+			assert.equal(fires(event, conclusion), true, `${event} ${conclusion}`);
+		}
+		for (const conclusion of ["success", "skipped", "neutral"]) {
+			assert.equal(fires(event, conclusion), false, `${event} ${conclusion}`);
+		}
+	}
+	assert.equal(fires("schedule", "cancelled"), true);
+	assert.equal(fires("workflow_dispatch", "cancelled"), false);
+	assert.equal(fires("push", "cancelled"), false);
+	for (const conclusion of ["failure", "timed_out", "cancelled", "success"]) {
+		assert.equal(fires("pull_request", conclusion), false, conclusion);
+	}
 	assert.match(
 		text,
 		/^ {2}group: notify-on-failure-\$\{\{ github\.event\.workflow_run\.id \}\}$/m,
 	);
+});
+
+/** The listener's `if:` as a function of the run's event and conclusion (the expression read as JavaScript). */
+function listenerCondition(condition) {
+	const source = condition
+		.replace(/\s+/g, " ")
+		.replace(
+			/contains\(fromJSON\('(\[[^']+\])'\), ([\w.]+)\)/g,
+			"$1.includes($2)",
+		)
+		.replace(/github\.event\.workflow_run\.event/g, "event")
+		.replace(/github\.event\.workflow_run\.conclusion/g, "conclusion")
+		.replace(/!=|==/g, (operator) => (operator === "==" ? "===" : "!=="));
+	assert.match(source, /^[\w\s'"[\],.()&|!=]+$/, "an unexpected expression");
+	return new Function("event", "conclusion", `return (${source});`);
+}
+
+test("equivalence partitioning of a run's end: a cancelled scheduled run is recorded as timed_out, a conclusion fnb notify job-failed accepts", () => {
+	const text = read(LISTENER);
+	assert.match(
+		text,
+		/^ {6}CONCLUSION: \$\{\{ github\.event\.workflow_run\.conclusion == 'cancelled' && 'timed_out' \|\| github\.event\.workflow_run\.conclusion \}\}$/m,
+	);
+	// The command and the database function behind it refuse any other word, "cancelled" included.
+	const accepted = /FAILED_CONCLUSIONS = \[([^\]]+)\]/
+		.exec(
+			readFileSync(join(ROOT, "apps/jobs/src/commands/notify-job.ts"), "utf8"),
+		)[1]
+		.split(",")
+		.map((word) => word.trim().replace(/"/g, ""))
+		.filter((word) => word !== "");
+	assert.deepEqual(accepted, ["failure", "timed_out", "startup_failure"]);
 });
 
 test("event values reach the listener's steps through env only, never interpolated into a shell line", () => {
@@ -197,7 +176,6 @@ test("event values reach the listener's steps through env only, never interpolat
 		["RUN_ID", "id"],
 		["RUN_ATTEMPT", "run_attempt"],
 		["RUN_STARTED_AT", "run_started_at"],
-		["CONCLUSION", "conclusion"],
 	]) {
 		assert.match(
 			text,
@@ -285,52 +263,6 @@ test("the direct send runs when nothing was recorded, the install's outcome and 
 	);
 });
 
-function fakeCommands(directory, scripts) {
-	for (const [name, body] of Object.entries(scripts)) {
-		const path = join(directory, name);
-		writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`);
-		chmodSync(path, 0o755);
-	}
-}
-
-function runStep(script, environment, fakes) {
-	const directory = mkdtempSync(join(tmpdir(), "notify-workflows-"));
-	try {
-		const bin = join(directory, "bin");
-		spawnSync("mkdir", ["-p", bin]);
-		fakeCommands(bin, fakes);
-		const output = join(directory, "output");
-		const summary = join(directory, "summary");
-		const calls = join(directory, "calls");
-		writeFileSync(output, "");
-		writeFileSync(summary, "");
-		writeFileSync(calls, "");
-		const scriptFile = join(directory, "step.sh");
-		writeFileSync(scriptFile, script);
-		const result = spawnSync("bash", ["-e", scriptFile], {
-			encoding: "utf8",
-			env: {
-				PATH: `${bin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`,
-				GITHUB_OUTPUT: output,
-				GITHUB_STEP_SUMMARY: summary,
-				CALLS: calls,
-				...environment,
-			},
-		});
-		return {
-			status: result.status,
-			stdout: result.stdout,
-			output: readFileSync(output, "utf8"),
-			summary: readFileSync(summary, "utf8"),
-			calls: readFileSync(calls, "utf8"),
-		};
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
-}
-
-const bashAvailable = spawnSync("bash", ["-c", "exit 0"]).status === 0;
-
 test("the database step records the job-failed exit code for the direct send, and only a recorded event (0) skips it", {
 	skip: !bashAvailable,
 }, () => {
@@ -414,6 +346,39 @@ test("Scheduled workflows active exits 1 after re-enabling a workflow and keeps 
 	assert.equal(active.status, 0);
 	assert.equal(active.summary, "All workflows active\n");
 	assert.doesNotMatch(active.calls, /enable/);
+});
+
+test("decision table of the first step's end: Scheduled workflows active then checks the week's backups, whatever its first step did, with the workflow's own token only", () => {
+	const text = read("workflows-active.yml");
+	const steps = stepsOf(text, "check");
+	assert.deepEqual(
+		steps.map((step) => step.name ?? step.uses),
+		[
+			"Re-enable workflows disabled by inactivity",
+			"actions/checkout@v5",
+			"Each system stored a backup within 8 days",
+		],
+	);
+	const [, checkout, freshness] = steps;
+	// the re-enable step exits 1 on purpose; the backup check must still run
+	assert.equal(checkout.if, expression("!cancelled()"));
+	assert.equal(freshness.if, expression("!cancelled()"));
+	assert.equal(freshness.run, "node scripts/backup-freshness.mjs");
+	assert.match(text, /persist-credentials: false/);
+	for (const path of [
+		"config/systems.json",
+		"scripts/system-plan.mjs",
+		"scripts/backup-freshness.mjs",
+	]) {
+		assert.ok(text.includes(`            ${path}\n`), `${path} is checked out`);
+	}
+	assert.doesNotMatch(text, /secrets\./);
+	assert.match(text, /^ {6}GH_TOKEN: \$\{\{ github\.token \}\}$/m);
+	assert.match(text, /^ {4}timeout-minutes: 10$/m);
+	assert.match(
+		text,
+		/^permissions:\n {2}actions: write\n {2}contents: read\n/m,
+	);
 });
 
 test("Notify ends with fnb notify check, run even after a failed tick, holding only the database URL", () => {
