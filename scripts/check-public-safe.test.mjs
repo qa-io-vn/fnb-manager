@@ -219,3 +219,102 @@ test("a shop manifest copied into the public tree with a real shop's name, an em
 		rmSync(root, { recursive: true, force: true });
 	}
 });
+
+// A brand's webOrdering file under config/web-ordering/ is what the ordering site's workflow reads from the public
+// repository: its modes and store codes may be tracked, the shop's contact may not (a national phone number, a Zalo
+// chat or a domain names the shop, and no pattern rule can tell them from other text). Decision table: where the file
+// is x what its contact holds; error guessing: a file that is not JSON, a contact inside an app config's section.
+const CONTACT = {
+	zalo: "https://zalo.me/0900000000",
+	phone: "0900000000",
+	website: "https://example.com/",
+};
+for (const [label, path, content, refused] of [
+	[
+		"a brand's file with a full contact",
+		"config/web-ordering/brand-1.json",
+		JSON.stringify({ modes: ["delivery"], contact: CONTACT }),
+		true,
+	],
+	[
+		"a brand's file with only a website",
+		"config/web-ordering/brand-1.json",
+		JSON.stringify({
+			modes: ["delivery"],
+			contact: { website: CONTACT.website },
+		}),
+		true,
+	],
+	[
+		"a brand's file with the contact inside a webOrdering section",
+		"config/web-ordering/brand-1.json",
+		JSON.stringify({ webOrdering: { modes: ["delivery"], contact: CONTACT } }),
+		true,
+	],
+	[
+		"a brand's file that is not JSON and names a contact",
+		"config/web-ordering/brand-1.json",
+		'{ "modes": ["delivery"], "contact": {',
+		true,
+	],
+	[
+		"a brand's file with modes and stores alone",
+		"config/web-ordering/brand-1.json",
+		JSON.stringify({
+			modes: ["delivery"],
+			stores: [{ code: "s-1", name: "Shop one" }],
+		}),
+		false,
+	],
+	[
+		"a brand's file whose contact holds nothing",
+		"config/web-ordering/brand-1.json",
+		JSON.stringify({
+			modes: ["delivery"],
+			contact: { zalo: null, phone: null, website: null },
+		}),
+		false,
+	],
+	[
+		"a brand's file with a null contact",
+		"config/web-ordering/brand-1.json",
+		JSON.stringify({ modes: ["delivery"], contact: null }),
+		false,
+	],
+	[
+		"the synthetic example beside the app",
+		"apps/order-web/web-ordering.example.json",
+		JSON.stringify({ modes: ["delivery"], contact: CONTACT }),
+		false,
+	],
+	[
+		"a file in a folder below",
+		"config/web-ordering/notes/brand-1.json",
+		JSON.stringify({ modes: ["delivery"], contact: CONTACT }),
+		false,
+	],
+]) {
+	test(`${label} is ${refused ? "refused" : "let through"}`, () => {
+		const root = cleanRepository();
+		try {
+			const folder = path.slice(0, path.lastIndexOf("/"));
+			mkdirSync(join(root, ...folder.split("/")), { recursive: true });
+			writeFileSync(join(root, ...path.split("/")), content);
+			const run = scanWith(root, []);
+			if (refused) {
+				assert.equal(run.status, 1);
+				assert.match(
+					run.stdout,
+					/brand-1\.json:0 shop contact in a tracked webOrdering file$/m,
+				);
+				// the value is never printed
+				assert.doesNotMatch(run.stdout, /0900000000|example\.com/);
+			} else {
+				assert.equal(run.status, 0);
+				assert.match(run.stdout, /no findings/);
+			}
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+}

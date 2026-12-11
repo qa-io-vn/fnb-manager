@@ -5,8 +5,8 @@ import {
 	challengeOf,
 	finishLogin,
 	LOGIN_MAX_AGE_MS,
-	LOGIN_STORAGE_KEY,
 	LoginError,
+	loginKeyOf,
 	pairLogin,
 	pinDigits,
 	pinFormValid,
@@ -19,6 +19,8 @@ import {
 // counter:unit/zalo-login (ADR-066): the browser half of the web login. Equivalence classes of a return address
 // (code and state, an error, a state without a code, nothing), the PKCE pair, the stored state compared at the
 // callback (CSRF: none, another, expired at 10 minutes and one millisecond, the same), and the shapes sent.
+// The key a started sign-in is kept under (decision table: the counter that returns x the one that started; security:
+// another shop's counter in the same tab never reaches the verifier, nor removes it).
 
 const ENV: CounterEnvironment = {
 	supabaseUrl: "http://127.0.0.1:54321",
@@ -27,6 +29,9 @@ const ENV: CounterEnvironment = {
 	checkoutUrl: "http://127.0.0.1:54321/functions/v1/checkout-order",
 	brand: "brand-1",
 };
+
+/** the key this counter keeps a started sign-in under */
+const LOGIN_KEY = loginKeyOf(ENV);
 
 function memoryStorage(): Storage {
 	const map = new Map<string, string>();
@@ -100,7 +105,7 @@ describe("starting and finishing", () => {
 			now: () => 1000,
 		});
 		expect(url).toBe("https://zalo.example/authorize");
-		const pending = JSON.parse(storage.getItem(LOGIN_STORAGE_KEY) ?? "{}");
+		const pending = JSON.parse(storage.getItem(LOGIN_KEY) ?? "{}");
 		expect(pending.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
 		const sent = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
 		expect(sent.code_challenge).toBe(await challengeOf(pending.verifier));
@@ -173,7 +178,7 @@ describe("starting and finishing", () => {
 		];
 		for (const [stored, now] of cases) {
 			const storage = memoryStorage();
-			if (stored !== null) storage.setItem(LOGIN_STORAGE_KEY, stored);
+			if (stored !== null) storage.setItem(LOGIN_KEY, stored);
 			await expect(
 				finishLogin(
 					ENV,
@@ -181,7 +186,7 @@ describe("starting and finishing", () => {
 					{ storage, fetch: fetch as never, now: () => now },
 				),
 			).rejects.toMatchObject({ code: "state_mismatch" });
-			expect(storage.getItem(LOGIN_STORAGE_KEY)).toBeNull();
+			expect(storage.getItem(LOGIN_KEY)).toBeNull();
 		}
 		expect(fetch).not.toHaveBeenCalled();
 	});
@@ -189,7 +194,7 @@ describe("starting and finishing", () => {
 	it("sends the code, the state, the verifier and the same return address at ten minutes exactly", async () => {
 		const storage = memoryStorage();
 		storage.setItem(
-			LOGIN_STORAGE_KEY,
+			LOGIN_KEY,
 			JSON.stringify({
 				verifier: "v".repeat(43),
 				state: "mine",
@@ -234,7 +239,7 @@ describe("starting and finishing", () => {
 	it("turns a refusal into a typed error and a broken network into 'network'", async () => {
 		const storage = memoryStorage();
 		storage.setItem(
-			LOGIN_STORAGE_KEY,
+			LOGIN_KEY,
 			JSON.stringify({
 				verifier: "v".repeat(43),
 				state: "mine",
@@ -428,5 +433,104 @@ describe("the email and PIN sign-in", () => {
 				throw new TypeError("offline");
 			}) as unknown as typeof fetch),
 		).toEqual({ zalo: true, pin: true });
+	});
+});
+
+describe("the key of a started sign-in (two shops' counters in one tab of one host)", () => {
+	const PENDING = JSON.stringify({
+		verifier: "v".repeat(43),
+		state: "mine",
+		redirect: "https://shops.example.com/shop-a-quay/",
+		at: 0,
+	});
+	const unpaired = () =>
+		answer({
+			status: "unpaired",
+			ticket: "t".repeat(60),
+			notice: {
+				version: "1",
+				title: "T",
+				body_markdown: "B",
+				published_at: "x",
+			},
+		});
+
+	// equivalence partitioning: a system that is named, one that is left out, and the brand
+	it("names the system and the brand, as the counter's other keys do", () => {
+		expect(loginKeyOf(ENV)).toBe("fnb-counter-login.default.brand-1");
+		expect(loginKeyOf({ systemId: "p2", brand: "brand-2" })).toBe(
+			"fnb-counter-login.p2.brand-2",
+		);
+		expect(loginKeyOf({ ...ENV, brand: "brand-2" })).not.toBe(loginKeyOf(ENV));
+		expect(loginKeyOf({ ...ENV, systemId: "p2" })).not.toBe(loginKeyOf(ENV));
+	});
+
+	// decision table: who returns (the counter that started, another brand's, another system's) x the same state
+	it.each([
+		["another shop's counter", { ...ENV, brand: "brand-2" }],
+		["another system's counter", { ...ENV, systemId: "p2" }],
+	])(
+		"a return at %s neither reads nor removes what this counter started (security)",
+		async (_, other) => {
+			const storage = memoryStorage();
+			storage.setItem(loginKeyOf(ENV), PENDING);
+			const fetch = vi.fn(async () => unpaired());
+			// the same state on the address: only the key keeps the other counter from the verifier
+			await expect(
+				finishLogin(
+					other,
+					{ code: "c", state: "mine" },
+					{ storage, fetch: fetch as never, now: () => 0 },
+				),
+			).rejects.toMatchObject({ code: "state_mismatch" });
+			expect(fetch).not.toHaveBeenCalled();
+			expect(storage.getItem(loginKeyOf(ENV))).toBe(PENDING);
+			// state transition: the counter that started it still finishes, once
+			const result = await finishLogin(
+				ENV,
+				{ code: "c", state: "mine" },
+				{ storage, fetch: fetch as never, now: () => 0 },
+			);
+			expect(result.status).toBe("unpaired");
+			expect(storage.getItem(loginKeyOf(ENV))).toBeNull();
+		},
+	);
+
+	it("keeps what it starts under its own key and leaves another counter's started sign-in where it is", async () => {
+		const storage = memoryStorage();
+		const other = loginKeyOf({ ...ENV, brand: "brand-2" });
+		storage.setItem(other, PENDING);
+		const fetch = vi.fn(async () =>
+			answer({
+				status: "authorize",
+				authorize_url: "https://zalo.example/authorize",
+				state: "s".repeat(60),
+			}),
+		);
+		await startLogin(ENV, {
+			location: { origin: "https://shops.example.com" },
+			basePath: "/shop-b-quay/",
+			storage,
+			fetch: fetch as unknown as typeof globalThis.fetch,
+			now: () => 1000,
+		});
+		expect(storage.getItem(other)).toBe(PENDING);
+		expect(JSON.parse(storage.getItem(loginKeyOf(ENV)) ?? "{}")).toMatchObject({
+			redirect: "https://shops.example.com/shop-b-quay/",
+		});
+	});
+
+	it("does not read a sign-in started under the name of before, which named no counter", async () => {
+		const storage = memoryStorage();
+		storage.setItem("fnb-counter-login", PENDING);
+		const fetch = vi.fn(async () => unpaired());
+		await expect(
+			finishLogin(
+				ENV,
+				{ code: "c", state: "mine" },
+				{ storage, fetch: fetch as never, now: () => 0 },
+			),
+		).rejects.toMatchObject({ code: "state_mismatch" });
+		expect(fetch).not.toHaveBeenCalled();
 	});
 });

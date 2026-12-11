@@ -22,7 +22,9 @@ import {
 // The pages-* projects (base-path.pages.spec.ts, issue #334) build the counter once more, for the folder it has on
 // GitHub Pages next to the manager app (VITE_BASE_PATH=/fnb-manager/counter/, always the neutral brand-1), and serve it
 // the way Pages serves a project site (e2e/support/pages-site.ts, port 5796). They need no local stack, except for the
-// one case that asks the real sign-in function; naming only pages-* projects starts only that server.
+// one case that asks the real sign-in function; naming only pages-* projects starts only that server. The same site
+// holds a second counter, built for another brand of the same system in a folder beside the first
+// (/fnb-manager/counter-two/): two-counters.pages.spec.ts starts both on the one origin, whose storage they share.
 const supabaseUrl = process.env.SUPABASE_URL ?? "http://127.0.0.1:54321";
 const publishableKey =
 	process.env.SUPABASE_PUBLISHABLE_KEY ?? "sb_publishable_missing";
@@ -181,12 +183,13 @@ export default defineConfig({
 		...(servesPages
 			? [
 					{
-						// builds the counter for /fnb-manager/counter/ and serves it as a Pages project site does
+						// builds the counter for /fnb-manager/counter/ and a second shop's for /fnb-manager/counter-two/, and
+						// serves both as a Pages project site does (two builds: twice the time of the others)
 						command:
 							"node ../../node_modules/tsx/dist/cli.mjs e2e/support/pages-site.ts",
 						url: `${E2E_PAGES_ORIGIN}${PAGES_COUNTER_PATH}`,
 						reuseExistingServer: false,
-						timeout: 180_000,
+						timeout: 360_000,
 						env: { ...buildEnvironment, VITE_BRAND_KEY: "brand-1" },
 					},
 				]

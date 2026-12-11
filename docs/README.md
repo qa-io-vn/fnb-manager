@@ -88,6 +88,7 @@ Each workspace package and app has its README: what it holds, what it exports an
 | [apps/web](../apps/web/README.md) | The web app's scripts, build checks and end-to-end projects |
 | [apps/zalo-staff](../apps/zalo-staff/README.md) | The staff Mini App: build per brand, screens and browser checks |
 | [apps/zalo-customer](../apps/zalo-customer/README.md) | The customer Mini App: build per brand, screens and browser checks |
+| [apps/order-web](../apps/order-web/README.md) | The ordering site for guests without Zalo: a brand's build and its `webOrdering` section (modes, stores, the shop's contact), the refusals and their next steps, and the browser checks |
 | [packages/core](../packages/core/README.md) | The canonical data model and the shared business rules |
 | [packages/connector-core](../packages/connector-core/README.md) | The connector contract, its registry and the conformance suite |
 | [packages/connector-mock](../packages/connector-mock/README.md) | The seeded synthetic connector used by tests and the demo |

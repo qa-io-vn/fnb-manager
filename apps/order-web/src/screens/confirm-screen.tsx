@@ -16,6 +16,7 @@ import {
 	useOrdering,
 	useOrderingCustomer,
 	usePlatform,
+	useShopPhone,
 } from "@fnb/ordering";
 import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
@@ -31,8 +32,14 @@ import { PriceText } from "@fnb/zalo-mini/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { requestFor, spendRequest } from "../basket";
-import { type RefusalOutcome, refusalOutcome } from "../refusals";
+import {
+	type RefusalOutcome,
+	refusalOffersContact,
+	refusalOutcome,
+} from "../refusals";
 import { useGuest } from "../session/guest-provider";
+import { ShopContact } from "../shop-contact";
+import type { ShopHours } from "../shop-hours";
 import { useTabStorage } from "../tab-storage";
 import type { DetailsLocationState } from "./details-screen";
 
@@ -41,7 +48,8 @@ import type { DetailsLocationState } from "./details-screen";
 // customer_place_order with the request made once for this basket and these details, kept in the tab (basket.ts): a
 // retry after a lost answer, a reload, or a tap after the gate was passed again sends the same request_id, so the shop
 // gets one order. Each refusal is shown in words with one next step (refusals.ts); gate_expired passes the gate again
-// with the session as proof and keeps the request for the next tap.
+// with the session as proof and keeps the request for the next tap. A refusal that sends the guest to the shop also
+// shows the brand's contact when it gave one (webOrdering.contact; shop-contact.tsx), beside "Gọi cho quán".
 
 type Check =
 	| { readonly status: "checking" }
@@ -360,7 +368,11 @@ export function ConfirmScreen() {
 				<p>{t("ordering.payment.confirm_note")}</p>
 			</div>
 			{shownProblem === null ? null : (
-				<ProblemView problem={shownProblem} problemRef={problemRef} />
+				<ProblemView
+					problem={shownProblem}
+					problemRef={problemRef}
+					hours={accepting ? null : (checked?.ordering ?? null)}
+				/>
 			)}
 			{!online ? (
 				<p
@@ -399,12 +411,16 @@ export function ConfirmScreen() {
 function ProblemView({
 	problem,
 	problemRef,
+	hours,
 }: {
 	readonly problem: Problem;
 	readonly problemRef: React.RefObject<HTMLDivElement | null>;
+	/** the store's hours while the check says it takes no order now */
+	readonly hours: ShopHours | null;
 }) {
 	const { t } = useI18n();
 	const navigate = useNavigate();
+	const storePhone = useShopPhone();
 	const text =
 		problem.kind === "lost"
 			? t("web.confirm.lost")
@@ -414,6 +430,7 @@ function ProblemView({
 					? t("web.confirm.regated")
 					: t(problem.outcome.key);
 	const action = problem.kind === "refused" ? problem.outcome.action : "none";
+	const callShop = action === "call_shop" || action === "retry_later";
 	return (
 		<div
 			ref={problemRef}
@@ -424,9 +441,7 @@ function ProblemView({
 			data-refusal={problem.kind === "refused" ? problem.code : problem.kind}
 		>
 			<p className="text-body text-ink">{text}</p>
-			{action === "call_shop" || action === "retry_later" ? (
-				<CallShopButton testId="confirm-call-shop" />
-			) : null}
+			{callShop ? <CallShopButton testId="confirm-call-shop" /> : null}
 			{action === "back_to_cart" ? (
 				<button
 					type="button"
@@ -460,6 +475,14 @@ function ProblemView({
 				>
 					{t("web.confirm.viewOrder")}
 				</Link>
+			) : null}
+			{problem.kind === "refused" && refusalOffersContact(problem.code) ? (
+				// the store's own number ("Gọi cho quán") stays the one to call where the store set one
+				<ShopContact
+					hours={hours}
+					phone={!(callShop && storePhone !== null)}
+					tone="secondary"
+				/>
 			) : null}
 		</div>
 	);

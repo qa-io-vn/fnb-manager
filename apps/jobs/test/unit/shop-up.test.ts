@@ -126,6 +126,15 @@ describe("fnb shop up", () => {
 		expect(run.stdout).toContain(
 			"functions: run the Deploy Edge Functions workflow with system p1; the functions read ZALO_APP_SECRET_BRAND_1",
 		);
+		// the last step names the variable of the manager page and the Auth settings of the shop's system (ADR-088)
+		expect(run.stdout).toContain(
+			"web-systems: the manager page's WEB_SYSTEMS_JSON needs an entry for system p1",
+		);
+		expect(run.stdout).toContain(
+			"that system's Auth needs the manager page's address: the Site URL with ?system=p1, an empty redirect list and the two password options (docs/go-live.md, sections 5b and 5c)",
+		);
+		// error guessing: the wording of before told the owner to fill a list that section 5c says to leave empty
+		expect(run.stdout).not.toContain("and the redirect list");
 		// the fixture has no zalo/ folder: the zalo step needs the database, so it is not reached
 		expect(run.code).toBe(0);
 	});

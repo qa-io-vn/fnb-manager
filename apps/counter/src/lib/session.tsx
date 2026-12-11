@@ -11,11 +11,18 @@ import {
 } from "react";
 import type { CounterEnvironment } from "../env";
 import {
+	adoptKeysOfBefore,
 	counterKeys,
 	DEFAULT_SYSTEM_ID,
+	forgetKeysOfBefore,
+	forgetSignInOfBefore,
 	guardedFetch,
+	installedCounterFolders,
 	issuerOf,
-	migrateCounterKeys,
+	type KeyOwner,
+	memberValue,
+	savedMember,
+	tokenIssuer,
 } from "./counter-keys";
 import {
 	callbackOf,
@@ -30,9 +37,23 @@ import {
 	startLogin,
 } from "./zalo-login";
 
-/** The keys of this counter's system (lib/counter-keys.ts): the session, the member and the chosen store. */
-export function keysOf(environment: Pick<CounterEnvironment, "systemId">) {
-	return counterKeys(environment.systemId ?? DEFAULT_SYSTEM_ID);
+type Owned = Pick<CounterEnvironment, "systemId" | "brand">;
+
+/** Whose counter this build is: its system and its brand, which name its storage and bind what it saves. */
+function ownerOf(environment: Owned): KeyOwner {
+	return {
+		systemId: environment.systemId ?? DEFAULT_SYSTEM_ID,
+		brand: environment.brand,
+	};
+}
+
+/**
+ * The keys of this counter (lib/counter-keys.ts): the session, the member and the chosen store, under names of its
+ * system and its brand, so another shop's counter on the same origin keeps its own.
+ */
+export function keysOf(environment: Owned) {
+	const owner = ownerOf(environment);
+	return counterKeys(owner.systemId, owner.brand);
 }
 
 export type Blocked = Extract<
@@ -77,12 +98,6 @@ export function createCounterClient(
 	environment: CounterEnvironment,
 ): SupabaseClient {
 	const keys = keysOf(environment);
-	// the keys of before move once to this system's, when the session saved there is this system's
-	migrateCounterKeys(
-		safeStorage("local"),
-		keys,
-		issuerOf(environment.supabaseUrl),
-	);
 	return createClient(environment.supabaseUrl, environment.publishableKey, {
 		auth: {
 			persistSession: true,
@@ -94,20 +109,70 @@ export function createCounterClient(
 	});
 }
 
+/** The device a counter starts on: its storage, the app shells it keeps and the folder the build is served from. */
+export interface CounterDevice {
+	readonly storage: Storage;
+	readonly caches: Pick<CacheStorage, "keys" | "open"> | undefined;
+	readonly folder: string;
+}
+
+function thisDevice(): CounterDevice {
+	let caches: CacheStorage | undefined;
+	try {
+		caches = globalThis.caches;
+	} catch {
+		caches = undefined;
+	}
+	return {
+		storage: safeStorage("local"),
+		caches,
+		folder: import.meta.env.BASE_URL,
+	};
+}
+
+/**
+ * The counter's client, made once the keys of before are settled (lib/counter-keys.ts): a sign-in saved before the
+ * names carried the brand is taken over once, and only on a device that shows no other counter of before on the
+ * origin, so a till never starts as the member another shop's till saved. The client is made after, because it reads
+ * its key at once. `onKeysSettled` is called once that question is answered, whatever the answer and before the client
+ * is made: from then on the build's worker may keep its app shell, which is the device's record of the counters that
+ * ran here (asked for earlier, a new counter's own worker could put its folder there before the question is read).
+ * A sign-in of before that nobody will take over is then removed, without the start waiting for it.
+ */
+export async function openCounterClient(
+	environment: CounterEnvironment,
+	device: CounterDevice = thisDevice(),
+	onKeysSettled?: () => void,
+): Promise<SupabaseClient> {
+	const build = {
+		...ownerOf(environment),
+		issuer: issuerOf(environment.supabaseUrl),
+		folder: device.folder,
+	};
+	// the device is asked once per start, by whichever of the two questions needs it first
+	let asked: Promise<readonly string[] | null> | null = null;
+	const installed = () => {
+		asked ??= installedCounterFolders(device.caches);
+		return asked;
+	};
+	await adoptKeysOfBefore(device.storage, build, installed);
+	void forgetKeysOfBefore(device.storage, build, installed);
+	onKeysSettled?.();
+	return createCounterClient(environment);
+}
+
 function readMember(
 	storage: Storage,
-	key: string,
+	environment: CounterEnvironment,
 ): { member: Member; userId: string } | null {
-	try {
-		const raw = storage.getItem(key);
-		if (raw === null) return null;
-		const value = JSON.parse(raw) as { member?: Member; userId?: string };
-		if (value.member === undefined || typeof value.userId !== "string")
-			return null;
-		return { member: value.member, userId: value.userId };
-	} catch {
-		return null;
-	}
+	const saved = savedMember(
+		storage,
+		keysOf(environment).member,
+		ownerOf(environment),
+	);
+	return saved === null
+		? null
+		: { member: saved.member as Member, userId: saved.userId };
 }
 
 function safeStorage(kind: "local" | "session"): Storage {
@@ -128,19 +193,74 @@ function safeStorage(kind: "local" | "session"): Storage {
 	}
 }
 
+/**
+ * The session of the counter. Its client is made after the keys of before are settled, which asks the device's cache
+ * storage: `loading` is drawn for that moment (a client given by a test is used as it is), and `failed` when the
+ * client cannot be made at all (an API address that is no address), so a build that is set up wrongly says so instead
+ * of waiting for ever. `onKeysSettled` is called once, when the keys of before are settled (openCounterClient).
+ */
 export function SessionProvider({
 	environment,
 	client: given,
+	device,
+	loading = null,
+	failed = null,
+	onKeysSettled,
 	children,
 }: {
 	readonly environment: CounterEnvironment;
 	readonly client?: SupabaseClient;
+	/** the device the counter starts on; the browser's own when left out */
+	readonly device?: CounterDevice;
+	readonly loading?: ReactNode;
+	readonly failed?: ReactNode;
+	readonly onKeysSettled?: (() => void) | undefined;
 	readonly children: ReactNode;
 }) {
-	const client = useMemo(
-		() => given ?? createCounterClient(environment),
-		[given, environment],
+	const [opened, setOpened] = useState<SupabaseClient | "failed" | null>(null);
+	// one client per provider: a second run of the effect (React's strict mode) waits for the same one
+	const opening = useRef<Promise<SupabaseClient> | null>(null);
+	const startedOn = useRef(device);
+	const whenSettled = useRef(onKeysSettled);
+	useEffect(() => {
+		if (given !== undefined) return;
+		let live = true;
+		opening.current ??= openCounterClient(
+			environment,
+			startedOn.current,
+			whenSettled.current,
+		);
+		opening.current.then(
+			(client) => {
+				if (live) setOpened(client);
+			},
+			() => {
+				if (live) setOpened("failed");
+			},
+		);
+		return () => {
+			live = false;
+		};
+	}, [given, environment]);
+	const client = given ?? opened;
+	if (client === "failed") return <>{failed}</>;
+	if (client === null) return <>{loading}</>;
+	return (
+		<OpenSession environment={environment} client={client}>
+			{children}
+		</OpenSession>
 	);
+}
+
+function OpenSession({
+	environment,
+	client,
+	children,
+}: {
+	readonly environment: CounterEnvironment;
+	readonly client: SupabaseClient;
+	readonly children: ReactNode;
+}) {
 	const [state, setState] = useState<AuthState>({ phase: "loading" });
 	const started = useRef(false);
 	// the email and PIN of a sign-in waiting for the staff notice, kept in memory only until it is accepted
@@ -165,7 +285,7 @@ export function SessionProvider({
 			}
 			local.setItem(
 				keysOf(environment).member,
-				JSON.stringify({ member: answer.member, userId }),
+				memberValue(ownerOf(environment), answer.member, userId),
 			);
 			setState({ phase: "signed-in", member: answer.member, userId });
 		},
@@ -199,11 +319,15 @@ export function SessionProvider({
 		client.auth
 			.getSession()
 			.then(({ data }) => {
-				const stored = readMember(local, keysOf(environment).member);
+				// the member this counter saved (never another brand's or another system's) for the session its own Auth
+				// issued: anything else is signed out
+				const stored = readMember(local, environment);
 				if (
 					data.session !== null &&
 					stored !== null &&
-					stored.userId === data.session.user.id
+					stored.userId === data.session.user.id &&
+					tokenIssuer(data.session.access_token) ===
+						issuerOf(environment.supabaseUrl)
 				) {
 					setState({
 						phase: "signed-in",
@@ -290,6 +414,16 @@ export function SessionProvider({
 			async signOut(reason) {
 				pinPending.current = null;
 				local.removeItem(keysOf(environment).member);
+				// the same person's sign-in of before goes too: signing out leaves no session of theirs on the device
+				if (state.phase === "signed-in")
+					forgetSignInOfBefore(
+						local,
+						{
+							systemId: ownerOf(environment).systemId,
+							issuer: issuerOf(environment.supabaseUrl),
+						},
+						state.userId,
+					);
 				try {
 					await client.auth.signOut({ scope: "local" });
 				} catch {

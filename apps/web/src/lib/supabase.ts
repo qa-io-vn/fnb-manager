@@ -40,18 +40,23 @@ function sessionKeys(storage: Storage, key: string): string[] {
 	return keys;
 }
 
-function tokenIssuer(token: string): string | null {
+/** A text claim of an access token, decoded and not verified; null when the token is no JWT or has no such claim. */
+export function tokenClaim(token: string, name: string): string | null {
 	const parts = token.split(".");
 	if (parts.length !== 3) return null;
 	try {
 		const value: unknown = JSON.parse(
 			atob((parts[1] ?? "").replace(/-/g, "+").replace(/_/g, "/")),
 		);
-		const iss = (value as { iss?: unknown } | null)?.iss;
-		return typeof iss === "string" ? iss : null;
+		const claim = (value as Record<string, unknown> | null)?.[name];
+		return typeof claim === "string" ? claim : null;
 	} catch {
 		return null;
 	}
+}
+
+export function tokenIssuer(token: string): string | null {
+	return tokenClaim(token, "iss");
 }
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -160,12 +165,23 @@ export function forgetStoredSession(
 	}
 }
 
+/**
+ * Whether the device holds a session of a system. For the listed entry of the single project of before that is also
+ * the session still under supabase-js's own key: it moves to the entry's key only when the entry's client is first
+ * made (adoptLegacySession), and until then the switcher must not offer a sign-in for a system that opens at once.
+ */
 export function hasStoredSession(
 	system: SystemEntry,
 	storage: Storage | null = deviceStorage(),
 ): boolean {
 	try {
-		return storage?.getItem(authStorageKey(system)) != null;
+		if (storage === null) return false;
+		if (storage.getItem(authStorageKey(system)) !== null) return true;
+		return (
+			system.legacy &&
+			system.id !== DEFAULT_SYSTEM_ID &&
+			storage.getItem(supabaseDefaultStorageKey(system.url)) !== null
+		);
 	} catch {
 		return false;
 	}
@@ -175,6 +191,9 @@ export function hasStoredSession(
  * One client per system, each with its own storage key. No client reads a code from the address
  * (detectSessionInUrl false): the app hands a `?code=` to the one system named by `?system=` (system-link.ts).
  * Refresh is off until the system is active (startAutoRefresh), so inactive systems do not race refresh tokens.
+ * A reset request writes its own id into the return address (appendPkceFlowIdToRedirects), and the code that comes
+ * back is exchanged with that request's verifier only: a link with any other code, or an older e-mail opened first,
+ * no longer uses up the verifier of the member's newest request.
  */
 export async function createSystemClient(
 	system: SystemEntry,
@@ -188,6 +207,7 @@ export async function createSystemClient(
 			persistSession: true,
 			autoRefreshToken: false,
 			detectSessionInUrl: false,
+			experimental: { appendPkceFlowIdToRedirects: true },
 		},
 		global: { fetch: guardedFetch(system) },
 	});
@@ -208,6 +228,64 @@ export const systemClient: SystemClientLoader = (system) => {
 	}
 	return client;
 };
+
+type KnownAuth = Pick<SystemEntry, "url" | "publishableKey">;
+
+function storedAccessToken(storage: Storage, name: string): string | null {
+	try {
+		const value: unknown = JSON.parse(storage.getItem(name) ?? "null");
+		const token = (value as { access_token?: unknown } | null)?.access_token;
+		return typeof token === "string" ? token : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Sessions saved under keys this build has no system for would stay on the device, and no sign-out of this build
+ * would ever remove them: a member who pressed "Đăng xuất" would leave a working session behind. At start the page
+ * drops them: every `fnb.auth.*` key that is not a listed system's (the page went back to one system, or a system
+ * left the list), and, for a list that leaves out the single project of before, that project's session under
+ * supabase-js's own key. `end` is asked to end each dropped session at its Auth where the build knows that Auth
+ * (system-link.ts endSessionOf); a session of an Auth the build no longer knows only leaves the device. The demo
+ * build (no system) touches nothing. Returns the number of keys removed.
+ */
+export function forgetUnlistedSessions(
+	systems: readonly SystemEntry[],
+	single: KnownAuth | null,
+	end: (token: string, known: readonly KnownAuth[]) => void,
+	storage: Storage | null = deviceStorage(),
+): number {
+	if (storage === null || systems.length === 0) return 0;
+	try {
+		const owned = new Set<string>();
+		for (const system of systems) {
+			for (const name of sessionKeys(storage, authStorageKey(system)))
+				owned.add(name);
+		}
+		const stale: string[] = [];
+		for (let index = 0; index < storage.length; index += 1) {
+			const name = storage.key(index);
+			if (name?.startsWith(AUTH_KEY_PREFIX) && !owned.has(name))
+				stale.push(name);
+		}
+		if (single !== null && !systems.some((system) => system.legacy)) {
+			const key = supabaseDefaultStorageKey(single.url);
+			stale.push(
+				...sessionKeys(storage, key).filter((name) => !owned.has(name)),
+			);
+		}
+		const known = single === null ? systems : [...systems, single];
+		for (const name of stale) {
+			const token = storedAccessToken(storage, name);
+			if (token !== null) end(token, known);
+			storage.removeItem(name);
+		}
+		return stale.length;
+	} catch {
+		return 0;
+	}
+}
 
 /** Removes every `fnb.auth.*` key, also of a system no longer listed (sign-out of all). */
 export function forgetEveryStoredSession(

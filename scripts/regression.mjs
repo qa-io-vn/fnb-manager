@@ -730,6 +730,7 @@ function regressionSteps() {
 				"test",
 				"--project=demo",
 				"--project=pages",
+				"--project=listed",
 			),
 		},
 		{

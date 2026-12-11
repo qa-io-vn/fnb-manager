@@ -152,6 +152,26 @@ function isScannable(file) {
 	return !binaryExtensions.has(extension);
 }
 
+// A brand's own webOrdering file may be tracked for its modes and its store codes (config/web-ordering/<brand>.json,
+// which .github/workflows/order-web.yml reads), but never with the shop's contact: a phone number, a Zalo chat and a
+// website name the shop, and the pattern rules above cannot tell a national number or a domain from any other text.
+// The synthetic example and the test fixtures live elsewhere (apps/order-web/) and are not judged by this rule.
+const webOrderingFile = /^config\/web-ordering\/[^/]+\.json$/;
+
+function carriesShopContact(content) {
+	try {
+		const value = JSON.parse(content);
+		const section = value?.webOrdering ?? value;
+		const contact = section?.contact;
+		if (contact === undefined || contact === null) return false;
+		if (typeof contact !== "object") return true;
+		return Object.values(contact).some((entry) => entry !== null);
+	} catch {
+		// not readable as JSON: the word alone decides
+		return content.includes('"contact"');
+	}
+}
+
 const findings = [];
 for (const [position, file] of trackedFiles().entries()) {
 	if (isIgnored(file)) continue;
@@ -168,6 +188,14 @@ for (const [position, file] of trackedFiles().entries()) {
 	}
 	if (!isScannable(file)) continue;
 	const content = readFileSync(join(repoRoot, file), "utf8");
+	if (webOrderingFile.test(file) && carriesShopContact(content)) {
+		findings.push({
+			shown,
+			line: 0,
+			rule: "shop contact in a tracked webOrdering file",
+			sample: null,
+		});
+	}
 	const lines = content.split("\n");
 	lines.forEach((line, index) => {
 		for (const rule of rules) {

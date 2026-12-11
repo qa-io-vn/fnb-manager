@@ -73,6 +73,24 @@ export function refusalOutcome(code: string | null): RefusalOutcome {
 	return { key: refusalKey(code), action: "none" };
 }
 
+/**
+ * Whether a delivery refusal's screen offers the shop's own contact (the brand's Zalo chat, phone and website,
+ * `webOrdering.contact`): where the words send the guest to the shop ("… hoặc gọi quán", "Vui lòng gọi quán") or to
+ * the shop's own link (store_unknown), so the guest is not left on a page with nothing to tap. Not where the guest has
+ * a step of their own on the page (the basket, a delivery field, the privacy notice, a session being opened again),
+ * where only the network is missing, or for a code the page does not know. A table guest calls the staff instead
+ * (tableRefusalOutcome): no table refusal sends them away from the table.
+ */
+export function refusalOffersContact(code: string | null): boolean {
+	if (code === "store_unknown") return true;
+	const { action } = refusalOutcome(code);
+	return (
+		action === "call_shop" ||
+		action === "retry_later" ||
+		action === "view_orders"
+	);
+}
+
 /** What a table guest can do about a refusal: the delivery's next steps, at a table. */
 export type TableRefusalAction =
 	/** the gate is over or the card is unknown: scan the table's QR again (the kept token is never re-sent) */

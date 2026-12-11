@@ -9,12 +9,8 @@ import {
 	useNavigate,
 } from "react-router-dom";
 import { AppModeProvider } from "./app-mode/app-mode";
-import { NewPasswordPage } from "./auth/new-password-page";
+import { NEW_PASSWORD_ROUTE } from "./auth/auth-routes";
 import { ProtectedShell } from "./auth/protected-shell";
-import {
-	NEW_PASSWORD_ROUTE,
-	ResetRequestPage,
-} from "./auth/reset-request-page";
 import { SessionProvider, useSession } from "./auth/session";
 import { AnalyticsSourceProvider } from "./data/analytics-source-context";
 import { RowSourceProvider } from "./data/row-source-context";
@@ -51,8 +47,21 @@ export const routes: RouteObject[] = [
 						Component: module.LoginPage,
 					})),
 			},
-			{ path: "quen-mat-khau", element: <ResetRequestPage /> },
-			{ path: NEW_PASSWORD_ROUTE.slice(1), element: <NewPasswordPage /> },
+			// the two password pages load when opened, like the sign-in: only the route's name is in the first chunk
+			{
+				path: "quen-mat-khau",
+				lazy: () =>
+					import("./auth/reset-request-page").then((module) => ({
+						Component: module.ResetRequestPage,
+					})),
+			},
+			{
+				path: NEW_PASSWORD_ROUTE.slice(1),
+				lazy: () =>
+					import("./auth/new-password-page").then((module) => ({
+						Component: module.NewPasswordPage,
+					})),
+			},
 			{
 				element: <ProtectedShell />,
 				children: [

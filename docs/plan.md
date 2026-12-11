@@ -257,7 +257,7 @@ Track Z is the owner's paperwork. Its lead times cannot be shortened by building
 |---|---|---|---|---|
 | Repository | create the public repository; enable Actions and Pages | minutes | phase 1 | done (2026-11-07) |
 | POS security | change the tea shop's POS password; the owner's decision on the private vendor observations (ADR-025) | minutes; 1 day | phase 3 | open |
-| Cloud (G1) | Supabase project, SMTP, secrets and variables, backup destination, backfill workflows; Pages variables and auth redirect URLs | about 1 hour | phases 5 and 6 | open |
+| Cloud (G1) | Supabase project, SMTP, secrets and variables, backup destination, backfill workflows; Pages variables and the Auth Site URL (the redirect list stays empty, go-live section 1 step 7) | about 1 hour | phases 5 and 6 | open |
 | Legal form | each brand's legal form, revenue band and registered name | days | phases 13, 16, 19; gate G3 | open |
 | Zalo | eKYC; one Official Account per brand, verified within 14 days; the Tăng trưởng package and a ZBS account; one Zalo App per brand; Mini App names, logos and test users | 1 day to 3 working days each | phases 13 to 15 | open |
 | iPOS and e-invoicing | the iPOS CRM questions (shared tiers, rates, callback IPs); e-invoice registration of the coffee shop and the tea shop's status; member toggles and the receipt template | days to 2 weeks | phases 16 to 18; gate G2 | open |

@@ -3,6 +3,8 @@ import {
 	deliveryOpen,
 	feeWords,
 	minimumOf,
+	orderingFor,
+	pageVisible,
 	primaryButton,
 	rowButton,
 	Screen,
@@ -14,17 +16,25 @@ import {
 } from "@fnb/ordering";
 import { formatVnd } from "@fnb/zalo-mini/format";
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { refusalOutcome } from "../refusals";
+import { refusalOffersContact, refusalOutcome } from "../refusals";
 import { useGuest } from "../session/guest-provider";
 import { STORE_CODE_PATTERN } from "../session/guest-session";
+import { ShopContact } from "../shop-contact";
+import { hoursOfRefusal, reopeningOf } from "../shop-hours";
 
 // #/giao-hang: the site's landing for delivery (design proposal 2.3, mockups "landing"). The store comes from the
 // address (#/giao-hang/<code>) or, for a brand of one store, from the build; a brand of several lists them. Once a store
 // is chosen the guest passes the delivery gate (web-order-session); the page then shows whether the store takes a
 // delivery now, its zones with the fee in words ("Miễn phí giao", "Phí giao 15.000 ₫"), the privacy line with the
-// notice's version, and "Xem thực đơn".
+// notice's version, and "Xem thực đơn". Where the gate refuses, or the store takes no delivery now, a brand that gave its
+// contact (webOrdering.contact) has it shown under the words: its Zalo chat, its phone, its website, and the hours
+// the refusal tells (shop-contact.tsx); a brand that gave none has the words alone, as before. A landing without a
+// store (the bare address of a brand of several stores, a code that is no code) sends the guest to the shop's own
+// link, so it shows the contact too. A closed shop's refusal names its next opening: once that instant has passed on a
+// page left open, the landing asks the gate again, once, so the guest who comes back in the morning is not told the
+// shop opens "tomorrow".
 
 /** The store the landing opens: the address's, else the only one the build names. */
 export function storeToOpen(
@@ -73,10 +83,48 @@ export function RetryButton({
 	);
 }
 
+/** how often a refused landing looks whether the opening its refusal names has passed */
+export const REOPEN_CHECK_MS = 30_000;
+
+/**
+ * Asks again (`ask`) once an instant has passed while the page is open and on show: looked at every 30 seconds and
+ * when the page is shown again. Once for each instant: an answer that names the same opening again (a phone whose
+ * clock runs ahead of the shop's) is not asked about a second time, so the gate's limits are never spent in a loop;
+ * a page in the background asks nothing until someone looks at it.
+ */
+export function useAskAgainAt(at: string | null, ask: () => void): void {
+	const asked = useRef<string | null>(null);
+	useEffect(() => {
+		if (at === null) return;
+		const due = Date.parse(at);
+		if (Number.isNaN(due)) return;
+		const look = () => {
+			if (asked.current === at || Date.now() < due || !pageVisible()) return;
+			asked.current = at;
+			ask();
+		};
+		const timer = setInterval(look, REOPEN_CHECK_MS);
+		document.addEventListener("visibilitychange", look);
+		window.addEventListener("pageshow", look);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", look);
+			window.removeEventListener("pageshow", look);
+		};
+	}, [at, ask]);
+}
+
 function GateState() {
 	const { t } = useI18n();
 	const guest = useGuest();
 	const { state } = guest;
+	// a closed shop's refusal is true until the opening it names: the gate is asked again then
+	useAskAgainAt(
+		state.status === "refused" && state.refusal === "not_accepting"
+			? reopeningOf(hoursOfRefusal(state.ordering))
+			: null,
+		guest.retry,
+	);
 	switch (state.status) {
 		case "connecting":
 		case "idle":
@@ -113,6 +161,15 @@ function GateState() {
 							onRetry={guest.retry}
 						/>
 					)}
+					{refusalOffersContact(code) ? (
+						<ShopContact
+							hours={
+								state.status === "refused"
+									? hoursOfRefusal(state.ordering)
+									: null
+							}
+						/>
+					) : null}
 				</div>
 			);
 		}
@@ -249,6 +306,12 @@ function ReadyLanding() {
 					{t(accepting ? "web.landing.accepting" : "web.landing.notAccepting")}
 				</p>
 			</div>
+			{accepting ? null : (
+				<ShopContact
+					hours={orderingFor(menu.data, "delivery")}
+					tone="secondary"
+				/>
+			)}
 			<Zones />
 			<button
 				type="button"
@@ -337,9 +400,13 @@ export function LandingScreen() {
 						))}
 					</nav>
 				) : (
-					<p className="text-body text-ink" data-testid="landing-no-store">
-						{t("web.landing.noStore")}
-					</p>
+					<>
+						<p className="text-body text-ink" data-testid="landing-no-store">
+							{t("web.landing.noStore")}
+						</p>
+						{/* the words send the guest to the shop's own link: its contact is the way there */}
+						<ShopContact />
+					</>
 				)
 			) : forgotten ? (
 				<button

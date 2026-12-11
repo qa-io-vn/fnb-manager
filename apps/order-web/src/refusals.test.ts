@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	type RefusalAction,
+	refusalOffersContact,
 	refusalOutcome,
 	type TableRefusalAction,
 	tableRefusalOutcome,
@@ -71,6 +72,64 @@ describe("refusalOutcome", () => {
 		expect(refusalOutcome("paused").key).not.toBe(
 			refusalOutcome("item_unavailable").key,
 		);
+	});
+});
+
+// Decision table: which delivery refusals show the shop's own contact (webOrdering.contact) under their words. Every
+// code of the table above is here, so a new code must be decided too. The words that send the guest to the shop or to
+// its link offer it; a step the guest takes on the page, a missing network and an unknown code do not.
+const OFFERS_CONTACT: Readonly<Record<string, boolean>> = {
+	gate_expired: false,
+	busy_try_later: true,
+	rate_limited: true,
+	over_capacity: true,
+	mode_not_offered: true,
+	store_unknown: true,
+	not_accepting: true,
+	blocked: true,
+	too_many_open_orders: true,
+	network: false,
+	server: true,
+	no_staff_online: true,
+	ordering_off: true,
+	paused: true,
+	closed_now: true,
+	closed_today: true,
+	hours_unknown: true,
+	last_orders_passed: true,
+	busy: true,
+	zone_not_served: false,
+	delivery_address_invalid: false,
+	receiver_name_invalid: false,
+	receiver_phone_invalid: false,
+	delivery_note_invalid: false,
+	below_minimum: false,
+	item_unavailable: false,
+	option_invalid: false,
+	price_changed: false,
+	privacy_notice_missing: false,
+	policy_outdated: false,
+	something_new: false,
+};
+
+describe("refusalOffersContact (decision table)", () => {
+	it.each(TABLE)("%s", (code) => {
+		const expected = code === null ? false : OFFERS_CONTACT[code];
+		expect(expected, `${code} is decided`).not.toBeUndefined();
+		expect(refusalOffersContact(code)).toBe(expected);
+	});
+	it("every refusal whose words name the shop to call offers its contact", () => {
+		for (const [code] of TABLE) {
+			const words = testCatalogs.vi[refusalOutcome(code).key] ?? "";
+			if (/gọi quán/i.test(words))
+				expect(refusalOffersContact(code), `${code}: ${words}`).toBe(true);
+		}
+	});
+	it("no table refusal sends the guest away from the table: its words name the staff or the table's QR, never a call to the shop", () => {
+		for (const [code] of AT_TABLE) {
+			const words = testTableCatalogs.vi[tableRefusalOutcome(code).key] ?? "";
+			expect(words, `${code}`).not.toMatch(/gọi quán|zalo|nhắn/i);
+		}
 	});
 });
 

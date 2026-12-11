@@ -9,7 +9,24 @@
  * it fails the build instead of shipping a site without its screens. `darkFrom` is the brand's evening: from that time
  * of the shop's day (until 05:00) the page shows the brand's dark palette whatever the phone's setting (a kit rule such
  * as "giao diện tối sau 17:30"); without it the page follows the phone.
+ *
+ * `contact` is the shop's own contact, shown under a delivery refusal that tells the guest to reach the shop (the shop
+ * is not taking deliveries now, the gate is busy): `zalo` an https address on zalo.me that opens the shop's chat,
+ * `phone` digits with an optional leading +, `website` an https address on a named host. Each is optional and public; each is checked
+ * here (src/contact.ts holds the rules, which the page applies again before drawing an address), so another scheme
+ * (javascript:, data:, http:), another host for the chat, or credentials in an address fail the build. Without the
+ * section, or without a field, the page shows nothing for it.
  */
+
+import {
+	CONTACT_URL_MAX,
+	NO_CONTACT,
+	shopPhone,
+	type WebContact,
+	websiteUrl,
+	ZALO_CHAT_HOST,
+	zaloChatUrl,
+} from "../src/contact.ts";
 
 export const WEB_MODES = ["delivery", "table", "takeaway"] as const;
 export type WebMode = (typeof WEB_MODES)[number];
@@ -32,6 +49,8 @@ export interface WebOrdering {
 	readonly stores: readonly WebStore[];
 	/** when the page turns to the brand's dark palette ("HH:MM"), null to follow the phone */
 	readonly darkFrom: string | null;
+	/** the shop's own contact under a delivery refusal (its Zalo chat, its phone, its website); each null without one */
+	readonly contact: WebContact;
 }
 
 /** Delivery only, no store named: the neutral build and a brand without the section. */
@@ -40,6 +59,7 @@ export const DEFAULT_WEB_ORDERING: WebOrdering = {
 	entry: "delivery",
 	stores: [],
 	darkFrom: null,
+	contact: NO_CONTACT,
 };
 
 export class WebOrderingError extends Error {
@@ -53,25 +73,84 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const CONTACT_KEYS = ["zalo", "phone", "website"] as const;
+
+const SHOWN_MAX = 40;
+
+/**
+ * A key or a word of the file as a build error may show it: quoted, with every character outside printable ASCII
+ * written as an escape, and cut short. The error is printed to the build's log, where a line break would start a line
+ * of the writer's own (a line that starts with `::` is a command to a GitHub Actions log).
+ */
+function shown(value: unknown): string {
+	const text = JSON.stringify(String(value)).replace(
+		/[^ -~]/g,
+		(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
+	return text.length > SHOWN_MAX ? `${text.slice(0, SHOWN_MAX)}...` : text;
+}
+
+/**
+ * Reads and checks `contact`; absent or null (the section or a field) means none. A problem names the field, never its
+ * value; an unknown key is shown quoted and cut (`shown`).
+ */
+function readContact(value: unknown, problems: string[]): WebContact {
+	if (value === undefined || value === null) return NO_CONTACT;
+	if (!isRecord(value)) {
+		problems.push("contact must be an object {zalo, phone, website}");
+		return NO_CONTACT;
+	}
+	for (const key of Object.keys(value))
+		if (!(CONTACT_KEYS as readonly string[]).includes(key))
+			problems.push(`contact: unknown key ${shown(key)}`);
+	const field = (
+		key: (typeof CONTACT_KEYS)[number],
+		read: (raw: unknown) => string | null,
+		rule: string,
+	): string | null => {
+		if (value[key] === undefined || value[key] === null) return null;
+		const checked = read(value[key]);
+		if (checked === null) problems.push(`contact.${key} must be ${rule}`);
+		return checked;
+	};
+	return {
+		zalo: field(
+			"zalo",
+			zaloChatUrl,
+			`an https address on ${ZALO_CHAT_HOST} that names a chat (https://${ZALO_CHAT_HOST}/<id>, no other host, port or credentials, at most ${CONTACT_URL_MAX} characters)`,
+		),
+		phone: field(
+			"phone",
+			shopPhone,
+			"8 to 15 digits with an optional leading + (no space, dot or dash; no 0 right after the +, not zeros alone)",
+		),
+		website: field(
+			"website",
+			websiteUrl,
+			`an https address on a host with a name (not an IP address, not localhost), without credentials (at most ${CONTACT_URL_MAX} characters)`,
+		),
+	};
+}
+
 /** Reads and checks `webOrdering`; absent means the default. Every problem is reported at once. */
 export function readWebOrdering(value: unknown): WebOrdering {
 	if (value === undefined) return DEFAULT_WEB_ORDERING;
 	const problems: string[] = [];
 	if (!isRecord(value)) throw new WebOrderingError(["must be an object"]);
 	for (const key of Object.keys(value))
-		if (!["modes", "entry", "stores", "darkFrom"].includes(key))
-			problems.push(`unknown key ${key}`);
+		if (!["modes", "entry", "stores", "darkFrom", "contact"].includes(key))
+			problems.push(`unknown key ${shown(key)}`);
 	const modes: WebMode[] = [];
 	if (!Array.isArray(value.modes) || value.modes.length === 0) {
 		problems.push("modes must be a non-empty list");
 	} else {
 		for (const mode of value.modes) {
 			if (!(WEB_MODES as readonly unknown[]).includes(mode)) {
-				problems.push(`unknown mode ${String(mode)}`);
+				problems.push(`unknown mode ${shown(mode)}`);
 			} else if (!BUILT_MODES.includes(mode as WebMode)) {
-				problems.push(`mode ${String(mode)} has no screens in this build yet`);
+				problems.push(`mode ${shown(mode)} has no screens in this build yet`);
 			} else if (modes.includes(mode as WebMode)) {
-				problems.push(`mode ${String(mode)} named twice`);
+				problems.push(`mode ${shown(mode)} named twice`);
 			} else {
 				modes.push(mode as WebMode);
 			}
@@ -114,11 +193,13 @@ export function readWebOrdering(value: unknown): WebOrdering {
 		(typeof darkFrom !== "string" || !DARK_FROM_PATTERN.test(darkFrom))
 	)
 		problems.push("darkFrom must be a time from 12:00 to 23:59 (HH:MM)");
+	const contact = readContact(value.contact, problems);
 	if (problems.length > 0) throw new WebOrderingError(problems);
 	return {
 		modes,
 		entry: entry as WebMode,
 		stores,
 		darkFrom: darkFrom as string | null,
+		contact,
 	};
 }
