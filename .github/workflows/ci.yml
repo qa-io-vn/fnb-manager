@@ -47,8 +47,8 @@ jobs:
         run: node --test scripts/nightly-already-ran.test.mjs scripts/test-report.test.mjs
       - name: The failure listener, the notify check step and the digest revision in the workflows (12c)
         run: node --test scripts/notify-workflows.test.mjs
-      - name: The weekly backup's push to a private repository and the restore drill's rules, against a local bare repository (#352)
-        run: node --test scripts/backup-repo.test.mjs scripts/restore-drill.test.mjs
+      - name: The weekly backup's steps, push, manifest and freshness check and the restore drills' rules, against local bare repositories and fake commands (#352)
+        run: node --test scripts/backup-repo.test.mjs scripts/backup-manifest.test.mjs scripts/backup-freshness.test.mjs scripts/restore-drill.test.mjs scripts/restore-drill-docker.test.mjs scripts/age-node.test.mjs
       - name: The release check's own rules (where it runs, the throwaway stack, the report, this wiring)
         run: node --test scripts/release-check.test.mjs
       - name: The notification fixture check's own rules, without a database (#53, #67)
@@ -57,6 +57,8 @@ jobs:
         run: node --test scripts/rls-audit.test.mjs
       - name: Which jobs run in a system Environment, one matrix leg per system with the p1-only sync guard, the mask step of the system variables and the no-echo lint over every workflow
         run: node --test scripts/system-workflows.test.mjs scripts/system-plan.test.mjs scripts/mask-values.test.mjs
+      - name: How deploy-web hands the manager page its systems list (the guard against a secret key, the build's environment, the counter's one system)
+        run: node --test scripts/deploy-web-systems.test.mjs
       - name: The faked-clock pgTAP run's own rules (times, instants, TAP verdicts), without a database (#323)
         run: node --test scripts/pgtap-clock.test.mjs
 
@@ -94,6 +96,15 @@ jobs:
         env:
           VITE_SUPABASE_URL: ""
           VITE_SUPABASE_PUBLISHABLE_KEY: ""
+        run: pnpm --filter @fnb/web build
+      # deploy-web.yml builds the manager page over the systems of WEB_SYSTEMS_JSON, beside the two single-system
+      # variables; the same build here over two invented systems catches a break (the list, the policy, the bundle
+      # check, the size budget) before main
+      - name: Web build of two listed systems, the first one the single project of before
+        env:
+          VITE_SUPABASE_URL: https://system-one.example
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_AbCdEfGh12345678
+          VITE_SYSTEMS: '[{"id":"p1","label":"System 1","url":"https://system-one.example","publishableKey":"sb_publishable_AbCdEfGh12345678"},{"id":"p2","label":"System 2","url":"https://system-two.example","publishableKey":"sb_publishable_AbCdEfGh12345678two"}]'
         run: pnpm --filter @fnb/web build
       # deploy-web.yml builds the counter into the Pages folder counter/; the same build here catches a break before main
       - name: Counter build in a Pages folder with the bundle check
@@ -191,6 +202,11 @@ jobs:
           left=$(docker exec "$db" psql -U postgres -X -tA -c "select (select count(*) from public.tenants where slug like 'notify-it-%') || ':' || (select count(*) from app.bot_poll_state where right(secret_name, 3) = '_IT')")
           echo "notify-it- tenants and _IT poll rows left: $left"
           test "$left" = "0:0"
+      # #352: the stack's Postgres image is on the runner by now, so the drill that needs no second stack restores
+      # synthetic backups in its own container (no network, no published port). The secrets job runs this file too,
+      # without an image, where these cases are skipped.
+      - name: The restore drill in one throwaway container, on synthetic backups
+        run: node --test scripts/restore-drill-docker.test.mjs
       - if: always()
         run: pnpm exec supabase stop --no-backup
 
@@ -216,12 +232,12 @@ jobs:
             stack: true
           - part: demo and pages 1 of 2
             id: demo-1
-            projects: --project=demo --project=pages
+            projects: --project=demo --project=pages --project=listed
             shard: 1/2
             stack: false
           - part: demo and pages 2 of 2
             id: demo-2
-            projects: --project=demo --project=pages
+            projects: --project=demo --project=pages --project=listed
             shard: 2/2
             stack: false
     steps:

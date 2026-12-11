@@ -24,6 +24,36 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     steps:
+      # The systems the manager page opens are the repository variable WEB_SYSTEMS_JSON (docs/secrets.md): a JSON list
+      # of {id, label, url, publishableKey}, in which nothing is secret. GitHub prints a step's env at the top of its
+      # log and masks secrets only, so the build steps below show the list, SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY,
+      # and a secret pasted into one of them by mistake would stand in a public log before a build could refuse it.
+      # This first step therefore sees the three variables only through expressions that answer "true" or "false",
+      # and stops the run before any step holds one of them. It knows shapes, not secrets: a secret key
+      # (sb_secret_...), a service_role JWT (the three base64 texts are "service_role" as the payload of a legacy JWT
+      # carries it, at each of its three byte alignments; scripts/deploy-web-systems.test.mjs checks them against such
+      # keys), a personal access token (sbp_..., as a JSON value in the list or after a space there, at the start of the key or after a space, anywhere in the
+      # URL), a database URL (postgres...) and anything with an "@" (a URL with a password, an e-mail address). A
+      # secret of no known shape (a JWT signing secret, a member's token) passes it, and the runner's debug logging
+      # prints every variable whatever this step does (docs/secrets.md).
+      - name: Refuse a systems list that holds a secret key
+        env:
+          LIST_HOLDS_A_SECRET_KEY: ${{ contains(vars.WEB_SYSTEMS_JSON, 'sb_secret_') || contains(vars.WEB_SYSTEMS_JSON, 'service_role') || contains(vars.WEB_SYSTEMS_JSON, 'c2VydmljZV9yb2xl') || contains(vars.WEB_SYSTEMS_JSON, 'NlcnZpY2Vfcm9sZ') || contains(vars.WEB_SYSTEMS_JSON, 'zZXJ2aWNlX3JvbG') || contains(vars.WEB_SYSTEMS_JSON, '"sbp_') || contains(vars.WEB_SYSTEMS_JSON, ' sbp_') || contains(vars.WEB_SYSTEMS_JSON, 'postgres') || contains(vars.WEB_SYSTEMS_JSON, '@') }}
+          KEY_HOLDS_A_SECRET: ${{ contains(vars.SUPABASE_PUBLISHABLE_KEY, 'sb_secret_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'service_role') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'c2VydmljZV9yb2xl') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'NlcnZpY2Vfcm9sZ') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'zZXJ2aWNlX3JvbG') || startsWith(vars.SUPABASE_PUBLISHABLE_KEY, 'sbp_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, ' sbp_') || contains(vars.SUPABASE_PUBLISHABLE_KEY, 'postgres') || contains(vars.SUPABASE_PUBLISHABLE_KEY, '@') }}
+          URL_HOLDS_A_SECRET: ${{ contains(vars.SUPABASE_URL, 'sb_secret_') || contains(vars.SUPABASE_URL, 'service_role') || contains(vars.SUPABASE_URL, 'c2VydmljZV9yb2xl') || contains(vars.SUPABASE_URL, 'NlcnZpY2Vfcm9sZ') || contains(vars.SUPABASE_URL, 'zZXJ2aWNlX3JvbG') || contains(vars.SUPABASE_URL, 'sbp_') || contains(vars.SUPABASE_URL, 'postgres') || contains(vars.SUPABASE_URL, '@') }}
+        run: |
+          if [ "$LIST_HOLDS_A_SECRET_KEY" = "true" ]; then
+            echo "::error::The variable WEB_SYSTEMS_JSON holds a secret or service_role key, an access token, a database URL or an @. Nothing was built and no step read the list. Put the publishable key in its place, and rotate what was pasted there."
+            exit 1
+          fi
+          if [ "$KEY_HOLDS_A_SECRET" = "true" ]; then
+            echo "::error::The variable SUPABASE_PUBLISHABLE_KEY holds a secret or service_role key, an access token, a database URL or an @. Nothing was built and no step read the variable. Put the publishable key in its place, and rotate what was pasted there."
+            exit 1
+          fi
+          if [ "$URL_HOLDS_A_SECRET" = "true" ]; then
+            echo "::error::The variable SUPABASE_URL holds a key, an access token, a database URL or an @. Nothing was built and no step read the variable. Put the project's https address in its place, and rotate what was pasted there."
+            exit 1
+          fi
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v6
         id: pages
@@ -33,13 +63,23 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The manager page lists the systems of WEB_SYSTEMS_JSON (VITE_SYSTEMS, docs/web-app.md "Several systems"). The
+      # two single-system variables stay: the listed system whose URL is SUPABASE_URL is the one the page opened before
+      # the list, and its members keep their session and what the device saved. Without a list (the variable unset,
+      # empty or only white space) VITE_SYSTEMS is taken out of the build's environment, so the build is the
+      # one-system build it was before. The build itself fails on a list it cannot read (not JSON, an unknown field,
+      # a URL that is not https, a secret key), naming the entry and the field and never the value.
       - name: Build or use the placeholder
         id: site
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SYSTEMS: ${{ vars.WEB_SYSTEMS_JSON }}
         run: |
+          if [ -z "${VITE_SYSTEMS//[[:space:]]/}" ]; then
+            unset VITE_SYSTEMS
+          fi
           if [ -f apps/web/package.json ]; then
             pnpm --filter @fnb/web build
             echo "path=apps/web/dist" >> "$GITHUB_OUTPUT"
@@ -53,7 +93,7 @@ jobs:
       # shop name (the sign-in screen says a line without a brand and the top bar asks the database for the brand's
       # display name after the sign-in), and the build's own bundle check fails on a secret. Both apps route on the
       # hash, so a path is always a real file and the site needs no 404.html (a shared one could serve only one of the
-      # two apps).
+      # two apps). The counter is one system per build: it never reads the systems list, only the two variables below.
       - name: Build the counter app into the same site
         env:
           SITE: ${{ steps.site.outputs.path }}

@@ -21,6 +21,7 @@ import type { CommandSpec } from "./spec.js";
 import { statusCommand } from "./status.js";
 import { syncCommands } from "./sync.js";
 import { systemCommands } from "./system.js";
+import { systemSnapshotCommand } from "./system-snapshot.js";
 import { tenantCommands } from "./tenant.js";
 import { zaloCommands } from "./zalo.js";
 
@@ -46,6 +47,7 @@ export const COMMANDS: readonly CommandSpec[] = [
 	...shopCommands,
 	shopUpCommand,
 	...systemCommands,
+	systemSnapshotCommand,
 	photosPruneCommand,
 	...loyaltyCommands,
 	...loyaltyCodeCommands,

@@ -165,7 +165,7 @@ Deliverables: Vite + React + TypeScript with the base path taken from the Pages 
 
 Acceptance: the Pages URL loads and login works on a phone; without a session every view returns zero rows · language toggle covers every string · built bundle contains no key, UUID or email · Lighthouse mobile performance ≥ 85, accessibility ≥ 90, axe with no serious violations · "Hôm nay" equals the POS overview for the same day · a password reset completes on the deployed site.
 
-Owner: set the repository variables; add the exact Pages URL and a localhost pattern to the Supabase Auth redirect list; log in on your phone.
+Owner: set the repository variables; set the Supabase Auth Site URL to the manager page's address and leave the redirect list empty, with no localhost entry on a cloud project ([go-live.md](go-live.md), section 1 step 7); log in on your phone.
 
 Portability: tenants, stores, currency and strings come from data; a fork on another domain changes one base-path variable.
 
@@ -377,7 +377,7 @@ Owner: deploy-your-own dry run; attend the walkthrough; tag v1.0.0.
 | Week 3 | Create the Supabase project (Singapore), disable sign-ups, configure custom SMTP, create the manager user, add the secrets and variables, choose a private backup destination, run the backfill workflows | 1 hour | phase 5 |
 | Week 3 | Ask iPOS (vendor hotline): is the tea brand's CRM company shared with other franchisees, current CRM rates, callback egress IPs, partner API terms | days to weeks | phase 16 |
 | Week 3–4 | Register the coffee shop for e-invoicing in Fabi (no tax code configured today) and confirm the tea shop's e-invoice status | 1–2 weeks | phase 16 |
-| Week 4 | Set the Pages variables and the auth redirect URLs; choose routing (hash + PKCE default); log in on your phone | minutes | phase 6 |
+| Week 4 | Set the Pages variables and the Auth Site URL (the redirect list stays empty, go-live section 1 step 7); choose routing (hash + PKCE default); log in on your phone | minutes | phase 6 |
 | Week 4 | Switch to individual Fabi cashier logins per shift; start the phone-capture habit at the till | 1 week of habit | phases 7, 16 |
 | Week 5–6 | Review report wording; enter item costs, a monthly target, seat counts and opening hours | 1 hour | phases 9, 10 |
 | Week 6 | Publish the Vietnamese privacy notice and information-protection rules (purpose, scope, retention, measures, third parties including Supabase, GitHub and Zalo, foreign hosting, rights, contact) as tenant documents — before any staff data is processed | 1 week | phase 14 |

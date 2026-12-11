@@ -209,19 +209,30 @@ export interface SkewVerdict {
  * different id always fails (the leg's environment points at another system);
  * a lag behind the code, a missing id or a missing app_capabilities() is a
  * warning, and fails only with strict (after a migrate, where none may remain).
+ * With requireId (the backup leg) a database that cannot say which system it
+ * is fails too: a dump of an unnamed database would be stored under this
+ * leg's name whichever database the connection string reaches.
  */
 export function skewVerdict(
 	capabilities: Capabilities | null,
-	expected: { system: string | null; version: string | null; strict: boolean },
+	expected: {
+		system: string | null;
+		version: string | null;
+		strict: boolean;
+		requireId?: boolean;
+	},
 ): SkewVerdict {
 	const lines: string[] = [];
 	let failed = false;
 	let soft = false;
+	const requireId = expected.requireId === true;
 	if (capabilities === null) {
 		lines.push(
-			"warning: this system has no app_capabilities() yet (it predates the migration that adds it)",
+			requireId
+				? "error: this database has no app_capabilities(), so it cannot say which system it is: apply the migrations, then fnb system identify --system <id>"
+				: "warning: this system has no app_capabilities() yet (it predates the migration that adds it)",
 		);
-		return { lines, failed: expected.strict };
+		return { lines, failed: expected.strict || requireId };
 	}
 	const id = capabilities.systemId;
 	if (expected.system !== null && id !== null && id !== expected.system) {
@@ -232,9 +243,12 @@ export function skewVerdict(
 	}
 	if (id === null) {
 		lines.push(
-			"warning: the system has no id yet (fnb system identify --system <id> sets it once)",
+			requireId
+				? "error: the system has no id, and this leg needs one (fnb system identify --system <id> sets it once)"
+				: "warning: the system has no id yet (fnb system identify --system <id> sets it once)",
 		);
-		soft = true;
+		if (requireId) failed = true;
+		else soft = true;
 	}
 	const version = capabilities.schemaVersion;
 	if (expected.version !== null && version !== expected.version) {
@@ -263,6 +277,7 @@ async function capabilitiesCommand(
 		system,
 		version: expectVersion,
 		strict: flag(values, "strict"),
+		requireId: flag(values, "require-id"),
 	});
 	for (const line of verdict.lines) {
 		if (line.startsWith("error:")) context.output.error(line);
@@ -339,16 +354,18 @@ export const systemCapabilitiesCommand: CommandSpec = {
 	summary:
 		"Read the system's app_capabilities(): its id and schema version, against the leg and the code",
 	usage:
-		"fnb system capabilities [--system <id>] [--expect <version>] [--strict]",
+		"fnb system capabilities [--system <id>] [--expect <version>] [--strict] [--require-id]",
 	options: {
 		...HELP_OPTION,
 		system: { type: "string" },
 		expect: { type: "string" },
 		strict: { type: "boolean" },
+		"require-id": { type: "boolean" },
 	},
 	details: [
 		"Needs DATABASE_URL (or SUPABASE_DB_URL). --expect defaults to the newest migration of the checkout.",
 		"A system id other than --system fails (exit 1): the leg's environment points at another system. A schema behind the code, a system without an id or without app_capabilities() is a warning, and fails only with --strict (the migrate leg, after applying).",
+		"--require-id (the backup leg) also fails on a database without an id or without app_capabilities(): a dump must come from a database that names itself. A schema behind the code stays a warning.",
 	],
 	run: capabilitiesCommand,
 };

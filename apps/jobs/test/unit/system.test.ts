@@ -238,12 +238,108 @@ describe("the skew verdict", () => {
 		}
 	});
 
+	// Decision table for --require-id (the backup leg): the id (same, other, none) and the function (present,
+	// absent), with and without the flag. Only "same id" passes with the flag; a lag behind the code stays a warning.
+	it("with requireId a database without an id or without app_capabilities() fails, and says how to name it", () => {
+		const expected = { system: "p1", version: V, strict: false };
+		const cases: [ReturnType<typeof caps> | null, boolean, boolean, string][] =
+			[
+				[caps("p1", V), false, false, "system p1"],
+				[caps("p1", V), true, false, "system p1"],
+				[caps(null, V), false, false, "warning: the system has no id yet"],
+				[caps(null, V), true, true, "error: the system has no id"],
+				[null, false, false, "warning: this system has no app_capabilities()"],
+				[null, true, true, "error: this database has no app_capabilities()"],
+				[caps("p2", V), false, true, "points at another system"],
+				[caps("p2", V), true, true, "points at another system"],
+			];
+		for (const [input, requireId, failed, text] of cases) {
+			const verdict = skewVerdict(input, { ...expected, requireId });
+			expect(verdict.failed).toBe(failed);
+			expect(verdict.lines.join("\n")).toContain(text);
+		}
+		const lagging = skewVerdict(caps("p1", "20261101000000"), {
+			...expected,
+			requireId: true,
+		});
+		expect(lagging.failed).toBe(false);
+		expect(lagging.lines.join("\n")).toContain("lags behind main");
+	});
+
 	it("reads a malformed answer as unknown rather than failing to parse", () => {
 		expect(parseCapabilities("x")).toEqual({
 			schemaVersion: null,
 			systemId: null,
 			features: [],
 		});
+	});
+});
+
+// The backup leg calls the command, not the function: a flag that is declared but never handed to the verdict
+// would leave every test of skewVerdict green. Decision table through the command line: the id (same, none,
+// other) and the function (present, absent) against --require-id (given, left out).
+describe("fnb system capabilities --require-id", () => {
+	const V = "20261203120000";
+	const database = (system: string | null, present = true) => ({
+		sql: fakeSql([
+			(query) =>
+				query.includes("to_regprocedure") ? [{ present }] : undefined,
+			(query) =>
+				query.includes("public.app_capabilities()")
+					? [
+							{
+								capabilities: {
+									schema_version: V,
+									features: ["system_identity"],
+									system: { id: system },
+								},
+							},
+						]
+					: undefined,
+		]),
+	});
+	const run = (db: ReturnType<typeof database>, extra: string[] = []) =>
+		runFakeCli(
+			["system", "capabilities", "--system", "p1", "--expect", V, ...extra],
+			db,
+		);
+
+	it("decision table: without the flag a database with no id or no function is a warning (exit 0); with it both are an error (exit 1)", async () => {
+		const cases: [ReturnType<typeof database>, string[], number, string][] = [
+			[database("p1"), [], 0, "system p1"],
+			[database("p1"), ["--require-id"], 0, "system p1"],
+			[database(null), [], 0, "warning: the system has no id yet"],
+			[database(null), ["--require-id"], 1, "error: the system has no id"],
+			[
+				database(null, false),
+				[],
+				0,
+				"warning: this system has no app_capabilities()",
+			],
+			[
+				database(null, false),
+				["--require-id"],
+				1,
+				"error: this database has no app_capabilities()",
+			],
+			[database("p2"), [], 1, "points at another system"],
+			[database("p2"), ["--require-id"], 1, "points at another system"],
+		];
+		for (const [db, extra, code, text] of cases) {
+			const result = await run(db, extra);
+			expect([extra.join(" "), result.code]).toEqual([extra.join(" "), code]);
+			expect(result.stdout + result.stderr).toContain(text);
+		}
+	});
+
+	it("negative case: the refusal goes to stderr, tells how to name the database, and the command writes nothing", async () => {
+		const db = database(null);
+		const result = await run(db, ["--require-id"]);
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("fnb system identify --system <id>");
+		expect(db.sql.queries.some((query) => /set_system_id/.test(query))).toBe(
+			false,
+		);
 	});
 });
 
