@@ -771,6 +771,28 @@ function regressionSteps() {
 			),
 		},
 		{
+			// Ordering at the table with both sides in one test (since 2026-12-26): a guest's phone on the ordering
+			// site and the counter's tablet, on one synthetic shop. It takes the counter pack's ports, so it runs
+			// after that pack, never beside it.
+			id: "e2e-journey",
+			title:
+				"Table ordering journey on the local stack: a guest's phone and the counter in one test (Chromium, WebKit)",
+			level: "e2e",
+			gate: all(gates.database, gates.stack),
+			timeout: 30 * MINUTE,
+			...pnpm(
+				"--filter",
+				"@fnb/counter",
+				"exec",
+				"node",
+				"scripts/with-local-stack.mjs",
+				"playwright",
+				"test",
+				"-c",
+				"playwright.journey.config.ts",
+			),
+		},
+		{
 			id: "it-sync",
 			title: "Integration: sync repository on Postgres",
 			level: "integration",

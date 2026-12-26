@@ -41,7 +41,7 @@ function readBody(request: IncomingMessage): Promise<string> {
 	});
 }
 
-function serveMock(mock: MockZalo, port: number): Promise<Server> {
+export function serveMock(mock: MockZalo, port: number): Promise<Server> {
 	const server = createServer((incoming, outgoing) => {
 		void (async () => {
 			const headers = new Headers();
@@ -87,14 +87,14 @@ function denoPath(): string {
 	return existsSync(local) ? local : "deno";
 }
 
-interface RunningFunction {
+export interface RunningFunction {
 	readonly name: string;
 	readonly child: ChildProcess;
 	readonly output: string[];
 }
 
 /** An Edge Function of supabase/functions run by Deno on a loopback port, with only the environment given. */
-function runFunction(
+export function runFunction(
 	name: string,
 	port: number,
 	environment: Readonly<Record<string, string>>,
@@ -143,7 +143,7 @@ function runFunction(
 }
 
 /** Waits until the function answers an empty POST as it answers a malformed one (its own status, never a crash). */
-async function waitFor(
+export async function waitFor(
 	url: string,
 	running: RunningFunction,
 	readyStatus: number,
@@ -171,7 +171,7 @@ async function waitFor(
 	);
 }
 
-function backendEnvironment(stack: LocalStack): Record<string, string> {
+export function backendEnvironment(stack: LocalStack): Record<string, string> {
 	return {
 		SUPABASE_URL: stack.supabaseUrl,
 		SUPABASE_DB_URL: stack.databaseUrl,
