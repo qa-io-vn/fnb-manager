@@ -8,6 +8,7 @@ import {
 	buildThemeOf,
 	copyCatalogProblems,
 	copyWithin,
+	DEFAULT_STATUS_COLOURS,
 	isEmptyCopy,
 	parseMiniAppConfiguration,
 	readAppConfig,
@@ -93,7 +94,8 @@ export interface LoadedConfig {
 
 /**
  * The theme's style sheet with the dark palette under the page's scheme: the phone's (prefers-color-scheme) unless the
- * page says light or dark itself (data-scheme on the root, set by the brand's evening).
+ * page says light or dark itself (data-scheme on the root, set by the brand's evening). A scheme the page chose also
+ * carries that scheme's status colours (statusDefaults).
  */
 export function schemeCss(css: string): string {
 	const match =
@@ -101,8 +103,32 @@ export function schemeCss(css: string): string {
 			css,
 		);
 	if (match === null) return css;
-	const [, light, dark] = match;
-	return `html:root{${light}}@media (prefers-color-scheme: dark){html:root:not([data-scheme=light]){${dark}}}html:root[data-scheme=dark]{${dark}}`;
+	const [, light = "", dark = ""] = match;
+	const forcedDark = [statusDefaults("dark", dark), dark]
+		.filter((part) => part !== "")
+		.join(";");
+	const forcedLight = statusDefaults("light", light);
+	return (
+		`html:root{${light}}@media (prefers-color-scheme: dark){html:root:not([data-scheme=light]){${dark}}}html:root[data-scheme=dark]{${forcedDark}}` +
+		(forcedLight === "" ? "" : `html:root[data-scheme=light]{${forcedLight}}`)
+	);
+}
+
+/**
+ * The status colours a scheme the page chose itself needs. The design tokens' own follow the phone
+ * (prefers-color-scheme), so without these a page that says dark on a phone set to light keeps the light boxes of
+ * messages under the dark palette's light ink, which cannot be read (and the other way round in the day on a phone set
+ * to dark). A colour the theme sets itself is the theme's.
+ */
+function statusDefaults(mode: "light" | "dark", declared: string): string {
+	return Object.entries(DEFAULT_STATUS_COLOURS[mode])
+		.map(
+			([token, colour]) =>
+				[`--${token.replaceAll("_", "-")}`, colour.toLowerCase()] as const,
+		)
+		.filter(([name]) => !declared.includes(`${name}:`))
+		.map(([name, colour]) => `${name}:${colour}`)
+		.join(";");
 }
 
 /** The kit's theme laid over an app config's (the raw JSON, snake case). */

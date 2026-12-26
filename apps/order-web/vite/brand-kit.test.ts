@@ -143,6 +143,12 @@ describe("loadKit", () => {
 	});
 });
 
+// the design tokens' status colours of each scheme, as the style sheet writes them
+const DARK_STATUS =
+	"--positive:#6fd39c;--positive-soft:#163826;--negative:#ff8f86;--negative-soft:#44201d;--warning:#f0c060;--warning-soft:#3d2e0c;--neutral-soft:#2d2b31";
+const LIGHT_STATUS =
+	"--positive:#1b7a48;--positive-soft:#dcf2e4;--negative:#b3261e;--negative-soft:#f9dcd9;--warning:#8a5a00;--warning-soft:#fbe9c4;--neutral-soft:#e8e4dc";
+
 describe("schemeCss", () => {
 	it("lets the page's data-scheme win over the phone's setting", () => {
 		expect(
@@ -150,8 +156,42 @@ describe("schemeCss", () => {
 				"html:root{--a:1}@media (prefers-color-scheme: dark){html:root{--a:2}}",
 			),
 		).toBe(
-			"html:root{--a:1}@media (prefers-color-scheme: dark){html:root:not([data-scheme=light]){--a:2}}html:root[data-scheme=dark]{--a:2}",
+			"html:root{--a:1}@media (prefers-color-scheme: dark){html:root:not([data-scheme=light]){--a:2}}" +
+				`html:root[data-scheme=dark]{${DARK_STATUS};--a:2}html:root[data-scheme=light]{${LIGHT_STATUS}}`,
 		);
+	});
+	// A defect of 2026-12-26: the tokens' status colours follow the phone only, so the brand's evening on a phone set
+	// to light drew a message's light box under the dark palette's light ink (cream on pale pink: unreadable).
+	it("gives the scheme the page chose that scheme's status colours, whatever the phone says", () => {
+		const css = schemeCss(
+			"html:root{--ink:#14233c}@media (prefers-color-scheme: dark){html:root{--ink:#f7f1e3}}",
+		);
+		const forced = (scheme: string) =>
+			new RegExp(`html:root\\[data-scheme=${scheme}\\]\\{([^}]*)\\}`).exec(
+				css,
+			)?.[1] ?? "";
+		expect(forced("dark")).toContain("--negative-soft:#44201d");
+		expect(forced("dark")).toContain("--warning-soft:#3d2e0c");
+		expect(forced("dark")).toContain("--positive-soft:#163826");
+		expect(forced("dark")).toContain("--neutral-soft:#2d2b31");
+		expect(forced("dark")).toContain("--ink:#f7f1e3");
+		expect(forced("light")).toContain("--negative-soft:#f9dcd9");
+		expect(forced("light")).not.toContain("--ink");
+		// the phone's own scheme is left to the tokens
+		expect(css).toContain(
+			"@media (prefers-color-scheme: dark){html:root:not([data-scheme=light]){--ink:#f7f1e3}}",
+		);
+	});
+	it("leaves a status colour the theme sets itself to the theme", () => {
+		const css = schemeCss(
+			"html:root{--negative-soft:#ffeeee}@media (prefers-color-scheme: dark){html:root{--negative-soft:#330000}}",
+		);
+		expect(css).toContain("--negative-soft:#330000}");
+		expect(css).not.toContain("--negative-soft:#44201d");
+		expect(css).not.toContain("--negative-soft:#f9dcd9");
+		// its neighbour of the same name's start is still given
+		expect(css).toContain("--negative:#ff8f86");
+		expect(css).toContain("--negative:#b3261e");
 	});
 	it("leaves a sheet of another shape alone", () => {
 		expect(schemeCss("html:root{--a:1}")).toBe("html:root{--a:1}");
