@@ -30,7 +30,7 @@ import { orderingOpen, preOrderOpen } from "../modes/takeaway/takeaway";
 import { useOnline } from "../offline";
 import { closedKind, openOrderLines, openOrders } from "../order-view";
 import { useMenuPoll, useOrdering } from "../ordering-data";
-import { kicker, MenuIcon, PlusIcon, SearchIcon } from "../parts";
+import { kicker, MenuIcon, MinusIcon, PlusIcon, SearchIcon } from "../parts";
 import { searchMenu } from "../search";
 import {
 	ClosedState,
@@ -42,8 +42,8 @@ import { Failed } from "../ui";
 
 // C02 Thực đơn (design spec 6.2): search with or without marks, a sticky row of sections, the items with their
 // lowest price, an add button when the shop takes orders, and the basket bar. A dish added shows on its own button: the
-// count of it in the basket, which pops each time it goes up (no message over the page; a screen reader hears the
-// words). A message shows only when the basket would not take it. Sold-out items are not listed (the
+// row in the accent's colour and a stepper "− 2 +" in place of "+", whose count pops each time it changes (no message
+// over the page; a screen reader hears the words). A message shows only when the basket would not take it. Sold-out items are not listed (the
 // server leaves them out and the version poll removes them within 5 seconds); C15 sits on top when the shop is
 // closed, C16 replaces the screen offline with nothing to show. In English (screen 29, ADR-080) every text is the
 // menu's English one where it has one, field by field: the group's name with its line under it and its line at the
@@ -71,12 +71,15 @@ function ItemRow({
 	canAdd,
 	count,
 	onAdd,
+	onLess,
 }: {
 	readonly item: MenuItem;
 	readonly canAdd: boolean;
 	/** how many of this dish the basket holds */
 	readonly count: number;
 	readonly onAdd: (item: MenuItem) => void;
+	/** one of this dish out of the basket */
+	readonly onLess: (item: MenuItem) => void;
 }) {
 	const { t, language } = useI18n();
 	const navigate = useNavigate();
@@ -92,10 +95,10 @@ function ItemRow({
 	);
 	return (
 		<li
-			// a dish the basket holds stands out in a long menu: the accent's edge and a wash of it
+			// a dish the basket holds stands out in a long menu: the whole row turns to the accent's colour, mixed into the page's
 			className={`flex items-center gap-3 rounded-card-2xl border-card p-3 transition-colors ${
 				count > 0
-					? "border-accent bg-accent/15"
+					? "border-accent bg-accent/40"
 					: "border-line/60 bg-surface-raised"
 			}`}
 			data-testid="menu-item"
@@ -163,27 +166,54 @@ function ItemRow({
 				</span>
 			</button>
 			{canAdd ? (
-				<button
-					type="button"
-					aria-label={t("menu.add", { name })}
-					onClick={() => onAdd(item)}
-					className="relative flex size-11 shrink-0 items-center justify-center rounded-control bg-accent text-accent-ink transition-transform active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-					data-testid="menu-item-add"
-					data-count={count}
+				// the dish's own stepper: "+" alone until the basket holds the dish, then "− 2 +" on one plate
+				<div
+					className={`flex shrink-0 items-center rounded-control ${
+						count > 0 ? "bg-inverse text-inverse-ink" : ""
+					}`}
 				>
-					<PlusIcon />
 					{count > 0 ? (
-						// keyed by the count, so it is drawn anew and pops on every add
-						<span
-							key={count}
-							aria-hidden="true"
-							className="absolute -top-2 -right-2 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-surface bg-inverse px-1 text-xs font-bold text-inverse-ink motion-safe:animate-added"
-							data-testid="menu-item-count"
-						>
-							{count}
-						</span>
+						<>
+							<button
+								type="button"
+								aria-label={t("menu.less", { name })}
+								onClick={(event) => {
+									// the button goes with the last one taken out: the focus moves to "+", not off the page
+									if (count === 1)
+										event.currentTarget.parentElement
+											?.querySelector<HTMLElement>(
+												'[data-testid="menu-item-add"]',
+											)
+											?.focus();
+									onLess(item);
+								}}
+								className="flex h-11 w-10 items-center justify-center rounded-control transition-transform active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+								data-testid="menu-item-less"
+							>
+								<MinusIcon />
+							</button>
+							{/* keyed by the count, so it is drawn anew and pops on every change */}
+							<span
+								key={count}
+								aria-hidden="true"
+								className="min-w-7 pr-2 text-center text-xl font-bold motion-safe:animate-added"
+								data-testid="menu-item-count"
+							>
+								{count}
+							</span>
+						</>
 					) : null}
-				</button>
+					<button
+						type="button"
+						aria-label={t("menu.add", { name })}
+						onClick={() => onAdd(item)}
+						className="flex size-11 shrink-0 items-center justify-center rounded-control bg-accent text-accent-ink transition-transform active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+						data-testid="menu-item-add"
+						data-count={count}
+					>
+						<PlusIcon />
+					</button>
+				</div>
 			) : null}
 		</li>
 	);
@@ -225,8 +255,17 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 	const { t, language } = useI18n();
 	const { onlinePayments } = useOrderingConfig();
 	const navigate = useNavigate();
-	const { add, cart, store, unavailable, fulfilment, setFulfilment, orders } =
-		useOrdering();
+	const {
+		add,
+		cart,
+		store,
+		unavailable,
+		fulfilment,
+		setFulfilment,
+		orders,
+		setQuantity,
+		remove,
+	} = useOrdering();
 	// the open order the basket bar carries while the strip is hidden (C12)
 	const openOrder =
 		orders.status === "ready"
@@ -310,6 +349,21 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 					count,
 				}),
 			);
+	};
+
+	// one of the dish out, from the line put in last (a dish with choices can hold several lines)
+	const onLess = (item: MenuItem) => {
+		if (cart.store !== store) return;
+		const line = cart.lines.findLast((entry) => entry.itemId === item.id);
+		if (line === undefined) return;
+		if (line.quantity > 1) setQuantity(line.key, line.quantity - 1);
+		else remove(line.key);
+		setSaid(
+			t("menu.lessDone", {
+				name: pickText(item.name, item.nameEn, language),
+				count: inCart - 1,
+			}),
+		);
 	};
 
 	const jump = (id: string) => {
@@ -439,6 +493,7 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 											canAdd={canAdd}
 											count={counts.get(item.id) ?? 0}
 											onAdd={onAdd}
+											onLess={onLess}
 										/>
 									))}
 								</ul>

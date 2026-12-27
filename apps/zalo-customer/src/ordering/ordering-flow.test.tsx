@@ -253,6 +253,23 @@ describe("a dish added from the menu", () => {
 		expect(screen.getByTestId("menu-added")).toHaveTextContent(
 			"Đã thêm Cà phê đen. Giỏ có 2 món.",
 		);
+		// and one comes out again right there: 2 → 1 → none, the row plain again
+		fireEvent.click(within(row).getByTestId("menu-item-less"));
+		await waitFor(() => expect(add).toHaveAttribute("data-count", "1"));
+		expect(screen.getByTestId("menu-added")).toHaveTextContent(
+			"Đã bớt Cà phê đen. Giỏ có 1 món.",
+		);
+		expect(screen.getByTestId("cart-bar-count")).toHaveTextContent("1 món");
+		fireEvent.click(
+			within(row).getByRole("button", { name: "Bớt một Cà phê đen" }),
+		);
+		await waitFor(() => expect(add).toHaveAttribute("data-count", "0"));
+		expect(within(row).queryByTestId("menu-item-less")).toBeNull();
+		expect(row).toHaveAttribute("data-selected", "false");
+		expect(screen.queryByTestId("cart-bar")).toBeNull();
+		fireEvent.click(add);
+		fireEvent.click(add);
+		await waitFor(() => expect(add).toHaveAttribute("data-count", "2"));
 		// the other dishes keep a plain button
 		const counted = screen
 			.getAllByTestId("menu-item-add")

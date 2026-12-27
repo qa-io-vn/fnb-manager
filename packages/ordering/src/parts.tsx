@@ -75,6 +75,7 @@ export const TrashIcon = () => (
 );
 export const CheckIcon = () => <Icon path="M5 12.5l4.5 4.5L19 7.5" />;
 export const PlusIcon = () => <Icon path="M12 5v14M5 12h14" />;
+export const MinusIcon = () => <Icon path="M5 12h14" />;
 export const ChevronRight = () => (
 	<Icon path="M9.5 5.5L16 12l-6.5 6.5" size={20} />
 );

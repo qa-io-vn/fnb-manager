@@ -19,6 +19,8 @@
 	"menu.mark.new": "New",
 	"menu.add": "Add {name} to the basket",
 	"menu.added": "{name} added. {count} items in the basket.",
+	"menu.less": "Take one {name} out",
+	"menu.lessDone": "One {name} taken out. {count} items in the basket.",
 	"menu.addCapped": "At most 20 of an item. {count} items in the basket.",
 	"menu.addFull": "The basket holds 30 lines. Place this order first, then order more.",
 	"menu.cartBar": "{count} items",

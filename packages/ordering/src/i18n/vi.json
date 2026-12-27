@@ -19,6 +19,8 @@
 	"menu.mark.new": "Mới",
 	"menu.add": "Thêm {name} vào giỏ",
 	"menu.added": "Đã thêm {name}. Giỏ có {count} món.",
+	"menu.less": "Bớt một {name}",
+	"menu.lessDone": "Đã bớt {name}. Giỏ có {count} món.",
 	"menu.addCapped": "Mỗi món tối đa 20 phần. Giỏ có {count} món.",
 	"menu.addFull": "Giỏ đã đủ 30 dòng món. Đặt đơn này trước rồi gọi thêm.",
 	"menu.cartBar": "{count} món",
