@@ -293,6 +293,39 @@ export function loadOrderWebConfig(
 	};
 }
 
+const PAGE_TITLE = "<title>Đặt món</title>";
+const PAGE_ICON = 'href="./icon.svg"';
+
+function escapeHtml(text: string): string {
+	return text
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;")
+		.replaceAll('"', "&quot;");
+}
+
+/**
+ * The page's own title and icon for a brand: the shop's name before "Đặt món" in the tab, the history and a shared
+ * link, and the kit's mark as the icon. A build without a name (the neutral one) keeps the title, a build without a
+ * kit the icon.
+ */
+export function brandIndexHtml(
+	html: string,
+	config: Pick<OrderWebConfig, "title" | "art">,
+): string {
+	const name = config.title.vi.trim();
+	const titled =
+		name === ""
+			? html
+			: html.replace(
+					PAGE_TITLE,
+					`<title>${escapeHtml(name)} · Đặt món</title>`,
+				);
+	return config.art.mark === null
+		? titled
+		: titled.replace(PAGE_ICON, `href="${config.art.mark.light}"`);
+}
+
 export function orderWebConfig(appRoot: string): Plugin {
 	let loaded: LoadedConfig | null = null;
 	return {
@@ -325,6 +358,9 @@ export function orderWebConfig(appRoot: string): Plugin {
 					fileName: `${KIT_ASSET_DIR}/${file.name}`,
 					source: readFileSync(file.path),
 				});
+		},
+		transformIndexHtml(html) {
+			return loaded === null ? html : brandIndexHtml(html, loaded.config);
 		},
 		resolveId(id) {
 			if (id === VIRTUAL_CONFIG) return RESOLVED_CONFIG;

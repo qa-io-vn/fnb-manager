@@ -23,6 +23,8 @@ export interface OrderWebConfig {
 		readonly mark: { readonly light: string; readonly dark: string } | null;
 		readonly lockup: { readonly light: string; readonly dark: string } | null;
 		readonly dishes: readonly { readonly key: string; readonly url: string }[];
+		/** the kit's plain plate, for a dish without a drawing of its own; null without one */
+		readonly plate: string | null;
 	};
 	readonly sharedMessages: {
 		readonly vi: Readonly<Record<string, string>>;

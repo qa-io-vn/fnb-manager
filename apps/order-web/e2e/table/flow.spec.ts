@@ -56,6 +56,21 @@ test("scan → menu → basket → confirm → round status, the token out of th
 			.filter({ hasText: "Trà tắc" })
 			.getByTestId("menu-item-art"),
 	).toHaveCount(0);
+	// the dish's own page shows the same drawing, and the platform's mark for a dish without one
+	await snail.getByTestId("menu-item-name").click();
+	await expect(page.getByTestId("item-art")).toHaveAttribute(
+		"src",
+		/assets\/kit\/dia-oc\.svg$/,
+	);
+	await page.goBack();
+	await page
+		.getByTestId("menu-item")
+		.filter({ hasText: "Trà tắc" })
+		.getByTestId("menu-item-name")
+		.click();
+	await expect(page.getByTestId("item-photo")).toBeVisible();
+	await expect(page.getByTestId("item-art")).toHaveCount(0);
+	await page.goBack();
 	await addDish(page, "Ốc hương xào bơ");
 	await addDish(page, "Trà tắc");
 	await toConfirm(page);

@@ -21,7 +21,7 @@ import {
 	useMemo,
 	useState,
 } from "react";
-import { dishArt } from "./dish-art";
+import { artFor } from "./dish-art";
 import type { OrderWebEnvironment } from "./env";
 import { useGuest } from "./session/guest-provider";
 
@@ -119,11 +119,11 @@ export function LearnStoreFromMenu() {
 	return null;
 }
 
-/** The brand kit's dish drawings on the menu (vite/brand-kit.ts); the platform's mark without a kit. */
+/** The brand kit's dish drawings on the menu and the dish's page (vite/brand-kit.ts); the platform's mark without a kit. */
 const ITEM_ART =
-	config.art.dishes.length === 0
+	config.art.dishes.length === 0 && config.art.plate === null
 		? {}
-		: { itemArt: (name: string) => dishArt(name, config.art.dishes) };
+		: { itemArt: (name: string) => artFor(name, config.art) };
 
 export function WebOrderingHost({
 	environment,

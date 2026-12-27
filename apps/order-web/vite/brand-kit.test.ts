@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { dishArt, fontRules, kitTheme, loadKit, plainWords } from "./brand-kit";
+import {
+	artFor,
+	dishArt,
+	fontRules,
+	kitTheme,
+	loadKit,
+	plainWords,
+} from "./brand-kit";
 import { schemeCss } from "./order-web-config";
 
 // A brand kit at build time (2D′): a synthetic kit in a temporary folder, never a brand's own files.
@@ -34,6 +41,22 @@ describe("plainWords and dishArt", () => {
 		["", null],
 	])("%s → %s", (name, url) => {
 		expect(dishArt(name, dishes)).toBe(url);
+	});
+});
+
+// Decision table of the picture a dish is shown with: (the dish has a drawing) x (the kit has a plain plate).
+describe("artFor", () => {
+	const plate = "./assets/kit/mon.svg";
+	it.each([
+		["Ốc hương", plate, "./assets/kit/dia-oc.svg"],
+		["Ốc hương", null, "./assets/kit/dia-oc.svg"],
+		["Trà đá", plate, plate],
+		["Trà đá", null, null],
+	])("%s with the plate %s → %s", (name, kitPlate, url) => {
+		expect(artFor(name, { dishes, plate: kitPlate })).toBe(url);
+	});
+	it("a kit of a plate alone draws every dish with it", () => {
+		expect(artFor("Ốc hương", { dishes: [], plate })).toBe(plate);
 	});
 });
 
@@ -130,6 +153,8 @@ describe("loadKit", () => {
 		// the lockup has no dark file: the platform's header then
 		expect(kit.art.lockup).toBeNull();
 		expect(kit.art.dishes.map((dish) => dish.key)).toEqual(["mongtay", "oc"]);
+		// no mon.svg: a dish without a drawing keeps the platform's mark
+		expect(kit.art.plate).toBeNull();
 		expect(kit.files.map((file) => file.name).sort()).toEqual([
 			"dia-mong-tay.svg",
 			"dia-oc.svg",
@@ -137,6 +162,23 @@ describe("loadKit", () => {
 			"mark.svg",
 			"text-face-latin-400-normal.woff2",
 		]);
+	});
+	it("takes the kit's plain plate (mon.svg) and copies it, and never reads it as a dish's drawing", () => {
+		const withPlate = mkdtempSync(join(tmpdir(), "order-web-kit-plate-"));
+		try {
+			mkdirSync(join(withPlate, "illustration"));
+			for (const name of ["dia-oc.svg", "mon.svg"])
+				writeFileSync(join(withPlate, "illustration", name), "<svg/>");
+			const kit = loadKit(withPlate);
+			expect(kit.art.plate).toBe("./assets/kit/mon.svg");
+			expect(kit.art.dishes.map((dish) => dish.key)).toEqual(["oc"]);
+			expect(kit.files.map((file) => file.name).sort()).toEqual([
+				"dia-oc.svg",
+				"mon.svg",
+			]);
+		} finally {
+			rmSync(withPlate, { recursive: true, force: true });
+		}
 	});
 	it("a kit that does not exist stops the build", () => {
 		expect(() => loadKit(join(root, "missing"))).toThrow(/does not exist/);

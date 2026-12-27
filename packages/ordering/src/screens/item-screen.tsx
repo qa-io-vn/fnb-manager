@@ -67,8 +67,10 @@ function ItemView({
 		item.descriptionEn,
 		language,
 	);
-	const useItemFavourite =
-		useOrderingSlots().favourites?.useItemFavourite ?? noFavourite;
+	const slots = useOrderingSlots();
+	const useItemFavourite = slots.favourites?.useItemFavourite ?? noFavourite;
+	// the host's drawing of the dish (a brand kit's), as on the menu; the platform's mark without one
+	const art = slots.itemArt?.(item.name) ?? null;
 	const favourite = useItemFavourite(item.id, name);
 	const lineKey = (location.state as ItemLocationState | null)?.lineKey;
 	const editing = cart.lines.find((line) => line.key === lineKey) ?? null;
@@ -150,9 +152,21 @@ function ItemView({
 					className="flex aspect-[16/10] items-center justify-center rounded-card bg-surface-sunken text-ink-muted"
 					data-testid="item-photo"
 				>
-					<span className="scale-[2.5]">
-						<MenuIcon />
-					</span>
+					{art === null ? (
+						<span className="scale-[2.5]">
+							<MenuIcon />
+						</span>
+					) : (
+						<img
+							src={art}
+							alt=""
+							width={144}
+							height={144}
+							// the ring keeps a drawing's own plate apart from the panel when the two are one colour
+							className="size-36 rounded-full border-4 border-surface-raised object-contain"
+							data-testid="item-art"
+						/>
+					)}
 				</div>
 				<div className="flex items-start justify-between gap-3">
 					<div className="flex min-w-0 flex-col gap-1">

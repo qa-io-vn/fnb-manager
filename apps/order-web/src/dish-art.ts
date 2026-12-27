@@ -35,3 +35,17 @@ export function dishArt(
 	}
 	return best?.url ?? null;
 }
+
+/**
+ * The picture a dish is shown with: its own drawing, else the kit's plain plate (`illustration/mon.svg`) when the kit
+ * has one, so that a brand with a kit never falls back to the platform's mark; null without either.
+ */
+export function artFor(
+	name: string,
+	art: {
+		readonly dishes: readonly { readonly key: string; readonly url: string }[];
+		readonly plate: string | null;
+	},
+): string | null {
+	return dishArt(name, art.dishes) ?? art.plate;
+}

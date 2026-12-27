@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { dishArt, plainWords } from "../src/dish-art.ts";
+import { artFor, dishArt, plainWords } from "../src/dish-art.ts";
 
-export { dishArt, plainWords };
+export { artFor, dishArt, plainWords };
 
 /**
  * A brand's design kit at build time (phase 2D′): the private folder of the brand's identity (its `theme.json`, its
@@ -12,7 +12,8 @@ export { dishArt, plainWords };
  * - the palette, shape and body size of `theme.json` over the brand's app config (the kit is the newer design), with
  *   a value the platform does not support brought to the nearest one it does (an outline of 3 px is drawn at 2 px);
  * - the round mark (light and dark) for the header and the page icon, and the header lockup (the wordmark);
- * - the dish drawings, matched to a dish by its name (`dia-oc.svg` draws "Ốc …"; the longest match wins);
+ * - the dish drawings, matched to a dish by its name (`dia-oc.svg` draws "Ốc …"; the longest match wins), and the
+ *   plain plate `mon.svg` for a dish that has none;
  * - the fonts of `type.display` and `type.text`, as @font-face rules with the Latin and Vietnamese subsets.
  *
  * The files are copied into the build under assets/kit/ with their own names (svg and woff2 only), so the page's CSP
@@ -29,9 +30,16 @@ export interface BrandArt {
 	readonly lockup: { readonly light: string; readonly dark: string } | null;
 	/** a dish's drawing by a key of its name (letters only, no marks: "oc", "mongtay"), longest first */
 	readonly dishes: readonly { readonly key: string; readonly url: string }[];
+	/** the kit's plain plate (illustration/mon.svg), for a dish without a drawing of its own */
+	readonly plate: string | null;
 }
 
-export const NO_ART: BrandArt = { mark: null, lockup: null, dishes: [] };
+export const NO_ART: BrandArt = {
+	mark: null,
+	lockup: null,
+	dishes: [],
+	plate: null,
+};
 
 export interface KitFile {
 	/** the name in the build, under assets/kit/ */
@@ -192,6 +200,9 @@ export function loadKit(directory: string): LoadedKit {
 			url: take(join(illustration, name)),
 		}))
 		.sort((a, b) => b.key.length - a.key.length);
+	const plate = existsSync(join(illustration, "mon.svg"))
+		? take(join(illustration, "mon.svg"))
+		: null;
 	const fontsDir = join(directory, "fonts");
 	const fontFiles = existsSync(fontsDir)
 		? readdirSync(fontsDir).filter(
@@ -211,6 +222,7 @@ export function loadKit(directory: string): LoadedKit {
 			mark: pair("mark.svg", "mark-nen-toi.svg"),
 			lockup: pair("lockup-header.svg", "lockup-header-nen-toi.svg"),
 			dishes,
+			plate,
 		},
 		fontCss,
 		files,

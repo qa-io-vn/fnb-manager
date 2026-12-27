@@ -1,7 +1,12 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { loadOrderWebConfig, neutralBrandOf } from "./order-web-config";
+import {
+	brandIndexHtml,
+	loadOrderWebConfig,
+	neutralBrandOf,
+} from "./order-web-config";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -19,6 +24,58 @@ describe("neutralBrandOf", () => {
 	});
 	it.each(["yes", "2", "on"])("refuses %s", (value) => {
 		expect(() => neutralBrandOf({ ORDER_WEB_NEUTRAL_BRAND: value })).toThrow();
+	});
+});
+
+// Decision table of the page's title and icon: (the build has a name) x (the kit has a mark).
+describe("brandIndexHtml", () => {
+	const page = readFileSync(
+		fileURLToPath(new URL("../index.html", import.meta.url)),
+		"utf8",
+	);
+	const mark = { light: "./assets/kit/mark.svg", dark: "./assets/kit/m2.svg" };
+	const art = (withMark: boolean) => ({
+		mark: withMark ? mark : null,
+		lockup: null,
+		dishes: [],
+		plate: null,
+	});
+	const name = (vi: string) => ({ vi, en: "Shop" });
+	it("the page as written has the title and the icon this function looks for", () => {
+		expect(page).toContain("<title>Đặt món</title>");
+		expect(page).toContain('href="./icon.svg"');
+	});
+	it("a name and a mark: the shop's name in the title, the mark as the icon", () => {
+		const html = brandIndexHtml(page, {
+			title: name("Quán Mẫu"),
+			art: art(true),
+		});
+		expect(html).toContain("<title>Quán Mẫu · Đặt món</title>");
+		expect(html).toContain('<link rel="icon" href="./assets/kit/mark.svg"');
+		expect(html).not.toContain("./icon.svg");
+	});
+	it("a name without a kit keeps the platform's icon", () => {
+		const html = brandIndexHtml(page, {
+			title: name("Quán Mẫu"),
+			art: art(false),
+		});
+		expect(html).toContain("<title>Quán Mẫu · Đặt món</title>");
+		expect(html).toContain('href="./icon.svg"');
+	});
+	it("no name (the neutral build) keeps the page as written", () => {
+		expect(brandIndexHtml(page, { title: name("  "), art: art(false) })).toBe(
+			page,
+		);
+	});
+	it("a name is written as text, never as markup", () => {
+		const html = brandIndexHtml(page, {
+			title: name('A&B </title><script>x</script> "q"'),
+			art: art(false),
+		});
+		expect(html).toContain(
+			"<title>A&amp;B &lt;/title&gt;&lt;script&gt;x&lt;/script&gt; &quot;q&quot; · Đặt món</title>",
+		);
+		expect(html).not.toContain("<script>x");
 	});
 });
 
