@@ -370,14 +370,11 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 		setSelected(id);
 		const section = sectionRefs.current.get(id);
 		if (section === undefined) return;
-		const reduced = window.matchMedia?.(
-			"(prefers-reduced-motion: reduce)",
-		).matches;
-		section.scrollIntoView?.({
-			behavior: reduced ? "auto" : "smooth",
-			block: "start",
-		});
-		section.querySelector<HTMLElement>("h2")?.focus();
+		// One scroll, at once. Safari on an iPhone stopped drawing the bars that stay at the top (the header, this row of
+		// sections) when a smooth scroll and the scroll a focus brings ran together, so the focus moves without scrolling
+		// and the page jumps; a menu of a hundred dishes is long to glide over anyway.
+		section.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+		section.scrollIntoView?.({ behavior: "auto", block: "start" });
 	};
 
 	return (
@@ -418,7 +415,7 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 				</span>
 			</div>
 			{query.trim() === "" && visible.length > 1 ? (
-				<div className="sticky top-0 z-20 bg-surface">
+				<div className="sticky top-0 z-20 transform-gpu bg-surface">
 					<ChipGroup
 						label={t("menu.groups")}
 						chips={visible.map((category) => ({

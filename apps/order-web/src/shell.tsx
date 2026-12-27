@@ -42,7 +42,7 @@ export function Header({
 	const other: Language = language === "vi" ? "en" : "vi";
 	return (
 		<header
-			className="sticky top-0 z-10 flex min-h-14 items-center justify-between gap-3 border-b border-line/60 bg-surface px-4"
+			className="sticky top-0 z-10 flex min-h-14 transform-gpu items-center justify-between gap-3 border-b border-line/60 bg-surface px-4"
 			data-testid="site-header"
 		>
 			<Link
@@ -113,7 +113,7 @@ export function TableHeader({
 		t("web.shop");
 	return (
 		<header
-			className="sticky top-0 z-10 flex min-h-16 items-center justify-between gap-3 border-b border-line/60 bg-surface px-4"
+			className="sticky top-0 z-10 flex min-h-16 transform-gpu items-center justify-between gap-3 border-b border-line/60 bg-surface px-4"
 			data-testid="site-header"
 		>
 			<Link
