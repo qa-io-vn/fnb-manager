@@ -3,6 +3,8 @@
 @import "@fnb/zalo-mini/styles.css";
 
 @source "../../../packages/zalo-mini/src/react/ui-kit";
+/* the floating bar (the basket bar) lives beside the kit: without this its place on the screen has no styles */
+@source "../../../packages/zalo-mini/src/react/bottom-bars.tsx";
 @source "../../../packages/ordering/src";
 @source "./";
 

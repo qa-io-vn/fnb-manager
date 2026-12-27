@@ -227,6 +227,38 @@ describe("ordering at a table", () => {
 	}, 30_000);
 });
 
+describe("a dish added from the menu", () => {
+	// state transitions of the dish's own button: no count → 1 → 2; nothing is drawn over the page
+	it("shows on its own button how many the basket holds, with no message over the page", async () => {
+		await openMenu();
+		const row = (await screen.findAllByTestId("menu-item")).find(
+			(element) =>
+				element.getAttribute("data-item-id") === DEMO_ITEMS.blackCoffee,
+		);
+		if (row === undefined) throw new Error("no black coffee");
+		const add = within(row).getByTestId("menu-item-add");
+		expect(add).toHaveAttribute("data-count", "0");
+		expect(within(row).queryByTestId("menu-item-count")).toBeNull();
+		fireEvent.click(add);
+		expect(await within(row).findByTestId("menu-item-count")).toHaveTextContent(
+			"1",
+		);
+		fireEvent.click(add);
+		await waitFor(() => expect(add).toHaveAttribute("data-count", "2"));
+		expect(within(row).getByTestId("menu-item-count")).toHaveTextContent("2");
+		expect(screen.queryByTestId("menu-toast")).toBeNull();
+		// a screen reader still hears it
+		expect(screen.getByTestId("menu-added")).toHaveTextContent(
+			"Đã thêm Cà phê đen. Giỏ có 2 món.",
+		);
+		// the other dishes keep a plain button
+		const counted = screen
+			.getAllByTestId("menu-item-add")
+			.filter((button) => button.getAttribute("data-count") !== "0");
+		expect(counted).toHaveLength(1);
+	});
+});
+
 describe("refusals and states", () => {
 	it("takes the table of a QR scanned while the app is open (OpenApp), and the next table replaces it", async () => {
 		renderOrderingApp();

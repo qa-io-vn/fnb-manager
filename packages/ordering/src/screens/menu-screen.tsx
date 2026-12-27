@@ -41,7 +41,9 @@ import {
 import { Failed } from "../ui";
 
 // C02 Thực đơn (design spec 6.2): search with or without marks, a sticky row of sections, the items with their
-// lowest price, an add button when the shop takes orders, and the basket bar. Sold-out items are not listed (the
+// lowest price, an add button when the shop takes orders, and the basket bar. A dish added shows on its own button: the
+// count of it in the basket, which pops each time it goes up (no message over the page; a screen reader hears the
+// words). A message shows only when the basket would not take it. Sold-out items are not listed (the
 // server leaves them out and the version poll removes them within 5 seconds); C15 sits on top when the shop is
 // closed, C16 replaces the screen offline with nothing to show. In English (screen 29, ADR-080) every text is the
 // menu's English one where it has one, field by field: the group's name with its line under it and its line at the
@@ -67,10 +69,13 @@ function ItemPrice({ item }: { readonly item: MenuItem }) {
 function ItemRow({
 	item,
 	canAdd,
+	count,
 	onAdd,
 }: {
 	readonly item: MenuItem;
 	readonly canAdd: boolean;
+	/** how many of this dish the basket holds */
+	readonly count: number;
 	readonly onAdd: (item: MenuItem) => void;
 }) {
 	const { t, language } = useI18n();
@@ -156,10 +161,22 @@ function ItemRow({
 					type="button"
 					aria-label={t("menu.add", { name })}
 					onClick={() => onAdd(item)}
-					className="flex size-11 shrink-0 items-center justify-center rounded-control bg-accent text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+					className="relative flex size-11 shrink-0 items-center justify-center rounded-control bg-accent text-accent-ink transition-transform active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 					data-testid="menu-item-add"
+					data-count={count}
 				>
 					<PlusIcon />
+					{count > 0 ? (
+						// keyed by the count, so it is drawn anew and pops on every add
+						<span
+							key={count}
+							aria-hidden="true"
+							className="absolute -top-2 -right-2 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-surface bg-inverse px-1 text-xs font-bold text-inverse-ink motion-safe:animate-added"
+							data-testid="menu-item-count"
+						>
+							{count}
+						</span>
+					) : null}
 				</button>
 			) : null}
 		</li>
@@ -211,6 +228,8 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 			: null;
 	const [query, setQuery] = useState("");
 	const [toast, setToast] = useState<string | null>(null);
+	// what a screen reader hears after an add; the eye has the count on the button and the basket bar
+	const [said, setSaid] = useState("");
 	const searchId = useId();
 	const sectionRefs = useRef(new Map<string, HTMLElement>());
 	const visible = useMemo(
@@ -232,6 +251,13 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 	const preOrder = preOrderOpen(menu.ordering, onlinePayments);
 	const canAdd = orderingOpen(ordering, fulfilment, onlinePayments);
 	const inCart = cart.store === store ? cartCount(cart) : 0;
+	const counts = useMemo(() => {
+		const held = new Map<string, number>();
+		if (cart.store !== store) return held;
+		for (const line of cart.lines)
+			held.set(line.itemId, (held.get(line.itemId) ?? 0) + line.quantity);
+		return held;
+	}, [cart, store]);
 
 	const onAdd = (item: MenuItem) => {
 		const groups = groupsOf(item, menu.optionGroups);
@@ -268,16 +294,16 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 			countsForStamps: item.countsForStamps,
 		});
 		const count = inCart + 1;
-		setToast(
-			outcome === "full"
-				? t("menu.addFull")
-				: outcome === "capped"
-					? t("menu.addCapped", { count: inCart })
-					: t("menu.added", {
-							name: pickText(item.name, item.nameEn, language),
-							count,
-						}),
-		);
+		if (outcome === "full") setToast(t("menu.addFull"));
+		else if (outcome === "capped")
+			setToast(t("menu.addCapped", { count: inCart }));
+		else
+			setSaid(
+				t("menu.added", {
+					name: pickText(item.name, item.nameEn, language),
+					count,
+				}),
+			);
 	};
 
 	const jump = (id: string) => {
@@ -405,6 +431,7 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 											key={item.id}
 											item={item}
 											canAdd={canAdd}
+											count={counts.get(item.id) ?? 0}
 											onAdd={onAdd}
 										/>
 									))}
@@ -457,6 +484,9 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 					</button>
 				</div>
 			</FloatingBar>
+			<p role="status" className="sr-only" data-testid="menu-added">
+				{said}
+			</p>
 			{toast === null ? null : (
 				<Toast
 					message={toast}

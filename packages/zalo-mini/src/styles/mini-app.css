@@ -180,6 +180,19 @@ body {
 	--text-body--line-height: 1.5;
 	--font-display: var(--font-sans);
 	--font-hand: var(--font-sans);
+	/* the count on a dish's add button, each time it goes up: it pops once (callers put motion-safe: before it) */
+	--animate-added: added 320ms ease-out;
+	@keyframes added {
+		0% {
+			transform: scale(0.4);
+		}
+		55% {
+			transform: scale(1.4);
+		}
+		100% {
+			transform: scale(1);
+		}
+	}
 }
 
 /* a section label: small, bold, spaced capitals; the colour is the caller's (a brand's highlight or tone) */
