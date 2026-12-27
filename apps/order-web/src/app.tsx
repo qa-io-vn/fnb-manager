@@ -9,6 +9,7 @@ import { I18nProvider, useI18n } from "@fnb/zalo-mini/i18n";
 import { type Language, languageFrom } from "@fnb/zalo-mini/i18n/translate";
 import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { SiteBottomBars } from "./bottom-bars";
 import { siteCatalogs } from "./catalogs";
 import { type OrderWebEnvironment, orderWebEnvironment } from "./env";
 import { DetailsScreen } from "./screens/details-screen";
@@ -141,7 +142,7 @@ function Site({
 	const [language, setLanguage] = useState<Language>(startLanguage);
 	return (
 		<I18nProvider language={language} catalogs={catalogs} copy={config.copy}>
-			{children(language, setLanguage)}
+			<SiteBottomBars>{children(language, setLanguage)}</SiteBottomBars>
 		</I18nProvider>
 	);
 }
@@ -217,7 +218,7 @@ function Ordering({
 					<div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col">
 						<TableHeader language={language} onLanguage={onLanguage} />
 						<OfflineNotice />
-						<main className="flex-1">
+						<main className="flex-1 pb-[var(--bottom-bars,0px)]">
 							<Suspense fallback={<Loading />}>
 								<Routes>
 									<Route path="/s/:store" element={<TableLandingScreen />} />
@@ -245,7 +246,7 @@ function Ordering({
 			<div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col">
 				<Header language={language} onLanguage={onLanguage} />
 				<OfflineNotice />
-				<main className="flex-1">
+				<main className="flex-1 pb-[var(--bottom-bars,0px)]">
 					<Suspense fallback={<Loading />}>
 						<Routes>
 							<Route path="/" element={<Navigate to="/giao-hang" replace />} />

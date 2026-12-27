@@ -14,12 +14,14 @@ export {
 } from "./boot";
 export {
 	BAR_SELECTOR,
+	BottomBarsContext,
 	clearHeightOf,
 	FloatingBar,
 	type FloatingBarProps,
 	focusScrollDelta,
 	MAX_BOTTOM_BARS,
 	scrollContainerOf,
+	useBarRegistry,
 	useBottomBar,
 } from "./bottom-bars";
 export {
