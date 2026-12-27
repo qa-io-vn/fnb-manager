@@ -238,6 +238,7 @@ describe("a dish added from the menu", () => {
 		if (row === undefined) throw new Error("no black coffee");
 		const add = within(row).getByTestId("menu-item-add");
 		expect(add).toHaveAttribute("data-count", "0");
+		expect(row).toHaveAttribute("data-selected", "false");
 		expect(within(row).queryByTestId("menu-item-count")).toBeNull();
 		fireEvent.click(add);
 		expect(await within(row).findByTestId("menu-item-count")).toHaveTextContent(
@@ -247,6 +248,7 @@ describe("a dish added from the menu", () => {
 		await waitFor(() => expect(add).toHaveAttribute("data-count", "2"));
 		expect(within(row).getByTestId("menu-item-count")).toHaveTextContent("2");
 		expect(screen.queryByTestId("menu-toast")).toBeNull();
+		expect(row).toHaveAttribute("data-selected", "true");
 		// a screen reader still hears it
 		expect(screen.getByTestId("menu-added")).toHaveTextContent(
 			"Đã thêm Cà phê đen. Giỏ có 2 món.",

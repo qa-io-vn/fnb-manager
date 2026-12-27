@@ -92,8 +92,14 @@ function ItemRow({
 	);
 	return (
 		<li
-			className="flex items-center gap-3 rounded-card-2xl border-card border-line/60 bg-surface-raised p-3"
+			// a dish the basket holds stands out in a long menu: the accent's edge and a wash of it
+			className={`flex items-center gap-3 rounded-card-2xl border-card p-3 transition-colors ${
+				count > 0
+					? "border-accent bg-accent/15"
+					: "border-line/60 bg-surface-raised"
+			}`}
 			data-testid="menu-item"
+			data-selected={count > 0}
 			data-item-id={item.id}
 		>
 			<button
