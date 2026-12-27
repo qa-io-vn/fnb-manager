@@ -7,16 +7,23 @@ import { type ReactNode, useLayoutEffect } from "react";
  * on the document, so the page leaves room under its last row (--bottom-bars) and a toast sits above the bars instead
  * of on top of them (--bottom-clear).
  */
+const SAFE = "env(safe-area-inset-bottom, 0px)";
+
 export function SiteBottomBars({ children }: { readonly children: ReactNode }) {
 	const registry = useBarRegistry();
-	// a floating bar sits 8 px above the bottom of the screen
-	const bars = registry.padding > 0 ? `${registry.padding + 8}px` : "0px";
-	const clear = registry.all > 0 ? `${registry.all + 8}px` : "0px";
+	// a floating bar sits 8 px above the bottom of the screen, clear of a phone's home bar (the page is drawn to the
+	// screen's edge: viewport-fit=cover)
+	const bars =
+		registry.padding > 0 ? `calc(${registry.padding + 8}px + ${SAFE})` : "0px";
+	const clear =
+		registry.all > 0 ? `calc(${registry.all + 8}px + ${SAFE})` : "0px";
 	useLayoutEffect(() => {
 		const root = document.documentElement;
+		root.style.setProperty("--shell-bottom", SAFE);
 		root.style.setProperty("--bottom-bars", bars);
 		root.style.setProperty("--bottom-clear", clear);
 		return () => {
+			root.style.removeProperty("--shell-bottom");
 			root.style.removeProperty("--bottom-bars");
 			root.style.removeProperty("--bottom-clear");
 		};

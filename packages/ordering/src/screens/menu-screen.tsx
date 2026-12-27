@@ -30,7 +30,14 @@ import { orderingOpen, preOrderOpen } from "../modes/takeaway/takeaway";
 import { useOnline } from "../offline";
 import { closedKind, openOrderLines, openOrders } from "../order-view";
 import { useMenuPoll, useOrdering } from "../ordering-data";
-import { kicker, MenuIcon, MinusIcon, PlusIcon, SearchIcon } from "../parts";
+import {
+	BagIcon,
+	kicker,
+	MenuIcon,
+	MinusIcon,
+	PlusIcon,
+	SearchIcon,
+} from "../parts";
 import { searchMenu } from "../search";
 import {
 	ClosedState,
@@ -509,38 +516,71 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 				)}
 			</div>
 			<FloatingBar kind="cart" testId="cart-bar" show={inCart > 0}>
-				<div className="flex min-h-14 w-full items-stretch rounded-control bg-inverse text-inverse-ink shadow-card">
-					{openOrder === null ? null : <OpenOrderLink order={openOrder} />}
-					{/* beside an order the basket's words stack in two lines, so nothing overlaps at 360 px */}
+				{openOrder === null ? (
+					// the basket alone: a pill with the basket's mark, the count over the total, and the way on as a button of the
+					// accent's colour, the one thing on the bar that asks to be tapped
 					<button
 						type="button"
 						onClick={() => navigate("/gio-hang")}
-						className={`flex min-w-0 flex-1 rounded-control px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
-							openOrder === null
-								? "items-center justify-between gap-3"
-								: "flex-col items-end justify-center gap-0.5 py-1.5"
-						}`}
-						data-layout={openOrder === null ? "row" : "stacked"}
+						className="flex min-h-16 w-full items-center justify-between gap-3 rounded-full bg-inverse py-2 pr-2 pl-3 text-left text-inverse-ink shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+						data-layout="row"
 					>
-						<span className="flex max-w-full min-w-0 items-center gap-2 overflow-hidden text-[15px] font-bold whitespace-nowrap">
-							<span data-testid="cart-bar-count" className="shrink-0">
-								{t("menu.cartBar", { count: inCart })}
+						<span className="flex min-w-0 items-center gap-3">
+							<span
+								aria-hidden="true"
+								className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink"
+							>
+								<BagIcon />
 							</span>
-							<span aria-hidden="true">·</span>
-							<PriceText
-								amount={cartSubtotal(cart)}
-								size="list"
-								tone="inherit"
-								testId="cart-bar-total"
-							/>
+							<span className="flex min-w-0 flex-col leading-tight">
+								<span
+									data-testid="cart-bar-count"
+									className="text-sm font-semibold opacity-75"
+								>
+									{t("menu.cartBar", { count: inCart })}
+								</span>
+								<span className="text-lg font-bold whitespace-nowrap">
+									<PriceText
+										amount={cartSubtotal(cart)}
+										size="list"
+										tone="inherit"
+										testId="cart-bar-total"
+									/>
+								</span>
+							</span>
 						</span>
-						<span
-							className={`shrink-0 font-bold whitespace-nowrap ${openOrder === null ? "text-[15px]" : "text-sm"}`}
-						>
+						<span className="flex min-h-12 shrink-0 items-center rounded-full bg-accent px-5 text-body font-bold whitespace-nowrap text-accent-ink">
 							{t("menu.cartBarOpen")} ›
 						</span>
 					</button>
-				</div>
+				) : (
+					<div className="flex min-h-14 w-full items-stretch rounded-control bg-inverse text-inverse-ink shadow-card">
+						<OpenOrderLink order={openOrder} />
+						{/* beside an order the basket's words stack in two lines, so nothing overlaps at 360 px */}
+						<button
+							type="button"
+							onClick={() => navigate("/gio-hang")}
+							className="flex min-w-0 flex-1 flex-col items-end justify-center gap-0.5 rounded-control px-4 py-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+							data-layout="stacked"
+						>
+							<span className="flex max-w-full min-w-0 items-center gap-2 overflow-hidden text-[15px] font-bold whitespace-nowrap">
+								<span data-testid="cart-bar-count" className="shrink-0">
+									{t("menu.cartBar", { count: inCart })}
+								</span>
+								<span aria-hidden="true">·</span>
+								<PriceText
+									amount={cartSubtotal(cart)}
+									size="list"
+									tone="inherit"
+									testId="cart-bar-total"
+								/>
+							</span>
+							<span className="shrink-0 text-sm font-bold whitespace-nowrap">
+								{t("menu.cartBarOpen")} ›
+							</span>
+						</button>
+					</div>
+				)}
 			</FloatingBar>
 			<p role="status" className="sr-only" data-testid="menu-added">
 				{said}

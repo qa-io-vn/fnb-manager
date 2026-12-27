@@ -33,8 +33,13 @@ describe("SiteBottomBars", () => {
 			height: 56,
 		} as DOMRect);
 		const page = render(<Page bar={true} />);
-		expect(root().getPropertyValue("--bottom-clear")).toBe("64px");
-		expect(root().getPropertyValue("--bottom-bars")).toBe("64px");
+		const room = "calc(64px + env(safe-area-inset-bottom, 0px))";
+		expect(root().getPropertyValue("--bottom-clear")).toBe(room);
+		expect(root().getPropertyValue("--bottom-bars")).toBe(room);
+		// the bar itself stands above the phone's home bar
+		expect(root().getPropertyValue("--shell-bottom")).toBe(
+			"env(safe-area-inset-bottom, 0px)",
+		);
 		page.rerender(<Page bar={false} />);
 		expect(root().getPropertyValue("--bottom-clear")).toBe("0px");
 	});
