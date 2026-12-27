@@ -8,7 +8,9 @@
  * This build carries the delivery mode (phase 2D) and the table mode (2D′); takeaway comes later, so a brand that names
  * it fails the build instead of shipping a site without its screens. `darkFrom` is the brand's evening: from that time
  * of the shop's day (until 05:00) the page shows the brand's dark palette whatever the phone's setting (a kit rule such
- * as "giao diện tối sau 17:30"); without it the page follows the phone.
+ * as "giao diện tối sau 17:30"); without it the page follows the phone. `startIn` is the language the page opens in
+ * whatever the phone's language (a shop whose menu is in one language only reads mixed otherwise); without it the page
+ * follows the phone. The guest's language button stays either way.
  */
 
 export const WEB_MODES = ["delivery", "table", "takeaway"] as const;
@@ -17,6 +19,9 @@ export type WebMode = (typeof WEB_MODES)[number];
 export const BUILT_MODES: readonly WebMode[] = ["delivery", "table"];
 /** "HH:MM", 12:00 to 23:59: when the brand's evening (its dark palette) starts */
 export const DARK_FROM_PATTERN = /^(1[2-9]|2[0-3]):[0-5][0-9]$/;
+/** The languages a site can be told to open in. */
+export const START_LANGUAGES = ["vi", "en"] as const;
+export type StartLanguage = (typeof START_LANGUAGES)[number];
 export const STORE_CODE_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
 export const STORE_NAME_MAX = 80;
 export const STORES_MAX = 20;
@@ -32,6 +37,8 @@ export interface WebOrdering {
 	readonly stores: readonly WebStore[];
 	/** when the page turns to the brand's dark palette ("HH:MM"), null to follow the phone */
 	readonly darkFrom: string | null;
+	/** the language the page opens in ("vi" or "en"), null to follow the phone */
+	readonly startIn: StartLanguage | null;
 }
 
 /** Delivery only, no store named: the neutral build and a brand without the section. */
@@ -40,6 +47,7 @@ export const DEFAULT_WEB_ORDERING: WebOrdering = {
 	entry: "delivery",
 	stores: [],
 	darkFrom: null,
+	startIn: null,
 };
 
 export class WebOrderingError extends Error {
@@ -59,7 +67,7 @@ export function readWebOrdering(value: unknown): WebOrdering {
 	const problems: string[] = [];
 	if (!isRecord(value)) throw new WebOrderingError(["must be an object"]);
 	for (const key of Object.keys(value))
-		if (!["modes", "entry", "stores", "darkFrom"].includes(key))
+		if (!["modes", "entry", "stores", "darkFrom", "startIn"].includes(key))
 			problems.push(`unknown key ${key}`);
 	const modes: WebMode[] = [];
 	if (!Array.isArray(value.modes) || value.modes.length === 0) {
@@ -114,11 +122,18 @@ export function readWebOrdering(value: unknown): WebOrdering {
 		(typeof darkFrom !== "string" || !DARK_FROM_PATTERN.test(darkFrom))
 	)
 		problems.push("darkFrom must be a time from 12:00 to 23:59 (HH:MM)");
+	const startIn = value.startIn ?? null;
+	if (
+		startIn !== null &&
+		!(START_LANGUAGES as readonly unknown[]).includes(startIn)
+	)
+		problems.push('startIn must be "vi" or "en"');
 	if (problems.length > 0) throw new WebOrderingError(problems);
 	return {
 		modes,
 		entry: entry as WebMode,
 		stores,
 		darkFrom: darkFrom as string | null,
+		startIn: startIn as StartLanguage | null,
 	};
 }

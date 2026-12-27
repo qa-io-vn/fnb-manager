@@ -25,6 +25,7 @@ describe("readWebOrdering", () => {
 			entry: "delivery",
 			stores: [{ code: "s-1", name: "Store one" }],
 			darkFrom: null,
+			startIn: null,
 		});
 	});
 	it("reads table with its evening (2D′)", () => {
@@ -33,6 +34,7 @@ describe("readWebOrdering", () => {
 			entry: "table",
 			stores: [],
 			darkFrom: "17:30",
+			startIn: null,
 		});
 		expect(
 			readWebOrdering({ modes: ["delivery", "table"], entry: "table" }).entry,
@@ -46,8 +48,28 @@ describe("readWebOrdering", () => {
 			readWebOrdering({ modes: ["table"], darkFrom: "23:59" }).darkFrom,
 		).toBe("23:59");
 	});
+	it.each(["vi", "en"] as const)(
+		"takes the language the page opens in: %s",
+		(startIn) => {
+			expect(readWebOrdering({ modes: ["table"], startIn }).startIn).toBe(
+				startIn,
+			);
+		},
+	);
+	it("follows the phone when no start language is named", () => {
+		expect(readWebOrdering({ modes: ["table"] }).startIn).toBeNull();
+		expect(
+			readWebOrdering({ modes: ["table"], startIn: null }).startIn,
+		).toBeNull();
+	});
 	it.each([
 		["not an object", []],
+		[
+			"a start language the site has no words in",
+			{ modes: ["table"], startIn: "fr" },
+		],
+		["a start language in capitals", { modes: ["table"], startIn: "VI" }],
+		["a start language not a word", { modes: ["table"], startIn: true }],
 		["unknown key", { modes: ["delivery"], extra: 1 }],
 		["empty modes", { modes: [] }],
 		["unknown mode", { modes: ["drone"] }],

@@ -17,6 +17,8 @@ export interface OrderWebConfig {
 		}[];
 		/** when the brand's evening (its dark palette) starts, "HH:MM"; null follows the phone */
 		readonly darkFrom: string | null;
+		/** the language the page opens in whatever the phone's; null follows the phone */
+		readonly startIn: "vi" | "en" | null;
 	};
 	/** the brand kit's art (mark, header lockup, dish drawings); empty without a kit */
 	readonly art: {

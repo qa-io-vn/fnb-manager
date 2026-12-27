@@ -120,7 +120,10 @@ const catalogs = siteCatalogs(
 	TABLE ? "table" : "delivery",
 );
 
+/** The brand's own start language when its site names one (webOrdering.startIn), else the phone's. */
 function startLanguage(): Language {
+	const fixed = config.webOrdering.startIn;
+	if (fixed !== null) return fixed;
 	return typeof navigator === "undefined"
 		? "vi"
 		: languageFrom(navigator.language);
