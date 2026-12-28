@@ -20,7 +20,7 @@ export function OrderingChip() {
 	const { state } = useBoard();
 	if (state.ordering === null) return null;
 	return state.ordering.accepting ? (
-		<StatusChip tone="positive" wordsFrom="xl" testId="ordering-chip">
+		<StatusChip tone="positive" wordsFrom="xl" testId="ordering-chip" quiet>
 			{t("status.accepting")}
 		</StatusChip>
 	) : (

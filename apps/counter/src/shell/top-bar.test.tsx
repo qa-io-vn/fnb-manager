@@ -213,3 +213,106 @@ describe("the rest of the bar (regression)", () => {
 		expect(screen.getByTestId("clock").textContent).toMatch(/^\d{2}:\d{2}$/);
 	});
 });
+
+// the pills on a phone (regression: on a 390 px phone five pills of an icon each lay over the brand's mark, and a dot
+// or a globe alone said nothing). jsdom draws no layout, so these read the classes that carry the rule; the phone
+// pictures of the journey run show the result.
+// - decision table of a pill: quiet or not x its tone (neutral, positive, warning, negative) x a button or not;
+// - equivalence partitions of the words: shown on a phone and on a wide screen, read aloud on the tablet in between,
+//   for both widths the words can start at (lg, xl);
+// - regression: the pills keep their place on a tablet and wider (pushed to the right, never shrunk).
+describe("the pills on a phone", () => {
+	const chip = (props: Partial<Parameters<typeof StatusChip>[0]> = {}) => {
+		render(
+			<StatusChip testId="chip" {...props}>
+				Lời
+			</StatusChip>,
+		);
+		return screen.getByTestId("chip");
+	};
+
+	it("gives the pills a line of their own under the brand and the person, scrolling sideways", () => {
+		bar();
+		const header = screen.getByRole("banner");
+		expect(header.className).toContain("max-sm:flex-wrap");
+		const pills = screen.getByTestId("status-pills");
+		expect(pills).toContainElement(screen.getByTestId("a-pill"));
+		for (const rule of [
+			"max-sm:order-last",
+			"max-sm:basis-full",
+			"max-sm:overflow-x-auto",
+			"sm:ml-auto",
+			"sm:shrink-0",
+		])
+			expect(pills.className.split(" ")).toContain(rule);
+		// the person stands at the right of the first line
+		expect(screen.getByTestId("account").parentElement?.className).toContain(
+			"max-sm:ml-auto",
+		);
+	});
+
+	it("keeps the mark its size beside whatever stands next to it", () => {
+		bar();
+		// this build has a title, so its initials are the phone's mark
+		const mark = screen.getByTestId("brand-mark");
+		expect(mark.className).toContain("shrink-0");
+		expect(mark.parentElement?.className).toContain("max-sm:shrink-0");
+	});
+
+	it.each(["lg", "xl"] as const)(
+		"shows a pill's words on a phone and from %s up, and reads them aloud in between",
+		(wordsFrom) => {
+			const element = chip({ wordsFrom });
+			const words = within(element).getByTestId("chip-words");
+			expect(words).toHaveTextContent("Lời");
+			expect(words.className.split(" ")).toEqual(
+				expect.arrayContaining([
+					"hidden",
+					"max-sm:inline",
+					`${wordsFrom}:inline`,
+				]),
+			);
+			const aloud = element.querySelector(".sr-only");
+			expect(aloud?.textContent).toBe("Lời");
+			expect(aloud?.className.split(" ")).toEqual(
+				expect.arrayContaining(["max-sm:hidden", `${wordsFrom}:hidden`]),
+			);
+		},
+	);
+
+	it.each([
+		["neutral", false, false, false],
+		["positive", false, false, false],
+		["warning", false, false, true],
+		["negative", false, false, true],
+		["positive", true, true, false],
+		["neutral", true, true, false],
+		// a quiet pill is left out whatever its tone: it never stands first
+		["warning", true, true, false],
+	] as const)(
+		"a %s pill, quiet %s: left out on a phone %s, first on its line %s",
+		(tone, quiet, leftOut, first) => {
+			const classes = chip({ tone, quiet }).className.split(" ");
+			expect(classes.includes("max-sm:hidden")).toBe(leftOut);
+			expect(classes.includes("max-sm:order-first")).toBe(first);
+			// never squeezed on the scrolling line
+			expect(classes).toContain("shrink-0");
+		},
+	);
+
+	it("keeps a pill that is a button a button, with its name and its state, whether or not it stands first", () => {
+		const onClick = vi.fn();
+		const element = chip({
+			tone: "warning",
+			onClick,
+			label: "Bật âm báo",
+			pressed: false,
+		});
+		expect(element.tagName).toBe("BUTTON");
+		expect(element).toHaveAttribute("aria-label", "Bật âm báo");
+		expect(element).toHaveAttribute("aria-pressed", "false");
+		expect(element.className).toContain("max-sm:order-first");
+		fireEvent.click(element);
+		expect(onClick).toHaveBeenCalledTimes(1);
+	});
+});

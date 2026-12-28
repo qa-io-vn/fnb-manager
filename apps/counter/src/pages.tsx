@@ -85,7 +85,7 @@ function ConnectionChip() {
 	const { t } = useI18n();
 	const online = useBrowserOnline();
 	return online ? (
-		<StatusChip tone="positive" testId="connection">
+		<StatusChip tone="positive" testId="connection" quiet>
 			{t("status.online")}
 		</StatusChip>
 	) : (
@@ -149,6 +149,7 @@ function SoundChip() {
 			tone="positive"
 			icon={<BellIcon size={18} />}
 			testId="sound-chip"
+			quiet
 		>
 			{t("status.soundOn")}
 		</StatusChip>

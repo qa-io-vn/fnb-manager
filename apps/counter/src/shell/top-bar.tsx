@@ -13,9 +13,10 @@ import { LogoutIcon } from "../ui/icons";
  * is the build's own title, or, in the neutral build, the display name the database gives after the sign-in; until it
  * is known (or when it cannot be read) nothing is drawn in its place.
  *
- * On a phone (below sm) the pills and the account leave the name the width of a letter or two, so there the mark stands
- * for the name and the name is kept for screen readers only: the theme's wordmark, else the name's own initials in
- * capitals (brandInitials), drawn on phones only. A name with no letter to draw is cut with an ellipsis as before.
+ * On a phone (below sm) the mark stands for the name and the name is kept for screen readers only: the theme's
+ * wordmark, else the name's own initials in capitals (brandInitials), drawn on phones only. A name with no letter to
+ * draw is cut with an ellipsis as before. The mark keeps its size there whatever stands beside it (max-sm:shrink-0):
+ * the pills once pushed it under themselves.
  */
 function Mark({ onShift }: { readonly onShift: readonly string[] }) {
 	const { t } = useI18n();
@@ -25,7 +26,9 @@ function Mark({ onShift }: { readonly onShift: readonly string[] }) {
 		wordmark === null && title !== "" ? brandInitials(title) : null;
 	const letters = wordmark ?? initials;
 	return (
-		<div className="flex min-w-0 items-center gap-2.5">
+		<div
+			className={`flex min-w-0 items-center gap-2.5 ${letters === null ? "" : "max-sm:shrink-0"}`}
+		>
 			{letters === null ? null : (
 				<span
 					aria-hidden="true"
@@ -119,7 +122,7 @@ function AccountMenu({
 	// their role, the same words the wider screens show beside the initial. The name is text inside the button, not an
 	// aria-label: a label would have to hold every word the eye sees, the initial included (WCAG 2.5.3, label in name)
 	return (
-		<div className="relative">
+		<div className="relative max-sm:ml-auto">
 			<button
 				type="button"
 				aria-expanded={open}
@@ -177,6 +180,11 @@ function AccountMenu({
 /**
  * The top bar: the brand with "Quầy" and who is on shift, the status pills (taking orders, shift, sound, network), the
  * person and the time. `onShift` are the names to show as on shift.
+ *
+ * On a phone (below sm) the pills have a line of their own under the brand and the person, with their words: five
+ * pills of an icon each did not fit beside the mark, and a dot or a globe alone says nothing. The line scrolls
+ * sideways when it is longer than the screen; what needs a tap or went wrong stands first, and a pill that only says
+ * all is well is left out there (StatusChip's `quiet`).
  */
 export function TopBar({
 	member,
@@ -190,16 +198,24 @@ export function TopBar({
 	readonly onSignOut: () => void;
 }) {
 	return (
-		<header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-line bg-surface-raised px-4 md:px-5 print:hidden">
+		<header className="flex min-h-16 shrink-0 items-center gap-x-3 border-b border-line bg-surface-raised px-4 max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-2 md:px-5 print:hidden">
 			<Mark onShift={onShift} />
-			<div className="ml-auto flex shrink-0 items-center gap-2">{pills}</div>
+			<div
+				className="flex items-center gap-2 max-sm:order-last max-sm:basis-full max-sm:overflow-x-auto sm:ml-auto sm:shrink-0"
+				data-testid="status-pills"
+			>
+				{pills}
+			</div>
 			<AccountMenu member={member} onSignOut={onSignOut} />
 			<Clock />
 		</header>
 	);
 }
 
-/** A pill of the top bar: an icon and a short word, never colour alone. */
+/**
+ * A pill of the top bar: an icon and a short word, never colour alone. The word shows on a phone (the pills' own
+ * line) and on a wide screen; a tablet in between shows the icon and reads the word aloud.
+ */
 export function StatusChip({
 	icon,
 	children,
@@ -209,6 +225,7 @@ export function StatusChip({
 	testId,
 	wordsFrom = "lg",
 	pressed,
+	quiet = false,
 }: {
 	readonly icon?: ReactNode;
 	readonly children: ReactNode;
@@ -220,6 +237,8 @@ export function StatusChip({
 	readonly wordsFrom?: "lg" | "xl";
 	/** a chip that switches something on and off says whether it is on */
 	readonly pressed?: boolean;
+	/** all is well and a tap does nothing: a phone, short of room, leaves the pill out */
+	readonly quiet?: boolean;
 }) {
 	const tones = {
 		neutral: "border-line bg-surface-raised text-ink",
@@ -243,18 +262,26 @@ export function StatusChip({
 			)}
 			{icon}
 			<span
-				className={`hidden whitespace-nowrap ${wordsFrom === "xl" ? "xl:inline" : "lg:inline"}`}
+				className={`hidden whitespace-nowrap max-sm:inline ${wordsFrom === "xl" ? "xl:inline" : "lg:inline"}`}
+				data-testid="chip-words"
 			>
 				{children}
 			</span>
 			<span
-				className={`sr-only ${wordsFrom === "xl" ? "xl:hidden" : "lg:hidden"}`}
+				className={`sr-only max-sm:hidden ${wordsFrom === "xl" ? "xl:hidden" : "lg:hidden"}`}
 			>
 				{children}
 			</span>
 		</>
 	);
-	const classes = `inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm font-bold ${tones[tone]}`;
+	// on the phone's line: what needs a tap or went wrong first, a quiet pill not at all
+	const onPhone = quiet
+		? "max-sm:hidden"
+		: tone === "warning" || tone === "negative"
+			? "max-sm:order-first"
+			: "";
+	const classes =
+		`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-sm font-bold ${tones[tone]} ${onPhone}`.trimEnd();
 	return onClick === undefined ? (
 		<span className={classes} data-testid={testId}>
 			{body}
