@@ -1,6 +1,6 @@
 import { useI18n } from "@fnb/zalo-mini/i18n";
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useBoard } from "./board-context";
 import { placeOf } from "./order-bits";
 import type { Order } from "./types";
@@ -16,17 +16,27 @@ export function itemCount(order: Pick<Order, "lines">): number {
 /**
  * The notice of a new order (brand design v2): the chime told the ear, this tells the eye which order it is and opens
  * it. It shows the newest order of the last board answer that this device had not seen, for a few seconds, over the
- * corner of the screen (above the bottom tabs on a phone). Its words are the catalogue's, so a brand's copy pack gives
- * them its voice; the order's number, place and count are plain facts.
+ * corner of the screen (above the bottom tabs on a phone). It goes sooner when its work is done: somebody took the
+ * order on (its state moved) or the order is the one open on this screen, so it never lies over the next order's
+ * buttons after "Bắt đầu". Its words are the catalogue's, so a brand's copy pack gives them its voice; the order's
+ * number, place and count are plain facts.
  */
 export function NewOrderNotice() {
 	const { t } = useI18n();
 	const navigate = useNavigate();
+	const { pathname } = useLocation();
 	const { state } = useBoard();
 	const [shown, setShown] = useState<string | null>(null);
+	// the state the order arrived in: once somebody moves it on, it is no longer news
+	const [arrivedAs, setArrivedAs] = useState<Order["status"] | null>(null);
 	const newest = state.fresh.at(-1) ?? null;
+	// read when the order arrives, not followed afterwards
+	const orders = useRef(state.orders);
+	orders.current = state.orders;
 	useEffect(() => {
-		if (newest !== null) setShown(newest);
+		if (newest === null) return;
+		setShown(newest);
+		setArrivedAs(orders.current.get(newest)?.status ?? null);
 	}, [newest]);
 	useEffect(() => {
 		if (shown === null) return;
@@ -35,6 +45,9 @@ export function NewOrderNotice() {
 	}, [shown]);
 	const order = shown === null ? undefined : state.orders.get(shown);
 	if (shown === null || order === undefined) return null;
+	// taken on (started, cancelled, served) or already open on this screen: the notice has done its work
+	if (arrivedAs !== null && order.status !== arrivedAs) return null;
+	if (pathname === `/don/${order.id}`) return null;
 	const detail = t("notice.newOrderDetail", {
 		number: order.display_no ?? "",
 		place: placeOf(order, t),

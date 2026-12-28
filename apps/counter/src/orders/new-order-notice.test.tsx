@@ -17,7 +17,8 @@ import { itemCount, NewOrderNotice, NOTICE_MS } from "./new-order-notice";
 // counter:component/new-order-notice (brand design v2: the new-order notice with the number, the place, the count and
 // "Mở đơn"):
 // - state transitions: nothing, a fresh order (shown), the next answer without a fresh one (still shown), a newer
-//   fresh order (replaces it), the time out (gone), "Mở đơn" (gone, the order opened);
+//   fresh order (replaces it), the time out (gone), "Mở đơn" (gone, the order opened), the order taken on by anybody
+//   (gone at once), the order already open on this screen (never drawn over it);
 // - equivalence partitions of the order: a table, a takeaway, no number, one line of several, several lines;
 // - boundary values of the time: just before NOTICE_MS (still there) and at it (gone);
 // - decision table of the words: a brand pack or none (the title only; the number, place and count are facts);
@@ -179,6 +180,84 @@ describe("how long it stays and what it does", () => {
 		fireEvent.click(screen.getByTestId("new-order-notice-open"));
 		expect(screen.getByTestId("opened")).toBeInTheDocument();
 		expect(screen.queryByTestId("new-order-notice")).not.toBeInTheDocument();
+	});
+
+	// state transitions (regression: on a phone the notice lay over the next order's buttons for the rest of its
+	// time after "Bắt đầu" was tapped) and a decision table: arrived as accepted or preparing x its state kept or moved
+	it.each([
+		["accepted", "preparing"],
+		["accepted", "cancelled"],
+		["accepted", "serving"],
+		["preparing", "ready"],
+	] as const)(
+		"goes as soon as an order that arrived %s is %s, before its time",
+		(arrived, next) => {
+			const first = orderOf("a", arrived, { display_no: "#A01" });
+			const view = notice(boardOf([first], { fresh: ["a"], cursor: 1 }));
+			expect(screen.getByTestId("new-order-notice")).toBeInTheDocument();
+			view.answer(
+				boardOf([{ ...first, status: next, version: 2 }], {
+					fresh: [],
+					cursor: 2,
+				}),
+			);
+			expect(screen.queryByTestId("new-order-notice")).not.toBeInTheDocument();
+		},
+	);
+
+	it.each(["accepted", "preparing"] as const)(
+		"stays while an order that arrived %s is as it arrived, whatever else about it changes",
+		(arrived) => {
+			const first = orderOf("a", arrived, { display_no: "#A01" });
+			const view = notice(boardOf([first], { fresh: ["a"], cursor: 1 }));
+			view.answer(
+				boardOf([{ ...first, payment_status: "unpaid", version: 2 }], {
+					fresh: [],
+					cursor: 2,
+				}),
+			);
+			expect(screen.getByTestId("new-order-notice")).toBeInTheDocument();
+		},
+	);
+
+	it("shows the next new order after one was taken on", () => {
+		const view = notice(boardOf([a], { fresh: ["a"], cursor: 1 }));
+		view.answer(
+			boardOf([{ ...a, status: "preparing", version: 2 }], {
+				fresh: [],
+				cursor: 2,
+			}),
+		);
+		expect(screen.queryByTestId("new-order-notice")).not.toBeInTheDocument();
+		view.answer(
+			boardOf([{ ...a, status: "preparing", version: 2 }, b], {
+				fresh: ["b"],
+				cursor: 3,
+			}),
+		);
+		expect(screen.getByTestId("new-order-notice-detail").textContent).toContain(
+			"#A02",
+		);
+	});
+
+	it("is not drawn over the order it announces when that order is the one open, and is over any other page", () => {
+		board.state = boardOf([a, b], { fresh: ["a"] });
+		const at = (path: string) =>
+			render(
+				<I18nProvider language="vi" catalogs={catalogs} copy={null}>
+					<MemoryRouter initialEntries={[path]}>
+						<NewOrderNotice />
+					</MemoryRouter>
+				</I18nProvider>,
+			);
+		at("/don/a");
+		expect(screen.queryByTestId("new-order-notice")).not.toBeInTheDocument();
+		cleanup();
+		at("/don/b");
+		expect(screen.getByTestId("new-order-notice")).toBeInTheDocument();
+		cleanup();
+		at("/ban");
+		expect(screen.getByTestId("new-order-notice")).toBeInTheDocument();
 	});
 
 	it("does not print, so a printed page never holds it", () => {
