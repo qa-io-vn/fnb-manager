@@ -6,6 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { RpcError } from "../lib/rpc";
 import { useSession } from "../lib/session";
 import { clockOf } from "../lib/time";
+import { usePrintTakenOn } from "../print/printer";
 import { CallStrip } from "../tables/call-strip";
 import { TableBillDialog } from "../tables/table-bill-dialog";
 import {
@@ -67,6 +68,7 @@ function OrderCard({
 	const { update } = useBoard();
 	const { show } = useToast();
 	const navigate = useNavigate();
+	const printTakenOn = usePrintTakenOn();
 	const [busy, setBusy] = useState(false);
 	const next = nextAction(order);
 	// a delivery's own steps: "Bắt đầu giao" when ready (the person who taps it goes), "Đã giao" on its way
@@ -102,8 +104,11 @@ function OrderCard({
 						? await act(client, order, next)
 						: null;
 			if (answer === null) return;
-			if (answer.state === "ok") update(answer.order);
-			else if (answer.state === "conflict") {
+			if (answer.state === "ok") {
+				update(answer.order);
+				// taken on at this device: its ticket, when this device prints by itself
+				if (step === null && next === "start") printTakenOn(answer.order);
+			} else if (answer.state === "conflict") {
 				show(t("order.conflict"));
 				update(answer.order);
 			} else

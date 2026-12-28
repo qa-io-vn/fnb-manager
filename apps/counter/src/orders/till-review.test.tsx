@@ -91,6 +91,7 @@ vi.mock("../lib/store", () => ({
 }));
 vi.mock("../print/printer", () => ({
 	usePrinter: () => ({ print: async () => undefined }),
+	usePrintTakenOn: () => () => undefined,
 }));
 vi.mock("../shift/shift-context", () => ({
 	useShift: () => ({ shift: null, reload: () => undefined }),

@@ -110,9 +110,12 @@ function Clock() {
 
 function AccountMenu({
 	member,
+	menu,
 	onSignOut,
 }: {
 	readonly member: Member;
+	/** this device's own switches, above "Đăng xuất" */
+	readonly menu?: ReactNode;
 	readonly onSignOut: () => void;
 }) {
 	const { t } = useI18n();
@@ -156,8 +159,9 @@ function AccountMenu({
 			{open ? (
 				<div
 					role="menu"
-					className="absolute top-full right-0 z-50 mt-2 w-56 rounded-card-xl border-card border-line bg-surface-raised p-1 shadow-card"
+					className="absolute top-full right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-card-xl border-card border-line bg-surface-raised p-1 shadow-card"
 				>
+					{menu}
 					<button
 						type="button"
 						role="menuitem"
@@ -189,11 +193,13 @@ function AccountMenu({
 export function TopBar({
 	member,
 	pills,
+	menu,
 	onShift = [],
 	onSignOut,
 }: {
 	readonly member: Member;
 	readonly pills: ReactNode;
+	readonly menu?: ReactNode;
 	readonly onShift?: readonly string[];
 	readonly onSignOut: () => void;
 }) {
@@ -206,7 +212,7 @@ export function TopBar({
 			>
 				{pills}
 			</div>
-			<AccountMenu member={member} onSignOut={onSignOut} />
+			<AccountMenu member={member} menu={menu} onSignOut={onSignOut} />
 			<Clock />
 		</header>
 	);

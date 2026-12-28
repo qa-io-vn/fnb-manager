@@ -35,6 +35,7 @@ import { NewOrderNotice } from "./orders/new-order-notice";
 import { useNow } from "./orders/order-bits";
 import { OrderDetailPage } from "./orders/order-detail";
 import { QueuePage } from "./orders/queue-page";
+import { AutoPrintItem } from "./print/auto-print-item";
 import { PrinterProvider } from "./print/printer";
 import { AppShell, type NavItem } from "./shell/layout";
 import { OrderingChip, WebPauseChip } from "./shell/ordering-chip";
@@ -257,6 +258,7 @@ function Frame({ manager }: { readonly manager: boolean }) {
 								<ConnectionChip />
 							</>
 						}
+						menu={<AutoPrintItem />}
 						onSignOut={() => void signOut()}
 					/>
 				}

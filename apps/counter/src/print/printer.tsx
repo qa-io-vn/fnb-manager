@@ -2,6 +2,7 @@ import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	createContext,
 	type ReactNode,
+	useCallback,
 	useContext,
 	useMemo,
 	useState,
@@ -23,8 +24,35 @@ export interface TicketPrinter {
 	print(ticket: Ticket): Promise<void>;
 }
 
+/**
+ * "Tự in phiếu khi nhận đơn": a switch of THIS device, kept in the browser's storage, because a printer belongs to a
+ * device and not to a person or a store. Off until somebody turns it on: a print dialog nobody asked for would stop a
+ * phone's work. A browser that refuses its storage (private mode) keeps the switch for the visit only.
+ */
+export const AUTO_PRINT_KEY = "counter:auto-print";
+
+export function readAutoPrint(): boolean {
+	try {
+		return window.localStorage.getItem(AUTO_PRINT_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
+
+function writeAutoPrint(on: boolean): void {
+	try {
+		if (on) window.localStorage.setItem(AUTO_PRINT_KEY, "1");
+		else window.localStorage.removeItem(AUTO_PRINT_KEY);
+	} catch {
+		// the switch still holds for this visit
+	}
+}
+
 interface PrinterValue {
 	print(order: Order): Promise<void>;
+	/** whether this device prints the ticket of an order by itself when somebody here takes the order on */
+	readonly auto: boolean;
+	setAuto(on: boolean): void;
 	/** "In hoá đơn bàn": one bill for the chosen rounds of a table */
 	printTableBill(bill: TableBill, chosen: readonly string[]): Promise<void>;
 	readonly kind: TicketPrinter["kind"];
@@ -41,6 +69,11 @@ export function PrinterProvider({
 	const { store } = useStore();
 	const brand = useBrandName();
 	const [ticket, setTicket] = useState<Ticket | null>(null);
+	const [auto, setAutoState] = useState(readAutoPrint);
+	const setAuto = useCallback((on: boolean) => {
+		writeAutoPrint(on);
+		setAutoState(on);
+	}, []);
 	const browser = useMemo<TicketPrinter>(
 		() => ({
 			kind: "browser",
@@ -61,6 +94,8 @@ export function PrinterProvider({
 	const value = useMemo<PrinterValue>(
 		() => ({
 			kind: browser.kind,
+			auto,
+			setAuto,
 			print: (order) =>
 				browser.print(
 					ticketOf(
@@ -83,7 +118,7 @@ export function PrinterProvider({
 					),
 				),
 		}),
-		[browser, brand, store.name, t],
+		[browser, brand, store.name, t, auto, setAuto],
 	);
 	return (
 		<PrinterContext.Provider value={value}>
@@ -92,6 +127,22 @@ export function PrinterProvider({
 				? null
 				: createPortal(<TicketView ticket={ticket} />, document.body)}
 		</PrinterContext.Provider>
+	);
+}
+
+/**
+ * The print of an order somebody on this device has just taken on ("Bắt đầu"): its ticket, for whoever makes it, and
+ * only while this device's switch is on. A device that only watches the queue prints nothing, so one order gives one
+ * such ticket; an order keyed in here waits for the same tap, so it prints then and not twice (the ticket printed
+ * after a payment at the counter is the guest's and is not this one). A screen shown without a printer does nothing.
+ */
+export function usePrintTakenOn(): (order: Order) => void {
+	const value = useContext(PrinterContext);
+	return useCallback(
+		(order: Order) => {
+			if (value?.auto === true) void value.print(order);
+		},
+		[value],
 	);
 }
 

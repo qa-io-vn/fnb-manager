@@ -7,7 +7,7 @@ import { RpcError } from "../lib/rpc";
 import { isManager, useMember, useSession } from "../lib/session";
 import { useStore } from "../lib/store";
 import { clockOf, dayAndClock } from "../lib/time";
-import { usePrinter } from "../print/printer";
+import { usePrinter, usePrintTakenOn } from "../print/printer";
 import { pickupLine } from "../print/ticket";
 import { BackIcon, NoteIcon, PrinterIcon, QrIcon } from "../ui/icons";
 import { button, card, Loading, PlainNote } from "../ui/kit";
@@ -154,6 +154,7 @@ export function OrderDetailPage() {
 	const { state, update } = useBoard();
 	const { show } = useToast();
 	const printer = usePrinter();
+	const printTakenOn = usePrintTakenOn();
 	const [order, setOrder] = useState<Order | null>(null);
 	const [missing, setMissing] = useState(false);
 	const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
@@ -203,6 +204,8 @@ export function OrderDetailPage() {
 			const answer = await act(client, order, action);
 			if (answer.state === "ok") {
 				changed(answer.order);
+				// taken on at this device: its ticket, when this device prints by itself
+				if (action === "start") printTakenOn(answer.order);
 			} else if (answer.state === "conflict") {
 				show(t("order.conflict"));
 				changed(answer.order);

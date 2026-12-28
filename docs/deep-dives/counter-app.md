@@ -87,7 +87,7 @@ Clocking in takes the counter's code (the printed QR holds the app's address wit
 
 ## 5. Printing
 
-`print/printer.tsx` is the seam: a `TicketPrinter` takes a `Ticket` (plain lines with a size and an alignment, `print/ticket.tsx`). v1 renders the ticket into the page and opens the browser's print dialog; while it prints, only the ticket is on paper, 80 mm wide. An ESC/POS printer over WebUSB or Web Bluetooth is a second `TicketPrinter` fed the same lines. A counter order prints after its payment and can be printed again; any order prints from its detail.
+`print/printer.tsx` is the seam: a `TicketPrinter` takes a `Ticket` (plain lines with a size and an alignment, `print/ticket.tsx`). v1 renders the ticket into the page and opens the browser's print dialog; while it prints, only the ticket is on paper, 80 mm wide. An ESC/POS printer over WebUSB or Web Bluetooth is a second `TicketPrinter` fed the same lines. A counter order prints after its payment and can be printed again; any order prints from its detail. "Tự in phiếu khi nhận đơn" in the account menu is a switch of the device (kept in the browser's storage, off until turned on, since a printer belongs to a device): while it is on, the ticket of an order prints when somebody on that device takes the order on ("Bắt đầu"), for whoever makes it; a device that only watches prints nothing, and an order keyed in at the counter waits for the same tap. It goes through the same seam, so with the browser it opens the print dialog (or prints silently where the browser runs in its kiosk printing mode).
 
 ## 6. Decisions and deviations from the designs (recorded 2026-11-28)
 

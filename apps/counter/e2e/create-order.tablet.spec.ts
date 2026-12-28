@@ -174,6 +174,11 @@ test("a table that pays when leaving: the order goes to the queue unpaid; a take
 	);
 	await expect(page.getByTestId("payment-dialog")).toHaveCount(0);
 	await expect(page.getByTestId("create-done")).toHaveCount(0);
+	expect(
+		await page.evaluate(
+			() => (window as unknown as { printed?: number }).printed ?? 0,
+		),
+	).toBe(0);
 	const orders = await db<
 		{
 			source: string;
@@ -209,6 +214,80 @@ test("a table that pays when leaving: the order goes to the queue unpaid; a take
 		.click();
 	await expect(page.getByTestId("create-pay")).toBeEnabled();
 	await expect(page.getByTestId("create-later")).toHaveCount(0);
+});
+
+// use case (the bar or the kitchen works from paper): "Tự in phiếu khi nhận đơn" is this device's own switch, off
+// until somebody turns it on in the account menu. State transitions: off → on → kept by a reload → off. Decision table:
+// switch on × "Bắt đầu" on the card → that order's ticket prints once; switch off × the same tap → nothing prints.
+test("this device prints the ticket by itself when an order is taken on, once its switch is on", async ({
+	page,
+	seeded,
+	db,
+}) => {
+	const printed = () =>
+		page.evaluate(
+			() => (window as unknown as { printed?: number }).printed ?? 0,
+		);
+	const keyIn = async (table: string) => {
+		await page.goto("/#/tao-don");
+		await page
+			.locator('[data-testid="menu-tile"][data-item="Bánh chuối"]')
+			.click();
+		await page.getByTestId("create-table").selectOption({ label: table });
+		await page.getByTestId("create-later").click();
+		await expect(
+			page.getByTestId("toast").filter({ hasText: "chưa thu tiền" }),
+		).toBeVisible();
+	};
+	const start = (table: string) =>
+		page
+			.getByTestId("order-card")
+			.filter({ hasText: table })
+			.getByTestId("card-start");
+	await signIn(page, seeded.people.staff);
+	// off at first: taking an order on prints nothing
+	await keyIn("Bàn 3 · Tầng 1");
+	await page.goto("/#/don");
+	await start("Bàn 3").click();
+	await expect(start("Bàn 3")).toHaveCount(0);
+	expect(await printed()).toBe(0);
+	// on, in words and for assistive technology, and kept by this device
+	await page.getByTestId("account").click();
+	const item = page.getByTestId("auto-print");
+	await expect(item).toHaveAttribute("aria-checked", "false");
+	await expect(item).toContainText("Tắt");
+	await item.click();
+	await expect(item).toHaveAttribute("aria-checked", "true");
+	await expect(item).toContainText("Bật");
+	await page.reload();
+	await page.getByTestId("account").click();
+	await expect(page.getByTestId("auto-print")).toHaveAttribute(
+		"aria-checked",
+		"true",
+	);
+	await page.getByTestId("account").click();
+	// keying the order in prints nothing yet: it prints when somebody takes it on
+	await keyIn("Bàn 2 · Tầng 1");
+	expect(await printed()).toBe(0);
+	await page.goto("/#/don");
+	await start("Bàn 2").click();
+	await expect.poll(printed).toBe(1);
+	const ticket = page.getByTestId("print-ticket-view");
+	await expect(ticket).toContainText("Bàn 2");
+	await expect(ticket).toContainText("1× Bánh chuối");
+	await expect(ticket).toContainText("Chưa thu tiền");
+	// the tap after it ("done") is not a taking on: nothing more prints
+	const made = await db<{ status: string }[]>`
+		select status::text from public.orders where tenant_id = ${seeded.tenantId} and table_label = 'Bàn 2'`;
+	expect(made).toEqual([{ status: "preparing" }]);
+	expect(await printed()).toBe(1);
+	// off again: back to no paper
+	await page.getByTestId("account").click();
+	await page.getByTestId("auto-print").click();
+	await expect(page.getByTestId("auto-print")).toHaveAttribute(
+		"aria-checked",
+		"false",
+	);
 });
 
 test("security: the server prices the order; a lower total is refused and a price in a line is malformed", async ({
