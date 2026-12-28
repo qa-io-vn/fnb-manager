@@ -19,6 +19,10 @@ export interface OrderWebConfig {
 		readonly darkFrom: string | null;
 		/** the language the page opens in whatever the phone's; null follows the phone */
 		readonly startIn: "vi" | "en" | null;
+		/** the palette the page keeps all day whatever the hour and the phone; null for the evening or the phone */
+		readonly scheme: "light" | "dark" | null;
+		/** a dish of several sizes lists them on its menu row, each with its own "+" */
+		readonly sizesOnRow: boolean;
 	};
 	/** the brand kit's art (mark, header lockup, dish drawings); empty without a kit */
 	readonly art: {

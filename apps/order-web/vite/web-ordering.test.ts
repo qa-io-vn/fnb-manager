@@ -26,6 +26,8 @@ describe("readWebOrdering", () => {
 			stores: [{ code: "s-1", name: "Store one" }],
 			darkFrom: null,
 			startIn: null,
+			scheme: null,
+			sizesOnRow: false,
 		});
 	});
 	it("reads table with its evening (2D′)", () => {
@@ -35,6 +37,8 @@ describe("readWebOrdering", () => {
 			stores: [],
 			darkFrom: "17:30",
 			startIn: null,
+			scheme: null,
+			sizesOnRow: false,
 		});
 		expect(
 			readWebOrdering({ modes: ["delivery", "table"], entry: "table" }).entry,
@@ -56,6 +60,38 @@ describe("readWebOrdering", () => {
 			);
 		},
 	);
+	// the palette kept all day: equivalence partitions (each palette, none), and its rule with the evening
+	it.each(["light", "dark"] as const)(
+		"takes the palette the page keeps all day: %s",
+		(scheme) => {
+			expect(readWebOrdering({ modes: ["table"], scheme }).scheme).toBe(scheme);
+			expect(readWebOrdering({ modes: ["table"], scheme }).darkFrom).toBeNull();
+		},
+	);
+	it("keeps no palette when none is named", () => {
+		expect(readWebOrdering({ modes: ["table"] }).scheme).toBeNull();
+		expect(
+			readWebOrdering({ modes: ["table"], scheme: null }).scheme,
+		).toBeNull();
+		expect(
+			readWebOrdering({ modes: ["table"], scheme: null, darkFrom: "17:30" })
+				.darkFrom,
+		).toBe("17:30");
+	});
+	// sizes on the menu row: on, off, and not named (off)
+	it.each([
+		[true, true],
+		[false, false],
+		[undefined, false],
+		[null, false],
+	] as const)("reads sizesOnRow %s as %s", (given, read) => {
+		expect(
+			readWebOrdering({
+				modes: ["table"],
+				...(given === undefined ? {} : { sizesOnRow: given }),
+			}).sizesOnRow,
+		).toBe(read);
+	});
 	it("follows the phone when no start language is named", () => {
 		expect(readWebOrdering({ modes: ["table"] }).startIn).toBeNull();
 		expect(
@@ -70,6 +106,15 @@ describe("readWebOrdering", () => {
 		],
 		["a start language in capitals", { modes: ["table"], startIn: "VI" }],
 		["a start language not a word", { modes: ["table"], startIn: true }],
+		["a palette the site does not have", { modes: ["table"], scheme: "sepia" }],
+		["a palette in capitals", { modes: ["table"], scheme: "Light" }],
+		["a palette not a word", { modes: ["table"], scheme: true }],
+		[
+			"a palette for all day beside an evening",
+			{ modes: ["table"], scheme: "light", darkFrom: "17:30" },
+		],
+		["sizes on the row as a word", { modes: ["table"], sizesOnRow: "yes" }],
+		["sizes on the row as a number", { modes: ["table"], sizesOnRow: 1 }],
 		["unknown key", { modes: ["delivery"], extra: 1 }],
 		["empty modes", { modes: [] }],
 		["unknown mode", { modes: ["drone"] }],

@@ -47,6 +47,12 @@ export interface OrderingConfig {
 	 * show disabled, and takeaway (prepaid online) is not offered
 	 */
 	readonly onlinePayments: boolean;
+	/**
+	 * a dish sold in several sizes with nothing else to choose shows a line and a "+" for each size on its menu row,
+	 * so every "+" adds at once (a shop whose guests found the dish's page a step too many); off or absent, "+" opens
+	 * the dish's page to ask the size
+	 */
+	readonly sizesOnRow?: boolean;
 }
 
 /** The legal texts' popup: the host's name in its title (the texts themselves come with the home). */

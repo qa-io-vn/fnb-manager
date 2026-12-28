@@ -2,6 +2,7 @@ import { useI18n } from "@fnb/zalo-mini/i18n";
 import {
 	type Menu,
 	type MenuItem,
+	type MenuSize,
 	type OrderSummary,
 	pickOptionalText,
 	pickText,
@@ -21,7 +22,9 @@ import {
 	defaultChoice,
 	english,
 	groupsOf,
+	rowSizes,
 	selectionProblem,
+	sizeCounts,
 } from "../cart";
 import { useOrderingConfig, useOrderingSlots } from "../host/host";
 import { fallbackLang, MenuMarks } from "../menu-text";
@@ -73,10 +76,83 @@ function ItemPrice({ item }: { readonly item: MenuItem }) {
 	);
 }
 
-function ItemRow({
+/**
+ * The stepper of a menu row or of one size on it: "+" alone until the basket holds some, then "− 2 +" on one plate,
+ * the count drawn anew (it pops) each time it changes. `kind` names its test ids (menu-item-add, menu-size-add).
+ */
+function Stepper({
+	kind,
+	count,
+	addLabel,
+	lessLabel,
+	onAdd,
+	onLess,
+}: {
+	readonly kind: "item" | "size";
+	readonly count: number;
+	readonly addLabel: string;
+	readonly lessLabel: string;
+	readonly onAdd: () => void;
+	readonly onLess: () => void;
+}) {
+	return (
+		<div
+			className={`flex shrink-0 items-center rounded-control ${
+				count > 0 ? "bg-inverse text-inverse-ink" : ""
+			}`}
+		>
+			{count > 0 ? (
+				<>
+					<button
+						type="button"
+						aria-label={lessLabel}
+						onClick={(event) => {
+							// the button goes with the last one taken out: the focus moves to "+", not off the page
+							if (count === 1)
+								event.currentTarget.parentElement
+									?.querySelector<HTMLElement>(
+										`[data-testid="menu-${kind}-add"]`,
+									)
+									?.focus();
+							onLess();
+						}}
+						className="flex h-11 w-10 items-center justify-center rounded-control transition-transform active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+						data-testid={`menu-${kind}-less`}
+					>
+						<MinusIcon />
+					</button>
+					{/* keyed by the count, so it is drawn anew and pops on every change */}
+					<span
+						key={count}
+						aria-hidden="true"
+						className="min-w-7 pr-2 text-center text-xl font-bold motion-safe:animate-added"
+						data-testid={`menu-${kind}-count`}
+					>
+						{count}
+					</span>
+				</>
+			) : null}
+			<button
+				type="button"
+				aria-label={addLabel}
+				onClick={onAdd}
+				className="flex size-11 shrink-0 items-center justify-center rounded-control bg-accent text-accent-ink transition-transform active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+				data-testid={`menu-${kind}-add`}
+				data-count={count}
+			>
+				<PlusIcon />
+			</button>
+		</div>
+	);
+}
+
+/** A dish's row on the menu. Exported for its component test; the menu screen is its one user. */
+export function ItemRow({
 	item,
 	canAdd,
 	count,
+	sizes,
+	sizeCount,
 	onAdd,
 	onLess,
 }: {
@@ -84,9 +160,16 @@ function ItemRow({
 	readonly canAdd: boolean;
 	/** how many of this dish the basket holds */
 	readonly count: number;
-	readonly onAdd: (item: MenuItem) => void;
-	/** one of this dish out of the basket */
-	readonly onLess: (item: MenuItem) => void;
+	/**
+	 * the sizes that have a line and a "+" each on the row (a host's sizesOnRow, a dish with only its size to say);
+	 * null keeps the row's one "+"
+	 */
+	readonly sizes: readonly MenuSize[] | null;
+	/** how many of a size of this dish the basket holds */
+	readonly sizeCount: (sizeId: string) => number;
+	readonly onAdd: (item: MenuItem, size?: MenuSize) => void;
+	/** one of this dish (of this size, when one is named) out of the basket */
+	readonly onLess: (item: MenuItem, size?: MenuSize) => void;
 }) {
 	const { t, language } = useI18n();
 	const navigate = useNavigate();
@@ -100,10 +183,77 @@ function ItemRow({
 		item.descriptionEn,
 		language,
 	);
+	// each size on a line of its own under the dish, as a menu board lists its cups: every "+" adds at once
+	const lines = canAdd ? sizes : null;
+	const head = (
+		<button
+			type="button"
+			onClick={() => navigate(`/mon/${item.id}`)}
+			className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-control text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+		>
+			{art === null ? (
+				<span
+					aria-hidden="true"
+					className="flex size-14 shrink-0 items-center justify-center rounded-card-xl bg-surface-sunken text-ink-muted"
+				>
+					<MenuIcon />
+				</span>
+			) : (
+				<img
+					src={art}
+					alt=""
+					width={56}
+					height={56}
+					className="size-14 shrink-0 rounded-full bg-surface-sunken object-contain"
+					data-testid="menu-item-art"
+				/>
+			)}
+			<span className="flex min-w-0 flex-col gap-0.5">
+				<span className="flex flex-wrap items-center gap-2">
+					<span
+						className="text-[15px] font-bold text-ink"
+						lang={fallbackLang(item.nameEn, language)}
+						data-testid="menu-item-name"
+					>
+						{name}
+					</span>
+					<MenuMarks labels={item.labels} />
+				</span>
+				{viName === null && description === null ? null : (
+					<span
+						className="text-sm text-ink-muted"
+						data-testid="menu-item-description"
+					>
+						{viName === null ? null : (
+							<>
+								<span
+									lang="vi"
+									className="font-semibold text-ink"
+									data-testid="menu-item-vi-name"
+								>
+									{viName}
+								</span>
+								{description === null ? null : " · "}
+							</>
+						)}
+						{description === null ? null : (
+							<span lang={fallbackLang(item.descriptionEn, language)}>
+								{description}
+							</span>
+						)}
+					</span>
+				)}
+				{/* the sizes' lines carry each price; without them the row shows the lowest */}
+				{lines === null ? <ItemPrice item={item} /> : null}
+			</span>
+		</button>
+	);
 	return (
 		<li
 			// a dish the basket holds stands out in a long menu: the whole row turns to the accent's colour, mixed into the page's
-			className={`flex items-center gap-3 rounded-card-2xl border-card p-3 transition-colors ${
+			className={`flex gap-3 rounded-card-2xl border-card p-3 transition-colors ${
+				lines === null ? "items-center" : "flex-col gap-1"
+			} ${
 				count > 0
 					? "border-accent bg-accent/40"
 					: "border-line/60 bg-surface-raised"
@@ -112,116 +262,63 @@ function ItemRow({
 			data-selected={count > 0}
 			data-item-id={item.id}
 		>
-			<button
-				type="button"
-				onClick={() => navigate(`/mon/${item.id}`)}
-				className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-control text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-			>
-				{art === null ? (
-					<span
-						aria-hidden="true"
-						className="flex size-14 shrink-0 items-center justify-center rounded-card-xl bg-surface-sunken text-ink-muted"
-					>
-						<MenuIcon />
-					</span>
-				) : (
-					<img
-						src={art}
-						alt=""
-						width={56}
-						height={56}
-						className="size-14 shrink-0 rounded-full bg-surface-sunken object-contain"
-						data-testid="menu-item-art"
-					/>
-				)}
-				<span className="flex min-w-0 flex-col gap-0.5">
-					<span className="flex flex-wrap items-center gap-2">
-						<span
-							className="text-[15px] font-bold text-ink"
-							lang={fallbackLang(item.nameEn, language)}
-							data-testid="menu-item-name"
-						>
-							{name}
-						</span>
-						<MenuMarks labels={item.labels} />
-					</span>
-					{viName === null && description === null ? null : (
-						<span
-							className="text-sm text-ink-muted"
-							data-testid="menu-item-description"
-						>
-							{viName === null ? null : (
-								<>
-									<span
-										lang="vi"
-										className="font-semibold text-ink"
-										data-testid="menu-item-vi-name"
-									>
-										{viName}
-									</span>
-									{description === null ? null : " · "}
-								</>
-							)}
-							{description === null ? null : (
-								<span lang={fallbackLang(item.descriptionEn, language)}>
-									{description}
-								</span>
-							)}
-						</span>
-					)}
-					<ItemPrice item={item} />
-				</span>
-			</button>
-			{canAdd ? (
-				// the dish's own stepper: "+" alone until the basket holds the dish, then "− 2 +" on one plate
-				<div
-					className={`flex shrink-0 items-center rounded-control ${
-						count > 0 ? "bg-inverse text-inverse-ink" : ""
-					}`}
-				>
-					{count > 0 ? (
-						<>
-							<button
-								type="button"
-								aria-label={t("menu.less", { name })}
-								onClick={(event) => {
-									// the button goes with the last one taken out: the focus moves to "+", not off the page
-									if (count === 1)
-										event.currentTarget.parentElement
-											?.querySelector<HTMLElement>(
-												'[data-testid="menu-item-add"]',
-											)
-											?.focus();
-									onLess(item);
-								}}
-								className="flex h-11 w-10 items-center justify-center rounded-control transition-transform active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-								data-testid="menu-item-less"
-							>
-								<MinusIcon />
-							</button>
-							{/* keyed by the count, so it is drawn anew and pops on every change */}
-							<span
-								key={count}
-								aria-hidden="true"
-								className="min-w-7 pr-2 text-center text-xl font-bold motion-safe:animate-added"
-								data-testid="menu-item-count"
-							>
-								{count}
-							</span>
-						</>
+			{lines === null ? (
+				<>
+					{head}
+					{canAdd ? (
+						// the dish's own stepper: "+" alone until the basket holds the dish, then "− 2 +" on one plate
+						<Stepper
+							kind="item"
+							count={count}
+							addLabel={t("menu.add", { name })}
+							lessLabel={t("menu.less", { name })}
+							onAdd={() => onAdd(item)}
+							onLess={() => onLess(item)}
+						/>
 					) : null}
-					<button
-						type="button"
-						aria-label={t("menu.add", { name })}
-						onClick={() => onAdd(item)}
-						className="flex size-11 shrink-0 items-center justify-center rounded-control bg-accent text-accent-ink transition-transform active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-						data-testid="menu-item-add"
-						data-count={count}
-					>
-						<PlusIcon />
-					</button>
-				</div>
-			) : null}
+				</>
+			) : (
+				<>
+					<div className="flex items-center gap-3">{head}</div>
+					<ul className="flex flex-col" data-testid="menu-item-sizes">
+						{lines.map((size) => {
+							const label =
+								pickOptionalText(size.label, size.labelEn, language) ?? "";
+							const sized = label === "" ? name : `${name}, ${label}`;
+							return (
+								<li
+									key={size.id}
+									// under the dish's name, past its picture (56 px and the gap)
+									className="flex min-h-12 items-center gap-3 border-t border-line/60 pl-[68px]"
+									data-testid="menu-item-size"
+									data-size-id={size.id}
+								>
+									<span
+										className="min-w-0 flex-1 text-[15px] text-ink"
+										lang={fallbackLang(size.labelEn, language)}
+										data-testid="menu-size-label"
+									>
+										{label}
+									</span>
+									<PriceText
+										amount={size.price}
+										size="list"
+										testId="menu-size-price"
+									/>
+									<Stepper
+										kind="size"
+										count={sizeCount(size.id)}
+										addLabel={t("menu.add", { name: sized })}
+										lessLabel={t("menu.less", { name: sized })}
+										onAdd={() => onAdd(item, size)}
+										onLess={() => onLess(item, size)}
+									/>
+								</li>
+							);
+						})}
+					</ul>
+				</>
+			)}
 		</li>
 	);
 }
@@ -260,7 +357,7 @@ function OpenOrderLink({ order: latest }: { readonly order: OrderSummary }) {
 
 function ReadyMenu({ menu }: { readonly menu: Menu }) {
 	const { t, language } = useI18n();
-	const { onlinePayments } = useOrderingConfig();
+	const { onlinePayments, sizesOnRow = false } = useOrderingConfig();
 	const navigate = useNavigate();
 	const {
 		add,
@@ -311,11 +408,15 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 		return held;
 	}, [cart, store]);
 
-	const onAdd = (item: MenuItem) => {
+	// by dish, then by size: what each size's own stepper shows on a row that lists its sizes
+	const bySize = useMemo(() => sizeCounts(cart, store), [cart, store]);
+
+	// `picked`: the size whose "+" was tapped on a row that lists its sizes; without it the dish's one size
+	const onAdd = (item: MenuItem, picked?: MenuSize) => {
 		const groups = groupsOf(item, menu.optionGroups);
 		const choice = defaultChoice(item, groups);
 		const ready =
-			item.sizes.length === 1 &&
+			(item.sizes.length === 1 || picked !== undefined) &&
 			groups.every(
 				(group) =>
 					selectionProblem(group, choice.options[group.id] ?? []) === null,
@@ -324,8 +425,16 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 			navigate(`/mon/${item.id}`);
 			return;
 		}
-		const size = item.sizes[0];
+		const size = picked ?? item.sizes[0];
 		if (size === undefined) return;
+		const said = [
+			pickText(item.name, item.nameEn, language),
+			picked === undefined
+				? null
+				: pickOptionalText(picked.label, picked.labelEn, language),
+		]
+			.filter((part) => part !== null && part !== "")
+			.join(", ");
 		const options = groups.flatMap((group) =>
 			(choice.options[group.id] ?? []).flatMap((id) => {
 				const option = group.options.find((entry) => entry.id === id);
@@ -349,25 +458,31 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 		if (outcome === "full") setToast(t("menu.addFull"));
 		else if (outcome === "capped")
 			setToast(t("menu.addCapped", { count: inCart }));
-		else
-			setSaid(
-				t("menu.added", {
-					name: pickText(item.name, item.nameEn, language),
-					count,
-				}),
-			);
+		else setSaid(t("menu.added", { name: said, count }));
 	};
 
-	// one of the dish out, from the line put in last (a dish with choices can hold several lines)
-	const onLess = (item: MenuItem) => {
+	// one of the dish out, from the line put in last (a dish with choices can hold several lines); of the size named,
+	// when the row lists its sizes
+	const onLess = (item: MenuItem, picked?: MenuSize) => {
 		if (cart.store !== store) return;
-		const line = cart.lines.findLast((entry) => entry.itemId === item.id);
+		const line = cart.lines.findLast(
+			(entry) =>
+				entry.itemId === item.id &&
+				(picked === undefined || entry.sizeId === picked.id),
+		);
 		if (line === undefined) return;
 		if (line.quantity > 1) setQuantity(line.key, line.quantity - 1);
 		else remove(line.key);
 		setSaid(
 			t("menu.lessDone", {
-				name: pickText(item.name, item.nameEn, language),
+				name: [
+					pickText(item.name, item.nameEn, language),
+					picked === undefined
+						? null
+						: pickOptionalText(picked.label, picked.labelEn, language),
+				]
+					.filter((part) => part !== null && part !== "")
+					.join(", "),
 				count: inCart - 1,
 			}),
 		);
@@ -496,6 +611,14 @@ function ReadyMenu({ menu }: { readonly menu: Menu }) {
 											item={item}
 											canAdd={canAdd}
 											count={counts.get(item.id) ?? 0}
+											sizes={
+												sizesOnRow
+													? rowSizes(item, groupsOf(item, menu.optionGroups))
+													: null
+											}
+											sizeCount={(sizeId) =>
+												bySize.get(item.id)?.get(sizeId) ?? 0
+											}
 											onAdd={onAdd}
 											onLess={onLess}
 										/>

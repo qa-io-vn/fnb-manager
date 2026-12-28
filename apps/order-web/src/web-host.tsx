@@ -220,7 +220,11 @@ export function WebOrderingHost({
 			},
 			storeLink: { currentStore: guest.store, opening },
 			source,
-			config: { channel: "web", onlinePayments: false },
+			config: {
+				channel: "web",
+				onlinePayments: false,
+				sizesOnRow: config.webOrdering.sizesOnRow,
+			},
 			legal: { appName },
 			slots: ITEM_ART,
 		}),

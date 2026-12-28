@@ -6,6 +6,7 @@ import {
 	type Menu,
 	type MenuItem,
 	type MenuOption,
+	type MenuSize,
 	MIN_LINE_QUANTITY,
 	type OptionGroup,
 	type PlaceRequest,
@@ -413,6 +414,40 @@ export function defaultChoice(
 			.map((option) => option.id);
 	}
 	return { sizeId: size?.id ?? "", options };
+}
+
+/**
+ * The sizes a menu row gives a "+" each, where the host asks for it (OrderingConfig.sizesOnRow): a dish sold in
+ * several sizes whose other choices all stand as they are by default, so the size is the one thing to say and the
+ * row can ask it without opening the dish's page. Null keeps the row's one "+": a dish of one size (it adds at once)
+ * and a dish with a choice still to make (its page asks it).
+ */
+export function rowSizes(
+	item: MenuItem,
+	groups: readonly OptionGroup[],
+): readonly MenuSize[] | null {
+	if (item.sizes.length < 2) return null;
+	const choice = defaultChoice(item, groups);
+	return groups.every(
+		(group) => selectionProblem(group, choice.options[group.id] ?? []) === null,
+	)
+		? item.sizes
+		: null;
+}
+
+/** How many of each size of each dish the basket holds for a store: dish id, then size id. */
+export function sizeCounts(
+	cart: Cart,
+	store: string | null,
+): ReadonlyMap<string, ReadonlyMap<string, number>> {
+	const held = new Map<string, Map<string, number>>();
+	if (cart.store !== store) return held;
+	for (const line of cart.lines) {
+		const sizes = held.get(line.itemId) ?? new Map<string, number>();
+		sizes.set(line.sizeId, (sizes.get(line.sizeId) ?? 0) + line.quantity);
+		held.set(line.itemId, sizes);
+	}
+	return held;
 }
 
 /**

@@ -7,8 +7,14 @@ import { App, FramedPage } from "./app";
 import { isFramed } from "./framing";
 import { keepScheme } from "./scheme";
 
-// the brand's evening (its dark palette from webOrdering.darkFrom), else the phone's setting
-keepScheme(config.webOrdering.darkFrom, document.documentElement);
+// the palette the brand keeps all day (webOrdering.scheme), else its evening (the dark palette from
+// webOrdering.darkFrom), else the phone's setting
+keepScheme(
+	config.webOrdering.darkFrom,
+	document.documentElement,
+	Date.now,
+	config.webOrdering.scheme,
+);
 
 const root = document.getElementById("root");
 if (root !== null)

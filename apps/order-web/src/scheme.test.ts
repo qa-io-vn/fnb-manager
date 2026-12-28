@@ -43,6 +43,36 @@ describe("keepScheme", () => {
 		stop();
 		vi.useRealTimers();
 	});
+	// the palette a brand keeps all day. Decision table: fixed (light, dark) x an evening named or not x the hour (day,
+	// evening); the fixed palette wins every time and no clock moves it.
+	it.each([
+		["light", null, "12:00"],
+		["light", null, "20:00"],
+		["light", "17:30", "20:00"],
+		["dark", null, "12:00"],
+		["dark", "17:30", "12:00"],
+	] as const)(
+		"keeps %s all day (evening %s, at %s) and never moves with the clock",
+		(fixed, darkFrom, time) => {
+			vi.useFakeTimers();
+			const root = document.createElement("html");
+			let now = at(time);
+			const stop = keepScheme(darkFrom, root, () => now, fixed);
+			expect(root.dataset.scheme).toBe(fixed);
+			now = at(time === "12:00" ? "20:00" : "12:00");
+			vi.advanceTimersByTime(24 * 60 * 60_000);
+			expect(root.dataset.scheme).toBe(fixed);
+			expect(vi.getTimerCount()).toBe(0);
+			stop();
+			vi.useRealTimers();
+		},
+	);
+	it("replaces what the root said before", () => {
+		const root = document.createElement("html");
+		root.dataset.scheme = "dark";
+		keepScheme(null, root, Date.now, "light")();
+		expect(root.dataset.scheme).toBe("light");
+	});
 	it("leaves the root alone without darkFrom", () => {
 		const root = document.createElement("html");
 		root.dataset.scheme = "dark";
