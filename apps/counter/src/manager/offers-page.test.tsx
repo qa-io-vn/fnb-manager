@@ -538,7 +538,8 @@ describe("the codes dialog", () => {
 		expect(within(made).getByTestId("code-made-text")).toHaveTextContent(
 			"K7MPQ2XA",
 		);
-		expect(made).toHaveFocus();
+		// the focus moves in an effect, a moment after the code is drawn
+		await waitFor(() => expect(made).toHaveFocus());
 		expect(within(made).getByTestId("code-made-once")).toHaveTextContent(
 			"Mã chỉ hiện một lần này.",
 		);

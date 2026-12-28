@@ -203,7 +203,8 @@ describe("Đặt lại", () => {
 		expect(report).toHaveTextContent(
 			"3 món không còn bán nên không được thêm vào giỏ: Bánh chuối, Bạc xỉu (Lớn), Bạc xỉu (Vừa).",
 		);
-		expect(report).toHaveFocus();
+		// the focus moves in an effect, a moment after the report is drawn
+		await waitFor(() => expect(report).toHaveFocus());
 		expect(screen.getByTestId("cart-continue")).toBeEnabled();
 	});
 

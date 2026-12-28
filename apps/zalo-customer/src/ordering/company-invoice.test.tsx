@@ -274,9 +274,12 @@ describe("C18-E1 asking for a company invoice", () => {
 		const status = await screen.findByTestId("company-invoice-status");
 		expect(till.invoiceRequests()).toBe(1);
 		expect(status).toHaveAttribute("data-fresh", "true");
-		expect(
-			screen.getByRole("heading", { name: "Đã nhận yêu cầu" }),
-		).toHaveFocus();
+		// the focus moves in an effect, a moment after the answer is drawn
+		await waitFor(() =>
+			expect(
+				screen.getByRole("heading", { name: "Đã nhận yêu cầu" }),
+			).toHaveFocus(),
+		);
 		expect(screen.getByTestId("invoice-received-body")).toHaveTextContent(
 			`Quán xuất hóa đơn tên ${COMPANY} và gửi tới ${EMAIL}.`,
 		);

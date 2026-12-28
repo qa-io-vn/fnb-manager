@@ -197,15 +197,20 @@ describe("forbidden packages", () => {
 		expect(findForbiddenPackages(fixtureApp("clean"))).toEqual([]);
 	});
 
-	it.each(["zalo-staff", "zalo-customer"])("are absent from %s", (app) => {
-		expect(findForbiddenPackages(join(repoRoot, "apps", app))).toEqual([]);
-	});
+	// these walk a real app's dependency graph on disk: seconds on a busy machine, so they get room to finish
+	it.each(["zalo-staff", "zalo-customer"])(
+		"are absent from %s",
+		(app) => {
+			expect(findForbiddenPackages(join(repoRoot, "apps", app))).toEqual([]);
+		},
+		30_000,
+	);
 
 	it("are present in the web app, so the check can see them", () => {
 		expect(findForbiddenPackages(join(repoRoot, "apps", "web"))).toContain(
 			"@fnb/web > echarts",
 		);
-	});
+	}, 30_000);
 });
 
 describe("budget command", () => {
