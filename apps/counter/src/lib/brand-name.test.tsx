@@ -570,4 +570,29 @@ describe("the other screens that carry the name", () => {
 		expect(ticket.lines[0]?.text).toBe("Cửa hàng mẫu");
 		expect(ticket.lines.filter((entry) => entry.text === "")).toEqual([]);
 	});
+
+	it("says the name once when the store carries the brand's own name, whatever the spaces around it", () => {
+		for (const store of ["Thương hiệu mẫu", "  Thương hiệu mẫu "]) {
+			const ticket = ticketOf(
+				orderOf("a", "accepted", { lines: [line("Phin nâu đá")] }),
+				{ ...context, brand: "Thương hiệu mẫu", store },
+				t,
+			);
+			const text = ticket.lines.map((entry) => entry.text.trim());
+			expect(text.filter((entry) => entry === "Thương hiệu mẫu")).toEqual([
+				"Thương hiệu mẫu",
+			]);
+			expect(ticket.lines[0]?.size).toBe("normal");
+		}
+	});
+
+	it("keeps both lines when the store's name only starts like the brand's", () => {
+		const ticket = ticketOf(
+			orderOf("a", "accepted", { lines: [line("Phin nâu đá")] }),
+			{ ...context, brand: "Thương hiệu mẫu", store: "Thương hiệu mẫu 2" },
+			t,
+		);
+		expect(ticket.lines[0]?.text).toBe("Thương hiệu mẫu");
+		expect(ticket.lines[1]?.text).toBe("Thương hiệu mẫu 2");
+	});
 });

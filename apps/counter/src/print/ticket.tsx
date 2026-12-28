@@ -36,6 +36,25 @@ export function pickupLine(order: Order, now: number, t: T): string | null {
 		: t("order.pickupLine", { time });
 }
 
+/**
+ * The shop's lines at the top of a ticket: the brand, then the store. A brand whose name is not known (yet) leaves its
+ * line out rather than printing an empty one, and a store that carries the brand's own name is said once, not twice.
+ */
+function headOf(context: {
+	readonly brand: string;
+	readonly store: string;
+}): TicketLine[] {
+	const brand = context.brand.trim();
+	return [
+		...(brand === ""
+			? []
+			: [{ text: context.brand, size: "normal", align: "center" } as const]),
+		...(brand !== "" && context.store.trim() === brand
+			? []
+			: [{ text: context.store, size: "small", align: "center" } as const]),
+	];
+}
+
 export function ticketOf(
 	order: Order,
 	context: {
@@ -52,12 +71,8 @@ export function ticketOf(
 			: order.table === null
 				? t("order.takeaway")
 				: order.table.label;
-	// a brand whose name is not known (yet) leaves its line out rather than printing an empty one
 	const lines: TicketLine[] = [
-		...(context.brand === ""
-			? []
-			: [{ text: context.brand, size: "normal", align: "center" } as const]),
-		{ text: context.store, size: "small", align: "center" },
+		...headOf(context),
 		{
 			text: `${place} ${order.display_no ?? ""}`.trim(),
 			size: "big",
@@ -154,10 +169,7 @@ export function tableBillTicketOf(
 		(order) => order.payable && picked.has(order.id),
 	);
 	const lines: TicketLine[] = [
-		...(context.brand === ""
-			? []
-			: [{ text: context.brand, size: "normal", align: "center" } as const]),
-		{ text: context.store, size: "small", align: "center" },
+		...headOf(context),
 		{ text: bill.table.label, size: "big", align: "center" },
 		{ text: t("tableBill.ticketTitle"), size: "normal", align: "center" },
 	];

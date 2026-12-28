@@ -276,6 +276,14 @@ test("this device prints the ticket by itself when an order is taken on, once it
 	await expect(ticket).toContainText("Bàn 2");
 	await expect(ticket).toContainText("1× Bánh chuối");
 	await expect(ticket).toContainText("Chưa thu tiền");
+	// on the paper there is the ticket and nothing of the app: not the queue under it, not a toast still showing
+	await expect(page.locator("body")).not.toHaveClass(/printing-ticket/);
+	await page.evaluate(() => document.body.classList.add("printing-ticket"));
+	await page.emulateMedia({ media: "print" });
+	await expect(ticket).toBeVisible();
+	await expect(page.locator("#root")).toBeHidden();
+	await page.emulateMedia({ media: "screen" });
+	await page.evaluate(() => document.body.classList.remove("printing-ticket"));
 	// the tap after it ("done") is not a taking on: nothing more prints
 	const made = await db<{ status: string }[]>`
 		select status::text from public.orders where tenant_id = ${seeded.tenantId} and table_label = 'Bàn 2'`;

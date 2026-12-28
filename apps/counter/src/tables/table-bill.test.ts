@@ -305,6 +305,21 @@ describe("the printed table bill", () => {
 		expect(text.some((line) => line.startsWith("#r3"))).toBe(false);
 		expect(text).toContain("order.total: 105.000đ");
 	});
+	it("says the shop's name once when the store carries the brand's own name", () => {
+		const ticket = tableBillTicketOf(
+			bill([round("r1", { total: 60_000 })]),
+			["r1"],
+			{
+				brand: "Quán thử",
+				store: "Quán thử",
+				printedAt: new Date("2026-12-06T04:00:00Z"),
+			},
+			t,
+		);
+		const text = ticket.lines.map((line) => line.text);
+		expect(text.filter((line) => line === "Quán thử")).toEqual(["Quán thử"]);
+		expect(text[1]).toBe("Bàn 5");
+	});
 });
 
 describe("the codes a table card prints (O-2)", () => {

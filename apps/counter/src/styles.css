@@ -37,7 +37,8 @@ button {
 	.app-shell main {
 		overflow: visible;
 	}
-	body.printing-ticket .app-shell {
+	/* while a ticket prints, nothing of the app goes on the paper: not the screen under it, not a toast still showing */
+	body.printing-ticket #root {
 		display: none;
 	}
 	body.printing-ticket .print-only {
