@@ -45,6 +45,12 @@ export const CupIcon = (p: P) => (
 		<path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16M9 3v3M12 3v3" />
 	</Icon>
 );
+export const BowlIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M4 11h16a8 8 0 0 1-16 0zM8.5 20.5h7" />
+		<path d="M9 4v3M12 3v3M15 4v3" />
+	</Icon>
+);
 export const ClockIcon = (p: P) => (
 	<Icon {...p}>
 		<circle cx="12" cy="12" r="8.5" />

@@ -28,13 +28,8 @@ import type { Order } from "../orders/types";
 import { usePrinter } from "../print/printer";
 import type { MapTable } from "../tables/tables-page";
 import { Dialog } from "../ui/dialog";
-import {
-	BackIcon,
-	CupIcon,
-	PrinterIcon,
-	SearchIcon,
-	TrashIcon,
-} from "../ui/icons";
+import { DishIcon } from "../ui/dish-icon";
+import { BackIcon, PrinterIcon, SearchIcon, TrashIcon } from "../ui/icons";
 import { button, card, field, Loading, PlainNote } from "../ui/kit";
 import { useToast } from "../ui/toast";
 import {
@@ -240,7 +235,7 @@ function MenuGrid({
 								aria-hidden="true"
 								className="flex size-14 shrink-0 items-center justify-center rounded-tile bg-surface-sunken text-highlight"
 							>
-								<CupIcon />
+								<DishIcon />
 							</span>
 							<span className="min-w-0 flex-1">
 								<span className="block font-extrabold">{item.name}</span>

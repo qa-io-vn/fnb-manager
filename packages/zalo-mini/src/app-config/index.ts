@@ -607,6 +607,10 @@ export interface BrandType {
 	readonly body?: 15 | 16;
 }
 
+/** The pictograms that can stand for "a dish" where an app has no picture of it. */
+export const DISH_ICONS = ["cup", "bowl"] as const;
+export type BrandDishIcon = (typeof DISH_ICONS)[number];
+
 export interface BrandTheme {
 	readonly light: BrandPalette;
 	readonly dark: BrandPalette;
@@ -618,6 +622,11 @@ export interface BrandTheme {
 	readonly kicker: string | null;
 	readonly shape: BrandShape | null;
 	readonly type: BrandType | null;
+	/**
+	 * What stands for "a dish" where there is no picture (the counter's "Món" tab and its tiles): a cup when left out,
+	 * as a drinks shop has it; "bowl" for a kitchen. Only a pictogram: no rule of the app reads it.
+	 */
+	readonly dishIcon?: BrandDishIcon;
 }
 
 /** The theme as it is written in a configuration row (snake case). */
@@ -630,6 +639,7 @@ export interface BrandThemeRow {
 	readonly kicker?: string;
 	readonly shape?: BrandShape;
 	readonly type?: BrandType;
+	readonly dish_icon?: BrandDishIcon;
 	/**
 	 * The brand's own words (ADR-077): the pack itself, or the name of a JSON file beside the brand file, which the
 	 * app-config command and the build's synthetic configuration read (`copy-files.ts`). A generated app-config.json
@@ -1060,6 +1070,7 @@ export function validateBrandThemeRow(
 		"kicker",
 		"shape",
 		"type",
+		"dish_icon",
 		"copy",
 		"counter_copy",
 		"copy_rules",
@@ -1116,6 +1127,15 @@ export function validateBrandThemeRow(
 	}
 	const shape = shapeOf(value.shape, problems);
 	const type = typeOf(value.type, problems);
+	let dishIcon: BrandDishIcon | undefined;
+	if (value.dish_icon !== undefined && value.dish_icon !== null) {
+		const named = DISH_ICONS.find((icon) => icon === value.dish_icon);
+		if (named === undefined) {
+			problems.push(`theme.dish_icon must be one of: ${DISH_ICONS.join(", ")}`);
+		} else {
+			dishIcon = named;
+		}
+	}
 	const copyRules = validateCopyRules(value.copy_rules, problems);
 	const copy = copyOf(value.copy, copyRules ?? {}, problems);
 	const counterCopy = copyOf(
@@ -1130,6 +1150,7 @@ export function validateBrandThemeRow(
 		dark,
 		...(shape === undefined ? {} : { shape }),
 		...(type === undefined ? {} : { type }),
+		...(dishIcon === undefined ? {} : { dish_icon: dishIcon }),
 		...(copy === undefined ? {} : { copy }),
 		...(counterCopy === undefined ? {} : { counter_copy: counterCopy }),
 		...(copyRules === undefined ? {} : { copy_rules: copyRules }),
@@ -1150,6 +1171,7 @@ export function brandThemeOf(row: BrandThemeRow): BrandTheme {
 		kicker: row.kicker ?? null,
 		shape: row.shape ?? null,
 		type: row.type ?? null,
+		...(row.dish_icon === undefined ? {} : { dishIcon: row.dish_icon }),
 	};
 }
 

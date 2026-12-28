@@ -44,7 +44,7 @@ Tokens are named for their role, never for their colour: `accent`, not `green`. 
 
 ### 2.4 Brand themes of the Mini Apps
 
-The web app always uses the tokens above. Each brand's Mini Apps may carry the brand's own identity on top of them (ADR-056, extended by ADR-059): an optional `theme` in the brand's Mini App row (the private brand file, or `packages/zalo-mini/config/synthetic-brands.json` for the three synthetic brands) with a light and a dark palette of twelve roles and, optionally, further colour roles, a shape, a body size, a tile wordmark of one to four letters, a tagline in Vietnamese and English and a short kicker line.
+The web app always uses the tokens above. Each brand's Mini Apps may carry the brand's own identity on top of them (ADR-056, extended by ADR-059): an optional `theme` in the brand's Mini App row (the private brand file, or `packages/zalo-mini/config/synthetic-brands.json` for the three synthetic brands) with a light and a dark palette of twelve roles and, optionally, further colour roles, a shape, a body size, a tile wordmark of one to four letters, a tagline in Vietnamese and English and a short kicker line. `dish_icon` (`cup` or `bowl`) names the pictogram that stands for "a dish" where an app has no picture of it (the counter's "Món" tab and the tiles of "Tạo đơn"): a cup when left out, a bowl for a kitchen; it is a pictogram only and no rule of the app reads it.
 
 | Role | Overrides | Used for |
 |---|---|---|

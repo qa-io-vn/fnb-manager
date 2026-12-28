@@ -42,12 +42,12 @@ import { StatusChip, TopBar } from "./shell/top-bar";
 import { ShiftProvider, useShift } from "./shift/shift-context";
 import { ShiftPage } from "./shift/shift-page";
 import { TablesPage } from "./tables/tables-page";
+import { DishIcon } from "./ui/dish-icon";
 import {
 	BellIcon,
 	BellOffIcon,
 	ChartIcon,
 	ClockIcon,
-	CupIcon,
 	LockIcon,
 	ReceiptIcon,
 	TableIcon,
@@ -225,7 +225,7 @@ function Frame({ manager }: { readonly manager: boolean }) {
 			testId: "inbox",
 			badge: inboxUnread,
 		},
-		{ to: "/mon", label: t("nav.menu"), icon: <CupIcon />, testId: "menu" },
+		{ to: "/mon", label: t("nav.menu"), icon: <DishIcon />, testId: "menu" },
 		{ to: "/ca", label: t("nav.shift"), icon: <ClockIcon />, testId: "shift" },
 		...(manager
 			? [
