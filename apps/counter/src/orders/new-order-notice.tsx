@@ -15,11 +15,12 @@ export function itemCount(order: Pick<Order, "lines">): number {
 
 /**
  * The notice of a new order (brand design v2): the chime told the ear, this tells the eye which order it is and opens
- * it. It shows the newest order of the last board answer that this device had not seen, for a few seconds, over the
- * corner of the screen (above the bottom tabs on a phone). It goes sooner when its work is done: somebody took the
- * order on (its state moved) or the order is the one open on this screen, so it never lies over the next order's
- * buttons after "Bắt đầu". Its words are the catalogue's, so a brand's copy pack gives them its voice; the order's
- * number, place and count are plain facts.
+ * it. It shows the newest order of the last board answer that this device had not seen, for a few seconds: over the
+ * corner of the screen on a tablet, and over the top bar on a phone, where it drops in as a phone's own notices do and
+ * lies over no order's buttons (at the foot of a phone it hid "Bắt đầu" of the very order it announced). It goes sooner
+ * when its work is done: somebody took the order on (its state moved) or the order is the one open on this screen, so
+ * it never lies over the next order's buttons after "Bắt đầu". Its words are the catalogue's, so a brand's copy pack
+ * gives them its voice; the order's number, place and count are plain facts.
  */
 export function NewOrderNotice() {
 	const { t } = useI18n();
@@ -61,7 +62,7 @@ export function NewOrderNotice() {
 			aria-live="polite"
 			data-testid="new-order-notice"
 			data-order-id={order.id}
-			className="fixed inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[1040] flex items-center gap-3 rounded-card-xl bg-inverse p-3 pl-4 text-inverse-ink shadow-card md:inset-x-auto md:right-6 md:bottom-6 md:w-[24rem] print:hidden"
+			className="fixed inset-x-4 top-[calc(0.5rem+env(safe-area-inset-top))] z-[1040] flex items-center gap-3 rounded-card-xl bg-inverse p-3 pl-4 text-inverse-ink shadow-card md:inset-x-auto md:top-auto md:right-6 md:bottom-6 md:w-[24rem] print:hidden"
 		>
 			<div className="min-w-0 flex-1">
 				<p className="text-lg leading-tight font-extrabold">

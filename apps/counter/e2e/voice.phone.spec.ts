@@ -67,6 +67,17 @@ test("an order arrives: the notice stands above the tabs, the chips name the thi
 	expect(tabsBox).not.toBeNull();
 	if (noticeBox !== null && tabsBox !== null) {
 		expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(tabsBox.y);
+		// on a phone it drops in over the top bar: the lanes and the new order's own buttons stay free under it
+		const lanes = await page.getByTestId("lane-tabs").boundingBox();
+		expect(lanes).not.toBeNull();
+		expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(lanes?.y ?? 0);
+		const start = await page
+			.getByTestId("order-card")
+			.first()
+			.getByTestId("card-start")
+			.boundingBox();
+		expect(start).not.toBeNull();
+		expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(start?.y ?? 0);
 		const viewport = page.viewportSize();
 		expect(noticeBox.x).toBeGreaterThanOrEqual(0);
 		expect(noticeBox.x + noticeBox.width).toBeLessThanOrEqual(
