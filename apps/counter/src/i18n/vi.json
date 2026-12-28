@@ -1882,5 +1882,7 @@
 	"qr.targetSaved": "Đã lưu. In lại thẻ bàn để khách quét mã mới.",
 	"qr.tableLabelWeb": "Mã QR web của {table}",
 	"qr.webMissing.web_origin": "Chưa có trang gọi món web cho thương hiệu này, nên thẻ chưa in được mã web.",
-	"qr.webMissing.store_code": "Quán chưa có mã cửa hàng, nên thẻ chưa in được mã web."
+	"qr.webMissing.store_code": "Quán chưa có mã cửa hàng, nên thẻ chưa in được mã web.",
+	"create.sendLater": "Gửi đơn, thu tiền sau",
+	"create.sentLater": "Đơn {order} đã vào hàng đợi, chưa thu tiền. Thu sau ở mục Bàn."
 }

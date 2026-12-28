@@ -39,6 +39,7 @@ import { button, card, field, Loading, PlainNote } from "../ui/kit";
 import { useToast } from "../ui/toast";
 import {
 	addLine,
+	canPayLater,
 	type Draft,
 	defaultOptions,
 	draftReady,
@@ -373,7 +374,11 @@ export function CreateOrderPage() {
 			setMember(null);
 		}
 	};
-	const submit = async () => {
+	/**
+	 * Creates the order. `later` (a table that pays when leaving): the order goes to the queue unpaid and the screen is
+	 * ready for the next one; otherwise the payment opens at once.
+	 */
+	const submit = async (later = false) => {
 		setBusy(true);
 		setMessage(null);
 		try {
@@ -383,7 +388,11 @@ export function CreateOrderPage() {
 			});
 			if (answer.state === "placed" && answer.order !== undefined) {
 				update(answer.order);
-				setPaying(await withMember(answer.order));
+				const order = await withMember(answer.order);
+				if (later) {
+					show(t("create.sentLater", { order: order.display_no ?? "" }));
+					reset();
+				} else setPaying(order);
 			} else if (answer.refusal === "price_changed") {
 				setMessage(
 					t("create.priceChanged", { amount: formatVnd(answer.total ?? 0) }),
@@ -733,6 +742,18 @@ export function CreateOrderPage() {
 							{t("order.pay", { amount: formatVnd(total) })}
 						</button>
 					</div>
+					{draft.type === "table" ? (
+						// a table that eats first and pays when leaving: to the queue now, the money on the table's bill later
+						<button
+							type="button"
+							className={button.secondary}
+							disabled={!canPayLater(draft) || busy}
+							onClick={() => void submit(true)}
+							data-testid="create-later"
+						>
+							{t("create.sendLater")}
+						</button>
+					) : null}
 				</section>
 			</div>
 			{picking === null ? null : (

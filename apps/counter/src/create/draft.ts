@@ -125,6 +125,15 @@ export function draftReady(draft: Draft): boolean {
 	);
 }
 
+/**
+ * Whether the order may go to the queue now and be paid later: a table order that may be sent. The guests of a table
+ * that eats first and pays when leaving order more through a staff member too; its orders are then paid together on
+ * the table's bill (Bàn). A takeaway is paid before it is made.
+ */
+export function canPayLater(draft: Draft): boolean {
+	return draft.type === "table" && draftReady(draft);
+}
+
 /** The request of counter_create_order: ids, quantities, options and notes, and the total the screen showed. */
 export function requestOf(draft: Draft): Record<string, unknown> {
 	const note = draft.note.trim();

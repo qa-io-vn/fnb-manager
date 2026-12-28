@@ -1882,5 +1882,7 @@
 	"qr.targetSaved": "Saved. Print the table cards again so guests scan the new code.",
 	"qr.tableLabelWeb": "Web QR code of {table}",
 	"qr.webMissing.web_origin": "This brand has no web ordering page yet, so the cards cannot print a web code.",
-	"qr.webMissing.store_code": "The store has no store code yet, so the cards cannot print a web code."
+	"qr.webMissing.store_code": "The store has no store code yet, so the cards cannot print a web code.",
+	"create.sendLater": "Send now, pay later",
+	"create.sentLater": "Order {order} is in the queue, not paid. Take the payment later under Tables."
 }

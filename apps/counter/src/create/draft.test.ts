@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { OptionGroup } from "../menu/menu-api";
 import {
 	addLine,
+	canPayLater,
 	defaultOptions,
 	draftReady,
 	draftTotal,
@@ -141,5 +142,50 @@ describe("option groups", () => {
 		chosen = toggleOption(toppings, chosen, "c");
 		expect([...chosen].sort()).toEqual(["a", "b"]);
 		expect(optionsValid([toppings], new Set(["a", "b", "c"]))).toBe(false);
+	});
+});
+
+// counter:unit/draft, pay later (a table that eats first and pays when leaving also orders through a staff member).
+// Decision table: the order's type (table, takeaway) x a table picked or not x lines or none; only a table order that
+// may be sent goes to the queue unpaid. Regression: a takeaway is never sent unpaid from this button, and changing a
+// table order with a table to a takeaway takes the choice away.
+describe("pay later", () => {
+	const withLine = addLine(emptyDraft("r1"), coffee);
+
+	it.each([
+		[
+			"a table order with a table and a line",
+			{ ...withLine, tableId: "t1" },
+			true,
+		],
+		["a table order without a table", withLine, false],
+		[
+			"a table order with a table and no line",
+			{ ...emptyDraft("r2"), tableId: "t1" },
+			false,
+		],
+		["a takeaway with a line", setType(withLine, "takeaway"), false],
+		["an empty takeaway", setType(emptyDraft("r3"), "takeaway"), false],
+	] as const)("%s", (_name, draft, expected) => {
+		expect(canPayLater(draft)).toBe(expected);
+	});
+
+	it("is lost when a table order becomes a takeaway, and comes back with the table picked again", () => {
+		const table = { ...withLine, tableId: "t1" };
+		expect(canPayLater(table)).toBe(true);
+		const takeaway = setType(table, "takeaway");
+		expect(canPayLater(takeaway)).toBe(false);
+		const back = setType(takeaway, "table");
+		expect(canPayLater(back)).toBe(false);
+		expect(canPayLater({ ...back, tableId: "t2" })).toBe(true);
+	});
+
+	it("never allows more than what may be sent at all", () => {
+		for (const draft of [
+			withLine,
+			{ ...withLine, tableId: "t1" },
+			setType(withLine, "takeaway"),
+		])
+			expect(canPayLater(draft) && !draftReady(draft)).toBe(false);
 	});
 });

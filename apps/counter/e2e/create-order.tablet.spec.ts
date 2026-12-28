@@ -144,6 +144,73 @@ test("a sold-out item cannot be tapped; a takeaway order needs no table", async 
 	expect(order).toEqual({ order_type: "takeaway", payment_method: "card" });
 });
 
+// use case (a table that eats first and pays when leaving asks a staff member for more): the order goes to the queue
+// unpaid, with no payment box, and the money is taken later on the table's bill. Decision table of the button: no line
+// or no table (off), a table order that may be sent (on), a takeaway (not there: it is paid before it is made).
+test("a table that pays when leaving: the order goes to the queue unpaid; a takeaway has no such button", async ({
+	page,
+	seeded,
+	db,
+}) => {
+	await signIn(page, seeded.people.staff);
+	await page.goto("/#/tao-don");
+	await expect(page.getByTestId("create-later")).toBeDisabled();
+	await page
+		.locator('[data-testid="menu-tile"][data-item="Bánh chuối"]')
+		.click();
+	await expect(page.getByTestId("create-later")).toBeDisabled();
+	await page
+		.getByTestId("create-table")
+		.selectOption({ label: "Bàn 3 · Tầng 1" });
+	await page.getByTestId("create-later").click();
+	// the till says where the order went and that the money is still to take
+	await expect(
+		page.getByTestId("toast").filter({ hasText: "chưa thu tiền" }),
+	).toBeVisible();
+	// no payment box and nothing printed: the screen is ready for the next order
+	await expect(page.getByTestId("ticket-total")).toHaveAttribute(
+		"data-price",
+		"0",
+	);
+	await expect(page.getByTestId("payment-dialog")).toHaveCount(0);
+	await expect(page.getByTestId("create-done")).toHaveCount(0);
+	const orders = await db<
+		{
+			source: string;
+			total: string;
+			payment_status: string;
+			status: string;
+			table_label: string;
+		}[]
+	>`
+		select source, total::text, payment_status::text, status::text, table_label from public.orders where tenant_id = ${seeded.tenantId}`;
+	expect(orders).toEqual([
+		{
+			source: "counter",
+			total: "25000.00",
+			payment_status: "unpaid",
+			status: "accepted",
+			table_label: "Bàn 3",
+		},
+	]);
+	const payments = await db<{ count: number }[]>`
+		select count(*)::int as count from public.order_payments p join public.orders o on o.id = p.order_id where o.tenant_id = ${seeded.tenantId}`;
+	expect(payments[0]?.count).toBe(0);
+	// the queue has it, and says it is not paid
+	await page.goto("/#/don");
+	await expect(
+		page.getByTestId("order-card").filter({ hasText: "Bàn 3" }),
+	).toBeVisible();
+	// a takeaway is paid before it is made: the button is not offered
+	await page.goto("/#/tao-don");
+	await page.getByTestId("type-takeaway").click();
+	await page
+		.locator('[data-testid="menu-tile"][data-item="Bánh chuối"]')
+		.click();
+	await expect(page.getByTestId("create-pay")).toBeEnabled();
+	await expect(page.getByTestId("create-later")).toHaveCount(0);
+});
+
 test("security: the server prices the order; a lower total is refused and a price in a line is malformed", async ({
 	seeded,
 	db,
