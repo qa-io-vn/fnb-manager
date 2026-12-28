@@ -84,9 +84,8 @@ test("scan → menu → basket → confirm → round status, the token out of th
 	);
 	await page.getByTestId("confirm-submit").click();
 	await expect(page.getByTestId("order")).toBeVisible();
-	await expect(page.getByTestId("order-headline")).toHaveText(
-		"Bếp đã nhận đơn",
-	);
+	// nobody at the shop has taken it on yet: the page says sent, not that the kitchen has it
+	await expect(page.getByTestId("order-headline")).toHaveText("Đã gửi đơn");
 	await expect(page.getByTestId("round-steps")).toHaveAttribute(
 		"data-step",
 		"placed",

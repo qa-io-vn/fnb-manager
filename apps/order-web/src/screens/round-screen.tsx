@@ -25,9 +25,14 @@ import { PriceText } from "@fnb/zalo-mini/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { CallStaffButton } from "../table/call-sheet";
-import { ROUND_STEPS, roundState, stepTimes } from "../table/table";
+import {
+	ROUND_STEPS,
+	roundHeadline,
+	roundState,
+	stepTimes,
+} from "../table/table";
 
-// #/don/<id> in a table build: the status of a round (2.3 table screen 6). The order number, the steps Đã nhận → Đang
+// #/don/<id> in a table build: the status of a round (2.3 table screen 6). The order number, the steps Đã gửi → Đang
 // làm → Đang mang ra bàn → Hoàn tất with the time of each step passed and no ETA (a table order has no source for one),
 // the payment line "Chưa thanh toán (trả khi ăn xong)", the lines and the round's total, cancel while the kitchen has
 // not started, "Gọi thêm món", "Bàn đã gọi" and "Gọi nhân viên". The order is asked again every 3 s while the page is
@@ -250,7 +255,7 @@ export function RoundScreen() {
 					className="font-display text-[24px] font-extrabold text-ink"
 					data-testid="order-headline"
 				>
-					{t(cancelled ? "table.round.cancelledTitle" : "table.round.received")}
+					{t(roundHeadline(order.status))}
 				</h1>
 				<p
 					className="text-body text-ink-muted"

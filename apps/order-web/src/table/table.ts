@@ -47,7 +47,7 @@ export type RoundState =
 	| { readonly kind: "step"; readonly step: RoundStep; readonly index: number }
 	| { readonly kind: "cancelled" };
 
-/** Where a round stands: accepted → Đã nhận, preparing → Đang làm, ready and serving → Đang mang ra bàn. */
+/** Where a round stands: accepted → Đã gửi, preparing → Đang làm, ready and serving → Đang mang ra bàn. */
 export function roundState(status: OrderStatus): RoundState {
 	switch (status) {
 		case "awaiting_payment":
@@ -64,6 +64,19 @@ export function roundState(status: OrderStatus): RoundState {
 		default:
 			return { kind: "cancelled" };
 	}
+}
+
+/**
+ * The headline of a round's page. Until a staff member takes the order on, it only says the order was sent: "the
+ * kitchen has your order" before anybody at the shop touched it was not true, and a guest who read it stopped
+ * looking for staff when nobody had seen the order. From "preparing" on the shop has it.
+ */
+export function roundHeadline(
+	status: OrderStatus,
+): "table.round.sent" | "table.round.received" | "table.round.cancelledTitle" {
+	const state = roundState(status);
+	if (state.kind === "cancelled") return "table.round.cancelledTitle";
+	return state.step === "placed" ? "table.round.sent" : "table.round.received";
 }
 
 export interface TabDish {

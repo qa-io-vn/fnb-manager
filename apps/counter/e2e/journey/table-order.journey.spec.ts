@@ -102,9 +102,8 @@ test("J1 (T1, T2): a guest's round reaches the counter with its table, dishes, c
 		);
 		await guest.screenshot({ path: `${shots}/2-guest-confirm.png` });
 		const order = await send(guest);
-		await expect(guest.getByTestId("order-headline")).toHaveText(
-			"Bếp đã nhận đơn",
-		);
+		// nobody at the counter has taken it on yet: the guest reads that it was sent, not that the kitchen has it
+		await expect(guest.getByTestId("order-headline")).toHaveText("Đã gửi đơn");
 		await expect(guest.getByTestId("round-steps")).toHaveAttribute(
 			"data-step",
 			"placed",
@@ -142,7 +141,13 @@ test("J1 (T1, T2): a guest's round reaches the counter with its table, dishes, c
 			"data-step",
 			"preparing",
 		);
+		// only now does the guest read that the kitchen has the order
+		await expect(guest.getByTestId("order-headline")).toHaveText(
+			"Bếp đã nhận đơn",
+		);
 		await expect(guest.getByTestId("round-cancel")).toHaveCount(0);
+		// and the counter's notice of this order is gone with the tap, before its time is up
+		await expect(notice).toHaveCount(0);
 		await page.screenshot({ path: `${shots}/4-counter-order-open.png` });
 		await guest.screenshot({ path: `${shots}/5-guest-being-made.png` });
 

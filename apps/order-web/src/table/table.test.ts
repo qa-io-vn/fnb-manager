@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	calledText,
 	reasonKey,
+	roundHeadline,
 	roundState,
 	stepTimes,
 	tabDishes,
@@ -73,6 +74,40 @@ describe("roundState", () => {
 			expect(roundState(status)).toEqual({ kind: "cancelled" });
 		},
 	);
+});
+
+// the headline of a round's page (regression: it said the kitchen had the order while nobody at the shop had taken it
+// on). Equivalence partitions of the order's state: not yet taken on (sent), taken on up to done (the shop has it),
+// ended without being served (cancelled); every state the server knows is in one of them.
+describe("roundHeadline", () => {
+	it.each([
+		["awaiting_payment", "table.round.sent"],
+		["accepted", "table.round.sent"],
+		["preparing", "table.round.received"],
+		["ready", "table.round.received"],
+		["serving", "table.round.received"],
+		["out_for_delivery", "table.round.received"],
+		["completed", "table.round.received"],
+		["cancelled", "table.round.cancelledTitle"],
+		["delivery_failed", "table.round.cancelledTitle"],
+	] as const)("%s → %s", (status, key) => {
+		expect(roundHeadline(status)).toBe(key);
+	});
+
+	it("says sent exactly while the first step is the one reached", () => {
+		for (const status of [
+			"awaiting_payment",
+			"accepted",
+			"preparing",
+			"ready",
+			"serving",
+			"completed",
+		] as const) {
+			const state = roundState(status);
+			const first = state.kind === "step" && state.index === 0;
+			expect(roundHeadline(status) === "table.round.sent").toBe(first);
+		}
+	});
 });
 
 const line = (name: string, quantity: number, options: string[] = []) => ({
