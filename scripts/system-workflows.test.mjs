@@ -484,3 +484,42 @@ for (const [file, job, guarded] of [
 		}
 	});
 }
+
+/** The `on:` block of a workflow text, comments left out. */
+function triggersOf(text) {
+	const block = /^on:\n((?:(?: .*|#.*)?\n)+)/m.exec(text);
+	assert.ok(block, "the workflow has an on: block");
+	return block[1].replace(/^\s*#.*\n/gm, "");
+}
+
+// The owner's rule of 2026-12-30: no continuous or daily call to the POS, only a run somebody starts.
+test("nothing calls the POS by itself: its secrets are in sync.yml alone, which only a person can start", () => {
+	const holders = readdirSync(WORKFLOWS).filter((file) =>
+		/POS_ACCOUNTS_JSON|IPOS_APP_KEY|IPOS_REAL_API/.test(read(file)),
+	);
+	assert.deepEqual(holders, ["sync.yml"]);
+	const triggers = triggersOf(read("sync.yml"));
+	assert.deepEqual(triggers.match(/^ {2}[\w-]+(?=:)/gm), [
+		"  workflow_dispatch",
+	]);
+	for (const file of readdirSync(WORKFLOWS)) {
+		assert.doesNotMatch(
+			read(file),
+			/gh workflow run|uses: \.\/\.github\/workflows\/sync\.yml|actions\/workflows\/sync\.yml\/dispatches/,
+			`${file} starts another workflow`,
+		);
+	}
+});
+
+test("the database's nightly dispatch of Sync is refused: sync.yml does not offer the kind it asks for", () => {
+	const kind = /^ {6}kind:\n((?: {8,}.*\n)+)/m.exec(
+		triggersOf(read("sync.yml")),
+	);
+	assert.ok(kind, "sync.yml has the input kind");
+	assert.match(kind[1], /^ {8}type: choice$/m);
+	assert.deepEqual(kind[1].match(/(?<=^ {10}- )\w+$/gm), [
+		"manual",
+		"backfill",
+		"incremental",
+	]);
+});

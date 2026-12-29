@@ -103,12 +103,14 @@ Between nightly runs the `sync-incremental` Edge Function keeps today current: `
    - 500 with a run report: the run itself failed; the report's `stage` and `error` say where (`config` for a missing account entry, `auth` for a rejected POS login, `run` for the sync).
    - 401 `{"error":"unknown, used or expired ticket"}`: the ticket is older than 10 minutes or was used already; issue a new one. If a fresh ticket is refused too, `FNB_DB_URL` points at another database than the SQL editor.
    - 429: more than 32 tickets were being claimed on one worker at once; post again.
-4. Enable the schedule in the SQL editor: `select app.enable_incremental_sync('https://<ref>.supabase.co/functions/v1/sync-incremental');`. Until you do, the schedule does nothing; `select app.disable_incremental_sync();` pauses it again.
+4. **Skip this step (owner's rule since 2026-12-30: no continuous or daily calls to the POS).** As built: enable the schedule in the SQL editor: `select app.enable_incremental_sync('https://<ref>.supabase.co/functions/v1/sync-incremental');`. Until you do, the schedule does nothing; `select app.disable_incremental_sync();` pauses it again.
 5. Half an hour later, `fnb status` shows `incremental` runs and the freshness badge of the web app shows a time from the last 30 minutes.
 
 Stores without opening hours are synced around the clock, which costs about 48 small calls a day per store; once the opening hours are entered (phase 10 settings, or `stores.opening_hours`, which the database checks), a store is synced only while it is open and once more just after it closes. A store you want left out gets `{"incremental_sync": false}` in `stores.settings`; the dead-man's switch and the nightly check then leave it alone too, and so they do for inactive stores and paused accounts. On a paid plan the function can use more of the 400-second wall clock: set the `FNB_INCREMENTAL_WALL_MS` function secret (at most 390000).
 
 ## 6a. Start the nightly runs from the database (owner, about 15 minutes)
+
+**Since 2026-12-30 this starts the Regression pack only.** The owner wants no daily calls to the POS, so `sync.yml` has no schedule and does not offer the kind `nightly` the database asks for: with the dispatcher on, GitHub answers 422 to the Sync's dispatch and no Sync runs. What the steps below say about the Sync describes it as built ([sync.md](sync.md#scheduled-and-dispatched-runs)).
 
 GitHub starts scheduled runs hours late and sometimes skips whole nights, so the database starts the nightly Sync (03:23 Vietnam time) and the nightly Regression pack (02:40) through GitHub's API ([decisions.md, ADR-082](decisions.md#adr-082--the-nightly-sync-and-regression-pack-start-from-the-database-githubs-schedules-are-only-the-fallback)). Until you do these steps, and whenever the dispatcher is off, GitHub's own schedules still run the nights as a fallback, at 04:53 and 04:40 at the earliest; once the database has started a night, the fallback finds that run and skips, so the Sync never runs twice.
 
