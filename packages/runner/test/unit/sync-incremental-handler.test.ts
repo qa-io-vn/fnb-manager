@@ -45,20 +45,23 @@ afterEach(() => {
 });
 
 describe("sync-incremental Edge Function and IPOS_REAL_API", () => {
-	it("refuses off before it claims the ticket, since it keeps no snapshot", async () => {
+	it("refuses off or unset before it claims the ticket, since it keeps no snapshot", async () => {
 		const network = vi.spyOn(globalThis, "fetch");
-		const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-		const response = await handleRequest(ticketRequest(), {
-			...ENVIRONMENT,
-			IPOS_REAL_API: "off",
-		});
-		expect(response.status).toBe(500);
-		expect(await response.json()).toEqual({
-			error: "the function is not configured",
-		});
-		expect(logged(log).join("\n")).toContain(
-			"IPOS_REAL_API=off: the Edge Function keeps no iPOS snapshot",
-		);
+		for (const environment of [
+			ENVIRONMENT,
+			{ ...ENVIRONMENT, IPOS_REAL_API: "off" },
+		]) {
+			const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+			const response = await handleRequest(ticketRequest(), environment);
+			expect(response.status).toBe(500);
+			expect(await response.json()).toEqual({
+				error: "the function is not configured",
+			});
+			expect(logged(log).join("\n")).toContain(
+				"IPOS_REAL_API is off (or unset): the Edge Function keeps no iPOS snapshot",
+			);
+			log.mockRestore();
+		}
 		expect(network).not.toHaveBeenCalled();
 	});
 
@@ -72,20 +75,17 @@ describe("sync-incremental Edge Function and IPOS_REAL_API", () => {
 		expect(logged(log).join("\n")).toContain("IPOS_REAL_API must be on or off");
 	});
 
-	it("names the real API and goes on to claim the ticket when on or unset", async () => {
+	it("names the real API and goes on to claim the ticket when on", async () => {
 		const network = vi.spyOn(globalThis, "fetch");
-		for (const environment of [
-			ENVIRONMENT,
-			{ ...ENVIRONMENT, IPOS_REAL_API: "on" },
-		]) {
-			const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-			const response = await handleRequest(ticketRequest(), environment);
-			expect(response.status).toBe(503);
-			expect(logged(log)).toContain(
-				"sync-incremental: iPOS: REAL API (posapi.ipos.vn)",
-			);
-			log.mockRestore();
-		}
+		const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+		const response = await handleRequest(ticketRequest(), {
+			...ENVIRONMENT,
+			IPOS_REAL_API: "on",
+		});
+		expect(response.status).toBe(503);
+		expect(logged(log)).toContain(
+			"sync-incremental: iPOS: REAL API (posapi.ipos.vn)",
+		);
 		expect(network).not.toHaveBeenCalled();
 	});
 });

@@ -24,7 +24,7 @@
 	"settings.connections.resume": "Resume intraday sync",
 	"settings.connections.resyncLabel": "Sync a day again",
 	"settings.connections.resync": "Request a re-sync",
-	"settings.connections.resyncHint": "The next nightly run syncs this day again.",
+	"settings.connections.resyncHint": "Nothing runs at night: this day is synced again the next time somebody starts a sync that covers it.",
 	"settings.connections.resyncInvalid": "Choose a finished day within the last 62 days.",
 	"settings.connections.resyncPending": "Waiting to sync again: {dates}",
 	"settings.connections.saved": "Saved."

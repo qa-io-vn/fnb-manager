@@ -84,7 +84,7 @@ Each is an issue; the tracking issue #344 lists the plan's own.
    - the `.env` file, with the variables listed in [secrets.md](secrets.md);
    - the whole `docs/private/` folder. `scripts/check-public-safe.mjs` reads the shop identifiers and forbidden terms from it and only checks the generic patterns without it; `scripts/check-shown-names.mjs` reads the retired-names list from it.
 4. Write `apps/web/.env.local` from `pnpm db:status` as [web-app.md](web-app.md) describes, then `pnpm --filter @fnb/web dev`. The counter and the Mini Apps start the same way ([development.md](development.md)).
-5. To check reports against real numbers, reload the real data with `pnpm db:load-real --email <you@example.com>` (`fnb bootstrap`; [sync.md](sync.md), "Load the full history in one command"). Keep iPOS calls to a minimum: the mock connector serves every test.
+5. To check reports against real numbers, reload the real data with `IPOS_REAL_API=on pnpm db:load-real --email <you@example.com>` (`fnb bootstrap`; [sync.md](sync.md), "Load the full history in one command"). Keep iPOS calls to a minimum: the mock connector serves every test.
 6. Confirm with `pnpm lint`, `pnpm typecheck` and the tests of the package you work on; the full suites run on GitHub in the pull request.
 
 Rules that keep the work safe:

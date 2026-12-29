@@ -189,7 +189,7 @@ async function scheduleCheck(context: CommandContext): Promise<DoctorCheck> {
 					name,
 					health: "yellow",
 					detail:
-						"disabled: only the nightly run refreshes the data; docs/go-live.md shows how to enable it",
+						"off on purpose since 2026-12-30 (the owner's rule: nothing calls the POS by itself); a sync somebody starts refreshes the data, and only the owner's word turns the schedule on",
 				};
 	} catch {
 		return {
@@ -335,7 +335,7 @@ export const doctorCommand: CommandSpec = {
 	usage: "fnb doctor",
 	options: { ...HELP_OPTION },
 	details: [
-		"Needs DATABASE_URL (or SUPABASE_DB_URL) and POS_ACCOUNTS_JSON; every configured account logs in once, from the local iPOS snapshot when IPOS_REAL_API=off. With ipos-fabi accounts the first line and the iPOS API check name that mode.",
+		"Needs DATABASE_URL (or SUPABASE_DB_URL) and POS_ACCOUNTS_JSON; every configured account logs in once, from the local iPOS snapshot unless IPOS_REAL_API=on. With ipos-fabi accounts the first line and the iPOS API check name that mode.",
 		"In CI a login and the last sync of an account listed in POS_ACCOUNTS_JSON are labelled by its position there (account 1 is the first entry); the last sync of an onboarded account missing from it is labelled other 1, other 2, … in tenant and key order, as in fnb status.",
 		"Exits 1 when any check is red. Disk and egress are reported as unavailable: only the Supabase dashboard measures them.",
 		"Sync age: green within 26 h, yellow within 72 h, red beyond. Database size is in MiB (1 MiB = 1,048,576 bytes), the unit of pg_size_pretty with which Supabase measures its 500 MB free-plan quota: yellow from 400 MiB, red from 475 MiB.",

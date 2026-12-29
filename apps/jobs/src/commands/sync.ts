@@ -333,7 +333,7 @@ export const syncCommands: CommandSpec[] = [
 		},
 		details: [
 			"Needs DATABASE_URL (or SUPABASE_DB_URL in CI), POS_ACCOUNTS_JSON and IPOS_APP_KEY for ipos-fabi accounts.",
-			"With ipos-fabi accounts the first line names the iPOS mode. IPOS_REAL_API=off answers every iPOS request from the local snapshot, writes into mock-local unless --tenant names another tenant loaded from the snapshot, and refuses a tenant that holds real iPOS data; on (the default) refuses a tenant loaded from the snapshot.",
+			"With ipos-fabi accounts the first line names the iPOS mode. IPOS_REAL_API=off (the default) answers every iPOS request from the local snapshot, writes into mock-local unless --tenant names another tenant loaded from the snapshot, and refuses a tenant that holds real iPOS data; on calls the real API and refuses a tenant loaded from the snapshot.",
 			"Dates are inclusive business dates in each store's timezone and day start. One month per run keeps a backfill inside the call budget.",
 			"--kind defaults to manual, which is recorded as backfill because sync_kind has no manual label.",
 			"--account-number picks the n-th entry of POS_ACCOUNTS_JSON (1 = first), so a workflow never has to name the account; --all-accounts runs every entry in order and exits 1 when any of them failed.",

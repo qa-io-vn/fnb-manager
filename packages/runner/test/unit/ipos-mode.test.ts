@@ -31,9 +31,10 @@ afterEach(() => {
 });
 
 describe("IPOS_REAL_API", () => {
-	it("is on when unset or empty, and accepts on and off in any case", () => {
-		expect(iposApiMode({})).toBe("real");
-		expect(iposApiMode({ IPOS_REAL_API: "" })).toBe("real");
+	it("is off when unset or empty, and accepts on and off in any case", () => {
+		expect(iposApiMode({})).toBe("snapshot");
+		expect(iposApiMode({ IPOS_REAL_API: "" })).toBe("snapshot");
+		expect(iposApiMode({ IPOS_REAL_API: "  " })).toBe("snapshot");
 		expect(iposApiMode({ IPOS_REAL_API: " on " })).toBe("real");
 		expect(iposApiMode({ IPOS_REAL_API: "ON" })).toBe("real");
 		expect(iposApiMode({ IPOS_REAL_API: "off" })).toBe("snapshot");
@@ -104,9 +105,12 @@ describe("connectAccount with IPOS_REAL_API=off", () => {
 		expect(warnings).toEqual(["iPOS snapshot has no data after 2026-11-05"]);
 	});
 
-	it("refuses to connect without a snapshot instead of calling the API", async () => {
+	it("refuses to connect without a snapshot instead of calling the API, also when the switch is unset", async () => {
 		const injected = refusingFetch();
 		const network = vi.spyOn(globalThis, "fetch");
+		await expect(
+			connectAccount(IPOS_ENTRY, {}, { fetch: injected }),
+		).rejects.toThrow(AccountConfigError);
 		await expect(
 			connectAccount(IPOS_ENTRY, { IPOS_REAL_API: "off" }, { fetch: injected }),
 		).rejects.toThrow(AccountConfigError);
@@ -141,7 +145,7 @@ describe("connectAccount with IPOS_REAL_API=on", () => {
 		const recorded = createMemorySnapshotStorage();
 		const session = await connectAccount(
 			IPOS_ENTRY,
-			{},
+			{ IPOS_REAL_API: "on" },
 			{
 				fetch: injected,
 				snapshots: memorySnapshots({}, { recordTo: recorded }),

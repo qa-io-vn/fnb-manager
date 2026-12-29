@@ -1,16 +1,15 @@
 // node --test scripts/system-workflows.test.mjs: which jobs run in a system's GitHub Environment (repo split
-// step 5), and that each masks the system's variables before it installs or prints anything. The files are read
-// as text; nothing reaches GitHub.
+// step 5), that each masks the system's variables before it installs or prints anything, and that nothing starts a
+// call to the POS by itself (the owner's rule of 2026-12-30). The files are read as text; nothing reaches GitHub.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findEchoedValues } from "./check-workflow-secrets.mjs";
 
-const WORKFLOWS = fileURLToPath(
-	new URL("../.github/workflows", import.meta.url),
-);
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const WORKFLOWS = join(ROOT, ".github", "workflows");
 
 function read(file) {
 	return readFileSync(join(WORKFLOWS, file), "utf8").replace(/\r\n/g, "\n");
@@ -485,30 +484,29 @@ for (const [file, job, guarded] of [
 	});
 }
 
-/** The `on:` block of a workflow text, comments left out. */
+/** The `on:` block of a workflow text, blank lines and comment lines left out. */
 function triggersOf(text) {
 	const block = /^on:\n((?:(?: .*|#.*)?\n)+)/m.exec(text);
 	assert.ok(block, "the workflow has an on: block");
-	return block[1].replace(/^\s*#.*\n/gm, "");
+	return block[1].replace(/^[ \t]*(?:#.*)?\n/gm, "");
 }
 
-// The owner's rule of 2026-12-30: no continuous or daily call to the POS, only a run somebody starts.
+// The owner's rule of 2026-12-30: no continuous or daily call to the POS, only a run somebody starts. The checks below
+// name what is allowed and compare whole lines, so a key or an item in quotes or with a comment behind it fails too.
+const SYNC_KINDS = ["manual", "backfill", "incremental"];
+
 test("nothing calls the POS by itself: its secrets are in sync.yml alone, which only a person can start", () => {
 	const holders = readdirSync(WORKFLOWS).filter((file) =>
-		/POS_ACCOUNTS_JSON|IPOS_APP_KEY|IPOS_REAL_API/.test(read(file)),
+		/POS_ACCOUNTS_JSON|IPOS_APP_KEY|IPOS_REAL_API|fast-lane|FAST_LANE|toJSON\(\s*secrets|secrets:\s*inherit/i.test(
+			read(file),
+		),
 	);
 	assert.deepEqual(holders, ["sync.yml"]);
-	const triggers = triggersOf(read("sync.yml"));
-	assert.deepEqual(triggers.match(/^ {2}[\w-]+(?=:)/gm), [
-		"  workflow_dispatch",
+	const sync = read("sync.yml");
+	assert.doesNotMatch(sync, /fast-lane|FAST_LANE/);
+	assert.deepEqual(triggersOf(sync).match(/^ {0,3}\S.*$/gm), [
+		"  workflow_dispatch:",
 	]);
-	for (const file of readdirSync(WORKFLOWS)) {
-		assert.doesNotMatch(
-			read(file),
-			/gh workflow run|uses: \.\/\.github\/workflows\/sync\.yml|actions\/workflows\/sync\.yml\/dispatches/,
-			`${file} starts another workflow`,
-		);
-	}
 });
 
 test("the database's nightly dispatch of Sync is refused: sync.yml does not offer the kind it asks for", () => {
@@ -516,10 +514,141 @@ test("the database's nightly dispatch of Sync is refused: sync.yml does not offe
 		triggersOf(read("sync.yml")),
 	);
 	assert.ok(kind, "sync.yml has the input kind");
-	assert.match(kind[1], /^ {8}type: choice$/m);
-	assert.deepEqual(kind[1].match(/(?<=^ {10}- )\w+$/gm), [
-		"manual",
-		"backfill",
-		"incremental",
+	const lines = kind[1].trimEnd().split("\n");
+	assert.deepEqual(
+		lines
+			.map((line) => line.trim())
+			.filter((line) => !line.startsWith("description: ")),
+		[
+			"required: true",
+			"type: choice",
+			"default: manual",
+			"options:",
+			...SYNC_KINDS.map((name) => `- ${name}`),
+		],
+	);
+});
+
+test("sync.yml's plan runs for a run by hand of an offered kind only, sync needs it, and only the POS steps turn the real API on", () => {
+	const text = read("sync.yml");
+	assert.deepEqual(jobText(text, "plan").match(/^ {4}if: .*$/gm), [
+		`    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('${JSON.stringify(SYNC_KINDS)}'), inputs.kind)`,
 	]);
+	const sync = jobText(text, "sync");
+	assert.match(sync, /^ {4}needs: \[tonight, plan\]$/m);
+	assert.match(
+		sync,
+		/^ {4}if: \S+ !cancelled\(\) && needs\.plan\.result == 'success' && /m,
+	);
+	assert.deepEqual(
+		stepsOf(sync)
+			.filter((step) => /^ {10}IPOS_REAL_API: "on"$/m.test(step))
+			.map((step) => /^ {6}- name: (.+)$/m.exec(step)?.[1]),
+		["Sync the window", "Status"],
+	);
+	assert.equal(text.match(/IPOS_REAL_API/g).length, 2);
+});
+
+// GitHub's ways to start or repeat a run: the CLI, the REST paths, Octokit's methods and the usual ready-made actions.
+const STARTS_A_WORKFLOW =
+	/\bgh\b[^;]{0,80}?\b(?:workflow["',\s]+run|run["',\s]+rerun)\b|\/dispatches\b|\/rerun\b|rerun-failed-jobs|create(?:Workflow)?Dispatch|reRun(?:Workflow|Job)|uses:.*(?:dispatch|trigger-workflow|workflows\/sync\.ya?ml)/i;
+
+/** Every file below a folder of the repository that a workflow can run: code and shell, no test, no dependency. */
+function runnableFiles(folder) {
+	return readdirSync(join(ROOT, folder), {
+		recursive: true,
+		withFileTypes: true,
+	})
+		.filter(
+			(entry) =>
+				entry.isFile() &&
+				/\.(?:[cm]?[jt]sx?|sh|ps1|ya?ml|json)$/.test(entry.name) &&
+				!/\.test\.\w+$/.test(entry.name) &&
+				!entry.parentPath.includes("node_modules"),
+		)
+		.map((entry) => join(entry.parentPath, entry.name));
+}
+
+test("no workflow, and no script a workflow runs, starts or repeats another workflow", () => {
+	for (const start of [
+		"gh workflow run sync.yml",
+		"gh -R owner/name run rerun 1 --failed",
+		'spawnSync("gh", ["workflow", "run", "sync.yml"])',
+		"github.rest.actions.createWorkflowDispatch({})",
+		"github.rest.repos.createDispatchEvent({})",
+		"github.rest.actions.reRunWorkflowFailedJobs({})",
+		"/actions/workflows/1/dispatches",
+		"/actions/runs/1/rerun",
+		"/actions/runs/1/rerun-failed-jobs",
+		"uses: someone/workflow-dispatch@v1",
+		"uses: ./.github/workflows/sync.yml",
+	]) {
+		assert.match(start, STARTS_A_WORKFLOW);
+	}
+	const files = [
+		".github",
+		"scripts",
+		"apps/jobs/bin",
+		"apps/jobs/src",
+		"supabase/functions",
+		...readdirSync(join(ROOT, "packages")).map(
+			(name) => `packages/${name}/src`,
+		),
+	]
+		.filter((folder) => existsSync(join(ROOT, folder)))
+		.flatMap(runnableFiles);
+	assert.ok(files.length > 100, "the scan reads the code");
+	for (const file of files) {
+		assert.doesNotMatch(
+			readFileSync(file, "utf8"),
+			STARTS_A_WORKFLOW,
+			`${file} starts or repeats a workflow`,
+		);
+	}
+	// Starting one with the workflow's own token takes this permission; workflows-active.yml enables, it never runs.
+	assert.deepEqual(
+		readdirSync(WORKFLOWS).filter((file) =>
+			/actions["']?:\s*["']?write|write-all/.test(read(file)),
+		),
+		["workflows-active.yml"],
+	);
+});
+
+// A push to main applies the migrations to the cloud by itself, so none may turn on a schedule that reaches the POS or
+// GitHub. The two switches were built up to 20261201600000; what is newer may redefine them but never use them.
+const TURNS_A_SCHEDULE_ON = [
+	/(?<!\bfunction\s+(?:"?app"?\.)?"?)\benable_(?:incremental_sync|github_dispatch)"?\s*\(/i,
+	/\b(?:update|into)\s+(?:only\s+)?(?:"?app"?\s*\.\s*)?"?(?:incremental_sync|github_dispatch)_settings\b[^;]*\benabled\b(?!"?\s*=\s*false\b)/i,
+];
+
+test("no migration turns the incremental sync or the GitHub dispatcher on", () => {
+	const turnsOn = (sql) =>
+		TURNS_A_SCHEDULE_ON.some((pattern) => pattern.test(sql));
+	for (const sql of [
+		"select app.enable_incremental_sync('https://example.com');",
+		"perform app.enable_github_dispatch ('owner/name');",
+		"update app.incremental_sync_settings set enabled = true;",
+		"update app.github_dispatch_settings\nset repository = 'a/b', enabled = true;",
+		"insert into app.github_dispatch_settings (singleton, enabled) values (true, true);",
+	]) {
+		assert.ok(turnsOn(sql), sql);
+	}
+	for (const sql of [
+		"select app.disable_incremental_sync();",
+		"create or replace function app.enable_github_dispatch(p_repository text)",
+		"update app.github_dispatch_settings set enabled = false;",
+	]) {
+		assert.ok(!turnsOn(sql), sql);
+	}
+	const migrations = join(ROOT, "supabase", "migrations");
+	const newer = readdirSync(migrations).filter(
+		(file) => file.endsWith(".sql") && file.slice(0, 14) > "20261201600000",
+	);
+	assert.ok(newer.length > 0, "the check reads the newer migrations");
+	for (const file of newer) {
+		assert.ok(
+			!turnsOn(readFileSync(join(migrations, file), "utf8")),
+			`${file} turns on a schedule that only the owner's word may turn on`,
+		);
+	}
 });

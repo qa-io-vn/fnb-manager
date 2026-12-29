@@ -24,7 +24,7 @@ export function sourceConflict(
 		return null;
 	}
 	return mode === "snapshot"
-		? `this tenant holds data from the real iPOS API; IPOS_REAL_API=off writes only into a tenant loaded from the iPOS snapshot (by default ${SNAPSHOT_TENANT_SLUG})`
+		? `this tenant holds data from the real iPOS API; IPOS_REAL_API=off (the default) writes only into a tenant loaded from the iPOS snapshot (by default ${SNAPSHOT_TENANT_SLUG})`
 		: "this tenant was loaded from the iPOS snapshot; IPOS_REAL_API=on never writes real iPOS data into it: pass another tenant, or delete this one";
 }
 

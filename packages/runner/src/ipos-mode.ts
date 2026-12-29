@@ -19,14 +19,15 @@ export interface IposSnapshots {
 	warn(message: string): void;
 }
 
+/** The real API answers only when the switch says on; unset or empty is off, so nothing calls the POS by default. */
 export function iposApiMode(
 	environment: Readonly<Record<string, string | undefined>>,
 ): IposApiMode {
 	const raw = environment[IPOS_REAL_API_VARIABLE]?.trim() ?? "";
 	switch (raw.toLowerCase()) {
-		case "":
 		case "on":
 			return "real";
+		case "":
 		case "off":
 			return "snapshot";
 		default:

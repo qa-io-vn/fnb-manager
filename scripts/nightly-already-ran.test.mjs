@@ -539,8 +539,10 @@ test("the workflows, the migration and the gate agree on the run-names, the gate
 			profile.slot,
 			`the database dispatches ${name} at ${profile.slot} in Vietnam`,
 		);
+		// The Sync has no schedule since 2026-12-30 (the owner's rule); scripts/system-workflows.test.mjs keeps it so.
+		if (name === "sync") continue;
 		const fallback = workflow.match(
-			/- cron: "(\d+) (\d+) \* \* \*"(\n\s+timezone: "Asia\/Ho_Chi_Minh")?/,
+			/^ {4}- cron: "(\d+) (\d+) \* \* \*"(\n\s+timezone: "Asia\/Ho_Chi_Minh")?/m,
 		);
 		assert.ok(fallback, `${profile.workflow} keeps a daily schedule`);
 		const fallbackVietnam = fallback[3]

@@ -21,8 +21,11 @@ const accountsSchema = z.array(
 
 export type LiveAccount = z.infer<typeof accountsSchema>[number];
 
+/** These tests call the real POS, so LIVE=1 is not enough: IPOS_REAL_API must say on as well. */
 export const liveEnabled =
-	process.env.LIVE === "1" && typeof process.env.POS_ACCOUNTS_JSON === "string";
+	process.env.LIVE === "1" &&
+	process.env.IPOS_REAL_API?.trim().toLowerCase() === "on" &&
+	typeof process.env.POS_ACCOUNTS_JSON === "string";
 
 export function loadLiveAccounts(): LiveAccount[] {
 	return liveEnabled

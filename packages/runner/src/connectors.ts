@@ -139,13 +139,13 @@ async function iposTransport(
 	if (mode === "snapshot") {
 		if (!snapshots) {
 			throw new AccountConfigError(
-				"IPOS_REAL_API=off, but this runner has no iPOS snapshot to answer from; it never calls the real API in that mode",
+				"IPOS_REAL_API is off (or unset), but this runner has no iPOS snapshot to answer from; it never calls the real API in that mode",
 			);
 		}
 		const storage = snapshots.open(entry.key);
 		if (!(await storage.readManifest())) {
 			throw new AccountConfigError(
-				"IPOS_REAL_API=off, but this account has no iPOS snapshot yet: build it with fnb ipos-snapshot from-db --tenant <slug>, or record it with IPOS_REAL_API=on",
+				"IPOS_REAL_API is off (or unset), but this account has no iPOS snapshot yet: build it with fnb ipos-snapshot from-db --tenant <slug>, or record it with IPOS_REAL_API=on",
 			);
 		}
 		return createSnapshotReplay(storage, {

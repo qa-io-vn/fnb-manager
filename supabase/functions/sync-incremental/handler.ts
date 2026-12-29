@@ -260,7 +260,7 @@ export async function handleRequest(
 	if (usesIpos(entries)) {
 		if (mode === "snapshot") {
 			log(
-				`${IPOS_REAL_API_VARIABLE}=off: the Edge Function keeps no iPOS snapshot and never calls iPOS in that mode; unset it here, and run fnb sync incremental from the CLI to replay the snapshot`,
+				`${IPOS_REAL_API_VARIABLE} is off (or unset): the Edge Function keeps no iPOS snapshot and never calls iPOS in that mode; set it to on here to call iPOS, or run fnb sync incremental from the CLI to replay the snapshot`,
 			);
 			return json({ error: "the function is not configured" }, 500);
 		}

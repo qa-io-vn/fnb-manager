@@ -121,7 +121,10 @@ describe("incremental store run and the tenant iPOS source", () => {
 		const injected = vi.fn<typeof fetch>();
 		const network = vi.spyOn(globalThis, "fetch");
 		const outcome = await runIncrementalStore(
-			inputFor(bed, notifier, { fetch: injected }),
+			inputFor(bed, notifier, {
+				environment: { IPOS_REAL_API: "on" },
+				fetch: injected,
+			}),
 		);
 		expect(outcome).toMatchObject({ kind: "failed", stage: "config" });
 		expect(outcomeLine(outcome)).toContain("was loaded from the iPOS snapshot");

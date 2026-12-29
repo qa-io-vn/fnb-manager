@@ -108,7 +108,7 @@ export const onboardCommand: CommandSpec = {
 	},
 	details: [
 		"Needs DATABASE_URL and the account's entry in POS_ACCOUNTS_JSON (plus IPOS_APP_KEY for ipos-fabi).",
-		"An ipos-fabi account prints the iPOS mode first: IPOS_REAL_API=off answers from the local iPOS snapshot and refuses a tenant that holds real iPOS data; on (the default) refuses a tenant loaded from the snapshot.",
+		"An ipos-fabi account prints the iPOS mode first: IPOS_REAL_API=off (the default) answers from the local iPOS snapshot and refuses a tenant that holds real iPOS data; on calls the real API and refuses a tenant loaded from the snapshot.",
 		"Authenticates through the connector registry, writes pos_accounts and stores (timezone and business-day start from the POS), then runs the master-data sync.",
 		"Re-running refreshes store attributes and the catalogue; it never deletes rows.",
 		"--print-secret-entry prints the account's JSON entry with its credentials for the GitHub secret; refused when CI or GITHUB_ACTIONS is set.",

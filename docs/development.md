@@ -35,7 +35,7 @@ pnpm db:status
    - `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`: the local keys that `pnpm db:status` prints.
    - `DATABASE_URL`: `.env.example` already points it at the local database on port 54322.
    - `POS_ACCOUNTS_JSON`: without POS credentials, use a synthetic account, for example `[{"key":"account-1","connector":"mock","seed":1}]` (optional `storeCount` 1 to 5). A real `ipos-fabi` entry also needs `IPOS_APP_KEY`. Real credentials come from the owner through a private channel, never through the repository.
-   - `IPOS_REAL_API`: `on` (or unset) calls the real iPOS API; `off` replays the local snapshot in `.ipos-snapshot/` with no network and writes into `mock-local` only ([sync.md](sync.md#real-or-fake-ipos)). Develop with `off` once the snapshot exists.
+   - `IPOS_REAL_API`: `on` calls the real iPOS API; `off` (or unset) replays the local snapshot in `.ipos-snapshot/` with no network and writes into `mock-local` only ([sync.md](sync.md#real-or-fake-ipos)). `.env.example` ships `off`; put `on` in front of the one command that needs real data.
 3. Web app: `cp apps/web/.env.example apps/web/.env.local`, set `VITE_SUPABASE_URL` to the local API (`http://127.0.0.1:54321`) and `VITE_SUPABASE_PUBLISHABLE_KEY` to the publishable key from `pnpm db:status`, then run `pnpm --filter @fnb/web dev` and open `http://localhost:5173`. Sign in with the seeded development login `dev@example.com`; its password is the constant at the top of `supabase/seed.sql`. With either value empty the dev server runs the demo instead.
 4. Check the machine with `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm exec supabase test db`.
 
@@ -106,7 +106,7 @@ The build machine's local stack holds a real tenant loaded with `fnb`. On such a
 - Apply new migrations with `pnpm exec supabase migration up`.
 - Run the CLI with `CI=1` whenever its output is shared; it then numbers accounts and stores instead of naming them.
 - Never print or copy credential values from `.env` or `apps/web/.env.local`.
-- Work with `IPOS_REAL_API=off`: every command then answers from `.ipos-snapshot/`, calls iPOS not at all, writes into `mock-local` and refuses `live-local`. Build the snapshot once with `IPOS_REAL_API=off pnpm --filter @fnb/jobs fnb -- ipos-snapshot from-db --tenant live-local`, then load `mock-local` with `IPOS_REAL_API=off pnpm db:load-real`. Switch to `on` only when real data is needed; real runs then refresh the snapshot.
+- Work with `IPOS_REAL_API=off`, the default: every command then answers from `.ipos-snapshot/`, calls iPOS not at all, writes into `mock-local` and refuses `live-local`. Build the snapshot once with `IPOS_REAL_API=off pnpm --filter @fnb/jobs fnb -- ipos-snapshot from-db --tenant live-local`, then load `mock-local` with `IPOS_REAL_API=off pnpm db:load-real`. Switch to `on` only when real data is needed; real runs then refresh the snapshot.
 
 ## 2. Repository layout
 
@@ -255,7 +255,7 @@ Run everything from the repository root.
 | API in Swagger UI | `pnpm docs:api` | serves `docs/api` at `http://127.0.0.1:5290` |
 | Secret scan, as CI | `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --exit-code 1` | |
 | The CLI | `pnpm --filter @fnb/jobs fnb -- --help` | `CI=1 pnpm --filter @fnb/jobs fnb -- status` for shareable output |
-| Load the real history | `pnpm db:load-real --email <you@example.com>` | `fnb bootstrap` with `CI=1`: tenant, owner, every account, all months back to the first sales, the analytics refresh and `apps/web/.env.local` when missing; resumable, never resets the stack ([sync.md](sync.md#load-the-full-history-in-one-command)) |
+| Load the real history | `IPOS_REAL_API=on pnpm db:load-real --email <you@example.com>` | `fnb bootstrap` with `CI=1`: tenant, owner, every account, all months back to the first sales, the analytics refresh and `apps/web/.env.local` when missing; resumable, never resets the stack ([sync.md](sync.md#load-the-full-history-in-one-command)) |
 
 `pnpm test -- --maxWorkers=2` does not limit the workers: pnpm passes the `--` on, and Vitest 5.1 ignores every argument after `--`. Use the `run test --maxWorkers=2` forms above.
 
@@ -278,7 +278,7 @@ These suites skip unless their variables are set. They read the shell environmen
 | Digest equals Ngày, live | `DATABASE_URL` | `pnpm --filter @fnb/notify test:live` (the script sets `LIVE=1`) |
 | Live settings specs (`apps/web/e2e/live/settings-*.spec.ts`) | `apps/web/.env.local`; `E2E_DATABASE_URL` optional (the local stack when unset, loopback only) | `pnpm --filter @fnb/web test:e2e -- --project=live` |
 | Live export spec (`apps/web/e2e/live/exports.spec.ts`) | `apps/web/.env.local`; `E2E_DATABASE_URL` as above for its fixture tenant. With `E2E_LOGIN_EMAIL` and `E2E_LOGIN_PASSWORD`, and `E2E_TENANT_SLUG` for a login with more than one tenant, it signs in as that login instead (`liveLogin()` in `apps/web/e2e/support/local-stack.ts`) and exports the last complete month of its tenant read-only, compared with `export_control_totals`; the personal-data and role tests then skip | `E2E_PORT_OFFSET=110 pnpm --filter @fnb/web exec playwright test --project=live e2e/live/exports.spec.ts` |
-| iPOS live | `POS_ACCOUNTS_JSON` with an application key, from `.env` | `pnpm --filter @fnb/connector-ipos test:live`; prints counts and timings only |
+| iPOS live | `IPOS_REAL_API=on` on the command line; `POS_ACCOUNTS_JSON` with an application key, from `.env` | `pnpm --filter @fnb/connector-ipos test:live`; prints counts and timings only |
 | iPOS snapshot, offline bootstrap (`apps/jobs/test/integration/ipos-snapshot-bootstrap.test.ts`) | `DATABASE_URL`; a synthetic snapshot in a temporary folder, tenants `it-snap-…` and `it-real-…` | `pnpm --filter @fnb/jobs test` |
 | iPOS snapshot fidelity, read-only (`apps/jobs/test/integration/ipos-snapshot-fidelity.test.ts`) | `DATABASE_URL` and a `live-local` tenant; prints counts only | `pnpm --filter @fnb/jobs test` |
 

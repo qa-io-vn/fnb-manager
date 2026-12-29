@@ -167,7 +167,7 @@ It exits 1 when any check is red. It logs in to every POS account in `POS_ACCOUN
 | login, per account | the POS accepts it | – | the POS refuses it (4.2) |
 | last sync, per account | last successful window within 26 h | within 72 h | older |
 | pause risk (cloud only) | under 5 idle days | from 5 idle days | from 7 (4.12) |
-| incremental schedule | enabled | not enabled | – |
+| incremental schedule | enabled | not enabled (off on purpose since 2026-12-30, the owner's rule) | – |
 | sync alerts | none open | – | any open alert in `app.sync_alerts` (4.3) |
 | opening hours | usable or unknown | hours entered without a usable span | – |
 | disk, egress | reported as unavailable: only the Supabase dashboard measures them | | |
@@ -246,13 +246,13 @@ CI=1 pnpm --filter @fnb/jobs fnb -- notify tick --dry-run
 |---|---|---|
 | "Scheduled workflows active" failed on its first run (2026-11-09): its `gh workflow list` call ran without a repository (no checkout and no `GH_REPO`) | GitHub's 60-day inactivity rule is not guarded | fix requested to the backend stream; meanwhile the owner's commits keep the repository active |
 | On GitHub, CI for `0f8fa1d` failed in the secret-scan job: `actions/setup-node@v5` stopped with "Unable to locate executable file: pnpm" | CI is red although the code, database and end-to-end jobs passed | the fix (`package-manager-cache: false`) is in the working tree; the next push shows whether it holds |
-| Scheduled runs start hours late (2.3) | the nightly and the Actions-sent digest arrive mid-morning | enable the incremental schedule; the Supabase dispatcher (12c) |
+| Scheduled runs start hours late (2.3) | the nightly and the Actions-sent digest arrive mid-morning | the Supabase dispatcher (12c) for the digest; the nightly Sync and the incremental schedule are off on purpose since 2026-12-30 (the owner's rule), so start a Sync by hand and do not enable the schedule without the owner's word |
 | Two date-sensitive pgTAP tests fail on the long-lived local stack | false failures on the build machine only; CI's fresh stack passes | fix in progress |
 | `node scripts/cron-delay-report.mjs` attributes a run to the latest slot before it, so delays longer than the slot spacing read as minutes, and it ignores skipped slots | its medians understate the delays | read section 2.3 instead; fix requested |
 
 ## 4. Runbooks
 
-Each runbook gives the symptoms, the checks (with `CI=1`), the fix and how to verify it. `<n>` is an account's position in `POS_ACCOUNTS_JSON` (1 for the first).
+Each runbook gives the symptoms, the checks (with `CI=1`), the fix and how to verify it. `<n>` is an account's position in `POS_ACCOUNTS_JSON` (1 for the first). On a machine, put `IPOS_REAL_API=on` in front of a command that must read the POS: off or unset, it answers from the local snapshot and refuses a tenant with real data.
 
 ### 4.1 A failed or partial sync run
 
@@ -334,12 +334,12 @@ select id, status_code, timed_out, error_msg, created from net._http_response or
 
 **Fix,** by what the checks show:
 
-- The schedule is off (`doctor`: "incremental schedule" yellow; no `sync-incremental` row in `cron.job`): enable it as in go-live step 6.
+- The schedule is off (`doctor`: "incremental schedule" yellow; no `sync-incremental` row in `cron.job`): it is off on purpose since 2026-12-30 (the owner's rule: nothing calls the POS by itself). Do not enable it without the owner's word; for fresh data start a Sync by hand.
 - `dispatch_failed` with no answer or a `pg_net` error: the URL given to `app.enable_incremental_sync` is wrong or the function is not deployed (4.11). 500: a function secret or the database URL; read the function's log. 503: the function cannot reach the database; set `FNB_DB_URL` (go-live step 6). 401: the function connects to another database than the one that issued the ticket. 429: more than 32 claims at once on one worker; it clears by itself.
 - An account in `auth_failed`: 4.2. Runs that fail: 4.1. The project paused: 4.12.
 - Only the nightly is late: GitHub's delay (2.3); wait, or dispatch "Sync" by hand.
 
-To run one store now, issue a manual ticket and post it within 10 minutes:
+To run one store now, issue a manual ticket and post it within 10 minutes (the function calls the POS only when its secret `IPOS_REAL_API` is `on`, go-live step 6):
 
 ```sql
 select app.issue_incremental_sync_ticket(id) from public.stores where active order by external_id limit 1;
@@ -1041,7 +1041,7 @@ Every paid order of a native store gets its invoice "made from a cash register" 
 
 **Checks.** Read the retry lines in the step's log: `reason unreachable` or `timeout` is the network, `reason http 5xx` is iPOS itself. Three failed attempts on several nights in a row mean the outage is longer than the retry window.
 
-**Fix.** Nothing on a single night: the next nightly run syncs the 14 business dates ending yesterday, so the missed night's days come in then. For the data now, dispatch "Sync" by hand (`kind` nightly, the other fields empty), or run the window from a machine in Vietnam:
+**Fix.** No nightly run exists since 2026-12-30 (the owner's rule), so nothing repeats a failed Sync by itself. Start "Sync" by hand again (`kind` manual, the other fields empty: the 14 business dates ending yesterday), or run the window from a machine in Vietnam:
 
 ```sh
 CI=1 pnpm --filter @fnb/jobs fnb -- sync window --all-accounts --from <YYYY-MM-DD> --to <YYYY-MM-DD> --kind nightly

@@ -18,6 +18,7 @@ import { IPOS_ENTRY } from "../support/snapshot.js";
 // - lineLogger: warnings and errors become one line with their context, debug and info stay quiet, empty fields drop.
 
 const ENTRY = IPOS_ENTRY as Extract<AccountEntry, { connector: "ipos-fabi" }>;
+const REAL_API = { IPOS_REAL_API: "on" };
 const APP_KEY = ENTRY.appAccessToken ?? "";
 const COMPANY = "00000000-0000-4000-8000-0000000007c1";
 
@@ -99,15 +100,11 @@ describe("connectAccount with a login retry policy", () => {
 		const { fetch, paths } = fakeFetch([loginAnswer]);
 		const lines: string[] = [];
 
-		const session = await connectAccount(
-			IPOS_ENTRY,
-			{},
-			{
-				fetch,
-				loginRetry: { waitsMs: [0, 0] },
-				log: (line) => lines.push(line),
-			},
-		);
+		const session = await connectAccount(IPOS_ENTRY, REAL_API, {
+			fetch,
+			loginRetry: { waitsMs: [0, 0] },
+			log: (line) => lines.push(line),
+		});
 
 		expect(paths).toEqual([LOGIN_PATH]);
 		expect(session.httpRequests()).toBe(1);
@@ -119,15 +116,11 @@ describe("connectAccount with a login retry policy", () => {
 		const { fetch, paths } = fakeFetch([unreachable, loginAnswer]);
 		const lines: string[] = [];
 
-		const session = await connectAccount(
-			IPOS_ENTRY,
-			{},
-			{
-				fetch,
-				loginRetry: { waitsMs: [0, 0] },
-				log: (line) => lines.push(line),
-			},
-		);
+		const session = await connectAccount(IPOS_ENTRY, REAL_API, {
+			fetch,
+			loginRetry: { waitsMs: [0, 0] },
+			log: (line) => lines.push(line),
+		});
 
 		expect(paths).toEqual([LOGIN_PATH, LOGIN_PATH]);
 		expect(session.httpRequests()).toBe(2);
@@ -141,15 +134,11 @@ describe("connectAccount with a login retry policy", () => {
 		const { fetch, paths } = fakeFetch([() => failure(503), loginAnswer]);
 		const lines: string[] = [];
 
-		await connectAccount(
-			IPOS_ENTRY,
-			{},
-			{
-				fetch,
-				loginRetry: { waitsMs: [0, 0] },
-				log: (line) => lines.push(line),
-			},
-		);
+		await connectAccount(IPOS_ENTRY, REAL_API, {
+			fetch,
+			loginRetry: { waitsMs: [0, 0] },
+			log: (line) => lines.push(line),
+		});
 
 		expect(paths).toHaveLength(2);
 		expect(lines[0]).toContain("reason http 503");
@@ -160,15 +149,11 @@ describe("connectAccount with a login retry policy", () => {
 		const { fetch, paths } = fakeFetch([unreachable]);
 		const lines: string[] = [];
 
-		const failed = await connectAccount(
-			IPOS_ENTRY,
-			{},
-			{
-				fetch,
-				loginRetry: { waitsMs: [0, 0] },
-				log: (line) => lines.push(line),
-			},
-		).catch((error: unknown) => error);
+		const failed = await connectAccount(IPOS_ENTRY, REAL_API, {
+			fetch,
+			loginRetry: { waitsMs: [0, 0] },
+			log: (line) => lines.push(line),
+		}).catch((error: unknown) => error);
 
 		expect(failed).toBeInstanceOf(IposNetworkError);
 		expect(failed).not.toBeInstanceOf(ConnectorAuthError);
@@ -185,15 +170,11 @@ describe("connectAccount with a login retry policy", () => {
 		const lines: string[] = [];
 
 		await expect(
-			connectAccount(
-				IPOS_ENTRY,
-				{},
-				{
-					fetch,
-					loginRetry: { waitsMs: [0, 0] },
-					log: (line) => lines.push(line),
-				},
-			),
+			connectAccount(IPOS_ENTRY, REAL_API, {
+				fetch,
+				loginRetry: { waitsMs: [0, 0] },
+				log: (line) => lines.push(line),
+			}),
 		).rejects.toBeInstanceOf(ConnectorAuthError);
 		expect(paths).toHaveLength(1);
 		expect(lines).toEqual([]);
@@ -203,11 +184,10 @@ describe("connectAccount with a login retry policy", () => {
 		const { fetch, paths } = fakeFetch([() => failure(404), loginAnswer]);
 
 		await expect(
-			connectAccount(
-				IPOS_ENTRY,
-				{},
-				{ fetch, loginRetry: { waitsMs: [0, 0] } },
-			),
+			connectAccount(IPOS_ENTRY, REAL_API, {
+				fetch,
+				loginRetry: { waitsMs: [0, 0] },
+			}),
 		).rejects.toThrow("HTTP 404");
 		expect(paths).toHaveLength(1);
 	});
@@ -216,7 +196,10 @@ describe("connectAccount with a login retry policy", () => {
 		const { fetch, paths } = fakeFetch([unreachable, loginAnswer]);
 
 		await expect(
-			connectAccount(IPOS_ENTRY, {}, { fetch, loginRetry: { waitsMs: [] } }),
+			connectAccount(IPOS_ENTRY, REAL_API, {
+				fetch,
+				loginRetry: { waitsMs: [] },
+			}),
 		).rejects.toBeInstanceOf(IposNetworkError);
 		expect(paths).toHaveLength(1);
 	});
@@ -226,11 +209,10 @@ describe("connectAccount with a login retry policy", () => {
 		const lines: string[] = [];
 
 		await expect(
-			connectAccount(
-				IPOS_ENTRY,
-				{},
-				{ fetch, log: (line) => lines.push(line) },
-			),
+			connectAccount(IPOS_ENTRY, REAL_API, {
+				fetch,
+				log: (line) => lines.push(line),
+			}),
 		).rejects.toBeInstanceOf(ConnectorAuthError);
 		expect(paths).toHaveLength(1);
 		expect(lines).toEqual([]);
@@ -241,11 +223,10 @@ describe("connectAccount with a login retry policy", () => {
 		const entry: AccountEntry = { key: "mock-1", connector: "mock", seed: 1 };
 		const lines: string[] = [];
 
-		const session = await connectAccount(
-			entry,
-			{},
-			{ loginRetry: { waitsMs: [0, 0] }, log: (line) => lines.push(line) },
-		);
+		const session = await connectAccount(entry, REAL_API, {
+			loginRetry: { waitsMs: [0, 0] },
+			log: (line) => lines.push(line),
+		});
 
 		expect(session.httpRequests()).toBe(0);
 		expect(session.ipos).toBeNull();

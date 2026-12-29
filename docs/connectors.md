@@ -177,4 +177,4 @@ It authenticates, discovers a store, fetches the catalog, fetches the window twi
 
 Failures name the rule and the first offending sale ids. The individual checks (`checkBusinessDates`, `checkLineSums`, `checkNetComponents`, `checkModifiers(sales, catalog)`, `checkPayments`, `checkControlTotals`, `checkBoundarySales`, `checkAdjustments(adjustments, context)`, …) are exported as pure functions for live verification scripts.
 
-Run everything from the repository root with `pnpm test`; the live verification of a real connector is opt-in (`LIVE=1 pnpm --filter @fnb/connector-ipos test:live`) and prints counts, timings and flag counts only.
+Run everything from the repository root with `pnpm test`; the live verification of a real connector is opt-in (`LIVE=1 IPOS_REAL_API=on pnpm --filter @fnb/connector-ipos test:live`) and prints counts, timings and flag counts only.

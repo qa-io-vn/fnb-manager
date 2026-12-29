@@ -24,7 +24,7 @@
 	"settings.connections.resume": "Tiếp tục đồng bộ trong ngày",
 	"settings.connections.resyncLabel": "Đồng bộ lại ngày",
 	"settings.connections.resync": "Yêu cầu đồng bộ lại",
-	"settings.connections.resyncHint": "Lần chạy hằng đêm tiếp theo sẽ đồng bộ lại ngày này.",
+	"settings.connections.resyncHint": "Không tự chạy hằng đêm: ngày này sẽ được đồng bộ lại ở lần tới có người chạy đồng bộ cho ngày đó.",
 	"settings.connections.resyncInvalid": "Chọn một ngày đã kết thúc trong 62 ngày gần nhất.",
 	"settings.connections.resyncPending": "Đang chờ đồng bộ lại: {dates}",
 	"settings.connections.saved": "Đã lưu."

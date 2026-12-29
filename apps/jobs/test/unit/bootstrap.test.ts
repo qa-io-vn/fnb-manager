@@ -93,8 +93,8 @@ describe("fnb bootstrap", () => {
 });
 
 describe("bootstrap options", () => {
-	it("defaults to the live tenant and reads the owner e-mail from the environment", () => {
-		expect(bootstrapOptions({ env: {} }, {})).toEqual({
+	it("defaults to the live tenant with IPOS_REAL_API=on and reads the owner e-mail from the environment", () => {
+		expect(bootstrapOptions({ env: { IPOS_REAL_API: "on" } }, {})).toEqual({
 			slug: DEFAULT_TENANT_SLUG,
 			name: DEFAULT_TENANT_SLUG,
 			email: null,
@@ -105,6 +105,7 @@ describe("bootstrap options", () => {
 			bootstrapOptions(
 				{
 					env: {
+						IPOS_REAL_API: "on",
 						LIVE_TENANT: "live-other",
 						FNB_MEMBER_EMAIL: " owner@example.com ",
 					},
@@ -129,9 +130,12 @@ describe("bootstrap options", () => {
 		).toThrow(UsageError);
 	});
 
-	it("targets mock-local with IPOS_REAL_API=off unless --tenant names another tenant", () => {
+	it("targets mock-local with IPOS_REAL_API off or unset unless --tenant names another tenant", () => {
 		const off = { env: { IPOS_REAL_API: "off", LIVE_TENANT: "live-local" } };
 		expect(bootstrapOptions(off, {}).slug).toBe("mock-local");
+		expect(
+			bootstrapOptions({ env: { LIVE_TENANT: "live-local" } }, {}).slug,
+		).toBe("mock-local");
 		expect(bootstrapOptions(off, { tenant: "mock-other" }).slug).toBe(
 			"mock-other",
 		);

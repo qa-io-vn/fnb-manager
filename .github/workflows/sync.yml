@@ -11,8 +11,9 @@ run-name: ${{ github.event_name == 'schedule' && 'Sync nightly (GitHub schedule)
 # No schedule since 2026-12-30: the owner asked for no daily calls to the POS (data is pulled once and used for long).
 # Runs start by hand only, and scripts/system-workflows.test.mjs keeps it so. The kind "nightly" is not offered on
 # purpose: the database's dispatcher (docs/go-live.md 6a) asks for that kind, so GitHub refuses it (422) even if
-# somebody turns the dispatcher on for the Regression pack. To bring the nights back, only on the owner's word, put
-# "nightly" back in the options of kind and restore under "on:"
+# somebody turns the dispatcher on for the Regression pack. The job "plan" checks the event and the kind once more, and
+# no other job reaches the POS without it. To bring the nights back, only on the owner's word, put "nightly" back in the
+# options of kind, let plan run for it and for the schedule, and restore under "on:"
 #   schedule:
 #     - cron: "53 4 * * *"
 #       timezone: "Asia/Ho_Chi_Minh"
@@ -64,6 +65,9 @@ permissions:
 jobs:
   plan:
     name: Choose the systems (config/systems.json)
+    # The owner's rule of 2026-12-30: only a run by hand, of a kind the form offers. Otherwise plan is skipped, and sync
+    # with it, since sync needs plan's success.
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["manual","backfill","incremental"]'), inputs.kind)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -219,6 +223,7 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           POS_ACCOUNTS_JSON: ${{ secrets.POS_ACCOUNTS_JSON }}
           IPOS_APP_KEY: ${{ secrets.IPOS_APP_KEY }}
+          IPOS_REAL_API: "on"
           ACCOUNT_NUMBER: ${{ github.event.inputs.account_number }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
           FROM: ${{ steps.window.outputs.from }}
@@ -266,6 +271,7 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           POS_ACCOUNTS_JSON: ${{ secrets.POS_ACCOUNTS_JSON }}
+          IPOS_REAL_API: "on"
         run: node apps/jobs/bin/fnb.mjs status
       - name: Note a failure in the summary
         if: failure() && steps.config.outputs.configured == 'true'
