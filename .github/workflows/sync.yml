@@ -7,11 +7,13 @@ name: Sync
 # the dispatcher started nothing. A run started by hand is never gated.
 run-name: ${{ github.event_name == 'schedule' && 'Sync nightly (GitHub schedule)' || (inputs.kind == 'nightly' && inputs.from == '' && inputs.to == '' && inputs.account_number == '' && format('{0}', inputs.dry_run) != 'true') && 'Sync nightly (dispatched)' || 'Sync' }}
 
+# No schedule since 2026-12-30: the owner asked for no daily calls to the POS (data is pulled once and used for long).
+# Runs start by hand only. To bring the nightly fallback back, restore under "on:"
+#   schedule:
+#     - cron: "53 4 * * *"
+#       timezone: "Asia/Ho_Chi_Minh"
+# (04:53, 90 minutes after the database's dispatch at 03:23, which also stays off: docs/go-live.md 6a).
 on:
-  schedule:
-    # The fallback: 04:53 Asia/Ho_Chi_Minh, 90 minutes after the database's dispatch at 03:23.
-    - cron: "53 4 * * *"
-      timezone: "Asia/Ho_Chi_Minh"
   workflow_dispatch:
     inputs:
       system:
