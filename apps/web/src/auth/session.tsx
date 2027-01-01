@@ -19,6 +19,7 @@ import {
 	addressWithoutLink,
 	readSystemLink,
 	type SystemLink,
+	unusableLink,
 } from "../lib/system-link";
 import { type SystemEntry, storageNamespaceOf } from "../lib/systems";
 import { DEMO_SCOPE, usePreferences } from "../state/preferences";
@@ -71,6 +72,8 @@ interface SessionContextValue extends SessionState {
 	client: SupabaseClient | null;
 	clientFailed: boolean;
 	finishRecovery: () => void;
+	/** asked when a new password is saved: false once the recovery's time is over, and the recovery then ends */
+	recoveryOpen: () => boolean;
 	signOut: () => Promise<void>;
 }
 
@@ -87,6 +90,11 @@ export interface SystemsContextValue {
 	/** the address named a system that is not listed (or a code without one): it was ignored */
 	linkRefused: boolean;
 	dismissLinkRefused: () => void;
+	/** the address carried a reset code that is still being exchanged */
+	linkPending: boolean;
+	/** the page was opened with a link it could not use (system-link.ts unusableLink) */
+	linkUnusable: boolean;
+	dismissLinkUnusable: () => void;
 	/** changes with every session change of any system */
 	version: number;
 }
@@ -132,7 +140,13 @@ function activeSystemOf(
 	const byId = (id: string | null) =>
 		systems.find((system) => system.id === id);
 	if (link.kind === "system") return byId(link.systemId) ?? null;
-	return byId(preferred) ?? systems[0] ?? null;
+	// without a saved choice the page opens what it opened before the list: that project's entry, wherever it stands
+	return (
+		byId(preferred) ??
+		systems.find((system) => system.legacy) ??
+		systems[0] ??
+		null
+	);
 }
 
 /**
@@ -153,6 +167,13 @@ export function SessionProvider({
 	const queryClientFor = useQueryClients();
 	const [link] = useState(() => readLinkOnce(systems));
 	const [linkRefused, setLinkRefused] = useState(link.kind === "refused");
+	const [linkPending, setLinkExchanging] = useState(
+		link.kind === "system" && link.code !== null,
+	);
+	const linkUnusable = useSyncExternalStore(
+		unusableLink.subscribe,
+		unusableLink.seen,
+	);
 	const { preferences, update } = usePreferences();
 	const [store] = useState(
 		() =>
@@ -169,14 +190,14 @@ export function SessionProvider({
 		activeSystemOf(systems, link, preferences.activeSystemId),
 	);
 	// a listed ?system= wins over the saved choice until it is saved (the effect below)
-	const [linkPending, setLinkPending] = useState(link.kind === "system");
+	const [linkUnsaved, setLinkUnsaved] = useState(link.kind === "system");
 	const active = useMemo(() => {
-		if (linkPending) return linkActive;
+		if (linkUnsaved) return linkActive;
 		const chosen = systems.find(
 			(system) => system.id === preferences.activeSystemId,
 		);
 		return chosen ?? linkActive;
-	}, [systems, preferences.activeSystemId, linkActive, linkPending]);
+	}, [systems, preferences.activeSystemId, linkActive, linkUnsaved]);
 	const activeId = active?.id ?? null;
 	setStorageNamespace(active ? storageNamespaceOf(active) : "");
 
@@ -201,8 +222,16 @@ export function SessionProvider({
 		);
 		if (link.kind === "system") {
 			update({ activeSystemId: link.systemId });
-			setLinkPending(false);
-			if (link.code !== null) void store.exchange(link.systemId, link.code);
+			setLinkUnsaved(false);
+			if (link.code !== null) {
+				// a code that signs nobody in (used, old, or asked for in another browser) is said on the page
+				void store
+					.exchange(link.systemId, link.code, link.flowId)
+					.then((exchanged) => {
+						if (!exchanged) unusableLink.set(true);
+						setLinkExchanging(false);
+					});
+			}
 		}
 	}, [link, store, update]);
 
@@ -210,6 +239,10 @@ export function SessionProvider({
 	const finishRecovery = useCallback(() => {
 		if (activeId !== null) store.finishRecovery(activeId);
 	}, [store, activeId]);
+	const recoveryOpen = useCallback(
+		() => activeId !== null && store.recoveryOpen(activeId),
+		[store, activeId],
+	);
 	const signOut = useCallback(async () => {
 		if (activeId !== null) await store.signOut(activeId);
 	}, [store, activeId]);
@@ -224,9 +257,10 @@ export function SessionProvider({
 			clientFailed: slot.clientFailed,
 			systemId: activeId,
 			finishRecovery,
+			recoveryOpen,
 			signOut,
 		}),
-		[slot, activeId, finishRecovery, signOut],
+		[slot, activeId, finishRecovery, recoveryOpen, signOut],
 	);
 
 	const activate = useCallback(
@@ -251,9 +285,21 @@ export function SessionProvider({
 			signOutAll: () => store.signOutAll(),
 			linkRefused,
 			dismissLinkRefused: () => setLinkRefused(false),
+			linkPending,
+			linkUnusable,
+			dismissLinkUnusable: () => unusableLink.set(false),
 			version,
 		}),
-		[systems, active, store, activate, linkRefused, version],
+		[
+			systems,
+			active,
+			store,
+			activate,
+			linkRefused,
+			linkPending,
+			linkUnusable,
+			version,
+		],
 	);
 
 	const scope = activeId ?? DEMO_SCOPE;

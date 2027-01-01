@@ -15,11 +15,15 @@ import {
 	PREFERENCES_KEY,
 	PREFERENCES_V1_KEY,
 	PreferencesProvider,
+	savedByTheSingleSystem,
 	storedPreferencesOf,
 	usePreferences,
 	withActiveSystem,
 } from "./preferences";
-import { migratePreferences } from "./preferences-migration";
+import {
+	carrySingleSystemScope,
+	migratePreferences,
+} from "./preferences-migration";
 
 const morning = new Date("2026-12-03T02:00:00.000Z");
 const stored = () =>
@@ -86,6 +90,126 @@ describe("preferences v1 → v2 (design 1.4)", () => {
 		window.localStorage.setItem(PREFERENCES_V1_KEY, "{}");
 		migratePreferences([{ id: "p1", legacy: true }]);
 		expect(window.localStorage.getItem(PREFERENCES_V1_KEY)).toBe("{}");
+	});
+});
+
+/**
+ * The upgrade from the page of one system to a list (ADR-088): that page saved the active system "default" and its
+ * tenant and stores under the scope "default". ISTQB: a decision table of {saved active system: default, a listed
+ * id, none} × {the list: with a legacy entry, without one, the one-system build}, the boundary of the entry's place
+ * (first, last), a state transition (the step happens once), and error guessing (no scope saved, an older scope of
+ * the entry, preferences that are not JSON).
+ */
+describe("the single system's saved choices move to its listed entry", () => {
+	const legacyFirst = [
+		{ id: "p1", legacy: true },
+		{ id: "p2", legacy: false },
+	];
+	const legacyLast = [
+		{ id: "p2", legacy: false },
+		{ id: "p1", legacy: true },
+	];
+	const noLegacy = [
+		{ id: "p1", legacy: false },
+		{ id: "p2", legacy: false },
+	];
+	const oneSystem = [{ id: "default", legacy: true }];
+	const save = (value: Record<string, unknown>) =>
+		window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify(value));
+	const savedOnOneSystem = {
+		activeSystemId: "default",
+		scopes: { default: { tenantId: "tB", storeIds: ["s2"] } },
+		language: "en",
+		languageChosen: true,
+		csvDialect: "semicolon",
+	};
+
+	it.each([
+		["first", legacyFirst],
+		["last", legacyLast],
+	])(
+		"the entry listed %s becomes the active system and opens the saved tenant and stores, once",
+		(_place, systems) => {
+			save(savedOnOneSystem);
+			expect(savedByTheSingleSystem(systems)).toBe(true);
+			carrySingleSystemScope(systems);
+			expect(stored()).toEqual({
+				...savedOnOneSystem,
+				activeSystemId: "p1",
+				scopes: {
+					default: { tenantId: "tB", storeIds: ["s2"] },
+					p1: { tenantId: "tB", storeIds: ["s2"] },
+				},
+			});
+			expect(loadPreferences(morning)).toMatchObject({
+				activeSystemId: "p1",
+				tenantId: "tB",
+				storeIds: ["s2"],
+				language: "en",
+				csvDialect: "semicolon",
+			});
+			expect(savedByTheSingleSystem(systems)).toBe(false);
+		},
+	);
+
+	it.each([
+		[
+			"a listed id is saved",
+			{ ...savedOnOneSystem, activeSystemId: "p2" },
+			legacyFirst,
+		],
+		[
+			"no system is saved",
+			{ ...savedOnOneSystem, activeSystemId: null },
+			legacyFirst,
+		],
+		["the list has no legacy entry", savedOnOneSystem, noLegacy],
+		["the build is the page of one system", savedOnOneSystem, oneSystem],
+		["the build is the demo", savedOnOneSystem, []],
+	])("nothing moves when %s", (_name, saved, systems) => {
+		save(saved);
+		const before = window.localStorage.getItem(PREFERENCES_KEY);
+		expect(savedByTheSingleSystem(systems)).toBe(false);
+		carrySingleSystemScope(systems);
+		expect(window.localStorage.getItem(PREFERENCES_KEY)).toBe(before);
+	});
+
+	it.each([
+		["nothing is saved", null],
+		["the saved text is not JSON", "{not json"],
+		["the saved value is a list", "[]"],
+	])("nothing is written when %s", (_name, raw) => {
+		if (raw !== null) window.localStorage.setItem(PREFERENCES_KEY, raw);
+		expect(savedByTheSingleSystem(legacyFirst)).toBe(false);
+		carrySingleSystemScope(legacyFirst);
+		expect(window.localStorage.getItem(PREFERENCES_KEY)).toBe(raw);
+	});
+
+	it("the scope the device used last replaces an older one of the entry, and other systems' scopes stay", () => {
+		save({
+			...savedOnOneSystem,
+			scopes: {
+				...savedOnOneSystem.scopes,
+				p1: { tenantId: "tA", storeIds: null },
+				p2: { tenantId: "tZ", storeIds: ["s9"] },
+			},
+		});
+		carrySingleSystemScope(legacyFirst);
+		expect(stored().scopes).toEqual({
+			default: { tenantId: "tB", storeIds: ["s2"] },
+			p1: { tenantId: "tB", storeIds: ["s2"] },
+			p2: { tenantId: "tZ", storeIds: ["s9"] },
+		});
+	});
+
+	it("without a saved scope only the active system changes", () => {
+		save({ activeSystemId: "default", themePreset: "7d" });
+		carrySingleSystemScope(legacyLast);
+		expect(stored()).toEqual({
+			activeSystemId: "p1",
+			themePreset: "7d",
+			scopes: {},
+		});
 	});
 });
 

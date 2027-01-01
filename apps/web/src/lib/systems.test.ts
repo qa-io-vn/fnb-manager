@@ -4,6 +4,7 @@ import {
 	isPublishableKey,
 	parseSystemsList,
 	type SystemEntry,
+	singleProjectOrigin,
 	storageNamespaceOf,
 	supabaseDefaultStorageKey,
 	systemOrigin,
@@ -59,6 +60,10 @@ const cases: [string, unknown, boolean][] = [
 	["id with a dot", [entry({ id: "p.1" })], false],
 	["id with a slash", [entry({ id: "../p1" })], false],
 	["the reserved id demo", [entry({ id: "demo" })], false],
+	// the page of one system saves its choices under "default": a listed system of that id would open on a device
+	// that never chose it
+	["the reserved id default", [entry({ id: "default" })], false],
+	["an id that only begins with default", [entry({ id: "default-2" })], true],
 	[
 		"an id twice",
 		[entry(), entry({ url: "https://other.supabase.co" })],
@@ -157,6 +162,43 @@ describe("the systems list (design 1.3, tests 1.13 partitions and boundaries)", 
 		expect(message).not.toContain(PUBLISHABLE);
 	});
 
+	// Error guessing: an address that is right but spelled another way must not be reported as a wrong scheme or a
+	// path, which sends the owner looking for the wrong thing. Equivalence partitions of the message.
+	it.each([
+		["upper-case letters", "https://X.supabase.co", /lower case/],
+		["the default port written out", "https://x.supabase.co:443", /lower case/],
+		["white space around it", " https://x.supabase.co", /lower case/],
+		["a path", "https://x.supabase.co/rest/v1", /must be https/],
+		["http off loopback", "http://x.supabase.co", /must be https/],
+		[
+			"upper-case letters and a path",
+			"https://X.supabase.co/rest",
+			/must be https/,
+		],
+	])(
+		"decision table, the build's message for a url with %s names that cause",
+		(_name, url, message) => {
+			let text = "";
+			try {
+				validateSystemsForBuild(JSON.stringify([entry({ url })]));
+			} catch (error) {
+				text = String(error);
+			}
+			expect(text).toMatch(/^Error: VITE_SYSTEMS is invalid: 0\.url: /);
+			expect(text).toMatch(message);
+			expect(text.split("; ")).toHaveLength(1);
+			expect(text).not.toContain("supabase.co");
+		},
+	);
+
+	it("the build's message for a reserved id says which ids are reserved (decision table: demo, default)", () => {
+		for (const id of ["demo", "default"]) {
+			expect(() =>
+				validateSystemsForBuild(JSON.stringify([entry({ id })])),
+			).toThrow(/0\.id: id is reserved/);
+		}
+	});
+
 	it("normalises a trailing slash to the origin", () => {
 		expect(
 			parseSystemsList(
@@ -187,6 +229,50 @@ describe("key and URL classes", () => {
 	])("systemOrigin(%s) is %s", (url, expected) => {
 		expect(systemOrigin(url)).toBe(expected);
 	});
+});
+
+describe("the single project's URL in any spelling the page of one system works with", () => {
+	// Equivalence partitions: spellings supabase-js reads as the same project (found), and addresses that never
+	// worked as the single project (none). Boundary: the default port written out, and another port.
+	it.each([
+		["https://old.supabase.co", "https://old.supabase.co"],
+		["https://old.supabase.co/", "https://old.supabase.co"],
+		["  https://old.supabase.co\n", "https://old.supabase.co"],
+		["https://Old.Supabase.co", "https://old.supabase.co"],
+		["HTTPS://old.supabase.co", "https://old.supabase.co"],
+		["https://old.supabase.co:443", "https://old.supabase.co"],
+		["https://old.supabase.co:8443", "https://old.supabase.co:8443"],
+		["http://127.0.0.1:54321", "http://127.0.0.1:54321"],
+		["https://old.supabase.co/rest/v1", null],
+		["https://old.supabase.co/?a=1", null],
+		["http://old.supabase.co", null],
+		[["https://user:pass", "old.supabase.co"].join("@"), null],
+		["not a url", null],
+		["", null],
+	])(
+		"equivalence partitions of the single project's address: singleProjectOrigin(%j) is %s",
+		(value, expected) => {
+			expect(singleProjectOrigin(value)).toBe(expected);
+		},
+	);
+
+	it.each(["https://Old.Supabase.co", "HTTPS://old.supabase.co:443/"])(
+		"equivalence partition, another spelling of one address: a list beside VITE_SUPABASE_URL=%s still marks that project's entry, so its members stay signed in",
+		(spelled) => {
+			const systems = systemsFromEnv({
+				VITE_SYSTEMS: JSON.stringify([
+					entry({ id: "p2", url: "https://new.supabase.co" }),
+					entry({ id: "p1", url: "https://old.supabase.co" }),
+				]),
+				VITE_SUPABASE_URL: spelled,
+				VITE_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE,
+			});
+			expect(systems.map((system) => [system.id, system.legacy])).toEqual([
+				["p2", false],
+				["p1", true],
+			]);
+		},
+	);
 });
 
 describe("systemsFromEnv", () => {

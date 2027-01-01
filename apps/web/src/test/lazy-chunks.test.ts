@@ -36,6 +36,8 @@ const manifestKeys = [
 	"src/settings/staff/demo-staff-source.ts",
 	"src/settings/notify/demo-digests.ts",
 	"src/auth/login-page.tsx",
+	"src/auth/reset-request-page.tsx",
+	"src/auth/new-password-page.tsx",
 	"src/shell/switcher/switcher-menu.tsx",
 	"src/shell/switcher/switcher-sheet.tsx",
 	"src/state/preferences-migration.ts",
@@ -103,6 +105,24 @@ describe("the size check's lazy chunks", () => {
 		expect(isLazySource("src/plans/source.ts")).toBe(false);
 		expect(isLazySource("src/pages/plans/plan-detail-page.tsx")).toBe(true);
 		expect(isEagerSource("src/pages/plans/paste-page.tsx")).toBe(false);
+	});
+});
+
+describe("the sign-in pages' chunks", () => {
+	// Equivalence partitions of a module under src/auth: the three pages a signed-out visitor may open are lazy
+	// routes (app.tsx), and what the first chunk needs before any of them (the route's name, the session) is not.
+	it("keeps the sign-in, the reset request and the new-password page out of the initial JS, each by a pattern of its own", () => {
+		for (const page of ["login", "reset-request", "new-password"]) {
+			expect(isLazySource(`src/auth/${page}-page.tsx`)).toBe(true);
+			const without = manifestKeys.filter(
+				(key) => key !== `src/auth/${page}-page.tsx`,
+			);
+			// a page that went back into the entry chunk fails the size check by name
+			expect(unmatchedLazySources(without)).toHaveLength(1);
+		}
+		expect(isLazySource("src/auth/auth-routes.ts")).toBe(false);
+		expect(isLazySource("src/auth/session.tsx")).toBe(false);
+		expect(isLazySource("src/auth/auth-layout.tsx")).toBe(false);
 	});
 });
 

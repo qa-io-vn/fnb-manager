@@ -1,10 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
+import { listedEnv } from "./e2e/support/listed-systems";
 
 const portOffset = Number(process.env.E2E_PORT_OFFSET ?? "0");
 const livePort = 5191 + portOffset;
 const demoPort = 5192 + portOffset;
 const pagesPort = 5193 + portOffset;
 const systemsPort = 5194 + portOffset;
+const listedPort = 5195 + portOffset;
 /** The systems list of the two-stack e2e (docs/web-app.md "Several systems"); without it that project has no server. */
 const systemsList = process.env.E2E_SYSTEMS ?? "";
 const pagesBasePath = "/fnb-manager/";
@@ -65,6 +67,12 @@ export default defineConfig({
 			testMatch: /systems\/.*\.spec\.ts/,
 			use: { baseURL: `http://127.0.0.1:${systemsPort}` },
 		},
+		{
+			// two invented systems beside the single-system variables, every request answered by the spec: no stack
+			name: "listed",
+			testMatch: /listed\/.*\.spec\.ts/,
+			use: { baseURL: `http://127.0.0.1:${listedPort}` },
+		},
 		...(deployedUrl === ""
 			? []
 			: [
@@ -105,6 +113,17 @@ export default defineConfig({
 						reuseExistingServer: false,
 						timeout: 60_000,
 						env: { ...demoEnv, VITE_SYSTEMS: systemsList },
+					},
+				]
+			: []),
+		...(serves("listed")
+			? [
+					{
+						command: `vite --host 127.0.0.1 --port ${listedPort} --strictPort`,
+						url: `http://127.0.0.1:${listedPort}`,
+						reuseExistingServer: false,
+						timeout: 60_000,
+						env: listedEnv,
 					},
 				]
 			: []),

@@ -12,6 +12,7 @@ import { type IsoDate, isIsoDate, todayIn } from "../lib/business-dates";
 import { type CsvDialect, DEFAULT_CSV_DIALECT, isCsvDialect } from "../lib/csv";
 import { defaultPeriod, type Period, parsePeriod } from "../lib/period";
 import { readStoredJson, writeStoredJson } from "../lib/storage";
+import { DEFAULT_SYSTEM_ID, type SystemEntry } from "../lib/systems";
 
 /** v2 keeps the tenant and stores per system (scopes); v1 is read once into the first system's scope (preferences-migration.ts) */
 export const PREFERENCES_KEY = "fnb.preferences.v2";
@@ -228,6 +229,29 @@ export function withActiveSystem(
 function withoutSystem(change: Partial<Preferences>): Partial<Preferences> {
 	const { activeSystemId: _system, scopes: _scopes, ...rest } = change;
 	return rest;
+}
+
+/**
+ * True on a device whose preferences were last saved by the page of one system (the active system is `default`),
+ * when this build lists that project under an id of its own (the legacy entry). main.tsx then carries the saved
+ * tenant and stores over to that entry before the first render (preferences-migration.ts).
+ */
+export function savedByTheSingleSystem(
+	systems: readonly Pick<SystemEntry, "id" | "legacy">[],
+): boolean {
+	if (
+		!systems.some((system) => system.legacy) ||
+		systems.some((system) => system.id === DEFAULT_SYSTEM_ID)
+	)
+		return false;
+	return (
+		readStoredJson(
+			PREFERENCES_KEY,
+			(value) =>
+				(value as { activeSystemId?: unknown } | null)?.activeSystemId ===
+				DEFAULT_SYSTEM_ID,
+		) === true
+	);
 }
 
 export function loadPreferences(now: Date = new Date()): Preferences {

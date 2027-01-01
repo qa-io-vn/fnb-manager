@@ -242,7 +242,7 @@ Run everything from the repository root.
 | Data pack files | `pnpm --filter @fnb/datapack schemas`, `golden` or `fixtures` | regenerate the JSON Schema files, the golden demo pack or the plan fixtures; commit what they write ([strategy.md](strategy.md)) |
 | Build an AI data pack | `pnpm --filter @fnb/jobs fnb -- datapack --tenant <slug>` | as a member of the tenant inside one read-only snapshot; files go only outside the repository or below `docs/private/`; `--check <file>` checks a pack file without a database ([strategy.md](strategy.md)) |
 | Build every package | `pnpm build` | `tsc -p tsconfig.build.json` into each `dist/` (gitignored), plus the web build; packages are consumed as TypeScript source, so nothing needs building to run |
-| Web build | `pnpm --filter @fnb/web build` | `vite build`, then `scripts/check-bundle.mjs` and `scripts/check-size.mjs` |
+| Web build | `pnpm --filter @fnb/web build` | `vite build`, then `scripts/check-bundle.mjs`, `scripts/check-csp.mjs`, `scripts/check-size.mjs` and `scripts/check-systems.mjs` (one line about the build's systems, which never fails it; [apps/web/README.md](../apps/web/README.md)) |
 | Pages demo build | `VITE_BASE_PATH=/fnb-manager/ VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= pnpm --filter @fnb/web build` | empty variables in the environment win over `apps/web/.env.local`; rebuild the default `dist` afterwards |
 | Design tokens | `pnpm --filter @fnb/design-tokens build` | regenerates `tokens.css` and `palette.ts` in `packages/design-tokens/src/generated/` from the DTCG files in `packages/design-tokens/tokens/`; commit both; the package's tests fail while they are stale ([design-system.md](design-system.md)) |
 | Edge Function import maps | `node scripts/function-imports.mjs` | writes the `deno.json` of every folder of `supabase/functions` that has one (each function and `_shared`), or only of the folders named after it; `--check` only reports; `--affected` reads changed paths on standard input and prints the functions they affect (section 6) |
@@ -364,7 +364,7 @@ node scripts/check-public-safe.mjs
 CI=1 pnpm --filter @fnb/jobs fnb -- status
 ```
 
-CI adds the Postgres parity run and the web end-to-end suite on a freshly reset stack, the Deno checks and tests of every function, and the Mini App job (section 7). CI does not run the web build with its bundle and size checks (the end-to-end `pages` project builds with plain `vite build`); only `deploy-web.yml` runs it, on `main`, so run it yourself before handing over. CI does not run `pnpm docs:check-api` either (request R-AP01). Every phase so far was closed the same way: build, an independent review, fixes, then an independent verification that reruns what CI runs plus checks against real data on the local stack ([status.md](status.md)).
+CI adds the Postgres parity run and the web end-to-end suite on a freshly reset stack, the Deno checks and tests of every function, and the Mini App job (section 7). CI's `code` job also runs the web build with its bundle, policy and size checks, once for the demo and once over two invented systems; `deploy-web.yml` runs the deployed build on `main`. CI does not run `pnpm docs:check-api` either (request R-AP01). Every phase so far was closed the same way: build, an independent review, fixes, then an independent verification that reruns what CI runs plus checks against real data on the local stack ([status.md](status.md)).
 
 ## 4. Conventions
 

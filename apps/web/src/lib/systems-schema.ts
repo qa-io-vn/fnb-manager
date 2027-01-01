@@ -8,7 +8,9 @@ import {
 	isPublishableKey,
 	MAX_LABEL_LENGTH,
 	MAX_SYSTEMS,
+	RESERVED_IDS,
 	SYSTEM_ID,
+	singleProjectOrigin,
 	systemOrigin,
 	TENANT_UUID,
 } from "./systems.ts";
@@ -17,17 +19,25 @@ const entrySchema = z.strictObject({
 	id: z
 		.string()
 		.regex(SYSTEM_ID, "id must be 1 to 16 of a-z, 0-9 and -")
-		.refine((id) => id !== "demo", "id demo is reserved"),
+		.refine(
+			(id) => !RESERVED_IDS.has(id),
+			"id is reserved (demo is the demo build, default the page of one system)",
+		),
 	label: z
 		.string()
 		.max(MAX_LABEL_LENGTH)
 		.refine((label) => label.trim() !== "", "label is empty"),
-	url: z
-		.string()
-		.refine(
-			(url) => systemOrigin(url) !== null,
-			"url must be https (http only on a loopback host), with no credentials, path, query or fragment",
-		),
+	url: z.string().superRefine((url, context) => {
+		if (systemOrigin(url) !== null) return;
+		// a right address in another spelling gets its own message, so the owner does not look for a path or a scheme
+		context.addIssue({
+			code: "custom",
+			message:
+				singleProjectOrigin(url) === null
+					? "url must be https (http only on a loopback host), with no credentials, path, query or fragment"
+					: "url must be written as the origin alone: lower case, no white space around it, no port that is the default",
+		});
+	}),
 	publishableKey: z
 		.string()
 		.refine(

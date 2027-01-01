@@ -30,6 +30,13 @@ export function useDatabase(database: FakeDatabase | null): void {
 	current = database;
 }
 
+let admin: unknown = null;
+
+/** Gives the command its Supabase admin client (the Auth admin API), or takes it away with null. */
+export function useSupabaseAdmin(client: unknown): void {
+	admin = client;
+}
+
 export class FakeServices {
 	db(): FakeDatabase {
 		if (current === null) {
@@ -40,8 +47,11 @@ export class FakeServices {
 
 	async close(): Promise<void> {}
 
-	supabaseAdmin(): never {
-		throw new Error("this unit test gave the command no Supabase client");
+	supabaseAdmin(): unknown {
+		if (admin === null) {
+			throw new Error("this unit test gave the command no Supabase client");
+		}
+		return admin;
 	}
 }
 

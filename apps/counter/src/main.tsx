@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
 import { counterEnvironment } from "./env";
+import { forgetTokensInAddress } from "./lib/address-tokens";
 import { keepScreenOn } from "./lib/wake-lock";
 import "./styles.css";
 
@@ -15,6 +16,11 @@ if (config.theme !== null) {
 }
 
 const environment = counterEnvironment(import.meta.env, config.brand);
+// Before the app reads the address: a session's tokens in it, which the counter's client never takes, do not stay
+// in the address bar of a shared tablet, and their session is ended at the counter's Auth, because the browser's
+// history list keeps the address (ADR-088).
+forgetTokensInAddress(environment);
+window.addEventListener("hashchange", () => forgetTokensInAddress(environment));
 const root = document.getElementById("root");
 if (root !== null) {
 	createRoot(root).render(
